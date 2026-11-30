@@ -7070,6 +7070,83 @@ the anon key -- verify as `postgres`, not as the app.
     by asserting "nothing uploaded" about a scan that had never started.
 
 
+126. **A printed sheet's line breaks are its author's, and the scan was
+    throwing them away in its own code.** From the operator (2026-11-30),
+    attaching a "Salt and Light" guitar chord sheet: "I've used the scan
+    function ... I find a few misalignments". Measured on the live route that
+    day, one call: the six printed lines of the verse came back as four lines
+    of nine words, every chord over the wrong syllable, with "Show" stranded
+    at the end of one line and "me the meaning" opening the next. The same
+    damage sits in the copy saved on 2026-11-22, so it had been doing this
+    for at least eight days.
+    - **It was not the model.** `mergeBrokenLines` merges any lyric line that
+      does not end in `.!?` or `,;:`, and this sheet carries no punctuation
+      at all -- so every line read as unfinished, all six welded into one
+      (chord columns dragged along by `shift`), and `reflowLines` then cut
+      the weld at `MAX_WORDS`. Nine words a line is that cap, not a
+      coincidence. Run the lifted functions over the sheet and the old
+      pipeline reproduces the live output almost byte for byte.
+    - **The prompt had been right and was being overruled.** It already said
+      "If there is no staff ... keep the printed line breaks instead" -- as
+      the third sub-bullet under a heading reading "LINE BREAKS FOLLOW THE
+      MUSIC, NOT THE PAGE", with "end the line after seven words at most"
+      immediately after it. The model returned `hasMusicNotation: false`,
+      correctly, and re-wrapped anyway. The heading now names the two cases
+      and puts the no-staff one FIRST, and says in terms that a chord sheet
+      with no punctuation is normal rather than a run-on to be tidied.
+    - **`keepsPrintedLines(hasMusicNotation)` is the whole decision**, and
+      only an explicit `false` counts: a model that omits the field or
+      answers null gets the behaviour the route has always had. No staff ->
+      `mergeBrokenLines(..., true)` and NO `reflowLines`. A staff with notes
+      on it is unchanged, because there the words really are split across
+      notes and gathering them up is what those two are for.
+    - **One break on a printed page is not the author's: a word the page
+      split.** `SPLIT_AT_LINE_END = /[^\s-]-$/` -- the hyphen tight against
+      the letter before it ("Grace un-" / "known!"), which still closes up.
+      "Holy -" has a space before the dash, is punctuation, and stays.
+    - **A word cap could never have fixed this.** The chorus is pairs of
+      three-word lines ("Make me salt" / "Make me light"), each with its own
+      chord line; merging them is well inside ten words. Only owning the line
+      breaks keeps them apart.
+    - **Two things on that sheet the prompt had never named, so both
+      vanished**: `Intro: D A Bm G D A Bm G` and its Outro (now asked for as
+      `[Intro]` with the chords on a line of their own -- the band plays
+      them), and the repeat marks `(Verse)` / `(Chorus)` on lines of their
+      own. Those are KEPT exactly as printed, not expanded: the operator's
+      own corrected copy expanded one and dropped two, so writing the
+      section out again would invent content they did not ask for.
+      `_projectionHtml` strips parentheticals, so `(Chorus)` can never reach
+      a screen.
+    - `capo: "Capo2"` is not a bug. The PDF's text layer prints it with no
+      space, the field is "as printed", and it is only ever shown as "Sheet
+      says: ...".
+    - **Ground truth for a PDF is its text layer, as gotcha 125 says.** This
+      one is set in Consolas at exactly 5.35pt a character, so
+      `round((x0 - 33.8) / 5.35)` gives every chord's and every word's true
+      column and the page's own alignment can be reconstructed exactly.
+      pdfplumber splits one printed line into two rows -- the baseline wobbles
+      about 1pt -- so merge rows within 3pt or half the words go missing.
+      `pdftoppm` is not installed on this machine, so the Read tool cannot
+      render a PDF's pages; the text layer is the way in.
+    - **`tools/mutation-test.js` mutates Index.html and nothing else**, and
+      its own header lists `scan-text-tests` among four harnesses it cannot
+      reach. So `scan-text-tests.js` now takes the route path as `argv[2]`
+      (the fix its header already recommends, after scan-field-contract read
+      a hardcoded path and made every mutation aimed at it a false pass), and
+      `tools/scan-route-mutations.js` runs 11 cases against a broken copy.
+      Its **case 0 is load-bearing**: a harness that ignores the path it is
+      handed passes everything, so if that one is missed the run stops and
+      says so rather than reporting ten false passes.
+    - The gate earned its place immediately: replacing the ternary's
+      condition with `false` -- so the route reflows every sheet -- left every
+      other check in the section green. Checking that the decision was *made*
+      is not checking that it *chooses*; the condition is now read on its own.
+    - A source check over this route must match a STATEMENT: the comment
+      above the call site names both `keepsPrintedLines` and `reflowLines`,
+      which is gotcha 82's trap waiting again.
+    `tools/scan-text-tests.js` checks it (sections 6 and 7, 29 checks),
+    running the real functions over the sheet's own columns.
+
 ## Quick Commands for Claude Code
 
 ```bash

@@ -35,7 +35,13 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const ROUTE = path.join(ROOT, 'app/api/parse-song-sheet/route.ts');
+// The route to read, so a mutation runner can point this at a broken copy.
+// scan-field-contract used to ignore the file it was handed and read its own
+// hardcoded path, which made every mutation aimed at it a guaranteed pass --
+// see the note in tools/mutation-test.js. Taking the argument is the fix.
+const ROUTE = process.argv[2]
+  ? path.resolve(process.argv[2])
+  : path.join(ROOT, 'app/api/parse-song-sheet/route.ts');
 const SRC = fs.readFileSync(ROUTE, 'utf8');
 // Resolved by name, not by path: a git worktree has no node_modules of its
 // own and finds the checkout's by walking up, which an absolute path defeats.
@@ -69,7 +75,8 @@ const PARTS = [
   grab('function joinSyllables(', CLOSE),
   grab('function tokensOf(', CLOSE),
   grab('function render(', CLOSE),
-  grab('const ENDS_A_LINE', CLOSE),             // carries mergeBrokenLines
+  grab('const ENDS_A_LINE', CLOSE),             // carries keepsPrintedLines
+  grab('function mergeBrokenLines(', CLOSE),
   grab('const MAX_WORDS', ';'),
   grab('function breakAfter(', CLOSE),
   grab('function reflowLines(', CLOSE),
@@ -82,14 +89,16 @@ const js = ts.transpileModule(PARTS.join('\n\n'), {
 
 const mod = { exports: {} };
 new Function('module', 'exports', js +
-  '\nmodule.exports = { isChordLine, CHORD_TOKEN, joinSyllables, mergeBrokenLines, reflowLines, tidy, outOfKeyChords, inferKeyFromChords };'
+  '\nmodule.exports = { isChordLine, CHORD_TOKEN, joinSyllables, mergeBrokenLines, reflowLines, tidy, outOfKeyChords, inferKeyFromChords, keepsPrintedLines };'
 )(mod, mod.exports);
 
 const { isChordLine, CHORD_TOKEN, joinSyllables, mergeBrokenLines, reflowLines, tidy,
-        outOfKeyChords, inferKeyFromChords } = mod.exports;
+        outOfKeyChords, inferKeyFromChords, keepsPrintedLines } = mod.exports;
 
-// The pipeline exactly as the route runs it, second join included.
+// The two pipelines exactly as the route runs them. Which one a scan takes is
+// keepsPrintedLines' decision, and section 6 holds both halves of it.
 const run = (t) => tidy(reflowLines(joinSyllables(mergeBrokenLines(joinSyllables(t)))));
+const runPrinted = (t) => tidy(joinSyllables(mergeBrokenLines(joinSyllables(t), true)));
 
 let failures = 0;
 const ok = (name) => console.log('  ok    ' + name);
@@ -226,6 +235,126 @@ is('two chords is not enough to tell', inferKeyFromChords('C   G\nnot enough inf
 is('a chord set fitting no key is refused', inferKeyFromChords('Ab  Db  E  Bbm  Cm\nimpossible set'), null);
 is('an ambiguous pair is settled by the closing chord',
    inferKeyFromChords('F  Bb  C  Dm  Gm  F\na line of words beneath them'), 'F');
+
+// -- 6. whose line breaks are these? ---------------------------------------
+// From the operator (2026-11-30), scanning a "Salt and Light" chord sheet:
+// "I find a few misalignments". Six printed verse lines came back as four of
+// nine words with every chord over the wrong syllable, because the sheet
+// carries no punctuation at all -- so no line read as finished, all six merged
+// into one, and reflowLines cut the weld at the word cap.
+//
+// SHEET is that verse exactly as the PDF's own text layer prints it, columns
+// and all: Consolas at 5.35pt a character, so the chord columns below are the
+// page's, not a guess.
+console.log('');
+console.log('a printed sheet keeps the line breaks somebody chose');
+
+const SHEET = [
+  '[Verse]',
+  'D                            C2',
+  'You make me want to be like You',
+  '                      Bm',
+  'Your holiness I will pursue',
+  'C2                   D',
+  'I want the heart of Jesus',
+  'D                            C2',
+  'Show me the meaning of Your grace',
+  '                            Bm',
+  'I want to give the world a taste',
+  'C2              D',
+  'Of the love of Jesus',
+].join('\n');
+
+is('a sheet with no staff keeps its printed lines', runPrinted(SHEET), SHEET);
+is('...and the old path is what destroyed it',
+   runPrinted(SHEET) === run(SHEET), false);
+
+// The specific damage, named, so a regression says which thing came back.
+const welded = run(SHEET);
+is('the old path welded two lyric lines into one',
+   /like You Your holiness/.test(welded), true);
+is('the fix leaves "like You" ending its line',
+   /like You\n/.test(runPrinted(SHEET)), true);
+is('the old path stranded a word on the wrong line',
+   /of Jesus Show\n/.test(welded), true);
+is('the fix keeps every printed line',
+   runPrinted(SHEET).split('\n').length, SHEET.split('\n').length);
+is('the fix keeps the chord columns where the page put them',
+   runPrinted(SHEET).includes('C2                   D\nI want the heart of Jesus'), true);
+
+// A chorus of three-word lines is the case a word cap cannot rescue: merging
+// "Make me salt" into "Make me light" is well inside ten words, so only
+// owning the line breaks keeps them apart.
+const CHORUS = ['D     A', 'Make me salt', '      Bm', 'Make me light'].join('\n');
+is('two short lines each keep their own chord line', runPrinted(CHORUS), CHORUS);
+is('...which the old path merged', run(CHORUS) === CHORUS, false);
+
+// The one break on a printed page its author did not choose.
+has('a word the page broke in half still closes up',
+    runPrinted('Grace un-\nknown! And love beyond'), 'unknown!');
+is('a dash used as punctuation is not a broken word',
+   runPrinted('Holy -\nHoly - Holy'), 'Holy -\nHoly - Holy');
+is('a line with no punctuation is left alone, not merged',
+   runPrinted('Your holiness I will pursue\nI want the heart of Jesus'),
+   'Your holiness I will pursue\nI want the heart of Jesus');
+
+// A score still gets the old treatment: that is what it is for.
+is('a score still has its fragments gathered up',
+   run('and did my\nSovereign die?'), 'and did my Sovereign die?');
+is('a score fragment is NOT gathered on the printed path',
+   runPrinted('and did my\nSovereign die?'), 'and did my\nSovereign die?');
+
+// Which path a scan takes.
+is('no staff means the page owns its line breaks', keepsPrintedLines(false), true);
+is('a staff with notes means the music does', keepsPrintedLines(true), false);
+is('an unanswered notation field keeps the old behaviour',
+   keepsPrintedLines(undefined), false);
+is('...and so does a null one', keepsPrintedLines(null), false);
+
+// -- 7. the wiring, and the prompt that has to agree with it ---------------
+// Everything above runs the real functions. Which ONE the route picks is a
+// line inside the POST handler that cannot be lifted, so it is read -- and
+// read as a STATEMENT, never a word, because the comment right above it names
+// both keepsPrintedLines and reflowLines (the trap from gotcha 82).
+console.log('');
+console.log('the route is wired to the decision, and the prompt agrees');
+
+const PICK = (() => {
+  const i = SRC.indexOf('const printedLines =');
+  const j = SRC.indexOf('lyricsText)))));', i);
+  return i < 0 || j < 0 ? '' : SRC.slice(i, j + 'lyricsText)))));'.length);
+})();
+
+is('the route picks its pipeline from the notation field',
+   PICK.includes('const printedLines = keepsPrintedLines(result.hasMusicNotation);'), true);
+// Not just that the decision was made -- that it is what chooses. A mutation
+// replacing this condition with `false` left every other check in this section
+// green while the route reflowed every sheet.
+const cond = (PICK.split('let joined =')[1] || '').split('?')[0].trim();
+is('the pipeline is chosen by that decision, not by a constant', cond, 'printedLines');
+
+const branches = PICK.split('?')[1] || '';
+const printedBranch = branches.split(':')[0] || '';
+const scoreBranch = branches.split(':')[1] || '';
+is('the printed branch does not reflow', /reflowLines/.test(printedBranch), false);
+is('the printed branch asks the merge for printed lines only',
+   /mergeBrokenLines\(joinSyllables\(lyricsText\), true\)/.test(printedBranch), true);
+is('the score branch still reflows', /reflowLines/.test(scoreBranch), true);
+
+// The model was being told the page is always wrong, with the chord-sheet
+// exception buried as the third sub-bullet -- so it re-wrapped a sheet whose
+// breaks it had read correctly.
+is('the prompt no longer says line breaks never follow the page',
+   /LINE BREAKS FOLLOW THE MUSIC, NOT THE PAGE/.test(SRC), false);
+is('the no-staff rule comes before the staff rule',
+   SRC.indexOf('NO STAFF') < SRC.indexOf('A STAFF WITH NOTES ON IT'), true);
+is('the no-staff rule is stated, not implied',
+   /one printed line in, one line out/.test(SRC), true);
+is('an unpunctuated sheet is named as normal',
+   /without punctuation is normal/.test(SRC), true);
+// Two things on that sheet the prompt had never named, so both vanished.
+is('an instrumental row is asked for', /\[Intro\]/.test(SRC), true);
+is('a repeat mark is asked for as printed', /"\(Chorus\)", "\(Verse\)"/.test(SRC), true);
 
 console.log('');
 console.log('================================');

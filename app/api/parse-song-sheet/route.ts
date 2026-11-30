@@ -451,7 +451,27 @@ function render(tokens: Array<{ text: string; start: number }>): string {
 const ENDS_A_LINE = /[.!?]["'\u2019]?$/;
 const ENDS_A_CLAUSE = /[,;:]["'\u2019]?$/;
 
-function mergeBrokenLines(text: string): string {
+// A word the PAGE broke across a line ending, which is the one line break on a
+// printed sheet that its author did not choose. The hyphen is tight against the
+// letter before it -- "Grace un-" / "known!". "Holy -" has a space before the
+// dash and is punctuation; it stays where it is.
+const SPLIT_AT_LINE_END = /[^\s-]-$/;
+
+// Whose line breaks are these? A page with five-line staves and note heads is a
+// score: the words under it are split across notes, the model hands back
+// fragments, and gathering them up is what mergeBrokenLines and reflowLines are
+// for. Anything else -- a chord chart, a typed lyric sheet -- is a printed
+// layout whose line breaks were chosen by whoever set it, and ARE the musical
+// lines.
+//
+// Only an explicit false counts, so a model that omits the field or returns
+// null gets the behaviour this route has always had rather than a new one.
+function keepsPrintedLines(hasMusicNotation: unknown): boolean {
+  return hasMusicNotation === false;
+}
+
+// printedOnly: keep every printed line break except a word broken in half.
+function mergeBrokenLines(text: string, printedOnly = false): string {
   const src = text.split(/\r?\n/);
 
   // A chord line and the lyric beneath it move together or not at all.
@@ -483,7 +503,12 @@ function mergeBrokenLines(text: string): string {
       const words = left.split(/\s+/).filter(Boolean).length;
       const fragment = words > 0 && words <= 2;
       const finished = ENDS_A_LINE.test(left) || (ENDS_A_CLAUSE.test(left) && !fragment);
-      if (!finished && left) {
+      // On a printed sheet, "unfinished" is the wrong question: a chord sheet
+      // routinely carries no punctuation at all, so every line of it reads as
+      // unfinished and the whole song welds into one. The only break to close
+      // up there is a word the page split.
+      const mayMerge = printedOnly ? SPLIT_AT_LINE_END.test(left) : !finished;
+      if (mayMerge && left) {
         const shift = left.length + 1;
         const chords = [
           ...(prev.chord ? tokensOf(prev.chord) : []),
@@ -853,14 +878,18 @@ export async function POST(req: NextRequest) {
     ];
     const chordPrompt = [
       ...(isVideo ? videoPreamble : sheetPreamble),
-      'LINE BREAKS FOLLOW THE MUSIC, NOT THE PAGE:',
-      '  * Each line of lyrics covers TWO BARS. In 4/4 that is eight beats; in',
-      '    3/4, six. Start a new line at every second barline.',
-      '  * Use the barlines on the staff to decide this, not where the printed',
-      '    text happens to wrap.',
-      '  * If there is no staff and no barlines to count -- a plain chord sheet --',
-      '    keep the printed line breaks instead.',
-      '  * Failing both, end the line at a comma, or after seven words at most.',
+      'LINE BREAKS -- WHICH RULE APPLIES DEPENDS ON THE PAGE. Decide first:',
+      '  * NO STAFF (a chord sheet, a typed lyric sheet): the printed line breaks',
+      '    ARE the musical lines, because somebody chose them. Copy them exactly:',
+      '    one printed line in, one line out. Never join two printed lines and',
+      '    never split one -- however short or long they are, and even when the',
+      '    whole sheet carries no commas or full stops at all. A chord sheet',
+      '    without punctuation is normal; it is not a run-on to be tidied.',
+      '  * A STAFF WITH NOTES ON IT: the words sit under the staff split across',
+      '    notes, so where the printed text wraps means nothing. Each line of',
+      '    lyrics covers TWO BARS -- in 4/4 eight beats, in 3/4 six -- so start a',
+      '    new line at every second barline. Failing that, end the line at a',
+      '    comma, or after ten words at most.',
       '',
       'WORDS ARE WHOLE, NEVER SPLIT:',
       '  * A score hyphenates words across notes: "lead - eth", "bless - ed".',
@@ -891,6 +920,20 @@ export async function POST(req: NextRequest) {
       '    no second format and no separate field for them.',
       '  * Keep the original line breaks. Separate sections with a blank line.',
       '  * Never write chord symbols inline inside the lyric text.',
+      '  * An instrumental passage is a section too. A label followed by a row of',
+      '    chords and no words -- "Intro: D A Bm G", "Outro:", "Interlude:",',
+      '    "Turnaround:" -- comes back as its own section with the chords on a',
+      '    line of their own and no lyric under them:',
+      '',
+      '        [Intro]',
+      '        D A Bm G D A Bm G',
+      '',
+      '    The band plays these, so dropping them loses real content.',
+      '  * A section printed only as a repeat mark -- "(Chorus)", "(Verse)",',
+      '    "Repeat Chorus", "Chorus x2" alone on a line -- is kept EXACTLY as the',
+      '    page prints it, on its own line. Do not write the section out again in',
+      '    full, and do not drop the mark: it tells the reviewer what the sheet',
+      '    says, and they decide.',
       '',
       'RECOGNISING CHORD SYMBOLS — handwritten counts exactly as much as printed.',
       'A chord symbol is a short token standing on its own, not a word in a lyric:',
@@ -1190,7 +1233,23 @@ export async function POST(req: NextRequest) {
     // "un- known", "pit - y" and "faith- ful" were coming from in real scans.
     // The pass is idempotent -- nothing is left to join the second time round --
     // so running it again costs a scan of the text and fixes the whole class.
-    let joined = tidy(reflowLines(joinSyllables(mergeBrokenLines(joinSyllables(lyricsText)))));
+    // WHOSE LINE BREAKS? Measured on the operator's "Salt and Light" chord
+    // sheet (2026-11-30): six printed verse lines came back as four lines of
+    // nine words, every chord over the wrong syllable. Nothing in that sheet's
+    // lyrics carries a full stop or a comma, so no line ever read as finished,
+    // all six merged into one, and reflowLines then cut the welded line at ten
+    // words -- somewhere else entirely, dragging the chord columns with it.
+    //
+    // The prompt has always said to keep the printed breaks on a page with no
+    // staff. This is the half that was throwing them away again.
+    //
+    // joinSyllables still runs twice on both paths: it works a line at a time,
+    // so a word broken across a line ending has nothing to join to until the
+    // merge has made the two halves neighbours.
+    const printedLines = keepsPrintedLines(result.hasMusicNotation);
+    let joined = printedLines
+      ? tidy(joinSyllables(mergeBrokenLines(joinSyllables(lyricsText), true)))
+      : tidy(reflowLines(joinSyllables(mergeBrokenLines(joinSyllables(lyricsText)))));
 
     // Corrections that have proved mechanical enough to apply without asking.
     // Empty today: see learned-rules.ts for what earns a place and why nothing
