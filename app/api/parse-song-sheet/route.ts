@@ -429,6 +429,69 @@ function render(tokens: Array<{ text: string; start: number }>): string {
   return out;
 }
 
+// A chord line with no words under it, sitting directly AFTER a lyric, is a
+// chord that fell off the end of that lyric's own chord line. Measured on the
+// operator's "Salt and Light" (2026-11-30, after the printed-lines fix): the
+// sheet prints "Bm  G" over "Make me light" and the scan returned
+//
+//     Bm
+//     Make me light
+//     G
+//
+// twice in the chorus. The G belongs back on the line above.
+//
+// WHERE it goes: at its own column when that is clear of everything already on
+// that line, otherwise straight after the last chord. A model that has put a
+// chord on a line of its own has usually lost its column with it -- the
+// measured case came back at column 0, and honouring that would have produced
+// "G              Bm", which is not just misplaced but the wrong ORDER.
+//
+// A chord row after a SECTION HEADER is not an orphan: that is an instrumental
+// section -- [Intro], [Outro] -- where the chords are the whole of it. Nor is a
+// chord line with a lyric under it, which is simply a chord line.
+function absorbOrphanChords(text: string): string {
+  const src = text.split(/\r?\n/);
+  const out: string[] = [];
+  const isHeader = (l: string) => /^\[.*\]$/.test(l.trim());
+  const isLyric = (l: string) => !!l.trim() && !isChordLine(l) && !isHeader(l);
+
+  for (let i = 0; i < src.length; i++) {
+    const line = src[i];
+    if (!line.trim() || !isChordLine(line)) { out.push(line); continue; }
+
+    // IMMEDIATE neighbours, with no blank line skipped either way, because a
+    // chord line's lyric is always the very next line -- that is how
+    // mergeBrokenLines and reflowLines both pair them -- and a blank line ends
+    // the block. Skipping forward over one was wrong twice over: it read the
+    // repeat mark "(Verse)" two lines down as this chord's lyric (it is not a
+    // chord line and not a [header], so it counts as words), and it would have
+    // claimed a genuine instrumental row standing alone after a blank line.
+    const p = out.length - 1;
+    const n = i + 1;
+
+    const orphan = p >= 0 && isLyric(out[p]) && !(n < src.length && isLyric(src[n]));
+    if (!orphan) { out.push(line); continue; }
+
+    const above = p - 1;
+    if (above >= 0 && isChordLine(out[above]) && out[above].trim()) {
+      // render() does the placing, and concatenating IN ORDER is the whole of
+      // it: it never moves a token left and never lets two touch. So a chord
+      // that kept a column of its own lands on it, and one whose column would
+      // have put it BEFORE the chords already on the line -- the measured case
+      // came back at column 0 -- is appended after them, in the right order.
+      // Arithmetic to force that was written here first and deleted: it could
+      // not change a single output, which is the kind of code a mutation test
+      // reports as an unkillable case.
+      out[above] = render(tokensOf(out[above]).concat(tokensOf(line)));
+    } else {
+      // No chord line over those words yet, so the orphan becomes one.
+      out.splice(p, 0, line);
+    }
+  }
+
+  return out.join('\n');
+}
+
 // Put back together what the engraver took apart.
 //
 // reflowLines only ever splits: it takes a line that ran on too long and cuts
@@ -1246,10 +1309,14 @@ export async function POST(req: NextRequest) {
     // joinSyllables still runs twice on both paths: it works a line at a time,
     // so a word broken across a line ending has nothing to join to until the
     // merge has made the two halves neighbours.
+    // A chord stranded on its own line is wrong on any page, so this runs
+    // before the paths part. It has to come before the merge, which pairs a
+    // chord line with the lyric AFTER it and so leaves an orphan where it lies.
     const printedLines = keepsPrintedLines(result.hasMusicNotation);
+    const prepared = absorbOrphanChords(joinSyllables(lyricsText));
     let joined = printedLines
-      ? tidy(joinSyllables(mergeBrokenLines(joinSyllables(lyricsText), true)))
-      : tidy(reflowLines(joinSyllables(mergeBrokenLines(joinSyllables(lyricsText)))));
+      ? tidy(joinSyllables(mergeBrokenLines(prepared, true)))
+      : tidy(reflowLines(joinSyllables(mergeBrokenLines(prepared))));
 
     // Corrections that have proved mechanical enough to apply without asking.
     // Empty today: see learned-rules.ts for what earns a place and why nothing
