@@ -50,6 +50,9 @@ const ORPHAN_JOIN = '      out[above] = render(tokensOf(out[above]).concat(token
 const ORPHAN_NEW_LINE = '      out.splice(p, 0, line);';
 const ORPHAN_NEIGHBOURS = '    const p = out.length - 1;\r\n    const n = i + 1;';
 const ORPHAN_WIRED = '    const prepared = absorbOrphanChords(joinSyllables(lyricsText));';
+const TRAILING_HEAD = "      'A CHORD PAST THE LAST WORD STAYS ON ITS OWN CHORD ROW:',";
+const TRAILING_WRONG = "      '    is wrong twice over: the G is no longer over the line it is sung on,',";
+const TRAILING_COUNT = "      '    the chords on each printed row and return that many on that row.',";
 
 // [what is being broken, the edit]
 const CASES = [
@@ -103,6 +106,15 @@ const CASES = [
       '    let n = i + 1;\r\n    while (n < src.length && !src[n].trim()) n++;')],
   ['the orphan pass is never run',
     s => s.replace(ORPHAN_WIRED, '    const prepared = joinSyllables(lyricsText);')],
+  // A chord printed past the last word, carried down to the next chord row.
+  // Nothing can catch that after the fact -- see the note in the harness --
+  // so the prompt is the only guard there is, and it gets one case each.
+  ['the model is not told a trailing chord stays on its own row',
+    s => s.replace(TRAILING_HEAD, "      'CHORDS:',")],
+  ['the trailing-chord rule shows the right answer but not the wrong one',
+    s => s.replace(TRAILING_WRONG, "      '    is fine too.',")],
+  ['the trailing-chord rule stops short of counting chords per row',
+    s => s.replace(TRAILING_COUNT, "      '    the words carefully.',")],
 ];
 
 let missed = 0;

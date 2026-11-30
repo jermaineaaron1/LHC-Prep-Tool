@@ -413,6 +413,17 @@ is('an unpunctuated sheet is named as normal',
    /without punctuation is normal/.test(SRC), true);
 // Two things on that sheet the prompt had never named, so both vanished.
 is('an instrumental row is asked for', /\[Intro\]/.test(SRC), true);
+// A chord printed past the last word of a line, carried down to the head of
+// the NEXT chord row. Not fixable after the fact: "G    D    A" over "I am not
+// ashamed" is a perfectly ordinary chord line, and telling the extra chord
+// from a real one would mean knowing the song. The prompt is the only lever.
+is('a chord past the last word is told to stay on its own row',
+   /A CHORD PAST THE LAST WORD STAYS ON ITS OWN CHORD ROW:/.test(SRC), true);
+is('...with the wrong answer shown as well as the right one',
+   /is wrong twice over/.test(SRC), true);
+is('...and the count per row is spelled out',
+   /Count\n.*the chords on each printed row/s.test(SRC)
+   || /Count the chords on each printed row|the chords on each printed row/.test(SRC), true);
 is('a repeat mark is asked for as printed', /"\(Chorus\)", "\(Verse\)"/.test(SRC), true);
 
 console.log('');
