@@ -845,6 +845,28 @@ const CASES = [
     s => s.replace('  renderLyricsEditorDocs(mode);', "  renderLyricsEditorDocs('edit');")],
   ['lyrics-editor-harness.js', 'the song name keeps the spaces around it',
     s => s.replace("(src && src.value.trim()) || ''", "(src && src.value) || ''")],
+  // Reading a chord sheet out of the file instead of asking a model. Every
+  // one of these is a real thing that broke a first draft, measured against
+  // the pdf.js capture in tools/fixtures.
+  ['sheet-grid-harness.js', 'a space 17.59pt wide votes on the character advance',
+    s => s.replace('    if (!/\\S/.test(its[i].s) || !(its[i].w > 0)) continue;',
+                   '    if (!(its[i].w > 0)) continue;')],
+  ['sheet-grid-harness.js', 'the baseline wobble splits one printed line in two',
+    s => s.replace('Math.abs(its[i].y - cur.y) > 3', 'Math.abs(its[i].y - cur.y) > 0.5')],
+  ['sheet-grid-harness.js', 'the items are trusted to arrive in y order',
+    s => s.replace('  its.sort(function(p, q) { return q.y - p.y || p.x - q.x; });', '')],
+  ['sheet-grid-harness.js', 'a word the PDF split is rejoined with a space in it',
+    s => s.replace("      if (col > line.length) line += new Array(col - line.length + 1).join(' ');",
+                   "      if (col > line.length) line += new Array(col - line.length + 1).join(' ');\r\n      else if (line.length) line += ' ';")],
+  ['sheet-grid-harness.js', 'no gap is ever wide enough to be a blank line',
+    s => s.replace('median * 1.6', 'median * 5')],
+  ['sheet-grid-harness.js', 'the page margin is left on every line',
+    s => s.replace('    for (i = 0; i < src.length; i++) src[i] = src[i].slice(indent);', '')],
+  ['sheet-grid-harness.js', 'the capo line is left in the words',
+    s => s.replace('    if (i < 6 && /^capo\\s*\\d+$/i.test(t)) continue;', '')],
+  ['sheet-grid-harness.js', 'a two-column page is read straight through anyway',
+    s => s.replace('if (near >= at.length * 0.8) return { ok: false, why: ',
+                   'if (false) return { ok: false, why: ')],
   // The operator's own report: "Verse:" was not remembered as a section.
   ['lyrics-editor-harness.js', 'a colon makes it an ordinary lyric again',
     s => s.replace("  var m = t.match(/^([A-Za-z]+(?:[ -]?[A-Za-z]+)?)[ \\t]*(\\d*)[ \\t]*[:.]?[ \\t]*$/);",
@@ -1548,7 +1570,7 @@ const CASES = [
   // The original fault: a PDF blob in an <img> draws the broken-image icon,
   // so the only sign the file had been taken was a torn page.
   ['multipage-scan-harness.js', 'a PDF is given a blob <img> it cannot draw',
-    s => s.replace("    _asThumbs.push(pdf ? '' : URL.createObjectURL(f));",
+    s => s.replace("    _asThumbs.push((pdf || docx) ? '' : URL.createObjectURL(f));",
                    '    _asThumbs.push(URL.createObjectURL(f));')],
 
   // One PDF is one file and several pages. Counting files says "Read this

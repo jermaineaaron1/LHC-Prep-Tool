@@ -7215,6 +7215,75 @@ the anon key -- verify as `postgres`, not as the app.
     running the real functions over the sheet's own columns, and
     `tools/scan-route-mutations.js` holds 19 mutation cases.
 
+127. **A file that contains its own text is read, not asked about.** From the
+    operator (2026-11-30), after four fixes in one day to how the scan read
+    their "Salt and Light" chord sheet: "make sure the scan PDF and word for
+    transcribe manuscripts as well as lyrics and chords are tip top accurate
+    with excellent presentation." Two of those four fixes were arithmetic and
+    cannot regress; two were prompt rules, and one of those fixed the chord it
+    aimed at while collapsing every chord column in the song (gotcha 126). So
+    the lesson was already paid for: **anything resting on the model varies
+    run to run, and no offline check can see it.**
+    - Both PDFs in the live `song-scans` bucket carry a real text layer, and
+      a text layer is exact. `lhcSheetGrid` places every item at
+      `round((x - xMin) / charWidth)` and reproduces the page byte for byte;
+      measured against an independent pdfplumber reading of the same PDF,
+      the two agree exactly, double spaces in "I  want the heart" and all.
+    - **The fixture is captured, never invented**
+      (`tools/fixtures/salt-and-light.pdfjs.json`, 287 real items). pdf.js is
+      not pdfplumber, and every difference broke a first draft: it returns
+      RUNS not words ("Intro: D A Bm G D A Bm G" arrives whole); a single
+      space is an item of its own drawn **8.80pt or 17.59pt** wide against a
+      **5.344pt** advance, so whitespace must not vote on the character
+      width; a word is split arbitrarily ("You" comes back "Y" + "ou"), so a
+      column already reached is APPENDED to, never padded -- the opposite of
+      the route's `render()`, which forces a space so two chords cannot weld;
+      the baseline wobbles **0.92pt** inside one printed line, so rows group
+      within 3pt; and **the items are not in y order** -- on this page a
+      lyric is emitted before the chord row above it, so they are sorted down
+      the page first.
+    - **Blank lines come from the gaps**: the MEDIAN row gap is the page's
+      line spacing (~10.9pt here) and a section break is about twice it.
+    - **Page furniture goes before the margin is measured.** A title is
+      typeset to its own left edge -- 1 character left of the body on this
+      page -- so measuring the indent with it still in the list finds nought,
+      strips nothing, and leaves every chord column one character out.
+    - **Two columns are told by an ALIGNED gutter, not a wide gap.** A chord
+      row is full of wide gaps: on this sheet the long runs start at columns
+      2, 3 and 14. A real gutter lands in the same place line after line.
+      Judging by gap WIDTH alone passed a two-column page straight through.
+    - **Both readings travel and the operator picks** (their choice, asked):
+      `__exactLyrics` beside the model's `lyrics`, a switch in the Add Song
+      form, the file's own selected. Where no exact read was possible the
+      banner says why ("the words were read by AI, because this page is a
+      photograph") rather than silently doing less.
+    - **The scan takes `.docx` now** -- it never did; the picker was
+      `image/*,.pdf`. Read in the browser with `WO.docxParas`, whose
+      `_lbdWText` keeps runs of spaces, which is the whole of a monospaced
+      Word chord sheet. A Word file has no page for the model, so the route
+      gained a `text` input for the metadata; nothing is fetched for it, so
+      the storage host check does not apply. **`.doc` is refused with a word**
+      about saving as .docx: `legacyDocText` is server-side and no help here.
+    - `jsq` is NOT in scope in the Add Song module -- it is a local of another
+      function. Calling it there, as gotcha 47's rule would suggest, throws a
+      ReferenceError the first time a PDF is scanned. The two values are the
+      fixed literals 'exact' and 'ai' and need no escaping at all.
+    - **Every `.asm-scan-banner` rule lives inside `@media (max-width:
+      768px)`**, so a rule added beside them styles a phone and leaves a desk
+      bare. The switch has its own top-level block, `lhc-scan-read-css`
+      (gotcha 114's trap, met from the other side).
+    - A mutation whose JS string needs a backslash needs TWO: `'/\S/'` in a
+      JS string literal is the regex `/S/`, and the case is reported stale.
+      Adding the Word branch also moved the line #545's thumbnail case
+      targeted, which went stale and was re-pointed rather than dropped.
+    - **What this does NOT fix**: a photograph or a scanned manuscript has no
+      text to read and still goes to the model, columns and all. The exact
+      read is all-or-nothing per scan -- half a song from the file and half
+      from a photograph would be two readings spliced with nothing saying
+      where the join is.
+    `tools/sheet-grid-harness.js` checks it (49 checks, run over the real
+    capture), with 8 mutation cases in `tools/mutation-test.js`.
+
 ## Quick Commands for Claude Code
 
 ```bash
