@@ -20090,6 +20090,12 @@ window.asRunScan = function() {
     // travel: the form offers them side by side and the operator picks.
     out.body.__exactLyrics = _asExactRead(out.body);
     if (!out.body.__exactLyrics) out.body.__exactWhy = _asExactWhy();
+    var kinds = {};
+    for (var q = 0; q < _asPages.length; q++) {
+      kinds[_asIsPdf(_asPages[q]) ? 'pdf' : _asIsDocx(_asPages[q]) ? 'docx' : 'photo'] = 1;
+    }
+    var kk = Object.keys(kinds);
+    _asmSourceKind = kk.length === 1 ? kk[0] : 'mixed';
     // Held until the song is saved. If the form is closed instead, these are
     // photographs of a song that never existed and nothing will reference
     // them.
@@ -20187,6 +20193,18 @@ function _asmSetNewLyrics(text) {
   } else if (summary) {
     summary.classList.add('hidden');
   }
+}
+
+// What the scan was actually given. The pages are cleared before the form
+// opens, so this is settled while they are still there (_asmSourceKind) and
+// only worded here.
+var _asmSourceKind = 'photo';
+
+function _asmSourceSaid() {
+  if (_asmSourceKind === 'pdf') return 'Scanned from your PDF.';
+  if (_asmSourceKind === 'docx') return 'Read from your Word document.';
+  if (_asmSourceKind === 'mixed') return 'Scanned from the pages you gave.';
+  return 'Scanned from your photo.';
 }
 
 // Document mode reads nothing off the page but its title and key, so the
@@ -20624,7 +20642,7 @@ function _asmApplyScan(d) {
       bits.push('<span class="asm-scan-warn">No words could be made out from that video.</span>');
     }
   } else {
-  bits.push('<b>Scanned from your photo.</b> Check every field before saving.');
+  bits.push('<b>' + _asmSourceSaid() + '</b> Check every field before saving.');
   }
   }
   bits.push('<span class="asm-scan-filled">Filled: ' + (filled.length ? escapeHtml(filled.join(', ')) : 'nothing legible') + '</span>');

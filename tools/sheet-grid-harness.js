@@ -69,14 +69,20 @@ const PARTS = [
   grab('function lhcSheetUsable(', endOf('lhcSheetUsable')),
   grab('function lhcSheetTidy(', endOf('lhcSheetTidy')),
   grab('function lhcChordAscii(', endOf('lhcChordAscii')),
+  grab("var _asmSourceKind = 'photo';", CLOSE),   // carries _asmSourceSaid
   grab('function isChordToken(', CLOSE),
   grab('function isChordLineGlobal(', CLOSE),
 ];
 
 const api = new Function('window', PARTS.join('\n\n') +
   '\n;return { lhcSheetGrid, lhcSheetFromDocx, lhcSheetUsable, lhcSheetTidy,' +
-  ' lhcSectionTag, isChordLineGlobal };')({});
+  ' lhcSectionTag, isChordLineGlobal, _asmSourceSaid };')({});
 const { lhcSheetGrid, lhcSheetFromDocx, lhcSheetUsable, lhcSheetTidy, isChordLineGlobal } = api;
+// _asmSourceSaid reads a module-level var, so it is called through a wrapper
+// that sets it -- the same way the page does before the form opens.
+// `window` is a parameter because the sliced block ends in window.* exports.
+const saidFor = (kind) => new Function('window', 'k', PARTS.join('\n\n') +
+  '\n;_asmSourceKind = k; return _asmSourceSaid();')({}, kind);
 
 let failures = 0;
 const ok = (n) => console.log('  ok    ' + n);
@@ -214,6 +220,19 @@ const rep = lhcSheetTidy(
   { title: 'Salt and Light' });
 is('the title is dropped at the top', rep.indexOf('Salt and Light'), rep.lastIndexOf('Salt and Light'));
 has('...but kept where it is sung', rep, '[Chorus]\nSalt and Light');
+
+// ── 6. the banner names what it was actually given ────────────────────────
+// "Scanned from your photo" was written when a photograph was the only thing
+// the scan took. On a PDF it now sits beside "straight out of the file" and
+// reads as plainly wrong.
+console.log('');
+console.log('the banner says what was scanned');
+
+is('a PDF is called a PDF', saidFor('pdf'), 'Scanned from your PDF.');
+is('a Word document is called one', saidFor('docx'), 'Read from your Word document.');
+is('a photograph is still a photograph', saidFor('photo'), 'Scanned from your photo.');
+is('a mixed set claims neither', saidFor('mixed'), 'Scanned from the pages you gave.');
+is('an unknown kind falls back to the old wording', saidFor('wat'), 'Scanned from your photo.');
 
 console.log('');
 console.log('================================');
