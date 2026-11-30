@@ -739,8 +739,15 @@ export async function POST(req: NextRequest) {
   const attempts: Array<{ model: string; ms: number; ok: boolean; err?: string }> = [];
   let escalation: { attempted: boolean; ms: number; taken: boolean } = { attempted: false, ms: 0, taken: false };
   try {
-    const { url, urls, videoUrl, vocab, mode } = await req.json();
+    const { url, urls, videoUrl, vocab, mode, text } = await req.json();
     const isVideo = typeof videoUrl === 'string' && videoUrl.trim() !== '';
+
+    // A Word document has no page to look at. The browser reads its words --
+    // exactly, including the spaces that place every chord -- and sends them
+    // here so the model can still name the song, its writer, its key and its
+    // themes. Nothing is fetched for this, so the storage host check does not
+    // apply: there is no URL. Capped because a prompt is not a file upload.
+    const sheetText: string = typeof text === 'string' ? text.slice(0, 60000).trim() : '';
 
     // One song, several photographs of it. `urls` is the page list in reading
     // order; `url` is the single-page form every caller used before this and
@@ -749,8 +756,8 @@ export async function POST(req: NextRequest) {
       ? urls.filter((u: unknown): u is string => typeof u === 'string' && !!u)
       : (typeof url === 'string' && url ? [url] : []);
 
-    if (!isVideo && !pageUrls.length) {
-      return NextResponse.json({ error: 'url, urls or videoUrl is required' }, { status: 400 });
+    if (!isVideo && !pageUrls.length && !sheetText) {
+      return NextResponse.json({ error: 'url, urls, text or videoUrl is required' }, { status: 400 });
     }
 
     // Gemini fetches a video by URL and only a public YouTube one -- it cannot
@@ -1195,6 +1202,13 @@ export async function POST(req: NextRequest) {
           ...pageFiles.map(f => ({
             inlineData: { mimeType: f.mime, data: f.buf.toString('base64') },
           })),
+          // Word: the sheet's own text in place of a picture of it. Said to be
+          // exact so the model does not try to improve the layout -- its job
+          // here is the title, the writer, the key and the themes, and the
+          // browser has already read the words better than it could.
+          ...(sheetText && !pageFiles.length && !isVideo
+            ? [{ text: 'THE SHEET, as written in the document, exactly:\n\n' + sheetText + '\n' }]
+            : []),
           { text: promptText },
         ],
       }],

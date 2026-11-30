@@ -11007,7 +11007,7 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
       </button>
       <p class="asc-foot"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> A scan fills the form in for you to check. Nothing is saved until you press Save Song.</p>
       <input type="file" id="asScanCamera" accept="image/*" capture="environment" style="display:none" onchange="asHandleScanFile(this)">
-      <input type="file" id="asScanFile" accept="image/*,.pdf" multiple style="display:none" onchange="asHandleScanFile(this)">
+      <input type="file" id="asScanFile" accept="image/*,.pdf,.docx" multiple style="display:none" onchange="asHandleScanFile(this)">
     </div>  </div>
 
   <!-- Pages collected for one scan, held in the browser until the scan is
@@ -19526,6 +19526,18 @@ function _asIsPdf(f) {
   return /pdf$/i.test((f && f.type) || '') || /[.]pdf$/i.test((f && f.name) || '');
 }
 
+function _asIsDocx(f) {
+  return /[.]docx$/i.test((f && f.name) || '') ||
+    /officedocument[.]wordprocessingml/i.test((f && f.type) || '');
+}
+
+// The old binary .doc has no reader in the browser. The liturgy route pulls
+// readable runs out of one SERVER-side (legacyDocText), which is no help
+// here, so this says what to do rather than failing at the upload.
+function _asIsLegacyDoc(f) {
+  return /[.]doc$/i.test((f && f.name) || '');
+}
+
 // A PDF is not an image, so the tray cannot draw it with <img src="blob:">:
 // that renders the browser's broken-image icon, which is exactly what a PDF
 // picked here looked like. pdf.js is already on the page -- the liturgy
@@ -19643,6 +19655,31 @@ function _asReadPdf(file) {
       return null;
     }
     _asRenderTray();          // the count, at about 200ms
+
+    // The words and chords, read out of the file itself. The document is
+    // already open for the page count, so this is one call per page and no
+    // further fetch. It is stored, never applied: the form offers it beside
+    // the model's reading and the operator picks (their call, 2026-11-30).
+    var want = [];
+    for (var p = 1; p <= pages; p++) want.push(p);
+    return want.reduce(function(chain, n) {
+      return chain.then(function(acc) {
+        return pdf.getPage(n).then(function(pg) { return pg.getTextContent(); })
+          .then(function(tc) {
+            var grid = window.lhcSheetGrid(tc.items || []);
+            return acc.concat(acc.length && grid.lines.length ? [''] : [], grid.lines);
+          });
+      });
+    }, Promise.resolve([])).then(function(lines) {
+      var j = _asPages.indexOf(file);
+      if (j >= 0 && _asMeta[j]) {
+        var fit = window.lhcSheetUsable({ lines: lines }, isChordLineGlobal);
+        _asMeta[j].sheet = { lines: lines, ok: fit.ok, why: fit.why };
+      }
+      return pdf;
+    })['catch'](function() { return pdf; });
+  }).then(function(pdf) {
+    if (!pdf) return null;
     return _asPdfThumb(pdf);  // the picture, which takes seconds
   }).then(function(thumb) {
     if (!thumb) return;
@@ -19660,6 +19697,55 @@ function _asReadPdf(file) {
     _asMeta[i] = { pdf: true, pages: 1, failed: true };
     _asRenderTray();
   });
+}
+
+// Word, read in the browser with the reader the liturgy importer already
+// uses. No AI and no upload needed to get the words: _lbdWText keeps runs of
+// spaces, which is the whole of a monospaced chord sheet's layout.
+function _asReadDocx(file) {
+  var hand = (window.WO && WO.docxParas) ? WO.docxParas : null;
+  if (!hand) return;
+  file.arrayBuffer().then(function(ab) { return hand(ab); }).then(function(paras) {
+    var i = _asPages.indexOf(file);
+    if (i < 0) return;
+    var grid = window.lhcSheetFromDocx(paras || []);
+    var fit = window.lhcSheetUsable(grid, isChordLineGlobal);
+    _asMeta[i] = { docx: true, pages: 1, sheet: { lines: grid.lines, ok: fit.ok, why: fit.why } };
+    _asRenderTray();
+  })['catch'](function() {
+    var i = _asPages.indexOf(file);
+    if (i < 0) return;
+    _asMeta[i] = { docx: true, pages: 1, failed: true };
+    _asRenderTray();
+  });
+}
+
+// What the file itself says, across every page, or '' when no page could be
+// read exactly. All or nothing on purpose: half a song read from the file and
+// half from a photograph would be two different readings spliced together,
+// with nothing on screen to say where the join is.
+function _asExactRead(meta) {
+  var info = meta || {};
+  var lines = [], i, m;
+  for (i = 0; i < _asPages.length; i++) {
+    m = _asMeta[i];
+    if (!m || !m.sheet || !m.sheet.ok || !m.sheet.lines.length) return '';
+    lines = lines.concat(lines.length ? [''] : [], m.sheet.lines);
+  }
+  if (!lines.length) return '';
+  return window.lhcSheetTidy(lines, info);
+}
+
+// Why the file could not be read exactly, for the form to say out loud.
+function _asExactWhy() {
+  for (var i = 0; i < _asPages.length; i++) {
+    var m = _asMeta[i];
+    if (!m || !m.sheet) return _asIsPdf(_asPages[i]) || _asIsDocx(_asPages[i])
+      ? 'the file holds no text of its own, only a picture of the page'
+      : 'this page is a photograph';
+    if (!m.sheet.ok) return m.sheet.why;
+  }
+  return '';
 }
 
 function _asTray(show) {
@@ -19879,6 +19965,19 @@ window.asHandleScanFile = function(input) {
     return;
   }
 
+  // The old binary .doc cannot be read in a browser, and uploading it would
+  // reach the model as a file it cannot open. Saying so beats a failed scan.
+  var legacy = picked.filter(function(f) { return _asIsLegacyDoc(f) && !_asIsDocx(f); });
+  picked = picked.filter(function(f) { return !(_asIsLegacyDoc(f) && !_asIsDocx(f)); });
+  if (legacy.length) {
+    showToast('A .doc cannot be read here. Open it in Word and Save As .docx, then try again.',
+      'info', { duration: 8000 });
+    if (!picked.length) {
+      if (_asPages.length) { _asRenderTray(); _asTray(true); } else _asClearPages();
+      return;
+    }
+  }
+
   var room = AS_MAX_PAGES - _asPages.length;
   var taken = picked.slice(0, Math.max(0, room));
   taken.forEach(function(f) {
@@ -19886,10 +19985,11 @@ window.asHandleScanFile = function(input) {
     // A PDF blob in an <img> draws the broken-image icon, so it gets no
     // thumbnail until pdf.js has rendered its first page. The empty string
     // is what the tray reads as "show the file tile instead".
-    var pdf = _asIsPdf(f);
-    _asThumbs.push(pdf ? '' : URL.createObjectURL(f));
+    var pdf = _asIsPdf(f), docx = _asIsDocx(f);
+    _asThumbs.push((pdf || docx) ? '' : URL.createObjectURL(f));
     _asMeta.push(null);
     if (pdf) _asReadPdf(f);
+    else if (docx) _asReadDocx(f);
   });
   if (picked.length > taken.length) {
     showToast('Only the first ' + AS_MAX_PAGES + ' pages were kept \u2014 that is the most that can be read in one go.', 'info');
@@ -19946,11 +20046,13 @@ window.asRunScan = function() {
     // The vocabularies travel with the request, taken from the live library, so
     // the scan can only return values that already exist here.
     var meta = (window.LHC_STATE && LHC_STATE.songMeta) || {};
-    return fetch('/api/parse-song-sheet', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        urls: urls,
+    // A Word file has no page for the model to look at, and the route only
+    // fetches images and PDFs from our own bucket. It is still uploaded above
+    // -- it travels with the song as a document like any other page -- but
+    // what the model is asked to read is the TEXT we pulled out of it.
+    var routeUrls = [];
+    for (var u = 0; u < pages.length; u++) if (!_asIsDocx(pages[u]) && urls[u]) routeUrls.push(urls[u]);
+    var body = {
         mode: mode,
         vocab: {
           keys: meta.keys || [],
@@ -19959,7 +20061,18 @@ window.asRunScan = function() {
           seasons: meta.seasons || [],
           themes: meta.themes || []
         }
-      })
+    };
+    if (routeUrls.length) body.urls = routeUrls;
+    else body.text = _asExactRead({});
+    if (!routeUrls.length && !body.text) {
+      var e = new Error('That file holds no text and no page that can be read.');
+      e.__asKeepPages = true;
+      throw e;
+    }
+    return fetch('/api/parse-song-sheet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
     });
   }).then(function(r) {
     return r.json().then(function(body) { return { ok: r.ok, body: body }; });
@@ -19972,6 +20085,11 @@ window.asRunScan = function() {
     // documents. In document mode that IS the point of the exercise.
     out.body.__scanUrls = urls;
     out.body.__scanMode = mode;
+    // Read before the pages are cleared, and with the model's answer in hand
+    // so the title and artist lines can be told from the words. Both readings
+    // travel: the form offers them side by side and the operator picks.
+    out.body.__exactLyrics = _asExactRead(out.body);
+    if (!out.body.__exactLyrics) out.body.__exactWhy = _asExactWhy();
     // Held until the song is saved. If the form is closed instead, these are
     // photographs of a song that never existed and nothing will reference
     // them.
@@ -20069,6 +20187,48 @@ function _asmSetNewLyrics(text) {
   } else if (summary) {
     summary.classList.add('hidden');
   }
+}
+
+// Document mode reads nothing off the page but its title and key, so the
+// choice of reading does not arise there.
+function _docMode0(d) { return !!d && d.__scanMode === 'document'; }
+
+// The two readings of a scanned page, and which one the form is showing.
+var _asmReadings = { exact: '', ai: '', why: '', which: 'ai' };
+
+// Switching is only ever the lyrics field: every other field came from the
+// model either way, because reading a page exactly says nothing about what
+// the song is called.
+window.asmUseReading = function(which) {
+  var want = which === 'exact' ? 'exact' : 'ai';
+  if (!_asmReadings.exact && want === 'exact') return;
+  _asmReadings.which = want;
+  _asmSetNewLyrics(want === 'exact' ? _asmReadings.exact : _asmReadings.ai);
+  var row = document.getElementById('asmReadingRow');
+  if (row) row.innerHTML = _asmReadingHtml();
+  showToast(want === 'exact'
+    ? 'Showing the words as the file itself has them.'
+    : 'Showing the words as the AI read them.', 'info');
+};
+
+// Said in the banner, where the rest of "what this scan did" is said.
+function _asmReadingHtml() {
+  if (!_asmReadings.exact) return '';
+  var on = _asmReadings.which === 'exact';
+  // 'exact' and 'ai' are the only two values and neither needs escaping --
+  // jsq, which the rule in gotcha 47 would otherwise call for, is a local of
+  // another function and is not in scope here. Writing it would have thrown
+  // a ReferenceError the first time a PDF was scanned.
+  var btn = function(key, label) {
+    return '<button type="button" class="asm-read-btn' + (_asmReadings.which === key ? ' is-on' : '') +
+      '" onclick="asmUseReading(&#39;' + key + '&#39;)">' + escapeHtml(label) + '</button>';
+  };
+  return '<span class="asm-read-pick">' +
+    '<b>Words read from:</b> ' + btn('exact', 'The file') + btn('ai', 'AI') +
+    '<span class="asm-read-note">' + (on
+      ? 'Straight out of the file \u2014 every line and chord column exactly as the page sets them.'
+      : 'The AI\u2019s reading. The file\u2019s own text is available above and is exact.') +
+    '</span></span>';
 }
 
 // Says where the chords came from, in the step where the chords are. Three
@@ -20343,8 +20503,19 @@ function _asmApplyScan(d) {
     filled.push('themes');
   }
   _asmSuggestedFromKey = d.chordsSuggested ? (d.key || null) : null;
-  if (d.lyrics) {
-    _asmSetNewLyrics(d.lyrics);
+
+  // Two readings of the same page, kept side by side: the file's own text,
+  // which is exact and the same every time, and the model's, which is the
+  // only option for a photograph. The operator asked to be shown both and
+  // pick (2026-11-30) rather than have one silently chosen.
+  _asmReadings = {
+    exact: d.__exactLyrics || '',
+    ai: d.lyrics || '',
+    why: d.__exactWhy || '',
+    which: d.__exactLyrics ? 'exact' : 'ai'
+  };
+  if (_asmReadings.exact || d.lyrics) {
+    _asmSetNewLyrics(_asmReadings.which === 'exact' ? _asmReadings.exact : _asmReadings.ai);
     filled.push(d.chordsFound ? 'lyrics with chords' : d.chordsSuggested ? 'lyrics with suggested chords' : 'lyrics');
     _asmSetChordNote(d);
   }
@@ -20395,6 +20566,17 @@ function _asmApplyScan(d) {
   var conf = (d.confidence || 'low').toLowerCase();
   var tone = conf === 'high' ? 'is-high' : conf === 'medium' ? 'is-med' : 'is-low';
   var bits = [];
+  // How the words were read, before anything about what was in them. On a
+  // photograph there is only ever one answer, and saying so is the honest
+  // half of offering a choice everywhere else.
+  if (!_docMode0(d)) {
+    if (_asmReadings.exact) {
+      bits.push('<span id="asmReadingRow" class="asm-scan-read">' + _asmReadingHtml() + '</span>');
+    } else if (_asmReadings.why) {
+      bits.push('<span class="asm-scan-note">The words were read by AI, because ' +
+        escapeHtml(_asmReadings.why) + '.</span>');
+    }
+  }
   // Document mode is not a chord scan that came back empty, and must not read
   // as one. Both chord flags are false either way, so without this the banner
   // would announce "no chord symbols were printed" about a page that was never
@@ -23148,6 +23330,230 @@ function lhcNormaliseSectionTags(text) {
   }).join(nl);
 }
 window.lhcNormaliseSectionTags = lhcNormaliseSectionTags;
+
+// ---------------------------------------------------------------------------
+// READING A CHORD SHEET OUT OF THE FILE ITSELF
+//
+// A photograph has to go to the model. A PDF with a real text layer, or a Word
+// document, does not: the words, the chords and the COLUMN each chord sits in
+// are all written down in the file, and arithmetic beats a model that varies
+// run to run. Measured on the operator's "Salt and Light": the model needed
+// four goes to stop re-wrapping it, and still placed chord columns
+// approximately; this reproduces the page exactly, every time.
+//
+// Pure, and global, so tools/sheet-grid-harness.js can run them over a real
+// pdf.js capture rather than match their source.
+// ---------------------------------------------------------------------------
+
+// pdf.js text items -> the page's character grid.
+//
+// Everything surprising here was measured from a real capture
+// (tools/fixtures/salt-and-light.pdfjs.json), and each line of it broke a
+// first draft written against pdfplumber's tidier word-level output:
+//
+//   * items are RUNS, not words: "Intro: D A Bm G D A Bm G" arrives whole,
+//     spaces and all, while the second "You" of a line arrives as "Y" + "ou";
+//   * a single space is its own item and is drawn 8.80pt or 17.59pt wide
+//     against a 5.344pt character advance, so it must not vote on that advance;
+//   * the baseline wobbles 0.92pt inside one printed line;
+//   * empty items carry hasEOL and no text;
+//   * and the items are NOT in y order -- on this page a lyric is emitted
+//     before the chord row above it.
+function lhcSheetGrid(items) {
+  var its = [], i, it, str, x, y, w;
+  for (i = 0; i < (items || []).length; i++) {
+    it = items[i];
+    if (!it) continue;
+    if (Object.prototype.toString.call(it) === '[object Array]') {
+      str = it[0]; x = it[1]; y = it[2]; w = it[3];
+    } else {
+      str = it.str; w = it.width;
+      if (it.transform) { x = it.transform[4]; y = it.transform[5]; }
+      else { x = it.x; y = it.y; }
+    }
+    if (typeof str !== 'string' || !str.length) continue;
+    if (typeof x !== 'number' || typeof y !== 'number') continue;
+    its.push({ s: str, x: x, y: y, w: typeof w === 'number' ? w : 0 });
+  }
+  if (!its.length) return { lines: [], charWidth: 0, rows: 0 };
+
+  // The character advance: the COMMONEST width-per-character, weighted by how
+  // many characters voted for it. Whitespace-only items are left out entirely
+  // -- a space drawn at 17.59pt would drag the answer three characters wide
+  // and shear the whole grid.
+  var tally = {}, best = 0, charWidth = 0, key;
+  for (i = 0; i < its.length; i++) {
+    if (!/\S/.test(its[i].s) || !(its[i].w > 0)) continue;
+    key = (its[i].w / its[i].s.length).toFixed(2);
+    tally[key] = (tally[key] || 0) + its[i].s.length;
+    if (tally[key] > best) { best = tally[key]; charWidth = parseFloat(key); }
+  }
+  if (!(charWidth > 0)) return { lines: [], charWidth: 0, rows: 0 };
+
+  var xMin = Infinity;
+  for (i = 0; i < its.length; i++) if (its[i].x < xMin) xMin = its[i].x;
+
+  its.sort(function(p, q) { return q.y - p.y || p.x - q.x; });
+
+  var rows = [], cur = null;
+  for (i = 0; i < its.length; i++) {
+    if (!cur || Math.abs(its[i].y - cur.y) > 3) { cur = { y: its[i].y, items: [] }; rows.push(cur); }
+    cur.items.push(its[i]);
+  }
+
+  // A blank line wherever the page leaves a gap bigger than its own line
+  // spacing. The MEDIAN gap is that spacing; a section break is about twice it.
+  var gaps = [], g;
+  for (g = 1; g < rows.length; g++) gaps.push(rows[g - 1].y - rows[g].y);
+  var sorted = gaps.slice().sort(function(p, q) { return p - q; });
+  var median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+
+  var lines = [], r, m, row, line, col;
+  for (r = 0; r < rows.length; r++) {
+    if (r && median > 0 && (rows[r - 1].y - rows[r].y) > median * 1.6) lines.push('');
+    row = rows[r].items.slice().sort(function(p, q) { return p.x - q.x; });
+    line = '';
+    for (m = 0; m < row.length; m++) {
+      col = Math.round((row[m].x - xMin) / charWidth);
+      // A word the PDF split in two -- "Y" then "ou" -- must join with nothing
+      // between them, so a column already reached is appended to rather than
+      // padded. (The route's render() forces a space instead, because there
+      // two touching CHORDS would weld into one invalid symbol. Different job.)
+      if (col > line.length) line += new Array(col - line.length + 1).join(' ');
+      line += row[m].s;
+    }
+    lines.push(line.replace(/\s+$/, ''));
+  }
+  return { lines: lines, charWidth: charWidth, rows: rows.length };
+}
+window.lhcSheetGrid = lhcSheetGrid;
+
+// Word paragraphs -> the same lines. _lbdWText already keeps runs of spaces,
+// which is the whole of a monospaced Word chord sheet's layout.
+function lhcSheetFromDocx(paras) {
+  var lines = [];
+  for (var i = 0; i < (paras || []).length; i++) {
+    var t = paras[i] && typeof paras[i].text === 'string' ? paras[i].text : '';
+    var parts = t.split('\n');
+    for (var j = 0; j < parts.length; j++) lines.push(parts[j].replace(/\s+$/, ''));
+  }
+  return { lines: lines, charWidth: 0, rows: lines.length };
+}
+window.lhcSheetFromDocx = lhcSheetFromDocx;
+
+// Is this read trustworthy enough to offer? Says WHY not, so the form can tell
+// somebody rather than silently falling back.
+function lhcSheetUsable(grid, isChord) {
+  var lines = (grid && grid.lines) || [];
+  var test = typeof isChord === 'function' ? isChord
+    : (typeof isChordLineGlobal === 'function' ? isChordLineGlobal : function() { return false; });
+  var words = 0, chords = 0, i;
+  for (i = 0; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    if (test(lines[i], lines[i + 1])) chords++; else words++;
+  }
+  if (words + chords < 4) return { ok: false, why: 'there is almost no text in the file' };
+  if (!words) return { ok: false, why: 'no words could be found, only chords' };
+  if (!chords) return { ok: false, why: 'no chord rows could be found' };
+
+  // Two columns defeat a straight read: the model is told to take the left
+  // column down and then the right, where reading the grid interleaves them.
+  //
+  // The tell is NOT a wide gap -- a chord row is full of those, and a real
+  // second column of lyrics may sit only four spaces away. It is that the gap
+  // lands in the SAME PLACE on line after line, because a gutter is ruled
+  // straight down the page. On a chord sheet the gaps wander: measured on
+  // "Salt and Light", the long runs start at columns 2, 3 and 14.
+  var at = [], run, c;
+  for (i = 0; i < lines.length; i++) {
+    run = /\S( {6,})\S/.exec(lines[i]);
+    if (run) at.push(run.index + 1 + run[1].length);
+  }
+  if (at.length >= 3 && at.length >= (words + chords) * 0.5) {
+    for (c = 0; c < at.length; c++) {
+      var near = 0;
+      for (var d = 0; d < at.length; d++) if (Math.abs(at[d] - at[c]) <= 3) near++;
+      if (near >= at.length * 0.8) return { ok: false, why: 'the page looks like two columns' };
+    }
+  }
+  return { ok: true, why: '' };
+}
+window.lhcSheetUsable = lhcSheetUsable;
+
+// Presentation, in one place: what the operator actually sees in the editor.
+// `meta` is what the model read off the same file, used only to drop the title
+// and artist lines -- those have fields of their own and are not lyrics.
+function lhcSheetTidy(lines, meta) {
+  var src = (lines || []).slice(), i, t, m;
+  var info = meta || {};
+
+  var same = function(a, b) {
+    return !!a && !!b && String(a).trim().toLowerCase().replace(/\s+/g, ' ')
+      === String(b).trim().toLowerCase().replace(/\s+/g, ' ');
+  };
+
+  // The page furniture goes FIRST, before the margin is measured. A title is
+  // typeset to its own left edge -- on this page 1 character left of the body
+  // -- so measuring with it still in the list finds an indent of nought and
+  // strips nothing, leaving every chord column one character out.
+  // Only in the first few lines: a lyric may legitimately repeat the title.
+  var kept = [];
+  for (i = 0; i < src.length; i++) {
+    t = src[i].trim();
+    if (i < 6 && (same(t, info.title) || same(t, info.artist) || same(t, info.capo))) continue;
+    if (i < 6 && /^capo\s*\d+$/i.test(t)) continue;
+    kept.push(src[i]);
+  }
+  src = kept;
+
+  var indent = Infinity;
+  for (i = 0; i < src.length; i++) {
+    if (!src[i].trim()) continue;
+    m = src[i].match(/^ */)[0].length;
+    if (m < indent) indent = m;
+  }
+  if (indent > 0 && indent < Infinity) {
+    for (i = 0; i < src.length; i++) src[i] = src[i].slice(indent);
+  }
+
+  var out = [];
+  for (i = 0; i < src.length; i++) {
+    t = src[i].trim();
+
+    // "Intro: D A Bm G" is a section whose whole content is a chord row. The
+    // tag reader will not take it (its colon does not end the line, and
+    // "Chorus: Holy holy" is somebody singing), so it is split here.
+    m = t.match(/^([A-Za-z][A-Za-z -]*?)\s*:\s*(\S.*)$/);
+    if (m) {
+      var tag = typeof lhcSectionTag === 'function' ? lhcSectionTag(m[1] + ':') : null;
+      var rest = m[2];
+      var chordish = typeof isChordLineGlobal === 'function' ? isChordLineGlobal(rest) : false;
+      if (tag && chordish) {
+        if (out.length && out[out.length - 1].trim()) out.push('');
+        out.push(tag);
+        out.push(rest);
+        continue;
+      }
+    }
+
+    var only = typeof lhcSectionTag === 'function' ? lhcSectionTag(src[i]) : null;
+    if (only) {
+      if (out.length && out[out.length - 1].trim()) out.push('');
+      out.push(only);
+      continue;
+    }
+
+    if (!t) {
+      if (!out.length || !out[out.length - 1].trim()) continue;   // never two, never leading
+      out.push('');
+      continue;
+    }
+    out.push(src[i].replace(/\s+$/, ''));
+  }
+  while (out.length && !out[out.length - 1].trim()) out.pop();
+  return out.join('\n');
+}
+window.lhcSheetTidy = lhcSheetTidy;
 
 function lhcChordAscii(text) {
   return String(text == null ? '' : text).replace(/\u266f/g, '#').replace(/\u266d/g, 'b');
@@ -149292,6 +149698,26 @@ window.LHC_Offline = (function () {
   </button>
 </nav>
 
+<!-- Which reading of a scanned page the Add Song form is showing. Its own
+     block, at the TOP LEVEL, because every .asm-scan-banner rule in this file
+     sits inside @media (max-width: 768px) -- so a rule added beside them would
+     style the switch on a phone and leave it bare on a desk. -->
+<style id="lhc-scan-read-css">
+  .asm-scan-read { display: block; margin-top: 4px; }
+  .asm-read-pick { display: block; font-size: 0.92em; line-height: 1.5; }
+  .asm-read-btn {
+    display: inline-block; margin: 2px 4px 2px 0; padding: 3px 10px;
+    border: 1px solid #bdedcd; border-radius: 999px; background: #fff;
+    color: #12653e; font: inherit; font-size: 0.92em; cursor: pointer;
+  }
+  .asm-read-btn:hover { background: #f0faf3; }
+  .asm-read-btn.is-on { background: #12653e; border-color: #12653e; color: #fff; font-weight: 600; }
+  .asm-read-btn:focus-visible { outline: 2px solid #08b464; outline-offset: 2px; }
+  .asm-read-note { display: block; margin-top: 2px; color: #5f6b91; font-style: italic; }
+  @media (hover: none) and (pointer: coarse) {
+    .asm-read-btn { padding: 6px 13px; }   /* a finger, not a mouse */
+  }
+</style>
 <style id="lhc-phone-fit-css">
 /* ================================================================
    PHONES AND SAFARI, ROUND TWO (2026-11-07). Found by rendering each
