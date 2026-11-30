@@ -7156,6 +7156,20 @@ the anon key -- verify as `postgres`, not as the app.
       beside the right one. The checks hold the rule's presence, not its
       effect -- a prompt's effect is only ever measurable live, and the model
       does not repeat itself (see the header of `tools/scan-eval.js`).
+      - **And the first wording of it broke every chord column in the song.**
+        It ended "Count the chords on each printed row and return that many
+        on that row", and the very next live scan came back with every chord
+        row collapsed to bare names -- `D C2` for a row the page spaces
+        thirty characters apart -- which is useless, because the app places
+        a chord by the COLUMN it starts in (gotcha 38). Three earlier scans
+        had kept their columns, so the sentence did it: asking the model to
+        COUNT reframed a positioning job as a counting one, and it answered
+        the question it was asked. The rule now says what it decides (the
+        row) and what it must not disturb (the spacing), and names a bare
+        chord row as wrong. **A prompt rule aimed at one fault can break
+        something it never mentions, and only a live scan will show it** --
+        which is the whole reason the live scan after merge is not optional
+        here.
     - **Two things on that sheet the prompt had never named, so both
       vanished**: `Intro: D A Bm G D A Bm G` and its Outro (now asked for as
       `[Intro]` with the chords on a line of their own -- the band plays

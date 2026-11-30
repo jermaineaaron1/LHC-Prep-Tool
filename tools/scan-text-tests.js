@@ -421,9 +421,20 @@ is('a chord past the last word is told to stay on its own row',
    /A CHORD PAST THE LAST WORD STAYS ON ITS OWN CHORD ROW:/.test(SRC), true);
 is('...with the wrong answer shown as well as the right one',
    /is wrong twice over/.test(SRC), true);
-is('...and the count per row is spelled out',
-   /Count\n.*the chords on each printed row/s.test(SRC)
-   || /Count the chords on each printed row|the chords on each printed row/.test(SRC), true);
+// The first version of this rule ended "Count the chords on each printed row
+// and return that many on that row", and the very next live scan came back
+// with every chord row collapsed to bare names -- "D C2" for a row the page
+// spaces thirty characters apart. Three earlier scans had kept their columns,
+// so the sentence did it: it reframed the job as counting. The rule now says
+// what it decides and what it must not disturb.
+is('the rule says it decides the row and nothing else',
+   /This rule decides WHICH ROW a chord belongs on, and nothing else/.test(SRC), true);
+is('...and forbids a row of bare chord names',
+   /of bare chord names with single spaces/.test(SRC), true);
+is('...naming the column as what places a chord',
+   /places a chord by the COLUMN it starts in/.test(SRC), true);
+is('the counting sentence that caused it is gone',
+   /the chords on each printed row and return that many/.test(SRC), false);
 is('a repeat mark is asked for as printed', /"\(Chorus\)", "\(Verse\)"/.test(SRC), true);
 
 console.log('');

@@ -52,7 +52,8 @@ const ORPHAN_NEIGHBOURS = '    const p = out.length - 1;\r\n    const n = i + 1;
 const ORPHAN_WIRED = '    const prepared = absorbOrphanChords(joinSyllables(lyricsText));';
 const TRAILING_HEAD = "      'A CHORD PAST THE LAST WORD STAYS ON ITS OWN CHORD ROW:',";
 const TRAILING_WRONG = "      '    is wrong twice over: the G is no longer over the line it is sung on,',";
-const TRAILING_COUNT = "      '    the chords on each printed row and return that many on that row.',";
+const TRAILING_KEEPS = "      '  * This rule decides WHICH ROW a chord belongs on, and nothing else.',";
+const TRAILING_BARE = "      '    places a chord by the COLUMN it starts in, so collapsing that spacing',";
 
 // [what is being broken, the edit]
 const CASES = [
@@ -113,8 +114,10 @@ const CASES = [
     s => s.replace(TRAILING_HEAD, "      'CHORDS:',")],
   ['the trailing-chord rule shows the right answer but not the wrong one',
     s => s.replace(TRAILING_WRONG, "      '    is fine too.',")],
-  ['the trailing-chord rule stops short of counting chords per row',
-    s => s.replace(TRAILING_COUNT, "      '    the words carefully.',")],
+  ['the trailing-chord rule no longer says it only decides the row',
+    s => s.replace(TRAILING_KEEPS, "      '  * Lay the chords out as you see fit.',")],
+  ['the column is no longer named as what places a chord',
+    s => s.replace(TRAILING_BARE, "      '    reads well, so laying it out loosely is fine,',")],
 ];
 
 let missed = 0;
