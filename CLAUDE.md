@@ -7108,6 +7108,33 @@ the anon key -- verify as `postgres`, not as the app.
       three-word lines ("Make me salt" / "Make me light"), each with its own
       chord line; merging them is well inside ten words. Only owning the line
       breaks keeps them apart.
+    - **A chord stranded on its own line goes back on the line above**
+      (`absorbOrphanChords`, added the same day once the operator saw the
+      result: "fix the orphaned chord line too"). The sheet prints `Bm  G`
+      over "Make me light"; the scan returned `Bm` above the words and `G`
+      on a line below them, twice in the chorus. A chord line with no lyric
+      under it, directly after a lyric, belongs on that lyric's own chord
+      line. Three things this got wrong first:
+      - **Look at the IMMEDIATE neighbours, skipping no blank line.** A
+        chord line's lyric is always the very next line -- that is how
+        `mergeBrokenLines` and `reflowLines` both pair them -- and a blank
+        line ends the block. Skipping forward over one read the repeat mark
+        `(Verse)` two lines down as this chord's lyric (it is not a chord
+        line and not a `[header]`, so it counts as words) and left the
+        orphan exactly where it was; it would also have claimed a genuine
+        instrumental row standing alone after a blank line.
+      - **A chord row after a section HEADER is not an orphan.** That is an
+        instrumental section -- `[Intro]`, `[Outro]` -- where the chords are
+        the whole of it.
+      - **`render()` already does the placing, so concatenating in order is
+        the whole join.** It never moves a token left and never lets two
+        touch, so a chord that kept a column lands on it, and one whose
+        column would put it BEFORE the chords already there -- the measured
+        case came back at column 0, which would have read `G    Bm`, the
+        wrong ORDER rather than merely the wrong place -- is appended after
+        them. Arithmetic to force that was written first and deleted: it
+        could not change one output, and the mutation aimed at it was
+        unkillable. Gotcha 124's second half, met again.
     - **Two things on that sheet the prompt had never named, so both
       vanished**: `Intro: D A Bm G D A Bm G` and its Outro (now asked for as
       `[Intro]` with the chords on a line of their own -- the band plays
@@ -7144,8 +7171,14 @@ the anon key -- verify as `postgres`, not as the app.
     - A source check over this route must match a STATEMENT: the comment
       above the call site names both `keepsPrintedLines` and `reflowLines`,
       which is gotcha 82's trap waiting again.
-    `tools/scan-text-tests.js` checks it (sections 6 and 7, 29 checks),
-    running the real functions over the sheet's own columns.
+    - **An empty source slice makes every check around it meaningless.**
+      `PICK` is cut out of the POST handler by two markers, and wiring the
+      orphan pass in moved the end one -- five checks went red at once
+      rather than quietly passing on `''`. The slice now asserts it found
+      anything at all, before the checks that read it.
+    `tools/scan-text-tests.js` checks it (sections 6, 6b and 7),
+    running the real functions over the sheet's own columns, and
+    `tools/scan-route-mutations.js` holds 19 mutation cases.
 
 ## Quick Commands for Claude Code
 

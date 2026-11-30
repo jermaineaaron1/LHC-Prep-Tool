@@ -76,6 +76,7 @@ const PARTS = [
   grab('function tokensOf(', CLOSE),
   grab('function render(', CLOSE),
   grab('const ENDS_A_LINE', CLOSE),             // carries keepsPrintedLines
+  grab('function absorbOrphanChords(', CLOSE),
   grab('function mergeBrokenLines(', CLOSE),
   grab('const MAX_WORDS', ';'),
   grab('function breakAfter(', CLOSE),
@@ -89,16 +90,18 @@ const js = ts.transpileModule(PARTS.join('\n\n'), {
 
 const mod = { exports: {} };
 new Function('module', 'exports', js +
-  '\nmodule.exports = { isChordLine, CHORD_TOKEN, joinSyllables, mergeBrokenLines, reflowLines, tidy, outOfKeyChords, inferKeyFromChords, keepsPrintedLines };'
+  '\nmodule.exports = { isChordLine, CHORD_TOKEN, joinSyllables, mergeBrokenLines, reflowLines, tidy, outOfKeyChords, inferKeyFromChords, keepsPrintedLines, absorbOrphanChords };'
 )(mod, mod.exports);
 
 const { isChordLine, CHORD_TOKEN, joinSyllables, mergeBrokenLines, reflowLines, tidy,
-        outOfKeyChords, inferKeyFromChords, keepsPrintedLines } = mod.exports;
+        outOfKeyChords, inferKeyFromChords, keepsPrintedLines,
+        absorbOrphanChords } = mod.exports;
 
 // The two pipelines exactly as the route runs them. Which one a scan takes is
 // keepsPrintedLines' decision, and section 6 holds both halves of it.
 const run = (t) => tidy(reflowLines(joinSyllables(mergeBrokenLines(joinSyllables(t)))));
-const runPrinted = (t) => tidy(joinSyllables(mergeBrokenLines(joinSyllables(t), true)));
+const runPrinted = (t) =>
+  tidy(joinSyllables(mergeBrokenLines(absorbOrphanChords(joinSyllables(t)), true)));
 
 let failures = 0;
 const ok = (name) => console.log('  ok    ' + name);
@@ -311,6 +314,55 @@ is('an unanswered notation field keeps the old behaviour',
    keepsPrintedLines(undefined), false);
 is('...and so does a null one', keepsPrintedLines(null), false);
 
+// -- 6b. a chord stranded on its own line ----------------------------------
+// From the operator (2026-11-30), after the printed-lines fix went live:
+// "fix the orphaned chord line too". The sheet prints "Bm  G" over "Make me
+// light"; the scan returned Bm above the words and G on a line below them,
+// twice in the chorus.
+console.log('');
+console.log('a chord with no words under it goes back on the line above');
+
+// Exactly what the live scan returned, repeat mark and instrumental included.
+const STRANDED = [
+  '[Chorus]',
+  'D              A',
+  'Make me salt',
+  '               Bm',
+  'Make me light',
+  'G',
+  '',
+  '(Verse)',
+  '',
+  '[Outro]',
+  'D A Bm G D A Bm G',
+].join('\n');
+
+has('the stranded chord rejoins the line above it',
+    runPrinted(STRANDED), '               Bm G\nMake me light');
+is('...and is not left under the words', /^G$/m.test(runPrinted(STRANDED)), false);
+is('the repeat mark two lines down is not read as this chord\u2019s lyric',
+   runPrinted(STRANDED).includes('(Verse)'), true);
+has('the instrumental section is left exactly as it is',
+    runPrinted(STRANDED), '[Outro]\nD A Bm G D A Bm G');
+
+is('an orphan whose own column is clear keeps it',
+   absorbOrphanChords('Bm\nMake me light\n          G'), 'Bm        G\nMake me light');
+is('an orphan whose column would reverse the order is appended instead',
+   absorbOrphanChords('               Bm\nMake me light\nG'),
+   '               Bm G\nMake me light');
+is('an orphan over words with no chord line becomes that chord line',
+   absorbOrphanChords('Make me light\n     G'), '     G\nMake me light');
+is('a chord line with a lyric under it is not an orphan',
+   absorbOrphanChords('D     A\nMake me salt'), 'D     A\nMake me salt');
+is('a chord row under a section header is not an orphan',
+   absorbOrphanChords('[Outro]\nD A Bm G'), '[Outro]\nD A Bm G');
+// A blank line ends the block, so a row standing alone after one is a real
+// instrumental, not a chord that fell off the line above.
+is('an instrumental row standing alone after a blank line is left alone',
+   absorbOrphanChords('Make me light\n\nD A Bm G'), 'Make me light\n\nD A Bm G');
+is('two chords never weld when the orphan is appended',
+   /BmG/.test(absorbOrphanChords('               Bm\nMake me light\nG')), false);
+
 // -- 7. the wiring, and the prompt that has to agree with it ---------------
 // Everything above runs the real functions. Which ONE the route picks is a
 // line inside the POST handler that cannot be lifted, so it is read -- and
@@ -320,10 +372,15 @@ console.log('');
 console.log('the route is wired to the decision, and the prompt agrees');
 
 const PICK = (() => {
+  const END = 'mergeBrokenLines(prepared))));';
   const i = SRC.indexOf('const printedLines =');
-  const j = SRC.indexOf('lyricsText)))));', i);
-  return i < 0 || j < 0 ? '' : SRC.slice(i, j + 'lyricsText)))));'.length);
+  const j = SRC.indexOf(END, i);
+  if (i < 0 || j < 0) return '';
+  return SRC.slice(i, j + END.length);
 })();
+// An empty slice would make every check below pass or fail for the wrong
+// reason, so say so rather than report on nothing.
+is('the call site was found at all', PICK.length > 0, true);
 
 is('the route picks its pipeline from the notation field',
    PICK.includes('const printedLines = keepsPrintedLines(result.hasMusicNotation);'), true);
@@ -338,7 +395,9 @@ const printedBranch = branches.split(':')[0] || '';
 const scoreBranch = branches.split(':')[1] || '';
 is('the printed branch does not reflow', /reflowLines/.test(printedBranch), false);
 is('the printed branch asks the merge for printed lines only',
-   /mergeBrokenLines\(joinSyllables\(lyricsText\), true\)/.test(printedBranch), true);
+   /mergeBrokenLines\(prepared, true\)/.test(printedBranch), true);
+is('the orphan pass runs before the paths part, and before the merge',
+   /const prepared = absorbOrphanChords\(joinSyllables\(lyricsText\)\);/.test(PICK), true);
 is('the score branch still reflows', /reflowLines/.test(scoreBranch), true);
 
 // The model was being told the page is always wrong, with the chord-sheet

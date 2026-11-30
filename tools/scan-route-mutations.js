@@ -42,9 +42,14 @@ const KEEPS_HEAD = 'function keepsPrintedLines(hasMusicNotation: unknown): boole
                    '  return hasMusicNotation === false;';
 const MAY_MERGE = '      const mayMerge = printedOnly ? SPLIT_AT_LINE_END.test(left) : !finished;';
 const SPLIT_RE = 'const SPLIT_AT_LINE_END = /[^\\s-]-$/;';
-const PRINTED_BRANCH = '      ? tidy(joinSyllables(mergeBrokenLines(joinSyllables(lyricsText), true)))';
+const PRINTED_BRANCH = '      ? tidy(joinSyllables(mergeBrokenLines(prepared, true)))';
 const PICK = '    let joined = printedLines';
 const ONE_LINE_RULE = "      '    one printed line in, one line out. Never join two printed lines and',";
+const ORPHAN_COND = '    const orphan = p >= 0 && isLyric(out[p]) && !(n < src.length && isLyric(src[n]));';
+const ORPHAN_JOIN = '      out[above] = render(tokensOf(out[above]).concat(tokensOf(line)));';
+const ORPHAN_NEW_LINE = '      out.splice(p, 0, line);';
+const ORPHAN_NEIGHBOURS = '    const p = out.length - 1;\r\n    const n = i + 1;';
+const ORPHAN_WIRED = '    const prepared = absorbOrphanChords(joinSyllables(lyricsText));';
 
 // [what is being broken, the edit]
 const CASES = [
@@ -69,14 +74,35 @@ const CASES = [
   // The wiring, which the lifted functions cannot reach.
   ['the printed branch reflows anyway',
     s => s.replace(PRINTED_BRANCH,
-      '      ? tidy(reflowLines(joinSyllables(mergeBrokenLines(joinSyllables(lyricsText), true))))')],
+      '      ? tidy(reflowLines(joinSyllables(mergeBrokenLines(prepared, true))))')],
   ['the printed branch does not ask for printed lines',
-    s => s.replace(PRINTED_BRANCH, '      ? tidy(joinSyllables(mergeBrokenLines(joinSyllables(lyricsText))))')],
+    s => s.replace(PRINTED_BRANCH, '      ? tidy(joinSyllables(mergeBrokenLines(prepared)))')],
   ['the route ignores the decision it just made',
     s => s.replace(PICK, '    let joined = false')],
   // The prompt half: the model has to be told the same thing as the code.
   ['the model is no longer told one printed line in, one line out',
     s => s.replace(ONE_LINE_RULE, "      '    the line breaks are yours to choose.',")],
+  // A chord stranded on its own line, under the words it belongs over.
+  ['a chord with no words under it is left where it fell',
+    s => s.replace(ORPHAN_COND, '    const orphan = false;')],
+  ['every chord line counts as stranded, even one with its lyric under it',
+    s => s.replace(ORPHAN_COND, '    const orphan = p >= 0 && isLyric(out[p]);')],
+  ['a chord row under a section header is absorbed as if it were stranded',
+    s => s.replace(ORPHAN_COND,
+      '    const orphan = p >= 0 && !(n < src.length && isLyric(src[n]));')],
+  ['the stranded chord is put before the chords already on the line',
+    s => s.replace(ORPHAN_JOIN,
+      '      out[above] = render(tokensOf(line).concat(tokensOf(out[above])));')],
+  ['the line above is replaced by the stranded chord instead of joined',
+    s => s.replace(ORPHAN_JOIN, '      out[above] = line;')],
+  ['a stranded chord over words with no chord line is dropped',
+    s => s.replace(ORPHAN_NEW_LINE, '      /* dropped */')],
+  ['the scan looks past a blank line for the stranded chord\u2019s lyric',
+    s => s.replace(ORPHAN_NEIGHBOURS,
+      '    let p = out.length - 1;\r\n    while (p >= 0 && !out[p].trim()) p--;\r\n' +
+      '    let n = i + 1;\r\n    while (n < src.length && !src[n].trim()) n++;')],
+  ['the orphan pass is never run',
+    s => s.replace(ORPHAN_WIRED, '    const prepared = joinSyllables(lyricsText);')],
 ];
 
 let missed = 0;
