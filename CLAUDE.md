@@ -7135,6 +7135,27 @@ the anon key -- verify as `postgres`, not as the app.
         them. Arithmetic to force that was written first and deleted: it
         could not change one output, and the mutation aimed at it was
         unkillable. Gotcha 124's second half, met again.
+    - **A chord printed PAST the last word, carried down to the head of the
+      next chord row, is the one fault here with no deterministic fix.**
+      Measured on the live scan after both fixes: the page prints
+
+          A            Bm  G
+      Reveal Your glory in my life
+      D   A
+      I am not ashamed
+
+      with the G sitting past "life"; the scan returned `G   D   A` over
+      "I am not ashamed". `absorbOrphanChords` cannot touch it -- that IS a
+      chord line with its lyric under it, which is exactly what a chord line
+      looks like -- and telling the carried chord from a real one would mean
+      knowing the song. Two signals were weighed and rejected: the same words
+      carrying different chords on a repeat is legal music, and a tight
+      cluster at the start of a row is how `D   A` over "I am not ashamed"
+      looks on the page itself. So the PROMPT is the only guard: a named rule
+      with the real case as its worked example, showing the wrong answer
+      beside the right one. The checks hold the rule's presence, not its
+      effect -- a prompt's effect is only ever measurable live, and the model
+      does not repeat itself (see the header of `tools/scan-eval.js`).
     - **Two things on that sheet the prompt had never named, so both
       vanished**: `Intro: D A Bm G D A Bm G` and its Outro (now asked for as
       `[Intro]` with the chords on a line of their own -- the band plays
