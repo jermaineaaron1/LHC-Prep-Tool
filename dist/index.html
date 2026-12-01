@@ -881,6 +881,19 @@
       getCloudBackgrounds:   async function() { return []; },
       getSectionBackgrounds: async function() { return {}; },
       saveSectionBackgrounds:async function() { return { success: true }; },
+      // Asked by the Songbook's page view, and answering so nothing throws: a
+      // name missing here is a TypeError at the caller, which left the Parse
+      // box disabled on "Fetching page content..." for good and a link panel
+      // on "Capturing full-page screenshot...". Nothing fetches another site's
+      // page for this app, so the words are pasted and a link shows as itself
+      // (NO_KEY is the screenshot's own "not set up", met silently).
+      getWebPageText:        async function() { return { error: 'NO_FETCH' }; },
+      getWebPageScreenshot:  async function() { return { error: 'NO_KEY' }; },
+      // The old per-song sync. An order is saved whole now (SBQ.saveOrder) and
+      // nothing reaches these, but they answer rather than throw if anything does.
+      addSongToOrder:        async function() { return { success: false }; },
+      updateOrderSong:       async function() { return { success: false }; },
+      getOrderWithSongs:     async function() { return null; },
 
       // Proxies to /api/bible-passage since the real fetchBiblePassage (ESV/
       // bible-api.com) only exists in the Google Apps Script backend, which
@@ -21476,20 +21489,40 @@ async function ocrFileToLyrics(mode) {
     statusEl.innerHTML += ' <span style="color:#e05a6b">File too large for OCR (max 10 MB).</span>';
     return;
   }
-  statusEl.innerHTML += ' <span style="color:#94a3b8">⏳ Uploading for OCR… (10–20 sec)</span>';
+  statusEl.innerHTML += ' <span style="color:#94a3b8">⏳ Reading the page… (10–20 sec)</span>';
+  // Read by the scanner's own reader (/api/parse-song-sheet), the chords
+  // over their words. It went to uploadAndOcrToDrive, an Apps Script function
+  // the bridge never had, so every press ended in "OCR error: Function not
+  // available via GAS". The picture is uploaded only to be read, and deleted
+  // again either way: it is not attached to the song (Upload File does that).
+  var path = '';
   try {
-    var b64 = await _fileToBase64(file);
-    var result = await callGASPromise('uploadAndOcrToDrive', [b64, file.type, file.name]);
-    if (!result || !result.success) throw new Error(result ? result.error : 'OCR failed');
-    if (!result.text || !result.text.trim()) throw new Error('No text could be read. Check image quality.');
-    var formatted = _formatLyricsForSlides(result.text);
+    var small = await _asDownscale(file);
+    var up = await uploadToSupabase(small, 'song-scans');
+    if (!up || up.error || !up.url) throw new Error((up && up.error) || 'The page could not be uploaded.');
+    path = up.path || '';
+    var meta = (window.LHC_STATE && LHC_STATE.songMeta) || {};
+    var res = await fetch('/api/parse-song-sheet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'chords', urls: [up.url], vocab: {
+        keys: meta.keys || [], tempos: meta.tempos || [], styles: meta.styles || [],
+        seasons: meta.seasons || [], themes: meta.themes || [] } })
+    });
+    var body = null;
+    try { body = await res.json(); } catch (e) { body = null; }
+    if (!res.ok) throw new Error((body && body.error) || ('The reader answered ' + res.status + '.'));
+    var lyrics = String((body && body.lyrics) || '').trim();
+    if (!lyrics) throw new Error('No words could be read. Check the picture is sharp and the right way up.');
     if (!window.songData) window.songData = {};
     if (!window.songData[mode]) window.songData[mode] = {};
-    window.songData[mode].lyrics = formatted;
+    window.songData[mode].lyrics = lyrics;
     openLyricsEditor(mode);
-    statusEl.innerHTML = '<span style="color:#16a34a">✓ OCR complete — Lyrics Editor opened.</span>';
+    statusEl.innerHTML = '<span style="color:#16a34a">✓ Read — Lyrics Editor opened.</span>';
   } catch (err) {
-    statusEl.innerHTML = origHtml + ' <span style="color:#e05a6b">OCR error: ' + escapeHtml(err.message) + '</span>';
+    statusEl.innerHTML = origHtml + ' <span style="color:#e05a6b">Could not read it: ' + escapeHtml(err.message) + '</span>';
+  } finally {
+    if (path) { try { deleteFromSupabase(path); } catch (e) {} }
   }
 }
 
@@ -21501,16 +21534,28 @@ async function parseLocalFileToLyrics(mode) {
   var origHtml = statusEl.innerHTML;
   statusEl.innerHTML += ' <span style="color:#94a3b8">⏳ Extracting…</span>';
   try {
-    var rawText = '';
+    // Line by line, as the file sets them. A PDF was read as one run of words
+    // per page (every line break lost), and every chord row was trimmed, so a
+    // chord sheet came out as one line with its chords bunched at the left.
+    var lines = [];
     if (ext === 'txt') {
-      rawText = await file.text();
+      lines = (await file.text()).replace(/\r\n?/g, '\n').split('\n');
     } else if (ext === 'pdf') {
-      rawText = await _extractPdfText(file);
+      lines = await _lyrPdfLines(file);
     } else if (ext === 'docx') {
-      rawText = await _extractDocxText(file);
+      lines = (window.WO && WO.docxParas)
+        ? window.lhcSheetFromDocx(await WO.docxParas(await file.arrayBuffer())).lines
+        : (await _extractDocxText(file)).split('\n');
     }
-    if (!rawText.trim()) throw new Error('No readable text found in this file.');
-    var formatted = _formatLyricsForSlides(rawText);
+    // The title and artist already in the form are the sheet's own heading,
+    // not lyrics: taken off the top, as the scanner does with what it read.
+    var fld = function(id) { var el = document.getElementById(mode + id); return el ? el.value : ''; };
+    var formatted = _lyrFromLines(lines, { title: fld('SongTitle'), artist: fld('SongArtist') });
+    if (!formatted.trim()) {
+      throw new Error(ext === 'pdf'
+        ? 'This PDF holds no text, only a picture of the page. Use OCR (scanned PDF) instead.'
+        : 'No readable text found in this file.');
+    }
     if (!window.songData) window.songData = {};
     if (!window.songData[mode]) window.songData[mode] = {};
     window.songData[mode].lyrics = formatted;
@@ -21519,6 +21564,36 @@ async function parseLocalFileToLyrics(mode) {
   } catch (err) {
     statusEl.innerHTML = origHtml + ' <span style="color:#e05a6b">Parse error: ' + escapeHtml(err.message) + '</span>';
   }
+}
+
+// A file's lines as the Lyrics Editor should get them. A chord sheet -- words
+// and chord rows -- keeps its spacing, which is where each chord sits, and is
+// tidied as the scanner's exact reading is (lhcSheetTidy). Anything else (words
+// alone, two columns) goes through the old formatter, a line at a time.
+function _lyrFromLines(lines, meta) {
+  var ls = (lines || []).map(function(l) { return String(l == null ? '' : l).replace(/\s+$/, ''); });
+  if (!ls.some(function(l) { return l.trim(); })) return '';
+  var fit = window.lhcSheetUsable({ lines: ls }, isChordLineGlobal);
+  return fit.ok ? window.lhcSheetTidy(ls, meta || {}) : _formatLyricsForSlides(ls.join('\n'));
+}
+
+// A digital PDF's lines as its pages set them (lhcSheetGrid, the scanner's
+// exact reader), a blank line between pages.
+function _lyrPdfLines(file) {
+  return _asPdfLib().then(function(lib) {
+    return file.arrayBuffer().then(function(ab) { return lib.getDocument({ data: ab }).promise; });
+  }).then(function(pdf) {
+    var want = [];
+    for (var p = 1; p <= (pdf.numPages || 1); p++) want.push(p);
+    return want.reduce(function(chain, n) {
+      return chain.then(function(acc) {
+        return pdf.getPage(n).then(function(pg) { return pg.getTextContent(); }).then(function(tc) {
+          var grid = window.lhcSheetGrid(tc.items || []);
+          return acc.concat(acc.length && grid.lines.length ? [''] : [], grid.lines);
+        });
+      });
+    }, Promise.resolve([]));
+  });
 }
 
 async function _fileToBase64(file) {

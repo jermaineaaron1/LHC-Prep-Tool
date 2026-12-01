@@ -3501,6 +3501,15 @@ const CASES = [
     s => s.replace("mimeType.startsWith('text/') ||", "false ||")],
   ['roster-team-message-harness.js', 'a duty chosen in the picker opens the preview on the last duty instead',
     s => s.replace("        self.openTeamMessage(key);", "        self.openTeamMessage();")],
+  // The bridge answering every name asked, and the song form's Upload File (gas-leftovers-harness).
+  ['gas-leftovers-harness.js', 'the bridge has no getWebPageText, so the Parse box sticks on "Fetching"',
+    s => s.replace("      getWebPageText:        async function() { return { error: 'NO_FETCH' }; },", "")],
+  ['gas-leftovers-harness.js', 'Parse trims a chord sheet\'s rows again',
+    s => s.replace("return fit.ok ? window.lhcSheetTidy(ls, meta || {}) : _formatLyricsForSlides(ls.join('\\n'));", "return _formatLyricsForSlides(ls.join('\\n'));")],
+  ['gas-leftovers-harness.js', 'OCR leaves its uploaded picture behind',
+    s => s.replace("    if (path) { try { deleteFromSupabase(path); } catch (e) {} }", "")],
+  ['gas-leftovers-harness.js', 'OCR asks the reader to file the page, not read its chords',
+    s => s.replace("body: JSON.stringify({ mode: 'chords', urls: [up.url], vocab: {", "body: JSON.stringify({ mode: 'document', urls: [up.url], vocab: {")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

@@ -7394,7 +7394,29 @@ the anon key -- verify as `postgres`, not as the app.
       `showRosterHistoryModal` in the core script are never called.
     **Before trusting a `callGAS` call, read the bridge's function of that
     name** (`_B` in the bridge script): what it returns is the contract.
-    `tools/gas-leftovers-harness.js` checks it (25 checks), with 6 mutation
+    **A name the bridge does not have is worse: a TypeError at the caller**
+    (`google.script.run` is one shared `_GASRunner`, its methods only `_B`'s
+    names). Found after #554: the Songbook's Parse window set its box disabled
+    on "Fetching page content..." and then asked for `getWebPageText`, so the
+    box stayed disabled for good; opening a song's web link threw on the same
+    name, and `getWebPageScreenshot` left the panel on "Capturing full-page
+    screenshot...". The bridge now answers both (`NO_FETCH`, and `NO_KEY`,
+    the screenshot's own silent "not set up") and the dead sync's
+    `addSongToOrder` / `updateOrderSong` / `getOrderWithSongs`; the harness
+    fails if any name called through `callGAS` or a `google.script.run` chain
+    is missing from `_B`. **The song form's Upload File** had two more:
+    "OCR -> Lyrics Editor" asked `callGASPromise('uploadAndOcrToDrive')`
+    (never in the bridge: "OCR error: Function not available via GAS") and
+    now reads the picture through the scanner's own `/api/parse-song-sheet`
+    (mode `chords`, the upload deleted after, not attached); "Parse (digital
+    PDF)" joined each page's words with spaces and trimmed every chord row, so
+    a chord sheet came out one line a page with its chords bunched left. It
+    now reads lines -- a PDF by `lhcSheetGrid` (`_lyrPdfLines`), Word by
+    `WO.docxParas` + `lhcSheetFromDocx`, a .txt as it is -- and
+    `_lyrFromLines` keeps a chord sheet's spacing through `lhcSheetTidy` (the
+    form's title and artist taken off its top), sending anything else through
+    `_formatLyricsForSlides` a line at a time.
+    `tools/gas-leftovers-harness.js` checks it (37 checks), with 10 mutation
     cases in `tools/mutation-test.js`.
 
 ## Quick Commands for Claude Code
