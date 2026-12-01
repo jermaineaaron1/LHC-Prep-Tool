@@ -186,6 +186,103 @@ try {
   truthy('  a .txt is a document, not a video', /mimeType\.startsWith\('text\/'\)/.test(sm) && /txt/.test((sm.match(/\/\\\.\(pdf\|docx\?\|txt[^/]*\/i/) || [''])[0]));
   truthy('  audio and video still go to orders/media', /\} else if \(!isDoc && typeof uploadToSupabase === 'function'\) \{/.test(sm) && /uploadToSupabase\(file, 'orders\/media', \{ once: true \}\)/.test(sm));
 
+  // -------------------------------------------------------------- the bridge has every name asked of it
+  // Found after #554 (2026-12-01): a name the bridge lacks is a TypeError at
+  // the caller. getWebPageText left the Songbook's Parse box disabled on
+  // "Fetching page content..." for good; getWebPageScreenshot left a link on
+  // "Capturing full-page screenshot...", and opening a link threw.
+  console.log('\nthe Apps Script bridge answers every function the page asks it for');
+  const bS = raw.indexOf('var _B = {'), bE = raw.indexOf('// ── Mock google.script.run', bS);
+  const B = new Set((raw.slice(bS, bE).match(/^\s{6}([A-Za-z_]+)\s*:\s*async function/gm) || []).map(l => l.trim().split(/\s*:/)[0]));
+  const asked = new Set((raw.match(/callGAS\(\s*'([A-Za-z_]+)'/g) || []).map(m => m.match(/'([A-Za-z_]+)'/)[1]));
+  const SKIP = new Set(['withSuccessHandler', 'withFailureHandler', 'forEach', 'map', 'filter', 'then', 'catch', 'push', 'remove', 'replace',
+    'find', 'join', 'toISOString', 'getElementById', 'add', 'setAttribute', 'focus', 'log', 'warn', 'error', 'trim', 'slice', 'indexOf', 'apply']);
+  lines.forEach((l, i) => {
+    if (i < 1000 || l.indexOf('google.script.run') < 0) return;
+    for (let j = i; j < Math.min(i + 60, lines.length); j++) {
+      const m = lines[j].match(/^\s*\}?\)?\s*\.([a-zA-Z_]+)\((.*)\);?\s*$/);
+      if (m && !SKIP.has(m[1])) { asked.add(m[1]); break; }
+    }
+  });
+  const missingFromBridge = [...asked].filter(n => !B.has(n)).sort();
+  check('every name called through callGAS or google.script.run is one the bridge answers', missingFromBridge, []);
+  truthy('  a web page\'s text and picture answer "not available" rather than throw',
+    /getWebPageText:\s+async function\(\) \{ return \{ error: 'NO_FETCH' \}; \}/.test(raw) &&
+    /getWebPageScreenshot:\s+async function\(\) \{ return \{ error: 'NO_KEY' \}; \}/.test(raw));
+
+  // -------------------------------------------------------------- the song form's Upload File
+  console.log('\nthe song form\'s Upload File: Parse keeps the lines, OCR is the scanner\'s reader');
+  const NL = raw.includes('\r\n') ? '\r\n' : '\n';
+  const grab = (start, endMark) => {
+    const i = raw.indexOf(start); if (i < 0) return null;
+    const j = raw.indexOf(endMark, i); return j < 0 ? null : raw.slice(i, j + endMark.length);
+  };
+  const endOf = n => NL + 'window.' + n + ' = ' + n + ';';
+  const CLOSE = NL + '}';
+  const PARTS = [grab('var CHORD_TOKEN_RE =', ';'), grab('var _LHC_SECTION_NAMES = {', '};'),
+    grab('function lhcSectionTag(', endOf('lhcSectionTag')), grab('function lhcSheetGrid(', endOf('lhcSheetGrid')),
+    grab('function lhcSheetFromDocx(', endOf('lhcSheetFromDocx')), grab('function lhcSheetUsable(', endOf('lhcSheetUsable')),
+    grab('function lhcSheetTidy(', endOf('lhcSheetTidy')), grab('function lhcChordAscii(', endOf('lhcChordAscii')),
+    grab('function isChordToken(', CLOSE), grab('function isChordLineGlobal(', CLOSE),
+    grab('function _formatLyricsForSlides(', CLOSE), grab('function _lyrFromLines(', CLOSE),
+    grab('async function parseLocalFileToLyrics(', CLOSE), grab('async function ocrFileToLyrics(', CLOSE)];
+  let F = null;
+  const env = { status: { innerHTML: '' }, log: [], fetchReply: null, uploadReply: null };
+  if (PARTS.every(Boolean)) {
+    try {
+      F = new Function('window', 'document', 'escapeHtml', 'openLyricsEditor', '_asDownscale', 'uploadToSupabase', 'fetch',
+        'deleteFromSupabase', 'callGASPromise', 'LHC_STATE', PARTS.join('\n\n') +
+        '\n;return { lhcSheetGrid: lhcSheetGrid, _lyrFromLines: _lyrFromLines, parse: parseLocalFileToLyrics, ocr: ocrFileToLyrics };')(
+        env.win = { songData: {} }, { getElementById: () => env.status },
+        s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[c]),
+        mode => env.log.push('editor:' + mode), f => Promise.resolve(f),
+        (f, folder) => { env.log.push('up:' + folder); return Promise.resolve(env.uploadReply); },
+        (u, o) => { env.log.push('post:' + u + ':' + o.body); return Promise.resolve(env.fetchReply); },
+        p => env.log.push('del:' + p), () => { env.log.push('GAS'); return Promise.resolve({ success: false }); },
+        { songMeta: { keys: ['G'], tempos: [], styles: [], seasons: [], themes: [] } });
+      env.win.LHC_STATE = { songMeta: { keys: ['G'], tempos: [], styles: [], seasons: [], themes: [] } };
+    } catch (e) { console.log('  could not build the song form slice: ' + e.message); F = null; }
+  }
+  if (F) {
+    // The window.* the slices export are on our stand-in window already.
+    const sheet = ['Verse 1:', '   D            A', 'Amazing grace how sweet the sound', '        Bm       G', 'That saved a wretch like me', '', 'Chorus:', 'G         D', 'My chains are gone'];
+    check('a chord sheet keeps every chord\'s column and gets its section tags, no blank line added',
+      F._lyrFromLines(sheet).split('\n'),
+      ['[Verse 1]', '   D            A', 'Amazing grace how sweet the sound', '        Bm       G', 'That saved a wretch like me', '', '[Chorus]', 'G         D', 'My chains are gone']);
+    const words = F._lyrFromLines(['Amazing grace how sweet the sound', 'That saved a wretch like me', 'I once was lost but now am found', 'Was blind but now I see']);
+    check('  words with no chords still go through the slide formatter, a line at a time', words.split('\n'),
+      ['Amazing grace how sweet the sound', 'That saved a wretch like me', '', 'I once was lost but now am found', 'Was blind but now I see']);
+    check('  nothing in it is nothing', F._lyrFromLines(['', '  ']), '');
+    const FX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'salt-and-light.pdfjs.json'), 'utf8'));
+    const real = F._lyrFromLines(F.lhcSheetGrid(FX.items).lines, { title: 'Salt and Light', artist: 'Jami Smith' });
+    truthy('  a real PDF\'s chord sheet keeps its columns (the old reader joined each page into one line)',
+      real.includes('D                            C2\nYou make me want to be like You') && real.includes('\nYour holiness I will pursue\n'));
+    check('  the title and artist typed in the form come off its top', real.split('\n').slice(0, 2), ['[Intro]', 'D A Bm G D A Bm G']);
+
+    env.win._localFile_new = { name: 'Grace.txt', size: 300, text: () => Promise.resolve(sheet.join('\r\n')) };
+    await F.parse('new');
+    check('Parse on a .txt puts that into the Lyrics Editor', [env.win.songData.new && env.win.songData.new.lyrics.split('\n')[1], env.log.pop()], ['   D            A', 'editor:new']);
+
+    env.log.length = 0;
+    env.win._localFile_new = { name: 'page.jpg', size: 2048, type: 'image/jpeg' };
+    env.uploadReply = { url: 'https://x.supabase.co/storage/v1/object/public/b/song-scans/1_p.jpg', path: 'song-scans/1_p.jpg' };
+    env.fetchReply = { ok: true, status: 200, json: () => Promise.resolve({ lyrics: '[Verse 1]\nG        D\nAmazing grace' }) };
+    await F.ocr('new');
+    const post = env.log.find(l => l.startsWith('post:')) || '';
+    const sent = post ? JSON.parse(post.slice(post.indexOf(':{') + 1)) : {};
+    check('OCR uploads the picture, asks the scanner\'s reader for the chords, and deletes the upload',
+      [env.log[0], post.split(':{')[0], sent.mode, sent.urls, sent.vocab && sent.vocab.keys, env.log.includes('editor:new'), env.log[env.log.length - 1]],
+      ['up:song-scans', 'post:/api/parse-song-sheet', 'chords', [env.uploadReply.url], ['G'], true, 'del:song-scans/1_p.jpg']);
+    check('  the words it read go into the Lyrics Editor', env.win.songData.new.lyrics, '[Verse 1]\nG        D\nAmazing grace');
+    check('  never the Apps Script function it used to ask for', env.log.includes('GAS'), false);
+    env.log.length = 0;
+    env.fetchReply = { ok: false, status: 503, json: () => Promise.resolve({ error: 'Gemini is busy' }) };
+    await F.ocr('new');
+    check('  a reader that fails says so, and the upload is still deleted',
+      [/Could not read it: Gemini is busy/.test(env.status.innerHTML), env.log.includes('editor:new'), env.log[env.log.length - 1]],
+      [true, false, 'del:song-scans/1_p.jpg']);
+  } else check('the song form\'s Upload File helpers are there', 'missing', 'found');
+
   const failed = results.filter(r => !r.ok).length;
   console.log('\n' + (results.length - failed) + ' passed, ' + failed + ' failed');
   if (EXPECT_BROKEN) {
