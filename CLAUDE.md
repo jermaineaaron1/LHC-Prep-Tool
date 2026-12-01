@@ -9,10 +9,13 @@
 - **Deployment**: Vercel, automatically on push to `master`
 
 > **The Google Apps Script backend is no longer live.** `server.gs` is still in
-> the repository, but the deployed app never calls it: `callGAS()` rejects
-> unless `google.script.run` exists, and on Vercel it never does. Treat
-> `server.gs`, `callGAS()` and anything mentioning Google Sheets as history,
-> not as the running system.
+> the repository, but the deployed app never calls it. Treat `server.gs` and
+> anything mentioning Google Sheets as history, not as the running system.
+> **`callGAS()` does NOT reject, though:** the "Supabase bridge" near the top
+> of the page defines `window.google.script.run` and answers each old
+> function itself -- from Supabase, in the TABLE's shape (`new_value`,
+> `changed_at`), not the old backend's -- or with a stub. A `callGAS` caller
+> is therefore reading a stand-in, and may be reading nothing. See gotcha 129.
 
 ## Architecture
 
@@ -7341,6 +7344,48 @@ the anon key -- verify as `postgres`, not as the app.
       the message, as they are on the roster.
     `tools/roster-team-message-harness.js` checks it (43 checks), with 8
     mutation cases in `tools/mutation-test.js`.
+
+129. **A `callGAS` caller is talking to a stand-in, and three were broken by
+    it.** Found in a review on 2026-12-01. The page's "Supabase bridge" (the
+    script after the read-only guard) defines `window.google.script.run` and
+    answers every old Apps Script function itself, so `callGAS()` resolves
+    rather than rejects -- with what the bridge returns, which is either the
+    Supabase table's row as stored or a stub. Neither is the old backend's
+    answer, and nothing complains.
+    - **A roster cell's history** (the caret menu on every duty cell) read
+      `value` and `timestamp`; the bridge gives `roster_changes` rows
+      (`new_value`, `changed_at`), so every entry said "Empty", undated. It
+      now reads `SBQ_ROSTER.getCellLog(roleId, date)` itself and lists through
+      the pure `_cellHistEntries(rows, year)`: newest first, who changed it,
+      the name before the first logged change last, only the year on screen
+      (`service_date` carries none; a row with no year goes by the day it was
+      changed, `_tmChangeAt`). Clicking an entry put it back for ANYONE, with
+      no Undo -- unnoticed while every entry was empty. Now only a PIC sees
+      entries as buttons, and `_restoreCellValue` is a PIC's edit like any
+      other: pending, one Undo step, and the Liturgist's mirror kept
+      (`_mirrorLiturgist`, the same method a pick in the cell uses now).
+    - **`getDocAsText`** answered `''`: the Songbook's "Load as text" showed
+      an empty box and the printed songbook left Google Docs out. It now
+      fetches the document as Word through `/api/google-doc` and reads it with
+      `WO.docxParas`, as the Liturgy Library does, answering `{ success,
+      text }` or the route's own error. Not testable on the local preview
+      server, which serves no `/api` route.
+    - **Add Media's Upload File** sent documents and pictures to
+      `uploadFileToDrive`, a stub that answers "not available", so every one
+      ended in "Drive upload failed"; a `.txt` (the picker offers it) went the
+      audio/video way as a "video". They go to Supabase storage now, as every
+      other upload does: `orders/documents` from an order, `song-docs` from
+      the song library -- each a copy of its own, NOT `{ once: true }`:
+      removing a song's document deletes its file (lcd-media-storage-harness).
+    - Still on the bridge and harmless: `getYouTubeVideoTitle` and
+      `getFileInfoFromUrl` (callers fall back), `getLiturgicalDay` (its stub
+      has no `value`, so the Songbook opens without one, as before),
+      `getAppNotifications`, `getDashboardData`. `navigateRosterHistory` and
+      `showRosterHistoryModal` in the core script are never called.
+    **Before trusting a `callGAS` call, read the bridge's function of that
+    name** (`_B` in the bridge script): what it returns is the contract.
+    `tools/gas-leftovers-harness.js` checks it (25 checks), with 6 mutation
+    cases in `tools/mutation-test.js`.
 
 ## Quick Commands for Claude Code
 

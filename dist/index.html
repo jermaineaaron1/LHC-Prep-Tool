@@ -855,7 +855,25 @@
 
       // STUBS for GAS Drive functions (gracefully unavailable) ────
       getFileInfoFromUrl:    async function() { return null; },
-      getDocAsText:          async function() { return ''; },
+      // A Google Doc's text, read the way the Liturgy Library reads one: the
+      // document as Word through /api/google-doc (one fixed Google address,
+      // nothing written), its paragraphs in the browser (WO.docxParas). The
+      // Songbook's "Load as text" and the printed songbook ask for it; this
+      // answered '' to both, so the one showed an empty box and the other
+      // left the document out.
+      getDocAsText: async function(url) {
+        var m = String(url || '').match(/\/document\/d\/([A-Za-z0-9_-]{20,128})/);
+        if (!m) return { success: false, error: 'That is not a Google Doc.' };
+        if (!(window.WO && window.WO.docxParas)) return { success: false, error: 'Documents cannot be read just now. Use Open full page instead.' };
+        var res = await fetch('/api/google-doc?id=' + encodeURIComponent(m[1]));
+        if (!res.ok) {
+          var j = null;
+          try { j = await res.json(); } catch (e) { j = null; }
+          return { success: false, error: (j && j.error) || ('Google Docs answered ' + res.status + '. Use Open full page instead.') };
+        }
+        var paras = await window.WO.docxParas(await res.arrayBuffer());
+        return { success: true, text: (paras || []).map(function(p) { return (p && p.text) || ''; }).join('\n') };
+      },
       getYouTubeVideoTitle:  async function() { return ''; },
       scanDocumentForLyrics: async function() { return ''; },
       uploadFileToDrive:     async function() { return { success: false, error: 'File upload not yet available in standalone mode.' }; },
@@ -4330,7 +4348,14 @@
       padding: 6px 14px; font-size: 12px; color: #374151; cursor: pointer;
       display: flex; justify-content: space-between; align-items: center;
     }
-    .cell-dd-history-item:hover { background: #f0fdf4; }
+    .cell-dd-history-item:not(.can-set) { cursor: default; }
+    .cell-dd-history-item.can-set:hover, .cell-dd-history-item.can-set:focus-visible { background: #f0fdf4; outline: none; }
+    /* The name, then when and by whom under it: the menu is ~225px wide, and
+       side by side the date cut every name to its first few letters. */
+    .cell-dd-history-item { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; }
+    .cell-dd-history-item > span:first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cell-dd-history-date { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cell-dd-history-now { font-size: 9px; font-weight: 700; color: #0d9488; text-transform: uppercase; letter-spacing: .04em; }
     .cell-dd-history-date { font-size: 10px; color: #9ca3af; }
     .cell-dd-actions { padding: 6px; display: flex; flex-direction: column; gap: 3px; }
     .cell-dd-action {
@@ -29231,32 +29256,34 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       var isDoc = mediaAddState.mediaType === 'doc' ||
                   mimeType.startsWith('application/') ||
                   mimeType.startsWith('image/') ||
-                  file.name.match(/\.(pdf|doc|docx|jpg|jpeg|png)$/i);
+                  mimeType.startsWith('text/') ||
+                  /\.(pdf|docx?|txt|jpe?g|png|gif|webp)$/i.test(file.name);
 
-      if (isDoc) {
-        // Document / image → upload to Google Drive for universal access
-        var reader = new FileReader();
-        reader.onload = function(evt) {
-          var dataUrl = evt.target.result;
-          var base64 = dataUrl.split(',')[1];
-          callGAS('uploadFileToDrive', [base64, file.name, mimeType || 'application/octet-stream'])
-            .then(function(result) {
-              if (result && result.url) {
-                dispatchMediaSave({ url: result.url, name: fileName, type: 'drive', source: 'upload', storageProvider: 'drive' });
-              } else {
-                showToast('Drive upload failed. Please try again.', 'error');
-                $('mediaAddSaveBtn').disabled = false;
-                $('mediaAddSaveBtn').innerHTML = '<i class="fa-solid fa-plus mr-1"></i> Add Media';
-              }
-            })
-            .catch(function(err) {
-              showToast('Drive upload error: ' + (err.message || err), 'error');
-              $('mediaAddSaveBtn').disabled = false;
-              $('mediaAddSaveBtn').innerHTML = '<i class="fa-solid fa-plus mr-1"></i> Add Media';
-            });
-        };
-        reader.readAsDataURL(file);
-      } else if (typeof uploadToSupabase === 'function') {
+      if (isDoc && typeof uploadToSupabase === 'function') {
+        // A document or a picture goes into the app's own storage like
+        // everything else uploaded. It went to Google Drive through Apps
+        // Script, whose stand-in answers "not available" to every file, so
+        // each one ended in "Drive upload failed" -- and a .txt, which the
+        // picker offers, was taken for a video.
+        // A copy of its own, not stored once by content: removing a song's
+        // document deletes its file (lcd-media-storage-harness).
+        var docFolder = mediaAddState.context === 'worshipOrder' ? 'orders/documents' : 'song-docs';
+        uploadToSupabase(file, docFolder).then(function(result) {
+          if (result && result.url) {
+            var ext = ((String(file.name).match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase();
+            dispatchMediaSave({ url: result.url, name: fileName, type: mimeType.startsWith('image/') ? 'image' : 'doc',
+              subtype: ext, source: 'upload', storagePath: result.path, storageProvider: 'supabase' });
+          } else {
+            showToast('Upload failed' + (result && result.error ? ' (' + result.error + ')' : '') + '. Please try again.', 'error');
+            $('mediaAddSaveBtn').disabled = false;
+            $('mediaAddSaveBtn').innerHTML = '<i class="fa-solid fa-plus mr-1"></i> Add Media';
+          }
+        }).catch(function(err) {
+          showToast('Upload error: ' + ((err && err.message) || 'Unknown error'), 'error');
+          $('mediaAddSaveBtn').disabled = false;
+          $('mediaAddSaveBtn').innerHTML = '<i class="fa-solid fa-plus mr-1"></i> Add Media';
+        });
+      } else if (!isDoc && typeof uploadToSupabase === 'function') {
         // Audio / video → upload to Supabase Storage
         uploadToSupabase(file, 'orders/media', { once: true }).then(function(result) {
           if (result && result.url) {
@@ -34174,6 +34201,22 @@ var SBQ_ROSTER = {
         });
     };
     return page(0);
+  },
+
+  // Every logged change to ONE cell, newest first -- the cell menu's
+  // history. service_date has no year, so this answers for that date in
+  // every year; RosterEngine._cellHistEntries keeps the year on screen.
+  getCellLog: function(roleId, date) {
+    var sb = SBQ_ROSTER._sb();
+    if (!sb) return Promise.reject(new Error('Supabase not ready'));
+    return sb.from('roster_changes')
+      .select('id, role_id, service_date, old_value, new_value, changed_at, changed_by, month, year')
+      .eq('role_id', roleId).eq('service_date', date)
+      .order('changed_at', { ascending: false }).order('id', { ascending: false }).limit(40)
+      .then(function(r) {
+        if (r.error) throw new Error(r.error.message);
+        return r.data || [];
+      });
   },
 
   // Add a name suggestion for a category
@@ -141731,41 +141774,22 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
         var roleId = td.getAttribute('data-role');
         var dateStr = td.getAttribute('data-date');
         if (roleId && dateStr) {
-          this.callGAS('getRosterHistory', [roleId, dateStr]).then(function(entries) {
-            if (entries && entries.length > 0) {
-              historySection.classList.remove('hidden');
-              var html = '';
-              entries.forEach(function(entry) {
-                var dateDisplay = '';
-                if (entry.timestamp) {
-                  try { var d = new Date(entry.timestamp); dateDisplay = d.toLocaleDateString(); } catch(e) {}
-                }
-                html += '<div class="history-item" data-value="' + self.escapeHtml(entry.value) + '">' + self.escapeHtml(entry.value || 'Empty');
-                if (dateDisplay) html += '<span class="history-date">' + dateDisplay + '</span>';
-                html += '</div>';
-              });
-              historyList.innerHTML = html;
-              historyList.querySelectorAll('.history-item').forEach(function(item) {
-                item.onclick = function() {
-                  var val = item.getAttribute('data-value');
-                  if (val && self._contextCell) {
-                    self._contextCell.textContent = val;
-                    var key = self._contextCell.getAttribute('data-key');
-                    STATE.rosterEdits.set(key, val);
-                    STATE.rosterCellTimestamps.set(key, new Date().toISOString());
-                    self._contextCell.setAttribute('data-timestamp', new Date().toISOString());
-                    self._contextCell.classList.add('roster-cell-edited');
-                    // Restoring an old value is still putting a name in a cell,
-                    // so it waits for Confirm like any other manual assignment.
-                    if (val && val !== '__BLANK__') STATE.rosterPendingCells.add(key);
-                    self._refreshCellPendingVisual(key);
-                    self._updateConfirmPendingButton();
-                    self.markUnsaved();
-                    menu.classList.remove('show');
-                  }
-                };
-              });
-            }
+          SBQ_ROSTER.getCellLog(roleId, dateStr).then(function(rows) {
+            var entries = self._cellHistEntries(rows, STATE.rosterYear);
+            if (!entries.length) return;
+            historySection.classList.remove('hidden');
+            historyList.innerHTML = entries.map(function(entry) {
+              return '<div class="history-item" data-value="' + self.escapeHtml(entry.value) + '">' + self.escapeHtml(entry.value) +
+                (entry.timestamp ? '<span class="history-date">' + self.escapeHtml(new Date(entry.timestamp).toLocaleDateString()) + '</span>' : '') + '</div>';
+            }).join('');
+            if (!STATE.picMode) return;
+            historyList.querySelectorAll('.history-item').forEach(function(item) {
+              item.onclick = function() {
+                var cell = self._contextCell, val = item.getAttribute('data-value');
+                menu.classList.remove('show');
+                if (cell && val) self._restoreCellValue(cell, val);
+              };
+            });
           }).catch(function(err) { console.error('History error:', err); });
         }
       }
@@ -141869,6 +141893,39 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
         if (monthDD) monthDD.value = STATE.rosterMonth;
         if (yearDD) yearDD.value = STATE.rosterYear;
       });
+    },
+
+    // Communion Assistant 1 mirrors the Liturgist (see the cascade in
+    // runAutoSuggest): a Liturgist set by hand -- picked in the cell, or put
+    // back from the cell's history -- carries Communion Assistant 1 with it
+    // when that cell is blank, still pending, or held the Liturgist's OLD
+    // name. True when it did, and the table needs drawing again.
+    _mirrorLiturgist: function(key, roleId, oldVal, newValue, timestamp) {
+      var cascadeFired = false;
+      if (roleId === 'liturgist' && newValue !== oldVal) {
+        var dateKeySuffix = key.split('__')[1];
+        var svcVal = STATE.rosterEdits.get('service_type__' + dateKeySuffix);
+        var team = svcVal === 'Traditional' ? 'traditional' : svcVal === 'Contemporary' ? 'contemporary' : null;
+        if (team && _autoFillRoleApplies('communion1', team)) {
+          var c1Key = 'communion1__' + dateKeySuffix;
+          var c1Val = STATE.rosterEdits.get(c1Key);
+          var c1IsBlank = !c1Val || c1Val === '__BLANK__';
+          var c1IsPending = STATE.rosterPendingCells.has(c1Key);
+          if ((c1IsBlank || c1IsPending || c1Val === oldVal) && c1Val !== newValue) {
+            var c1NewVal = newValue === '__BLANK__' ? '__BLANK__' : (newValue || '-');
+            // Same rule as the Liturgist cell that drives it: a mirrored
+            // value waits for the same Confirm rather than approving itself.
+            var c1StayPending = c1NewVal !== '__BLANK__';
+            _rPushUndo(c1Key, c1Val, c1NewVal, c1IsPending, c1StayPending);
+            STATE.rosterEdits.set(c1Key, c1NewVal);
+            STATE.rosterCellTimestamps.set(c1Key, timestamp);
+            if (c1StayPending) STATE.rosterPendingCells.add(c1Key);
+            else STATE.rosterPendingCells.delete(c1Key);
+            cascadeFired = true;
+          }
+        }
+      }
+      return cascadeFired;
     },
 
     editCell: function(td) {
@@ -142044,30 +142101,7 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
         // Communion Assistant 1 the PIC has confirmed as someone genuinely
         // different is left untouched, exactly like the auto-suggest
         // cascade already does.
-        var cascadeFired = false;
-        if (roleId === 'liturgist' && newValue !== oldVal) {
-          var dateKeySuffix = key.split('__')[1];
-          var svcVal = STATE.rosterEdits.get('service_type__' + dateKeySuffix);
-          var team = svcVal === 'Traditional' ? 'traditional' : svcVal === 'Contemporary' ? 'contemporary' : null;
-          if (team && _autoFillRoleApplies('communion1', team)) {
-            var c1Key = 'communion1__' + dateKeySuffix;
-            var c1Val = STATE.rosterEdits.get(c1Key);
-            var c1IsBlank = !c1Val || c1Val === '__BLANK__';
-            var c1IsPending = STATE.rosterPendingCells.has(c1Key);
-            if ((c1IsBlank || c1IsPending || c1Val === oldVal) && c1Val !== newValue) {
-              var c1NewVal = newValue === '__BLANK__' ? '__BLANK__' : (newValue || '-');
-              // Same rule as the Liturgist cell that drives it: a mirrored
-              // value waits for the same Confirm rather than approving itself.
-              var c1StayPending = c1NewVal !== '__BLANK__';
-              _rPushUndo(c1Key, c1Val, c1NewVal, c1IsPending, c1StayPending);
-              STATE.rosterEdits.set(c1Key, c1NewVal);
-              STATE.rosterCellTimestamps.set(c1Key, timestamp);
-              if (c1StayPending) STATE.rosterPendingCells.add(c1Key);
-              else STATE.rosterPendingCells.delete(c1Key);
-              cascadeFired = true;
-            }
-          }
-        }
+        var cascadeFired = self._mirrorLiturgist(key, roleId, oldVal, newValue, timestamp);
 
         self._updateConfirmPendingButton();
         self.markUnsaved();
@@ -148291,36 +148325,15 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
         var roleId = td.getAttribute('data-role');
         var dateStr = td.getAttribute('data-date');
         if (roleId && dateStr) {
-          this.callGAS('getRosterHistory', [roleId, dateStr]).then(function(entries) {
-            if (!entries || !entries.length) { histEl.innerHTML = '<div style="padding:6px 14px;font-size:11px;color:#9ca3af;">No history</div>'; return; }
-            var html = '';
-            entries.slice(0, 5).forEach(function(entry) {
-              var dateDisplay = '';
-              if (entry.timestamp) { try { var d = new Date(entry.timestamp); dateDisplay = d.toLocaleDateString(); } catch(e) {} }
-              html += '<div class="cell-dd-history-item" data-value="' + self.escapeHtml(entry.value) + '">' +
-                '<span>' + self.escapeHtml(entry.value || 'Empty') + '</span>' +
-                (dateDisplay ? '<span class="cell-dd-history-date">' + dateDisplay + '</span>' : '') +
-                '</div>';
-            });
-            histEl.innerHTML = html;
-            histEl.querySelectorAll('.cell-dd-history-item').forEach(function(item) {
-              item.onclick = function() {
-                var val = item.getAttribute('data-value');
-                if (val && self._ddCell) {
-                  var key = self._ddCell.getAttribute('data-key');
-                  STATE.rosterEdits.set(key, val);
-                  STATE.rosterCellTimestamps.set(key, new Date().toISOString());
-                  self._ddCell.setAttribute('data-timestamp', new Date().toISOString());
-                  self._ddCell.classList.add('roster-cell-edited');
-                  // Same rule as every other manual assignment: pending first.
-                  if (val && val !== '__BLANK__') STATE.rosterPendingCells.add(key);
-                  self.markUnsaved();
-                  self.render();
-                }
-                self.closeCellDropdown();
-              };
-            });
-          }).catch(function() { histEl.innerHTML = '<div style="padding:6px 14px;font-size:11px;color:#9ca3af;">History unavailable</div>'; });
+          // Read from roster_changes directly. It went through the Apps Script
+          // bridge, which hands back the table's rows (new_value, changed_at)
+          // where this read the old backend's value and timestamp -- so every
+          // entry said "Empty", undated, and clicking one did nothing.
+          SBQ_ROSTER.getCellLog(roleId, dateStr).then(function(rows) {
+            if (self._ddCell !== td) return;
+            histEl.innerHTML = self._cellHistHtml(self._cellHistEntries(rows, STATE.rosterYear), td);
+            self._bindCellHist(histEl);
+          }).catch(function() { if (self._ddCell === td) histEl.innerHTML = '<div style="padding:6px 14px;font-size:11px;color:#9ca3af;">History unavailable</div>'; });
         } else { histEl.innerHTML = ''; }
       }
 
@@ -148382,6 +148395,78 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
         if (!panel.contains(e.target) && e.target !== btn) self.closeCellDropdown();
       };
       setTimeout(function() { document.addEventListener('mousedown', self._ddDismiss, true); }, 50);
+    },
+
+    // A cell's logged changes as its menu lists them, newest first: each name
+    // it was given, when and (once that was logged) by whom, then the name it
+    // had before the first logged change. service_date carries no year, so
+    // only the rows of `year` are kept (a row with no year goes by the day it
+    // was changed, _tmChangeAt). A clear is never logged, so never listed.
+    _cellHistEntries: function(rows, year) {
+      var self = this, out = [];
+      var mine = (rows || []).filter(function(r) { var at = self._tmChangeAt(r); return !!at && at.y === Number(year); })
+        .sort(function(a, b) { return (Date.parse(b.changed_at) || 0) - (Date.parse(a.changed_at) || 0); });
+      mine.forEach(function(r) {
+        var v = self._tmVal(r.new_value);
+        if (v) out.push({ value: v, timestamp: r.changed_at || '', who: String(r.changed_by || '').trim() });
+      });
+      var oldest = mine[mine.length - 1], before = oldest ? self._tmVal(oldest.old_value) : '';
+      if (before) out.push({ value: before, timestamp: '', who: '', before: true });
+      return out.filter(function(e, i) { return !i || e.value !== out[i - 1].value; });
+    },
+    // The list in the cell menu. The name the cell holds now says so; for a
+    // PIC each other name is a button that puts it back.
+    _cellHistHtml: function(entries, td) {
+      var self = this;
+      if (!entries || !entries.length) return '<div style="padding:6px 14px;font-size:11px;color:#9ca3af;">No changes logged</div>';
+      var cur = self._tmVal(STATE.rosterEdits.get(td && td.getAttribute('data-key'))), nowShown = false;
+      return entries.slice(0, 8).map(function(e) {
+        // "now" once, on the newest entry naming who the cell holds.
+        var now = !nowShown && e.value === cur, can = !!STATE.picMode && e.value !== cur;
+        if (now) nowShown = true;
+        var when = '';
+        if (e.timestamp) { try { when = new Date(e.timestamp).toLocaleDateString(); } catch (x) { when = ''; } }
+        var meta = e.before ? 'before' : [when, e.who ? 'by ' + e.who : ''].filter(Boolean).join(' \u00b7 ');
+        return '<div class="cell-dd-history-item' + (can ? ' can-set' : '') + '" data-value="' + self.escapeHtml(e.value) + '"' +
+          (can ? ' role="button" tabindex="0" title="Put ' + self.escapeHtml(e.value) + ' back on this duty"' : '') + '>' +
+          '<span>' + self.escapeHtml(e.value) + (now ? ' <b class="cell-dd-history-now">now</b>' : '') + '</span>' +
+          (meta ? '<span class="cell-dd-history-date">' + self.escapeHtml(meta) + '</span>' : '') + '</div>';
+      }).join('');
+    },
+    _bindCellHist: function(histEl) {
+      var self = this;
+      if (!histEl || !STATE.picMode) return;
+      Array.prototype.forEach.call(histEl.querySelectorAll('.cell-dd-history-item.can-set'), function(item) {
+        var go = function() {
+          var cell = self._ddCell, val = item.getAttribute('data-value');
+          self.closeCellDropdown();
+          if (cell && val) self._restoreCellValue(cell, val);
+        };
+        item.onclick = go;
+        item.onkeydown = function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+      });
+    },
+    // A name from a cell's history put back. A PIC's edit like any other:
+    // pending until confirmed, one Undo step, and the Liturgist's mirror kept.
+    // It used to be open to anyone, with no Undo -- unnoticed, because every
+    // entry it offered was empty.
+    _restoreCellValue: function(td, val) {
+      var self = this;
+      if (!STATE.picMode || !td || !val) return;
+      var key = td.getAttribute('data-key'), roleId = td.getAttribute('data-role');
+      if (!key) return;
+      var oldVal = STATE.rosterEdits.get(key);
+      if (oldVal === val) return;
+      var wasPending = STATE.rosterPendingCells.has(key);
+      var timestamp = new Date().toISOString();
+      STATE.rosterEdits.set(key, val);
+      STATE.rosterPendingCells.add(key);
+      STATE.rosterCellTimestamps.set(key, timestamp);
+      _rPushUndo(key, oldVal, val, wasPending, true);
+      self._mirrorLiturgist(key, roleId, oldVal, val, timestamp);
+      self._updateConfirmPendingButton();
+      self.markUnsaved();
+      self.render();
     },
 
     closeCellDropdown: function() {
