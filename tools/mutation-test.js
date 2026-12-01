@@ -3499,6 +3499,8 @@ const CASES = [
     s => s.replace("if (!m) return { success: false, error: 'That is not a Google Doc.' };", "if (!m) m = [0, ''];")],
   ['gas-leftovers-harness.js', 'a .txt upload is taken for a video again',
     s => s.replace("mimeType.startsWith('text/') ||", "false ||")],
+  ['roster-team-message-harness.js', 'a duty chosen in the picker opens the preview on the last duty instead',
+    s => s.replace("        self.openTeamMessage(key);", "        self.openTeamMessage();")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

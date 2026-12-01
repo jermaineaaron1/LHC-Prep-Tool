@@ -241,8 +241,16 @@ check('the month on screen read from the roster\'s own state, duty cells only, w
 
 // ---------------------------------------------------------------- the page
 console.log('\nwhere it is, and how it reads and sends');
-truthy('a Team Message button on the desk\'s action bar and the phone\'s More sheet',
-  /id="rosterTeamMsgBtn" onclick="RosterEngine\.openTeamMessage\(\)"/.test(raw) && /id="rmpTeamMsgBtn" onclick="RosterEngine\.openTeamMessage\(\)"/.test(raw));
+truthy('a WhatsApp Duties chip beside Team on a phone, and Team Message on the desk, both asking for the duty first',
+  /id="rmpEnablersChip"[^\n]*\n\s*<span class="rmp-chip rmp-chip-wa" id="rmpTeamMsgChip"[^>]*onclick="RosterEngine\.openTeamDutyPicker\(\)"[^>]*><i class="fa-brands fa-whatsapp"><\/i><span class="rmp-chip__lbl">Duties<\/span><\/span>\r?\n\s*<span class="rmp-chip rmp-chip-tools" id="rmpToolsChip"/.test(raw) &&
+  /id="rosterTeamMsgBtn" onclick="RosterEngine\.openTeamDutyPicker\(\)"/.test(raw) && !/id="rmpTeamMsgBtn"/.test(raw));
+const pick = member('openTeamDutyPicker') || '';
+truthy('  the picker lists every duty, the last one used marked, and a duty chosen opens its preview',
+  /groups\.map\(function\(g\) \{/.test(pick) && /var groups = self\._tmGroups\(\), last = \(self\._tmPrefs\(\) \|\| \{\}\)\.g;/.test(pick) &&
+  /close\(\);\r?\n\s*self\.openTeamMessage\(key\);/.test(pick) && /e\.key === 'Escape'/.test(pick));
+truthy('  six chips stay one row on a 375px phone; under 370px Duties is its icon alone',
+  /@media \(max-width: 400px\) \{\r?\n\s*#rosterMobilePremium \.rmp-cmdbar \{ gap: 4px; \}\r?\n\s*#rosterMobilePremium \.rmp-chip \{ padding: 7px 6px; \}/.test(raw) &&
+  /@media \(max-width: 370px\) \{\r?\n\s*#rosterMobilePremium \.rmp-chip-wa \.rmp-chip__lbl \{ display: none; \}/.test(raw));
 truthy('  and on the Enablers\' By Duty tab, the duty passed through _jsArg', /RosterEngine\.openTeamMessage\(\\''\+self\._jsArg\(tmKey\)\+'\\'\)/.test(raw));
 const open = member('openTeamMessage') || '';
 truthy('the window reads the year\'s rows with the pending flag and the changes over a month', /getAllForYear\(y, \{ pending: true \}\)/.test(open) &&

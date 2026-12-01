@@ -159,8 +159,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
   (Add to Google Calendar, Apple / Outlook, copy, send). **Duty card** opens
   the WhatsApp message to check before sending, a month at a time. See
   gotcha 68.
-- **Team Message** (the action bar; a phone's More; each duty on the
-  Enablers' By Duty tab): a WhatsApp text for ONE duty's team -- the duty,
+- **Team Message** (the action bar's Team Message, a phone's green WhatsApp
+  **Duties** chip beside Team -- both ask which duty first -- and each duty
+  on the Enablers' By Duty tab): a WhatsApp text for ONE duty's team -- the duty,
   then each date and who is on it ("6th Sept 2026" / "Ada, Ben and
   Cy"), a duty with a slot per person (Ushers, Scripture Readers,
   Communion Assistants, Altar Guild, Singers, Sunday School Teachers) as one
@@ -7301,6 +7302,15 @@ the anon key -- verify as `postgres`, not as the app.
     as one list, "and the latest change in the text passage as well".
     `RosterEngine.openTeamMessage(groupKey)`, the window in the duty card's
     look (`en-dc`), the message built by the pure `_tmMessage`.
+    - **Which duty first** (the operator, 2026-12-01, on the phone: a
+      WhatsApp button that asks which duty, then the preview):
+      `openTeamDutyPicker()` -- every `_tmGroups()` duty as a button with its
+      roster emoji, the last one used marked and focused -- opened by the
+      phone's `#rmpTeamMsgChip` (between Team and More; it replaced the More
+      sheet's entry) and the desk's `#rosterTeamMsgBtn`. A duty chosen calls
+      `openTeamMessage(key)`. Six chips made the phone's row 17px too wide at
+      375px, so under 400px the chips lose 2px of padding a side, and under
+      370px Duties is its icon alone.
     - **The duties are `_tmGroups()`**, derived from `ROLES`: the numbered
       slots join by `MOBILE_MULTI_PERSON_GROUPS` (ushers, communion, altar,
       singers, ssteachers) plus readers, named "Scripture Readers". A role
