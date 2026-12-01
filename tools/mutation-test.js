@@ -3486,6 +3486,19 @@ const CASES = [
   ['roster-team-message-harness.js', 'the team message goes by wa.me',
     s => s.replace("if (msg.length <= 3500) { window.open(this._enWaUrl('', msg), '_blank', 'noopener'); return; }",
                    "if (msg.length <= 3500) { window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener'); return; }")],
+  // Features still wired to the retired Apps Script backend (gas-leftovers-harness).
+  ['gas-leftovers-harness.js', 'anyone may put a name back from a cell\'s history',
+    s => s.replace("if (!STATE.picMode || !td || !val) return;", "if (!td || !val) return;")],
+  ['gas-leftovers-harness.js', 'a cell\'s history lists the same date of another year',
+    s => s.replace("return !!at && at.y === Number(year);", "return !!at;")],
+  ['gas-leftovers-harness.js', 'a Liturgist put back leaves Communion Assistant 1 behind',
+    s => s.replace("      self._mirrorLiturgist(key, roleId, oldVal, val, timestamp);", "")],
+  ['gas-leftovers-harness.js', 'every old name the cell held again says "now"',
+    s => s.replace("var now = !nowShown && e.value === cur", "var now = e.value === cur")],
+  ['gas-leftovers-harness.js', 'a link that is not a Google Doc is sent to the route anyway',
+    s => s.replace("if (!m) return { success: false, error: 'That is not a Google Doc.' };", "if (!m) m = [0, ''];")],
+  ['gas-leftovers-harness.js', 'a .txt upload is taken for a video again',
+    s => s.replace("mimeType.startsWith('text/') ||", "false ||")],
 ];
 
 let caught = 0, missed = 0, stale = 0;
