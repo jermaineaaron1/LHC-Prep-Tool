@@ -3952,7 +3952,20 @@
     .en-tm__range .en-cal-nav { width: 30px; height: 30px; }
     .en-tm__check { display: flex; align-items: center; gap: 8px; padding-left: 72px; font-size: 12.5px; color: #374151; cursor: pointer; }
     .en-tm__check input { width: 16px; height: 16px; margin: 0; accent-color: #0d9488; }
+    .en-tp__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 16px 16px 20px; overflow-y: auto; }
+    .en-tp__duty {
+      position: relative; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 10px;
+      border: 1px solid #d1d5db; border-radius: 12px; background: #fff; text-align: left;
+      font-family: 'Poppins', sans-serif; font-size: 12.5px; font-weight: 600; color: #1f2933; cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .en-tp__duty:hover, .en-tp__duty:focus-visible { border-color: #25d366; background: #f0fdf4; outline: none; }
+    .en-tp__duty.is-last { border-color: #25d366; box-shadow: inset 0 0 0 1px #25d366; }
+    .en-tp__ico { flex: 0 0 auto; font-size: 18px; line-height: 1; }
+    .en-tp__name { min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
+    .en-tp__last { position: absolute; top: -8px; right: 8px; padding: 1px 6px; border-radius: 6px; background: #25d366; color: #fff; font-size: 9.5px; font-weight: 700; }
     @media (max-width: 600px) {
+      .en-tp__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .en-tm__f > span { flex-basis: 54px; }
       .en-tm__range b { white-space: normal; font-size: 12.5px; line-height: 1.25; }
       .en-tm__check { padding-left: 64px; }
@@ -4935,6 +4948,20 @@
       .rmp-chip.hidden { display: none !important; }
       .rmp-chip-pic { color: #fff; border-color: #235a92; background: linear-gradient(145deg,#2c69a9,#3b82c4); box-shadow: inset 0 1px 0 rgba(255,255,255,.24), inset 0 -2px 0 rgba(0,0,0,.1), 0 4px 8px rgba(30,115,61,.22); }
       .rmp-chip-pic.pic-active { background: linear-gradient(145deg,#1d8a4c,#25b868); border-color: #146336; }
+      .rmp-chip-wa { color: #fff; border-color: #15803d; background: linear-gradient(145deg,#25d366 0%,#1ea952 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 -2px 0 rgba(0,0,0,.1), 0 4px 8px rgba(22,163,74,.25); }
+      .rmp-chip-wa i { font-size: 12px; }
+      /* Six chips in one row on a phone: at 375px they were 17px too wide and
+         More fell to a second row. A little less padding keeps one row down
+         to 375px; under 370px Duties is its WhatsApp icon alone (its title
+         names it). Signed in as a PIC, Suggest and Save wrap as before. */
+      @media (max-width: 400px) {
+        #rosterMobilePremium .rmp-cmdbar { gap: 4px; }
+        #rosterMobilePremium .rmp-chip { padding: 7px 6px; }
+      }
+      @media (max-width: 370px) {
+        #rosterMobilePremium .rmp-chip-wa .rmp-chip__lbl { display: none; }
+        #rosterMobilePremium .rmp-chip-wa { padding: 7px 9px; }
+      }
       .rmp-chip-gold { color: #4c3405; border-color: #c99122; background: linear-gradient(145deg,#f6d77d 0%,#e8ad38 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -2px 0 rgba(117,76,0,.12), 0 5px 10px rgba(177,121,14,.25); font-size: 10.5px; }
       /* PIC-only controls -- scoped to the mobile premium block (the
          existing .roster-status-pill.pic-only rule doesn't match these
@@ -7658,6 +7685,7 @@
             <span class="rmp-chip" id="rmpUndoChip" role="button" tabindex="0" onkeydown="RosterEngine.chipKey(event)" onclick="RosterEngine.undo()" title="Undo last change" aria-label="Undo last change"><i class="fa-solid fa-rotate-left"></i>Undo</span>
             <span class="rmp-chip" id="rmpRedoChip" role="button" tabindex="0" onkeydown="RosterEngine.chipKey(event)" onclick="RosterEngine.redo()" title="Redo last undone change" aria-label="Redo last undone change"><i class="fa-solid fa-rotate-right"></i>Redo</span>
             <span class="rmp-chip" id="rmpEnablersChip" role="button" tabindex="0" onkeydown="RosterEngine.chipKey(event)" onclick="RosterEngine._enablersActiveTab='all';RosterEngine.openEnablersModal()" title="Enablers - the people on the roster" aria-label="Enablers - the people on the roster"><i class="fa-solid fa-people-group"></i>Team</span>
+            <span class="rmp-chip rmp-chip-wa" id="rmpTeamMsgChip" role="button" tabindex="0" onkeydown="RosterEngine.chipKey(event)" onclick="RosterEngine.openTeamDutyPicker()" title="Share a duty's roster on WhatsApp" aria-label="Share a duty's roster on WhatsApp"><i class="fa-brands fa-whatsapp"></i><span class="rmp-chip__lbl">Duties</span></span>
             <span class="rmp-chip rmp-chip-tools" id="rmpToolsChip" role="button" tabindex="0" onkeydown="RosterEngine.chipKey(event)" onclick="document.getElementById('rmpToolsSheet').classList.toggle('open')" title="More tools - calendar, export, share" aria-label="More tools - calendar, export, share"><i class="fa-solid fa-ellipsis"></i>More</span>
             <button type="button" class="rmp-save-btn pic-only" id="rmpSaveBtn" onclick="RosterEngine.saveChanges()" title="Save changes" aria-label="Save changes"><i class="fa-solid fa-floppy-disk"></i>Save</button>
           </div>
@@ -7668,7 +7696,6 @@
             <button type="button" onclick="RosterEngine.downloadPDF()"><i class="fa-solid fa-file-pdf"></i><span>Print/PDF</span></button>
             <button type="button" onclick="RosterEngine.shareLiveLink()"><i class="fa-solid fa-link"></i><span>Share Live</span></button>
             <button type="button" onclick="RosterEngine.sharePDFViaWhatsApp()"><i class="fa-brands fa-whatsapp"></i><span>WhatsApp</span></button>
-            <button type="button" id="rmpTeamMsgBtn" onclick="RosterEngine.openTeamMessage()" title="A WhatsApp message for one duty's team: each date and who is on it"><i class="fa-brands fa-whatsapp"></i><span>Team Message</span></button>
             <button type="button" class="pic-only" onclick="openDutySettings()" title="Who Auto-Suggest may pick for each duty, and how often"><i class="fa-solid fa-sliders"></i><span>Duty Settings</span></button>
             <button type="button" class="pic-only" onclick="RosterEngine.confirmClearServicesPrompt()"><i class="fa-solid fa-eraser"></i><span>Clear Services</span></button>
             <button type="button" class="pic-only" id="rmpConfirmPendingToolBtn" onclick="RosterEngine.confirmPendingPrompt()"><i class="fa-solid fa-circle-check"></i><span>Confirm Pending (<span id="rmpPendingCount">0</span>)</span></button>
@@ -7738,7 +7765,7 @@
           </button>
           <button class="roster-bottom-nav-btn" id="rosterDownloadPDFBtn"><i class="fa-solid fa-file-pdf"></i><span>Print</span></button>
           <button class="roster-bottom-nav-btn" id="rosterShareLinkBtn"><i class="fa-solid fa-link"></i><span>Share Live</span></button>
-          <button class="roster-bottom-nav-btn roster-bottom-nav-team" id="rosterTeamMsgBtn" onclick="RosterEngine.openTeamMessage()" title="A WhatsApp message for one duty's team: each date and who is on it"><i class="fa-brands fa-whatsapp"></i><span>Team Message</span></button>
+          <button class="roster-bottom-nav-btn roster-bottom-nav-team" id="rosterTeamMsgBtn" onclick="RosterEngine.openTeamDutyPicker()" title="A WhatsApp message for one duty's team: each date and who is on it"><i class="fa-brands fa-whatsapp"></i><span>Team Message</span></button>
           <button class="roster-bottom-nav-btn roster-bottom-nav-icononly" id="rosterSharePDFBtn" title="Share PDF via WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>
         </div>
 
@@ -144002,6 +144029,57 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
       if (navigator.share) { navigator.share({ text: msg }).catch(function() {}); return; }
       this._enCopy(msg, 'Copied. Paste it into the WhatsApp chat.');
       window.open(this._enWaUrl('', ''), '_blank', 'noopener');
+    },
+
+    // Which duty? The Team Message's front door (the operator, 2026-12-01: a
+    // WhatsApp button that asks which duty to share, then shows the preview).
+    // The phone's Duties chip and the desk's Team Message open it; a duty
+    // chosen opens the preview on that duty. The Enablers' By Duty tab knows
+    // its duty and goes straight to the preview.
+    openTeamDutyPicker: function() {
+      var self = this;
+      var old = document.getElementById('enTeamPick');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      var groups = self._tmGroups(), last = (self._tmPrefs() || {}).g;
+      var esc = function(t) { return self.escapeHtml(t); };
+      var icon = function(g) {
+        var r = (self.ROLES || []).filter(function(x) { return x.id === g.roles[0]; })[0];
+        var m = r ? String(r.label).match(/^[^A-Za-z0-9]+/) : null;
+        return m ? m[0].trim() : '';
+      };
+      var back = document.createElement('div');
+      back.id = 'enTeamPick';
+      back.className = 'en-dc-back';
+      back.innerHTML =
+        '<div class="en-dc en-tp" role="dialog" aria-modal="true" aria-labelledby="enTpTitle">' +
+          '<div class="en-dc__head"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i>' +
+            '<div class="t"><b id="enTpTitle">Share a duty</b><span>Which team is this message for?</span></div>' +
+            '<button type="button" class="en-dc__x" data-tp-close="1" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>' +
+          '<div class="en-tp__grid">' + groups.map(function(g) {
+            var on = g.key === last;
+            return '<button type="button" class="en-tp__duty' + (on ? ' is-last' : '') + '" data-tp="' + esc(g.key) + '">' +
+              '<span class="en-tp__ico" aria-hidden="true">' + esc(icon(g)) + '</span>' +
+              '<span class="en-tp__name">' + esc(g.label) + '</span>' +
+              (on ? '<span class="en-tp__last">Last used</span>' : '') + '</button>';
+          }).join('') + '</div>' +
+        '</div>';
+      document.body.appendChild(back);
+      var onKey = function(e) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      };
+      var close = function() { document.removeEventListener('keydown', onKey, true); if (back.parentNode) back.parentNode.removeChild(back); };
+      document.addEventListener('keydown', onKey, true);
+      back.addEventListener('click', function(e) {
+        if (e.target === back) { close(); return; }
+        if (e.target.closest && e.target.closest('[data-tp-close]')) { close(); return; }
+        var b = e.target.closest && e.target.closest('button[data-tp]');
+        if (!b) return;
+        var key = b.getAttribute('data-tp');
+        close();
+        self.openTeamMessage(key);
+      });
+      var first = back.querySelector('.en-tp__duty.is-last') || back.querySelector('.en-tp__duty');
+      if (first) first.focus();
     },
 
     // The team message, seen before it is sent: the duty, the months, which
