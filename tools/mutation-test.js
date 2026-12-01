@@ -3466,6 +3466,26 @@ const CASES = [
     s => s.replace("    if (box) { box.remove(); _woNoteRemoved('content'); }", "    if (box) box.remove();\r\n    _woNoteRemoved('content');")],
   ['item-removal-persists-harness.js', 'a section with no video still clears the kind',
     s => s.replace("    if (videoContainer) { videoContainer.remove(); _woNoteRemoved('video'); }", "    if (videoContainer) videoContainer.remove();\r\n    _woNoteRemoved('video');")],
+  // The roster's team message (roster-team-message-harness). A change is
+  // net over the window: who a date had before its FIRST change, not its last.
+  ['roster-team-message-harness.js', 'a change twice is read from its last change, not its first',
+    s => s.replace("if (!f[c.role_id] || t < f[c.role_id].t) f[c.role_id]", "f[c.role_id]")],
+  ['roster-team-message-harness.js', 'a date newly rostered is marked as changed',
+    s => s.replace("          if (was.length) {", "          if (true) {")],
+  ['roster-team-message-harness.js', 'two slots trading names count as a change',
+    s => s.replace("now.forEach(function(p) { inNow[p.key] = true; });", "now.forEach(function(p, i) { if (was[i] && was[i].key === p.key) inNow[p.key] = true; });")],
+  ['roster-team-message-harness.js', 'the 13th is written "13rd"',
+    s => s.replace("var sfx = (t >= 11 && t <= 13) ? 'th' : ", "var sfx = ")],
+  ['roster-team-message-harness.js', 'names awaiting confirmation are not counted',
+    s => s.replace("if (r.pending_confirmation) e.pending++;", "")],
+  ['roster-team-message-harness.js', 'unsaved edits are left out of the message',
+    s => s.replace("var ov = self._tmOverlay([].concat.apply([], res[0]), res[1] || [], self._tmLocal(), new Date().toISOString());",
+                   "var ov = { rows: [].concat.apply([], res[0]), changes: res[1] || [], edits: 0 };")],
+  ['roster-team-message-harness.js', 'the change log is paged with no tie-break, so a page can repeat or drop rows',
+    s => s.replace(".order('changed_at', { ascending: true }).order('id', { ascending: true })", ".order('changed_at', { ascending: true })")],
+  ['roster-team-message-harness.js', 'the team message goes by wa.me',
+    s => s.replace("if (msg.length <= 3500) { window.open(this._enWaUrl('', msg), '_blank', 'noopener'); return; }",
+                   "if (msg.length <= 3500) { window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener'); return; }")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

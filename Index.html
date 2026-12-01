@@ -3658,6 +3658,8 @@
     .roster-bottom-nav-btn:hover { background: rgba(13,148,136,0.08); }
     .roster-bottom-nav-btn.roster-bottom-nav-icononly { flex: 0 0 auto; padding: 8px 10px; }
     .roster-bottom-nav-btn.roster-bottom-nav-icononly i { color: #25d366; font-size: 1.15rem; }
+    .roster-bottom-nav-btn.roster-bottom-nav-team { padding-left: 1px; padding-right: 1px; }
+    .roster-bottom-nav-btn.roster-bottom-nav-team i { color: #1fae55; }
     .roster-bottom-nav-center {
       flex: 0 0 auto; width: 62px; height: 62px; border-radius: 50%;
       background: linear-gradient(135deg, #188e44, #188e44); color: #fff;
@@ -3920,6 +3922,23 @@
     }
     .en-dc__btn:hover { border-color: #14b8a6; color: #0f766e; }
     .en-dc__nophone { font-size: 12px; color: #6b7280; line-height: 1.5; }
+    .en-dc__nophone:empty { display: none; }
+    /* ---- Roster: the team message, one duty date by date ---- */
+    .en-tm__opts { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 12px; border-bottom: 1px solid #f1f5f9; }
+    .en-tm__f { display: flex; align-items: center; gap: 10px; margin: 0; min-width: 0; }
+    .en-tm__f > span { flex: 0 0 62px; font-size: 12px; font-weight: 700; color: #134e4a; }
+    .en-tm__f select { min-width: 0; padding: 7px 10px; border: 1px solid #d1d5db; border-radius: 9px; background: #fff; font-family: 'Poppins', sans-serif; font-size: 13px; color: #1f2933; }
+    .en-tm__f > select { flex: 1; }
+    .en-tm__range { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .en-tm__range b { flex: 1; min-width: 0; text-align: center; font-size: 13px; color: #134e4a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .en-tm__range .en-cal-nav { width: 30px; height: 30px; }
+    .en-tm__check { display: flex; align-items: center; gap: 8px; padding-left: 72px; font-size: 12.5px; color: #374151; cursor: pointer; }
+    .en-tm__check input { width: 16px; height: 16px; margin: 0; accent-color: #0d9488; }
+    @media (max-width: 600px) {
+      .en-tm__f > span { flex-basis: 54px; }
+      .en-tm__range b { white-space: normal; font-size: 12.5px; line-height: 1.25; }
+      .en-tm__check { padding-left: 64px; }
+    }
     @media (max-width: 600px) {
       .en-dc-back { align-items: flex-end; padding: 0; }
       .en-dc { max-width: none; border-radius: 16px 16px 0 0; max-height: 92vh; max-height: 92dvh; padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -7624,6 +7643,7 @@
             <button type="button" onclick="RosterEngine.downloadPDF()"><i class="fa-solid fa-file-pdf"></i><span>Print/PDF</span></button>
             <button type="button" onclick="RosterEngine.shareLiveLink()"><i class="fa-solid fa-link"></i><span>Share Live</span></button>
             <button type="button" onclick="RosterEngine.sharePDFViaWhatsApp()"><i class="fa-brands fa-whatsapp"></i><span>WhatsApp</span></button>
+            <button type="button" id="rmpTeamMsgBtn" onclick="RosterEngine.openTeamMessage()" title="A WhatsApp message for one duty's team: each date and who is on it"><i class="fa-brands fa-whatsapp"></i><span>Team Message</span></button>
             <button type="button" class="pic-only" onclick="openDutySettings()" title="Who Auto-Suggest may pick for each duty, and how often"><i class="fa-solid fa-sliders"></i><span>Duty Settings</span></button>
             <button type="button" class="pic-only" onclick="RosterEngine.confirmClearServicesPrompt()"><i class="fa-solid fa-eraser"></i><span>Clear Services</span></button>
             <button type="button" class="pic-only" id="rmpConfirmPendingToolBtn" onclick="RosterEngine.confirmPendingPrompt()"><i class="fa-solid fa-circle-check"></i><span>Confirm Pending (<span id="rmpPendingCount">0</span>)</span></button>
@@ -7693,6 +7713,7 @@
           </button>
           <button class="roster-bottom-nav-btn" id="rosterDownloadPDFBtn"><i class="fa-solid fa-file-pdf"></i><span>Print</span></button>
           <button class="roster-bottom-nav-btn" id="rosterShareLinkBtn"><i class="fa-solid fa-link"></i><span>Share Live</span></button>
+          <button class="roster-bottom-nav-btn roster-bottom-nav-team" id="rosterTeamMsgBtn" onclick="RosterEngine.openTeamMessage()" title="A WhatsApp message for one duty's team: each date and who is on it"><i class="fa-brands fa-whatsapp"></i><span>Team Message</span></button>
           <button class="roster-bottom-nav-btn roster-bottom-nav-icononly" id="rosterSharePDFBtn" title="Share PDF via WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>
         </div>
 
@@ -34131,6 +34152,30 @@ var SBQ_ROSTER = {
       }).catch(function() { return []; });
   },
 
+  // Every logged change to these duties since `sinceIso`, oldest first, read
+  // a page at a time (PostgREST stops at 1000 rows). For the team message,
+  // which marks what changed on each date.
+  getChangesSince: function(roleIds, sinceIso) {
+    var sb = SBQ_ROSTER._sb();
+    if (!sb) return Promise.reject(new Error('Supabase not ready'));
+    var out = [];
+    var page = function(from) {
+      var q = sb.from('roster_changes')
+        .select('id, role_id, service_date, old_value, new_value, changed_at, month, year')
+        .gte('changed_at', sinceIso);
+      if (roleIds && roleIds.length) q = q.in('role_id', roleIds);
+      return q.order('changed_at', { ascending: true }).order('id', { ascending: true })
+        .range(from, from + 999)
+        .then(function(r) {
+          if (r.error) throw new Error(r.error.message);
+          var rows = r.data || [];
+          out = out.concat(rows);
+          return rows.length < 1000 ? out : page(from + 1000);
+        });
+    };
+    return page(0);
+  },
+
   // Add a name suggestion for a category
   addName: function(category, name) {
     var sb = SBQ_ROSTER._sb();
@@ -34562,13 +34607,16 @@ var SBQ_ROSTER = {
   // Collapsed here rather than in either caller, because both want the same
   // thing -- what the roster SAYS, not how many rows happen to say it -- and
   // a third caller would otherwise have to remember.
-  getAllForYear: function(year) {
+  // opts.pending also reads pending_confirmation (the team message counts
+  // the names still awaiting confirmation).
+  getAllForYear: function(year, opts) {
     var sb = SBQ_ROSTER._sb();
     if (!sb) return Promise.reject(new Error('Supabase not ready'));
     var out = [];
+    var cols = 'role_id, month, value, service_date, year' + (opts && opts.pending ? ', pending_confirmation' : '');
     var page = function(from) {
       return sb.from('roster')
-        .select('role_id, month, value, service_date, year')
+        .select(cols)
         .eq('year', year).neq('value', '')
         .order('id')
         .range(from, from + 999)
@@ -143683,6 +143731,391 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
       });
       return self.buildDutyCardMessage(name, month, year, entries, self._enGuideUrl(name));
     },
+    // ===== The team message: one duty, every date it is served =====
+    //
+    // From the operator (2026-12-01): a WhatsApp text that tells a duty's
+    // team who is on when -- "Communion Assistants", then each date and its
+    // names -- for every duty, the duties with a slot per person (Ushers,
+    // Scripture Readers, Communion Assistants, Altar Guild...) as ONE list,
+    // with the latest changes shown in it.
+    //
+    // Read from the database for the months asked (any months, across a new
+    // year), with this device's unsaved edits laid on top (_tmLocal), so it
+    // says what the roster on the screen says. A change is NET over the
+    // window chosen: who the date had before it against who it has now, so a
+    // swap undone is no change, and two slots trading names are none either.
+    // roster_changes logs a name put in and never a cell cleared (saveChanges
+    // skips clears), so a name taken out with nobody put in its place cannot
+    // be told from a cell never filled, and is not marked.
+    // tools/roster-team-message-harness.js checks it.
+
+    // The duties as a team knows them: one duty's numbered slots together,
+    // in the roster's own order.
+    _tmGroups: function() {
+      var self = this, multi = self.MOBILE_MULTI_PERSON_GROUPS || {}, labels = self.MOBILE_MULTI_PERSON_LABELS || {};
+      var more = { reader1: 'readers', reader2: 'readers' }, moreLabels = { readers: 'Scripture Readers' };
+      var out = [], byKey = {};
+      (self.ROLES || []).forEach(function(r) {
+        if (r.type !== 'role') return;
+        var key = multi[r.id] || more[r.id] || r.id, g = byKey[key];
+        if (!g) {
+          g = byKey[key] = { key: key, label: labels[key] || moreLabels[key] || self._roleWord(r.id), roles: [] };
+          out.push(g);
+        }
+        g.roles.push(r.id);
+      });
+      return out;
+    },
+    // The Enablers' By Duty categories, by the duty they are a team for.
+    _TM_FROM_CAT: { usher: 'ushers', reader: 'readers', singer: 'singers', sundayschool: 'ssteachers', livestream: 'streaming' },
+
+    // A cell's value, or '' for each way the roster writes "nobody".
+    _tmVal: function(v) {
+      if (v == null || typeof v === 'object') return '';
+      var s = String(v).trim();
+      return (!s || s === '-' || /^__+blank__+$/i.test(s) || s.toUpperCase() === 'TBD') ? '' : s;
+    },
+    // "6th Sept 2026", as the church writes a date.
+    _tmDate: function(at) {
+      var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+      var d = at.d, t = d % 100;
+      var sfx = (t >= 11 && t <= 13) ? 'th' : (['th', 'st', 'nd', 'rd'][d % 10] || 'th');
+      return d + sfx + ' ' + MON[at.m] + ' ' + at.y;
+    },
+    // "Ada", "Ada and Ben", "Ada, Ben and Cy".
+    _tmJoin: function(names) {
+      var n = (names || []).filter(Boolean);
+      return n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+    },
+    // The people in a date's slots, in slot order, each once. A cell may name
+    // two (a lead and a trainee, "Ada / Ben"); a preacher is addressed as the
+    // roster addresses them (Bro, Sis), everyone else as written.
+    _tmPeople: function(roles, slots) {
+      var out = [], seen = {}, own = Object.prototype.hasOwnProperty;
+      (roles || []).forEach(function(r) {
+        var v = slots && own.call(slots, r) ? slots[r] : '';
+        if (!v) return;
+        var raw = splitCellPeople(String(v));
+        var shown = typeof window.LHC_addressedName === 'function' ? splitCellPeople(String(window.LHC_addressedName(r, v) || '')) : raw;
+        if (shown.length !== raw.length) shown = raw;
+        raw.forEach(function(p, i) {
+          var k = _nameNorm(p);
+          if (!k || own.call(seen, k)) return;
+          seen[k] = true;
+          out.push({ key: k, name: String(shown[i]).replace(/\s*\n\s*/g, ' ') });
+        });
+      });
+      return out;
+    },
+    // Which date a logged change was to. A log row from before its month and
+    // year were recorded has neither, so its year is the one that puts the
+    // date nearest the day it was changed: a roster is edited a few months
+    // either side of now.
+    _tmChangeAt: function(c) {
+      var self = this;
+      if (!c) return null;
+      if (c.year != null && c.year !== '' && !isNaN(Number(c.year))) return self._enDateOf(c.service_date, Number(c.year));
+      var t = Date.parse(c.changed_at);
+      if (isNaN(t)) return null;
+      var base = new Date(t).getUTCFullYear(), best = null;
+      [base - 1, base, base + 1].forEach(function(y) {
+        var at = self._enDateOf(c.service_date, y);
+        if (at && (!best || Math.abs(at.t - t) < Math.abs(best.t - t))) best = at;
+      });
+      return best;
+    },
+    // What to write after each date. With `all`, every service by its
+    // liturgical day (the roster's saved cell, else its own name for the day);
+    // otherwise only a service that is not a Sunday morning -- Christmas Eve,
+    // Good Friday, the Watchnight -- which a team could take for a Sunday.
+    _tmDayNames: function(rows, from, months, all) {
+      var self = this, out = {};
+      for (var i = 0; i < Math.max(1, months || 1); i++) {
+        var y = from.y + Math.floor((from.m + i) / 12), m = (from.m + i) % 12;
+        if (all) {
+          self._enLitMonth(rows, y, m).forEach(function(sv) { if (sv.at && sv.day) out[sv.at.key] = String(sv.day); });
+        } else {
+          self.getServiceDays(y, m).forEach(function(d) {
+            if (d.type !== 'special' || !d.name) return;
+            var at = self._enDateOf(d.dateStr, y);
+            if (at && (at.pm || new Date(at.y, at.m, at.d).getDay() !== 0)) out[at.key] = d.name;
+          });
+        }
+      }
+      return out;
+    },
+    // The message for one duty over `months` months from `from` ({ y, m }):
+    // { text, dates, pending, changed }, the text '' when nobody is on it.
+    // rows are roster rows (pending_confirmation counted when present),
+    // changes are roster_changes rows, `since` is the time from which a
+    // change is marked (0: none is), and `dayNames` names every service.
+    _tmMessage: function(group, rows, changes, opts) {
+      var self = this, o = opts || {}, own = Object.prototype.hasOwnProperty;
+      var roles = (group && group.roles) || [], slot = {};
+      roles.forEach(function(r) { slot[r] = true; });
+      var start = o.from.y * 12 + o.from.m, end = start + Math.max(1, o.months || 1) - 1;
+      var byDate = {};
+      (rows || []).forEach(function(r) {
+        if (!r || !own.call(slot, r.role_id)) return;
+        var k = Number(r.year) * 12 + Number(r.month);
+        if (!(k >= start && k <= end)) return;
+        var v = self._tmVal(r.value);
+        var at = v ? self._enDateOf(r.service_date, r.year) : null;
+        if (!at) return;
+        var e = byDate[at.key] || (byDate[at.key] = { at: at, now: {}, pending: 0 });
+        e.now[r.role_id] = v;
+        if (r.pending_confirmation) e.pending++;
+      });
+      // Each slot's FIRST change in the window says who it had before it.
+      var since = Number(o.since) || 0, first = {};
+      if (since) (changes || []).forEach(function(c) {
+        if (!c || !own.call(slot, c.role_id)) return;
+        var t = Date.parse(c.changed_at);
+        if (isNaN(t) || t < since) return;
+        var at = self._tmChangeAt(c);
+        if (!at) return;
+        var f = first[at.key] || (first[at.key] = {});
+        if (!f[c.role_id] || t < f[c.role_id].t) f[c.role_id] = { t: t, was: self._tmVal(c.old_value) };
+      });
+      var names = self._tmDayNames(rows, o.from, o.months, !!o.dayNames);
+      var lines = ['*' + ((group && group.label) || '') + '*'], dates = 0, pending = 0, changed = 0;
+      Object.keys(byDate).sort(function(a, b) { return byDate[a].at.t - byDate[b].at.t; }).forEach(function(key) {
+        var e = byDate[key], now = self._tmPeople(roles, e.now);
+        if (!now.length) return;
+        var upd = '', f = first[key];
+        if (f) {
+          var before = {};
+          roles.forEach(function(r) { before[r] = f[r] ? f[r].was : (e.now[r] || ''); });
+          var was = self._tmPeople(roles, before);
+          // A date nobody was on before is newly rostered, not changed.
+          if (was.length) {
+            var inNow = {}, inWas = {};
+            now.forEach(function(p) { inNow[p.key] = true; });
+            was.forEach(function(p) { inWas[p.key] = true; });
+            var added = now.filter(function(p) { return !own.call(inWas, p.key); }).map(function(p) { return p.name; });
+            var gone = was.filter(function(p) { return !own.call(inNow, p.key); }).map(function(p) { return p.name; });
+            if (added.length && gone.length) upd = self._tmJoin(added) + ' in place of ' + self._tmJoin(gone);
+            else if (added.length) upd = self._tmJoin(added) + ' added';
+            else if (gone.length) upd = self._tmJoin(gone) + ' no longer on duty';
+          }
+        }
+        dates++;
+        pending += e.pending;
+        lines.push('', '*' + self._tmDate(e.at) + '*' + (names[key] ? ' (' + names[key] + ')' : (e.at.pm ? ' (evening)' : '')));
+        lines.push(self._tmJoin(now.map(function(p) { return p.name; })));
+        if (upd) { changed++; lines.push('_Updated: ' + upd + '_'); }
+      });
+      return { text: dates ? lines.join('\n') : '', dates: dates, pending: pending, changed: changed };
+    },
+    // This device's unsaved edits to the month on screen, laid over what the
+    // database holds -- so the message says what the screen says -- each one
+    // a change made now. `local` is _tmLocal's: { y, m, cells }.
+    _tmOverlay: function(rows, changes, local, nowIso) {
+      var self = this, hit = {}, addRows = [], addChanges = [], edits = 0;
+      (local && local.cells || []).forEach(function(c) {
+        var v = self._tmVal(c.value), was = self._tmVal(c.original);
+        if (v === was) return;
+        var at = self._enDateOf(c.date, local.y);
+        if (!at) return;
+        edits++;
+        hit[c.roleId + '|' + at.key] = true;
+        if (!v) return;
+        addRows.push({ role_id: c.roleId, service_date: c.date, value: v, month: local.m, year: local.y, pending_confirmation: !!c.pending });
+        addChanges.push({ role_id: c.roleId, service_date: c.date, old_value: was, new_value: v, changed_at: nowIso, month: local.m, year: local.y });
+      });
+      if (!edits) return { rows: rows || [], changes: changes || [], edits: 0 };
+      var kept = (rows || []).filter(function(r) {
+        if (!r || Number(r.year) !== Number(local.y) || Number(r.month) !== Number(local.m)) return true;
+        var at = self._enDateOf(r.service_date, r.year);
+        return !(at && hit[r.role_id + '|' + at.key]);
+      });
+      return { rows: kept.concat(addRows), changes: (changes || []).concat(addChanges), edits: edits };
+    },
+    // The month on screen as this device holds it: every duty cell it has,
+    // with the value it was loaded or last saved with.
+    _tmLocal: function() {
+      var ids = {}, cells = [], seen = {};
+      (this.ROLES || []).forEach(function(r) { if (r.type === 'role') ids[r.id] = true; });
+      var edits = STATE.rosterEdits, orig = STATE.rosterOriginalValues, pend = STATE.rosterPendingCells;
+      if (!edits) return null;
+      var add = function(v, key) {
+        key = String(key);
+        if (seen[key]) return;
+        seen[key] = true;
+        var i = key.indexOf('__');
+        if (i < 1 || !ids[key.slice(0, i)]) return;
+        var val = edits.get(key), was = orig ? orig.get(key) : undefined;
+        cells.push({ roleId: key.slice(0, i), date: key.slice(i + 2).replace(/_/g, ' '),
+          value: val == null ? '' : val, original: was == null ? '' : was, pending: !!(pend && pend.has(key)) });
+      };
+      edits.forEach(add);
+      if (orig) orig.forEach(add);
+      return { y: STATE.rosterYear, m: STATE.rosterMonth, cells: cells };
+    },
+    // The choices last made on this device: the duty, how many months, which
+    // changes to mark, and whether to name each service.
+    _tmPrefs: function(save) {
+      var K = 'lhc_roster_team_msg';
+      try {
+        if (save) { localStorage.setItem(K, JSON.stringify(save)); return save; }
+        return JSON.parse(localStorage.getItem(K) || '{}') || {};
+      } catch (e) { return {}; }
+    },
+    // A long message goes by the share sheet, or is copied to paste: a link
+    // that long is cut short on the way to WhatsApp.
+    _tmSend: function(msg) {
+      if (msg.length <= 3500) { window.open(this._enWaUrl('', msg), '_blank', 'noopener'); return; }
+      if (navigator.share) { navigator.share({ text: msg }).catch(function() {}); return; }
+      this._enCopy(msg, 'Copied. Paste it into the WhatsApp chat.');
+      window.open(this._enWaUrl('', ''), '_blank', 'noopener');
+    },
+
+    // The team message, seen before it is sent: the duty, the months, which
+    // changes to mark, and the message as the chat will show it. groupKey is
+    // one of _tmGroups' keys; without it, the duty chosen last time.
+    openTeamMessage: function(groupKey) {
+      var self = this;
+      var old = document.getElementById('enTeamMsg');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      var groups = self._tmGroups(), pref = self._tmPrefs();
+      var pick = function(k) { return groups.filter(function(g) { return g.key === k; })[0] || null; };
+      var st = {
+        g: (pick(groupKey) || pick(pref.g) || pick('communion') || groups[0]).key,
+        y: STATE.rosterYear, m: STATE.rosterMonth,
+        n: [1, 2, 3, 6].indexOf(Number(pref.n)) >= 0 ? Number(pref.n) : 2,
+        w: [0, 7, 14, 30].indexOf(Number(pref.w)) >= 0 ? Number(pref.w) : 14,
+        days: !!pref.days,
+        msg: ''
+      };
+      var MON = self.MONTHS_SHORT, MONTHS = self.MONTHS, tok = 0;
+      var esc = function(t) { return self.escapeHtml(t); };
+      var allRoles = [];
+      groups.forEach(function(g) { allRoles = allRoles.concat(g.roles); });
+      var opt = function(v, label, on) { return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(label) + '</option>'; };
+      var back = document.createElement('div');
+      back.id = 'enTeamMsg';
+      back.className = 'en-dc-back';
+      back.innerHTML =
+        '<div class="en-dc en-tm" role="dialog" aria-modal="true" aria-labelledby="enTmTitle">' +
+          '<div class="en-dc__head"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i>' +
+            '<div class="t"><b id="enTmTitle">Team message</b><span>Who is on duty, date by date</span></div>' +
+            '<button type="button" class="en-dc__x" data-tm="close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>' +
+          '<div class="en-tm__opts">' +
+            '<label class="en-tm__f"><span>Duty</span><select data-tm="g">' +
+              groups.map(function(g) { return opt(g.key, g.label, g.key === st.g); }).join('') + '</select></label>' +
+            '<div class="en-tm__f"><span>Dates</span><div class="en-tm__range">' +
+              '<button type="button" class="en-cal-nav" data-tm="prev" aria-label="Start a month earlier"><i class="fa-solid fa-chevron-left"></i></button>' +
+              '<b id="enTmRange" aria-live="polite"></b>' +
+              '<button type="button" class="en-cal-nav" data-tm="next" aria-label="Start a month later"><i class="fa-solid fa-chevron-right"></i></button>' +
+              '<select data-tm="n" aria-label="How many months">' +
+                [1, 2, 3, 6].map(function(n) { return opt(n, n + (n === 1 ? ' month' : ' months'), n === st.n); }).join('') + '</select>' +
+            '</div></div>' +
+            '<label class="en-tm__f"><span>Changes</span><select data-tm="w">' +
+              opt(7, 'Mark changes from the last 7 days', st.w === 7) +
+              opt(14, 'Mark changes from the last 14 days', st.w === 14) +
+              opt(30, 'Mark changes from the last 30 days', st.w === 30) +
+              opt(0, 'Do not mark changes', st.w === 0) + '</select></label>' +
+            '<label class="en-tm__check"><input type="checkbox" data-tm="days"' + (st.days ? ' checked' : '') + '> Name each service (2nd Sunday of Advent...)</label>' +
+          '</div>' +
+          '<div class="en-dc__chat"><div class="en-dc__bubble" id="enTmBubble"></div></div>' +
+          '<div class="en-dc__foot is-wait" id="enTmFoot">' +
+            '<button type="button" class="en-dc__send" data-tm="share"><i class="fa-brands fa-whatsapp"></i> Send on WhatsApp</button>' +
+            '<div class="en-dc__row"><button type="button" class="en-dc__btn" data-tm="copy"><i class="fa-solid fa-copy"></i> Copy</button></div>' +
+            '<div class="en-dc__nophone" id="enTmNote"></div>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(back);
+      var bub = back.querySelector('#enTmBubble'), foot = back.querySelector('#enTmFoot'), note = back.querySelector('#enTmNote');
+      var lastYear = function() { return st.y + Math.floor((st.m + st.n - 1) / 12); };
+      var rangeText = function() {
+        var em = (st.m + st.n - 1) % 12;
+        return st.n === 1 ? MONTHS[st.m] + ' ' + st.y : MON[st.m] + ' ' + st.y + ' to ' + MON[em] + ' ' + lastYear();
+      };
+      // Read once a modal: each year's rows, and every duty's changes over
+      // the longest window offered.
+      var cache = { years: {}, changes: null };
+      var yearRows = function(y) {
+        if (!cache.years[y]) {
+          cache.years[y] = SBQ_ROSTER.getAllForYear(y, { pending: true });
+          cache.years[y].then(null, function() { delete cache.years[y]; });
+        }
+        return cache.years[y];
+      };
+      var loadChanges = function() {
+        if (!cache.changes) {
+          var since = new Date(Date.now() - 31 * 86400000).toISOString();
+          cache.changes = SBQ_ROSTER.getChangesSince(allRoles, since).then(null, function() { cache.changes = null; return null; });
+        }
+        return cache.changes;
+      };
+      var paint = function() {
+        self._tmPrefs({ g: st.g, n: st.n, w: st.w, days: st.days });
+        back.querySelector('#enTmRange').textContent = rangeText();
+        bub.innerHTML = '<span class="en-dc__wait"><i class="fa-solid fa-spinner fa-spin"></i> Reading the roster&hellip;</span>';
+        note.textContent = '';
+        st.msg = '';
+        foot.classList.add('is-wait');
+        var mine = ++tok, years = [];
+        for (var y = st.y; y <= lastYear(); y++) years.push(y);
+        Promise.all([Promise.all(years.map(yearRows)), st.w ? loadChanges() : Promise.resolve([])]).then(function(res) {
+          if (mine !== tok || !back.parentNode) return;
+          var g = pick(st.g) || groups[0];
+          var ov = self._tmOverlay([].concat.apply([], res[0]), res[1] || [], self._tmLocal(), new Date().toISOString());
+          var out = self._tmMessage(g, ov.rows, ov.changes, {
+            from: { y: st.y, m: st.m }, months: st.n, since: st.w ? Date.now() - st.w * 86400000 : 0, dayNames: st.days });
+          var bits = [];
+          if (!out.dates) {
+            bub.innerHTML = '<span class="en-dc__wait">Nobody is rostered for ' + esc(g.label) + (st.n === 1 ? ' in ' : ' from ') + esc(rangeText()) + '.</span>';
+          } else {
+            st.msg = out.text;
+            bub.innerHTML = self._enWaHtml(st.msg);
+            foot.classList.remove('is-wait');
+            if (out.changed) bits.push(out.changed === 1 ? '1 date is marked Updated.' : out.changed + ' dates are marked Updated.');
+            if (out.pending) bits.push(out.pending === 1 ? '1 of these is still awaiting confirmation on the roster.' : out.pending + ' of these are still awaiting confirmation on the roster.');
+          }
+          if (ov.edits) bits.push('Includes your changes on this device that are not saved yet.');
+          if (st.w && res[1] === null) bits.push('The list of changes could not be read, so none are marked.');
+          note.textContent = bits.join(' ');
+        }, function(e) {
+          if (mine !== tok || !back.parentNode) return;
+          bub.textContent = 'The roster could not be read: ' + ((e && e.message) || e);
+        });
+      };
+      var onKey = function(e) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      };
+      var close = function() { document.removeEventListener('keydown', onKey, true); if (back.parentNode) back.parentNode.removeChild(back); };
+      document.addEventListener('keydown', onKey, true);
+      back.addEventListener('change', function(e) {
+        var t = e.target, a = t && t.getAttribute ? t.getAttribute('data-tm') : '';
+        if (a === 'g') st.g = t.value;
+        else if (a === 'n') st.n = Number(t.value) || 2;
+        else if (a === 'w') st.w = Number(t.value) || 0;
+        else if (a === 'days') st.days = !!t.checked;
+        else return;
+        paint();
+      });
+      back.addEventListener('click', function(e) {
+        if (e.target === back) { close(); return; }
+        var b = e.target.closest && e.target.closest('button[data-tm]');
+        if (!b) return;
+        var a = b.getAttribute('data-tm');
+        if (a === 'close') { close(); return; }
+        if (a === 'prev' || a === 'next') {
+          st.m += a === 'next' ? 1 : -1;
+          if (st.m < 0) { st.m = 11; st.y--; }
+          if (st.m > 11) { st.m = 0; st.y++; }
+          paint();
+          return;
+        }
+        if (!st.msg) return;
+        if (a === 'share') self._tmSend(st.msg);
+        else if (a === 'copy') self._enCopy(st.msg, 'Team message copied');
+      });
+      paint();
+      var first = back.querySelector('select[data-tm="g"]');
+      if (first) first.focus();
+    },
 
 
     _renderEnablersAll: function() {
@@ -144141,7 +144574,12 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
         html += '<div style="text-align:center;padding:30px;color:#9ca3af;font-size:13px;">Select a duty above to view members.</div>';
       } else {
         var dutyNames = (ROSTER_NAME_OPTIONS[selectedDuty]||[]).slice().sort();
-        html += '<div style="font-size:13px;font-weight:600;color:#0d9488;margin-bottom:8px;">'+(sm.cats[selectedDuty]||selectedDuty)+' &mdash; '+dutyNames.length+' member'+(dutyNames.length!==1?'s':'')+'</div>';
+        var tmKey = self._TM_FROM_CAT[selectedDuty] || selectedDuty;
+        var tmOk = self._tmGroups().some(function(g) { return g.key === tmKey; });
+        html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+          '<div style="font-size:13px;font-weight:600;color:#0d9488;">'+(sm.cats[selectedDuty]||selectedDuty)+' &mdash; '+dutyNames.length+' member'+(dutyNames.length!==1?'s':'')+'</div>' +
+          (tmOk ? '<button type="button" class="en-act en-act--wa" onclick="RosterEngine.openTeamMessage(\''+self._jsArg(tmKey)+'\')" title="A WhatsApp message for this duty\'s team: each date and who is on it"><i class="fa-brands fa-whatsapp"></i>Team message</button>' : '') +
+          '</div>';
         if (!dutyNames.length) {
           html += '<div style="padding:20px;text-align:center;color:#9ca3af;font-size:13px;border:1px dashed #e5e7eb;border-radius:8px;">No members added yet for this duty.</div>';
         } else {

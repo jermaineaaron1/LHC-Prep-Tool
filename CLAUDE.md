@@ -156,6 +156,13 @@ than a bash heredoc, which quietly eats a level of backslashes.
   (Add to Google Calendar, Apple / Outlook, copy, send). **Duty card** opens
   the WhatsApp message to check before sending, a month at a time. See
   gotcha 68.
+- **Team Message** (the action bar; a phone's More; each duty on the
+  Enablers' By Duty tab): a WhatsApp text for ONE duty's team -- the duty,
+  then each date and who is on it ("6th Sept 2026" / "Ada, Ben and
+  Cy"), a duty with a slot per person (Ushers, Scripture Readers,
+  Communion Assistants, Altar Guild, Singers, Sunday School Teachers) as one
+  list -- over 1, 2, 3 or 6 months from any month, with the recent changes
+  marked under their date ("Updated: Eli in place of Bo"). Gotcha 128.
 
 ### 4. Worship Orders
 - Create orders from roster dates, from a template (Traditional, Contemporary, Special)
@@ -7283,6 +7290,57 @@ the anon key -- verify as `postgres`, not as the app.
       where the join is.
     `tools/sheet-grid-harness.js` checks it (49 checks, run over the real
     capture), with 8 mutation cases in `tools/mutation-test.js`.
+
+128. **The team message says what the roster says, and a change in it is
+    NET.** From the operator (2026-12-01), with the format written out
+    ("Communion Assistants", then "6th Sept 2026" over "Ada, Ben,
+    Cy"): a WhatsApp text for every duty, the duties with a slot per person
+    as one list, "and the latest change in the text passage as well".
+    `RosterEngine.openTeamMessage(groupKey)`, the window in the duty card's
+    look (`en-dc`), the message built by the pure `_tmMessage`.
+    - **The duties are `_tmGroups()`**, derived from `ROLES`: the numbered
+      slots join by `MOBILE_MULTI_PERSON_GROUPS` (ushers, communion, altar,
+      singers, ssteachers) plus readers, named "Scripture Readers". A role
+      added to `ROLES` gets a message with nothing else to do. The By Duty
+      tab's categories are not these keys (`usher`, `livestream`...);
+      `_TM_FROM_CAT` maps them.
+    - **Read from the database for the months asked**, not from
+      `STATE.rosterEdits` (one month, no year in its keys -- gotcha 68's
+      trap): `getAllForYear(y, { pending: true })` for each year the range
+      touches, December to January included, and
+      `SBQ_ROSTER.getChangesSince(roleIds, since)` once a window, over the
+      longest window offered (paged, ordered by `changed_at` then `id`, since
+      one save logs many rows at one time). **This device's unsaved edits go
+      on top** (`_tmLocal` -> `_tmOverlay`), each a change made now: the
+      message must match the screen the PIC is looking at.
+    - **A change is NET over the window** (7, 14 -- the default -- or 30
+      days, or none): each slot's people before its FIRST change in the
+      window against its people now, compared as a SET for the whole date.
+      So two slots trading names is no change, a swap undone is none, two
+      changes in a row read as one ("Eli in place of Bo", not "Eli in place
+      of Mid"), and a date nobody was on before is newly rostered, not
+      changed. "X added" is a name put into a date that had people.
+    - **A name taken out with nobody in its place is never marked**:
+      `saveChanges` logs a name put in and skips every clear, so the log
+      cannot tell it from a cell never filled. Do not try to infer it.
+    - **Most `roster_changes` rows have no year** (225 of 1,000 had one on
+      2026-12-01; month and year were only logged from 2026-08-31).
+      `_tmChangeAt` takes the year that puts the date nearest the day of the
+      change, among the three around it.
+    - **Names are as the roster writes them**, the preacher addressed as the
+      roster addresses them (`LHC_addressedName`), a lead and trainee
+      ("Ada / Ben") two people, a name twice once. Not first names: half the
+      roster is written surname first (Chinese names), so a first word is
+      often a surname. The text can be edited in WhatsApp before it is sent.
+    - A service that is not a Sunday morning is named after its date
+      (Christmas Eve, Good Friday, the Watchnight); "Name each service" names
+      every one by its liturgical day (`_enLitMonth`). Over 3,500 characters
+      the text goes by the share sheet, or is copied with WhatsApp opened.
+      Sent by `_enWaUrl` (api.whatsapp.com, gotcha 68), BMP characters only.
+    - The window counts the names still awaiting confirmation; they are in
+      the message, as they are on the roster.
+    `tools/roster-team-message-harness.js` checks it (43 checks), with 8
+    mutation cases in `tools/mutation-test.js`.
 
 ## Quick Commands for Claude Code
 
