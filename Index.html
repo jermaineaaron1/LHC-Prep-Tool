@@ -24017,6 +24017,13 @@ function closeLyricsEditor() {
     currentLyricsMode = 'new';
     if (window.WO && WO.sbLyricsEditorClosed) WO.sbLyricsEditorClosed();
   }
+  // Lent to a window that keeps the words itself (lhcLyricsLend).
+  if (currentLyricsMode === '__lend__') {
+    currentLyricsMode = 'new';
+    var lent = _lyricsLent;
+    _lyricsLent = null;
+    if (lent && typeof lent.closed === 'function') { try { lent.closed(); } catch (e) {} }
+  }
 }
 
 function saveLyricsEditor() {
@@ -24035,6 +24042,14 @@ function saveLyricsEditor() {
   // the song.
   if (currentLyricsMode === '__sb__') {
     if (window.WO && WO.sbSaveLyricsFromModal && WO.sbSaveLyricsFromModal(lyrics) === false) return;
+    closeLyricsEditor();
+    return;
+  }
+  // Lent: the words go back to the window that lent it, which keeps them
+  // with the rest of what it is editing and saves them with it.
+  if (currentLyricsMode === '__lend__') {
+    var lent = _lyricsLent;
+    if (lent && typeof lent.save === 'function' && lent.save(lyrics) === false) return;
     closeLyricsEditor();
     return;
   }
@@ -24058,6 +24073,50 @@ function saveLyricsEditor() {
   
   closeLyricsEditor();
 }
+
+// The Lyrics & Chords editor lent to a window that keeps the words itself
+// (2026-12-05, the operator: "For the songs added I would like to be able to
+// change the lyrics and chords too from the conversion panel and the show
+// liturgy window"). Convert's review and Show liturgy each hold a draft and
+// save it whole, so the editor hands its words back (h.save) rather than
+// saving them anywhere. Dressed as the Songbook's (gotcha 86): its look, the
+// chord grid's face, no slide preview. h: { title, words, font, save(text)
+// -- false keeps the editor open, closed() }.
+var _lyricsLent = null;
+function lhcLyricsLend(h) {
+  var modal = document.getElementById('lyricsEditorModal');
+  var textarea = document.getElementById('lyricsEditorTextarea');
+  var richEditor = document.getElementById('lyricsRichEditor');
+  if (!h || !modal || !textarea) return false;
+  var words = String(h.words == null ? '' : h.words).replace(/\r\n?/g, '\n');
+  _lyricsLent = h;
+  currentLyricsMode = '__lend__';
+  if (typeof songData !== 'undefined') songData['__lend__'] = { lyrics: words };
+  if (typeof currentSlideIndex !== 'undefined') currentSlideIndex = 0;
+  if (typeof originalLyrics !== 'undefined') originalLyrics = '';
+  if (typeof currentTransposeSemitones !== 'undefined') currentTransposeSemitones = 0;
+  var tsel = document.getElementById('transposeKey');
+  if (tsel) tsel.value = '';
+  if (typeof lyricsHistory !== 'undefined') { lyricsHistory = [words]; lyricsHistoryIndex = 0; }
+  textarea.value = words;
+  modal.classList.add('lyrics-editor-modal--sb');
+  modal.classList.add('lyrics-editor-modal--sheet');
+  var titleEl = document.getElementById('lyricsEditorSongTitle');
+  if (titleEl) titleEl.textContent = h.title || '';
+  if (typeof window._lyricsRenderOutline === 'function') window._lyricsRenderOutline(words);
+  modal.classList.add('show');
+  if (richEditor && typeof renderRichEditor === 'function') {
+    richEditor.style.fontFamily = h.font || '';
+    renderRichEditor(words);
+    richEditor.focus();
+    if (typeof lhcCaretToStart === 'function') lhcCaretToStart(richEditor);
+  }
+  if (typeof updateLyricsLivePreview === 'function') updateLyricsLivePreview();
+  if (typeof renderLyricsEditorDocs === 'function') renderLyricsEditorDocs('__lend__');
+  if (typeof window._lyricsSetEditorState === 'function') window._lyricsSetEditorState(false);
+  return true;
+}
+window.lhcLyricsLend = lhcLyricsLend;
 
 function insertSection(sectionName) {
   var textarea = document.getElementById('lyricsEditorTextarea');
@@ -86178,6 +86237,31 @@ var WO = (function() {
   // look again. Open in LCD Projection here, it is changed there instead
   // (gotcha 35: the schedule's page is what a save writes).
   function _woLibHeld(orderId) { return !!(currentOrderData && orderId && currentOrderData.id === orderId); }
+  // A service's copy of a song as the Library page's liturgy window edits it
+  // (2026-12-05): its words as stored, in its own key; as shown, in the key
+  // it is sung in -- the Songbook's editor shows them so (sbOpenLyricsEditor)
+  // -- the steps between, and the key sung. item: the Builder's own entry
+  // (looked up by id: the outline carries no words) or a stored order item.
+  function _woLibSongWords(item) {
+    if (!item) return null;
+    var live = item.id ? (songOrderSections || []).filter(function(e) { return e && e.id === item.id; })[0] : null;
+    var it = live || item, c = it.customizations || {}, ct = it.content || {};
+    var libId = it.songId || it.sourceId || ct.songId || '';
+    var lib = libId ? _lbdLibSong(libId) : null;
+    var stored = String(it.customLyrics || c.customLyrics || (live ? it.lyrics : '') || it.masterLyrics || c.masterLyrics || ct.masterLyrics || ct.lyrics || (lib && lib.lyrics) || '').replace(/\r\n?/g, '\n');
+    var steps = live ? _sbmStepsOf(it) : (parseInt(c.transposeSteps != null ? c.transposeSteps : it.transposeSteps, 10) || 0);
+    var lines = stored.split('\n');
+    return { stored: stored, shown: steps ? _sbLyrShown(lines, steps).join('\n') : stored, steps: steps,
+             key: _sbSungKey({ id: it.id, songId: libId, key: it.key || ct.key || '', transposeSteps: steps }) };
+  }
+  // The words the window typed, back in the copy's own key (pure but for the
+  // chord test): every line it showed goes back as stored, a chord line typed
+  // or changed is moved back by the steps -- the Songbook editor's rule.
+  function _woLibSongBack(x) {
+    var typed = String((x && x.words) == null ? '' : x.words).replace(/\r\n?/g, '\n');
+    if (!x || !x.steps) return typed;
+    return _sbNpMap(String(x.shown || '').split('\n'), String(x.stored || '').split('\n'), typed.split('\n'), x.steps).join('\n');
+  }
   function _woLibOutlineOf(orderId) {
     if (!_woLibHeld(orderId) || !_lbdIsActive() || _woLcdInPage()) return null;
     var items = _woUniqueItems(currentOrderData.allItems || []).filter(function(it) { return it && it.itemType !== 'song'; });
@@ -86680,8 +86764,34 @@ var WO = (function() {
     }
     var clean = function(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); };
     var plain = function(texts) { return (texts || []).map(function(t, k) { return { index: k, content: String(t), background: '' }; }); };
+    // A song's words: refused whole, before anything changes, when they were
+    // changed somewhere else since the window opened, or someone is editing
+    // the song now (the Songbook's own rules for its editors).
+    var songsGo = [];
+    for (var si = 0; si < (plan.songs || []).length; si++) {
+      var sx = plan.songs[si], sg0 = sx && (songOrderSections || []).filter(function(e) { return e && e.id === sx.id; })[0];
+      if (!sg0) continue;
+      var nm0 = '\u201c' + (sg0.title || 'a song') + '\u201d';
+      if (_sbNormWords(_woLibSongWords(sg0).stored) !== _sbNormWords(sx.stored)) {
+        var e3 = new Error('the words of ' + nm0 + ' were changed somewhere else since the window was opened, so nothing was changed. Open it again');
+        e3.code = 'changed'; return Promise.reject(e3);
+      }
+      var base0 = _sbBaseSongId(sg0);
+      if (base0 && edIsLockedByOther(_sbEditKey(base0))) {
+        var e4 = new Error(_sbEditWho(base0) + ' is editing ' + nm0 + ' in a Songbook, so nothing was changed. Save again once they are done');
+        e4.code = 'held'; return Promise.reject(e4);
+      }
+      songsGo.push({ sg: sg0, words: _woLibSongBack(sx) });
+    }
     var n = 0, t0 = Date.now(), made = {}, madeP = {};
     var ok = _lbdChange(function() {
+      // This service's copy only, as the Songbook's editor writes it: its
+      // slides split again for the LCD when the projected words changed.
+      songsGo.forEach(function(g) {
+        if (_sbNormWords(g.sg.customLyrics || g.sg.lyrics || '') === _sbNormWords(g.words)) return;
+        _sbSetCopyWords(g.sg, g.words);
+        n++;
+      });
       var L = currentOrderData.sectionLayout;
       var li = function(id) { for (var k = 0; k < L.length; k++) if (L[k] && L[k].id === id) return k; return -1; };
       (plan.add || []).forEach(function(a, i) {
@@ -105420,6 +105530,7 @@ var WO = (function() {
     followRosterNow: function() { return _woFollow('manual').then(function(n) { return Promise.resolve(fillReadingsFromRoster({ quiet: true, auto: true })).catch(function() {}).then(function() { return n; }); }); },
     svlOutline: _svlOutline, svlCounts: _svlCounts, svlOutlineHtml: _svlOutlineHtml, svlItemToggle: _svlItemToggle, lbdSvlItem: lbdSvlItem,
     orderForIso: _woOrderForIso, orderInfoForIso: _woOrderInfoForIso, createOrderForIso: _woCreateOrderForIso, svlUseFromLibrary: svlUseFromLibrary, exportDoc: _woExportDoc,
+    libSongWords: _woLibSongWords, sbFontGrid: function() { return _sbmFontGrid(); },
     libOutlineOf: _woLibOutlineOf, libTplOf: _woLibTplOf, libSaveNow: function(ms) { return _soSaveSettled(ms); }, libSetSlides: _woLibSetSlides, libPdf: _woLibPdf, libUnuse: _woLibUnuse, libDelete: _woLibDelete, libRestore: _woLibRestore, libKeepBg: _woLibKeepBg, svlSecMap: _woSvlSecMap, libSection: _woLibSection, libAddPart: _woLibAddPart, libPart: _woLibPart, libBlend: _woLibBlend, libPad: _woLibPad, libHistory: _woLibHistory, libStep: _woLibStep, currentOrderId: function() { return (currentOrderData && currentOrderData.id) || null; }, occasionFor: _svlOccasionFor, sectionsOf: _woSectionsOf,
     docxParas: _lbdDocxParas, splitSlides: _lbdSplitSlides, normTitle: _lbdNormTitle, typeSections: _woTypeSections,
     docLiturgy: _woDocLiturgy, svlItemTexts: _svlItemTexts, svlItemHtml: _svlItemHtml, snapshotOfOrder: _lldSnapshotFromOrder,
@@ -111469,8 +111580,13 @@ var LiturgyModule = (function() {
     var full = {};
     ((ol && ol.items) || []).forEach(function(it) { if (it && it.id) full[it.id] = it; });
     var part = function(q) {
-      return { key: 'p:' + q.id, id: q.id, kind: q.kind, title: q.title || '', text: (q.slides || []).join('\n---\n'),
-               sourceId: (full[q.id] && full[q.id].sourceId) || '', src: null };
+      var p = { key: 'p:' + q.id, id: q.id, kind: q.kind, title: q.title || '', text: (q.slides || []).join('\n---\n'),
+                sourceId: (full[q.id] && full[q.id].sourceId) || '', src: null };
+      // A song's words and chords, in the key sung, to edit (2026-12-05).
+      var wo = typeof window !== 'undefined' ? window.WO : null;
+      var sw = q.kind === 'song' && wo && wo.libSongWords ? wo.libSongWords(full[q.id] || { id: q.id }) : null;
+      if (sw) { p.words = sw.shown; p.was = sw.shown; p.stored = sw.stored; p.steps = sw.steps; p.sung = sw.key || ''; }
+      return p;
     };
     var pad = { secs: [], loose: [], n: 0 };
     ((ol && ol.secs) || []).forEach(function(x) {
@@ -111683,7 +111799,7 @@ var LiturgyModule = (function() {
   // on it. Readings, songs and anything else the window does not edit are
   // never written; a part typed and left empty is not made.
   function _spPadPlan(base, pad) {
-    var plan = { remove: [], add: [], titles: {}, order: null, drop: [], edits: [], fresh: [], place: [] };
+    var plan = { remove: [], add: [], titles: {}, order: null, drop: [], edits: [], fresh: [], place: [], songs: [] };
     // A section of the original put back while the order still has it (taken
     // out in the window, then put back): the same section, kept -- not taken
     // out and made again under another id.
@@ -111714,6 +111830,15 @@ var LiturgyModule = (function() {
     });
     base.secs.forEach(function(s) { if (!dS[s.id]) plan.remove.push(s.id); });
     Object.keys(bP).forEach(function(id) { if (!dP[id] && !lock(bP[id])) plan.drop.push(id); });
+    // A song's words changed in the window: this service's copy, in its own
+    // key (WO.libPad moves them back from the key sung).
+    // Once a song: an entry stored the old way is in two sections at once.
+    var songSeen = {};
+    pad.secs.reduce(function(all, s) { return all.concat(s.parts); }, []).concat(pad.loose || []).forEach(function(p) {
+      if (p.kind !== 'song' || !p.id || songSeen[p.id] || p.words == null || !_spPadSongChanged(p)) return;
+      songSeen[p.id] = true;
+      plan.songs.push({ id: p.id, words: p.words, shown: p.was, stored: p.stored, steps: p.steps || 0 });
+    });
     pad.secs.forEach(function(s) {
       if (!s.id) plan.add.push({ key: s.key, title: nm(s.title) || 'New section', entry: s.entry || null });
       else if (bS[s.id] && nm(s.title) && nm(bS[s.id].title) !== nm(s.title)) plan.titles[s.id] = nm(s.title);
@@ -111733,7 +111858,7 @@ var LiturgyModule = (function() {
     var bOrder = base.secs.map(function(s) { return s.id; }).filter(function(id) { return dS[id]; });
     var dOrder = pad.secs.filter(function(s) { return s.id; }).map(function(s) { return s.id; });
     if (plan.add.length || bOrder.join('|') !== dOrder.join('|')) plan.order = pad.secs.map(tk);
-    plan.any = !!(plan.remove.length || plan.add.length || Object.keys(plan.titles).length || plan.drop.length || plan.edits.length || plan.fresh.length || plan.place.length || plan.order);
+    plan.any = !!(plan.remove.length || plan.add.length || Object.keys(plan.titles).length || plan.drop.length || plan.edits.length || plan.fresh.length || plan.place.length || plan.order || plan.songs.length);
     return plan;
   }
   // What the window compares with: the Liturgy App File the liturgy came
@@ -111809,9 +111934,25 @@ var LiturgyModule = (function() {
       ((ch || rn) && e.fi != null ? '<button type="button" class="spp-mini spp-mini--eye" aria-pressed="' + !!P.orig[p.key] + '" data-k="' + k + '" onclick="LiturgyModule.spoPadOrig(this.dataset.k)"><i class="fa-regular fa-eye" aria-hidden="true"></i><span>Original</span></button>' : '') +
       ((ch || rn || mv) && e.fi != null ? '<button type="button" class="spp-ic spp-ic--sm spp-ic--rev" data-k="' + k + '" onclick="LiturgyModule.spoPadRevertPart(this.dataset.k)" aria-label="Put this part back as the original has it" title="Put it back as the original has it"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>' : '');
   }
+  // A song's words changed in the window (pure): trailing spaces aside.
+  function _spPadSongChanged(p) {
+    var t = function(x) { return String(x == null ? '' : x).replace(/\r/g, '').replace(/[ \t]+$/gm, '').replace(/\s+$/, ''); };
+    return !!p && p.words != null && t(p.words) !== t(p.was);
+  }
+  // A song in the window: its words and chords, opened in the Lyrics &
+  // Chords editor and kept in the draft until Save (2026-12-05).
+  function _spPadSongHtml(p) {
+    var k = _lfE(p.key), ch = _spPadSongChanged(p);
+    return '<div class="spp-part spp-part--lock spp-part--song' + (ch ? ' is-changed' : '') + '" data-k="' + k + '"><i class="fa-solid ' + SP_PAD_ICON.song + '" aria-hidden="true"></i>' +
+      '<b>' + _lfE(p.title || SP_PAD_LABEL.song) + '</b><small>' + (ch ? 'Words and chords changed here: saved for this service with Save' : 'This service\u2019s words and chords' + (p.sung ? ' \u00b7 sung in ' + _lfE(p.sung) : '')) + '</small>' +
+      (ch ? '<span class="spo-tag spo-tag--ch">Words changed</span><button type="button" class="spp-ic spp-ic--sm spp-ic--rev" data-k="' + k + '" onclick="LiturgyModule.spoPadSongBack(this.dataset.k)" aria-label="Put the words back as they were" title="Put the words back as they were"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>' : '') +
+      (p.words != null ? '<button type="button" class="spp-mini spp-mini--song" data-k="' + k + '" onclick="LiturgyModule.spoPadSong(this.dataset.k)"><i class="fa-solid fa-pen" aria-hidden="true"></i><span>Words &amp; chords</span></button>' : '') +
+      '</div>';
+  }
   function _spPadPartHtml(P, cmp, p) {
     var k = _lfE(p.key), icon = SP_PAD_ICON[p.kind] || SP_PAD_ICON.other, label = SP_PAD_LABEL[p.kind] || SP_PAD_LABEL.other;
     var e = cmp ? cmp.byItem[_spPadPid(p)] : null;
+    if (p.kind === 'song') return _spPadSongHtml(p);
     if (p.kind !== 'liturgy' && p.kind !== 'text') {
       var note = p.kind === 'reading' ? 'From the Roster' : p.kind === 'song' ? 'Words in the Songbook' : 'Shown in LCD Projection';
       return '<div class="spp-part spp-part--lock spp-part--' + p.kind + '" data-k="' + k + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i><b>' + _lfE(p.title || label) + '</b><small>' + note + '</small></div>';
@@ -111902,6 +112043,7 @@ var LiturgyModule = (function() {
     });
     var allFolded = P.draft.secs.length > 0 && P.draft.secs.every(function(s) { return P.fold[s.key]; });
     var loose = P.draft.loose.length ? '<div class="spp-loose"><small>Not in a section</small>' + P.draft.loose.map(function(p) {
+      if (p.kind === 'song') return _spPadSongHtml(p);
       return '<div class="spp-part spp-part--lock"><i class="fa-solid ' + (SP_PAD_ICON[p.kind] || SP_PAD_ICON.other) + '" aria-hidden="true"></i><b>' + _lfE(p.title || SP_PAD_LABEL[p.kind] || 'Part') + '</b></div>';
     }).join('') + '</div>' : '';
     el.innerHTML = '<div class="mv-ed__card spp-win" role="dialog" aria-modal="true" aria-labelledby="spPadT" tabindex="-1">' +
@@ -111999,6 +112141,41 @@ var LiturgyModule = (function() {
     P.redo = []; P.draft = next; P.pre = null; P.err = '';
     _spPadDraw();
     return true;
+  }
+  // A song of the draft by its key, in a section or in none (pure): every
+  // place it is listed -- an entry stored the old way is in two sections.
+  function _spPadSongsIn(draft, key) {
+    var all = (draft.loose || []).slice();
+    draft.secs.forEach(function(s) { all = all.concat(s.parts); });
+    return all.filter(function(p) { return p.key === key && p.kind === 'song'; });
+  }
+  function _spPadSongIn(draft, key) { return _spPadSongsIn(draft, key)[0] || null; }
+  function spoPadSong(key) {
+    var P = _spPad, p = P && _spPadSongIn(P.draft, key);
+    if (!p || P.busy || p.words == null || typeof window.lhcLyricsLend !== 'function') return;
+    window.lhcLyricsLend({
+      title: (p.title || 'Song') + ' \u00b7 this service' + (p.sung ? ' \u00b7 chords in ' + p.sung : ''),
+      words: p.words,
+      font: window.WO && window.WO.sbFontGrid ? window.WO.sbFontGrid() : '',
+      save: function(t) {
+        if (_spPad !== P) return true;
+        _spPadDo(function(d) {
+          var n = _spPadClone(d), qs = _spPadSongsIn(n, key);
+          if (!qs.length || qs[0].words === t) return null;
+          qs.forEach(function(q) { q.words = t; });
+          return n;
+        });
+        return true;
+      }
+    });
+  }
+  function spoPadSongBack(key) {
+    _spPadDo(function(d) {
+      var n = _spPadClone(d), qs = _spPadSongsIn(n, key);
+      if (!qs.length || !_spPadSongChanged(qs[0])) return null;
+      qs.forEach(function(q) { q.words = q.was; });
+      return n;
+    });
   }
   function spoPadUndo() { var P = _spPad; if (!P || P.busy || !P.undo.length) return; P.redo.push(_spPadClone(P.draft)); P.draft = P.undo.pop(); P.pre = null; _spPadDraw(); }
   function spoPadRedo() { var P = _spPad; if (!P || P.busy || !P.redo.length) return; P.undo.push(_spPadClone(P.draft)); P.draft = P.redo.pop(); P.pre = null; _spPadDraw(); }
@@ -116915,6 +117092,10 @@ var LiturgyModule = (function() {
     var st = _cvSongPrinted(p.lines, p.title);
     var songId = _cvSongId(p.title, lib) || (st.length ? _cvSongByWords(st, lib, isChord) : '');
     var part = { kind: 'song', title: p.title || '', slides: p.slides || [], songId: songId, ref: '', role: '', use: !!songId };
+    // The library's own words, for the review to show and edit a song taken
+    // whole (lyrics '').
+    var libSong = songId ? (lib || []).filter(function(x) { return x && x.id === songId; })[0] : null;
+    if (libSong) part.libLyrics = String(libSong.lyrics || '');
     // Found by its words under no name of its own ("Hymn"): the library's.
     var tagOf = typeof window.lhcSectionTag === 'function' ? window.lhcSectionTag : function() { return null; };
     if (songId && (!p.title || /^(hymn|song)$/i.test(p.title) || tagOf(p.title))) {
@@ -117201,6 +117382,7 @@ var LiturgyModule = (function() {
               String(s.notes).split('\n').map(function(l) { return '<p>' + _lfE(l) + '</p>'; }).join('') + '</div></div>' : '') +
             (s.parts.length ? '<ul class="cv-parts">' + s.parts.map(function(p, j) {
               var what = p.kind === 'song' ? (!p.songId ? 'Not in the song library: left out'
+                    : p.edited ? 'In the song library · its words and chords changed here'
                     : !p.lyrics ? 'In the song library'
                     : p.asPrinted ? 'In the song library · its words as printed'
                     : 'In the song library · ' + (p.verses && p.verses.length ? p.verses.join(', ') + ', as printed' : 'as printed'))
@@ -117212,7 +117394,7 @@ var LiturgyModule = (function() {
               return '<li class="cv-part' + (p.use ? '' : ' is-off') + '"><label class="cv-chk"><input type="checkbox"' + (p.use ? ' checked' : '') +
                   ((p.kind === 'reading' && !p.role) || (p.kind === 'song' && !p.songId) ? ' disabled' : '') + ' data-i="' + i + '" data-j="' + j + '" onchange="LiturgyModule.cvPart(+this.dataset.i, +this.dataset.j, this.checked)">' +
                   '<i class="fa-solid ' + (SP_KIND_ICON[p.kind] || 'fa-circle') + '" aria-hidden="true"></i><b>' + _lfE(p.title) + '</b></label><small>' + _lfE(what) + '</small>' +
-                (p.kind === 'song' && p.lyrics ? '<details class="cv-words cv-words--song"><summary>The words it keeps</summary><pre>' + _lfE(p.lyrics) + '</pre></details>' : '') +
+                (p.kind === 'song' && p.songId ? _cvSongWordsHtml(p, i, j) : '') +
                 (p.slides.length ? '<details class="cv-words"><summary>' + _lfE(String(p.slides[0]).split('\n')[0].slice(0, 80)) + '…</summary>' +
                   p.slides.map(function(t, k) { return '<p><small>Slide ' + (k + 1) + '</small>' + _lfE(t).replace(/\n/g, '<br>') + '</p>'; }).join('') + '</details>' : '') + '</li>';
             }).join('') + '</ul>' : '<p class="cv-sec__lead">No words of its own.</p>') + '</li>';
@@ -117232,6 +117414,54 @@ var LiturgyModule = (function() {
       '</div>';
     var b = el.querySelector('.cv__body');
     if (b) b.scrollTop = keepY;
+  }
+  // A song's words in the review: what it keeps (the verses printed, or the
+  // whole song), and Edit words & chords (2026-12-05), which lends the Lyrics
+  // & Chords editor; Put back as printed undoes it.
+  function _cvSongWordsHtml(p, i, j) {
+    var w = p.lyrics || p.libLyrics || '';
+    return '<div class="cv-songed">' +
+      (w ? '<details class="cv-words cv-words--song"><summary>' + (p.lyrics ? 'The words it keeps' : 'The whole song, as the song library has it') + '</summary><pre>' + _lfE(w) + '</pre></details>' : '') +
+      '<div class="cv-songed__acts"><button type="button" class="lf-btn sp-btn-sm cv-songed__btn" data-i="' + i + '" data-j="' + j + '" onclick="LiturgyModule.cvSongEdit(+this.dataset.i, +this.dataset.j)">' +
+        '<i class="fa-solid fa-pen" aria-hidden="true"></i><span>Edit words &amp; chords</span></button>' +
+      (p.edited ? '<button type="button" class="lf-link cv-songed__back" data-i="' + i + '" data-j="' + j + '" onclick="LiturgyModule.cvSongBack(+this.dataset.i, +this.dataset.j)">Put back as printed</button>' : '') +
+      '</div></div>';
+  }
+  // The words the editor gave a song of the review (pure): the copy's own,
+  // or none when they are the library's exactly (the whole song); what it
+  // kept first is remembered, for Put back as printed.
+  function _cvSongSet(p, t) {
+    var tidy = function(x) { return String(x == null ? '' : x).replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/\s+$/, ''); };
+    if (!p.printed) p.printed = { lyrics: p.lyrics || '', verses: p.verses || null, asPrinted: !!p.asPrinted };
+    var w = tidy(t), lib = tidy(p.libLyrics);
+    p.lyrics = w && w === lib ? '' : w;
+    p.edited = tidy(p.lyrics || lib) !== tidy(p.printed.lyrics || lib);
+    p.asPrinted = false;
+    p.verses = (String(p.lyrics || '').match(/^\s*\[[^\]]+\]\s*$/gm) || []).map(function(x) { return x.trim().slice(1, -1); });
+    if (!p.edited) { p.lyrics = p.printed.lyrics; p.verses = p.printed.verses; p.asPrinted = p.printed.asPrinted; delete p.printed; }
+    return p;
+  }
+  function cvSongEdit(i, j) {
+    var cv = _cv, p = cv && cv.secs[i] && cv.secs[i].parts[j];
+    if (!p || p.kind !== 'song' || !p.songId || typeof window.lhcLyricsLend !== 'function') return;
+    window.lhcLyricsLend({
+      title: (p.title || 'Song') + ' \u00b7 the words this liturgy keeps',
+      words: p.lyrics || p.libLyrics || '',
+      font: window.WO && window.WO.sbFontGrid ? window.WO.sbFontGrid() : '',
+      save: function(t) {
+        if (_cv !== cv) return true;
+        _cvSongSet(p, t);
+        _cvDraw();
+        return true;
+      }
+    });
+  }
+  function cvSongBack(i, j) {
+    var p = _cv && _cv.secs[i] && _cv.secs[i].parts[j];
+    if (!p || !p.printed) return;
+    p.lyrics = p.printed.lyrics; p.verses = p.printed.verses; p.asPrinted = p.printed.asPrinted;
+    delete p.printed; p.edited = false;
+    _cvDraw();
   }
   function cvClose() { _cv = null; _cvDraw(); }
   function cvRetry() { _cvRead(); }
@@ -124045,7 +124275,7 @@ var LiturgyModule = (function() {
     spUseGo: spUseGo, spUseReconvert: spUseReconvert, spUseReadings: spUseReadings, spUseReadsFrom: spUseReadsFrom, spUsePrayFrom: spUsePrayFrom, spoFollow: spoFollow,
     spUseStep: spUseStep, spUseExtra: spUseExtra, spUseSongs: spUseSongs, spUseComm: spUseComm, spUseReturn: spUseReturn,
     spoReadings: spoReadings, spoShow: spoShow, spoChange: spoChange, spoPdf: spoPdf, spoGoOrig: spoGoOrig, spoShowChanged: spoShowChanged,
-    spoPad: spoPad, spoPadTitle: spoPadTitle, spoPadPartTitle: spoPadPartTitle, spoPadText: spoPadText, spoPadUndo: spoPadUndo, spoPadRedo: spoPadRedo,
+    spoPad: spoPad, spoPadTitle: spoPadTitle, spoPadPartTitle: spoPadPartTitle, spoPadText: spoPadText, spoPadUndo: spoPadUndo, spoPadRedo: spoPadRedo, spoPadSong: spoPadSong, spoPadSongBack: spoPadSongBack,
     spoPadAddSec: spoPadAddSec, spoPadAddPart: spoPadAddPart, spoPadRmSec: spoPadRmSec, spoPadRmPart: spoPadRmPart, spoPadFold: spoPadFold, spoPadFoldAll: spoPadFoldAll,
     spoPadOrig: spoPadOrig, spoPadRevert: spoPadRevert, spoPadRevertPart: spoPadRevertPart, spoPadPutSec: spoPadPutSec, spoPadPutPart: spoPadPutPart, spoPadReset: spoPadReset,
     spoPadClose: spoPadClose, spoPadKeep: spoPadKeep, spoPadDiscard: spoPadDiscard, spoPadSave: spoPadSave,
@@ -124061,7 +124291,7 @@ var LiturgyModule = (function() {
     plImportLink: plImportLink, plSaveRefLink: plSaveRefLink, plRefToNote: plRefToNote, plRefInto: plRefInto,
     spResTab: spResTab, spYear: spYear, spSync: spSync, spShare: spShare, spTab: spTab, spProject: spProject, spUse: spUse,
     spMark: spMark, spDeleteReady: spDeleteReady, spUploadDoc: spUploadDoc, spDocsOver: spDocsOver, spDocsLeave: spDocsLeave, spDocsDrop: spDocsDrop, spConvert: spConvert,
-    cvClose: cvClose, cvRetry: cvRetry, cvHow: cvHow, cvSet: cvSet, cvSec: cvSec, cvPart: cvPart, cvSave: cvSave,
+    cvClose: cvClose, cvRetry: cvRetry, cvHow: cvHow, cvSet: cvSet, cvSec: cvSec, cvPart: cvPart, cvSongEdit: cvSongEdit, cvSongBack: cvSongBack, cvSave: cvSave,
     setMemoryYear: setMemoryYear,
     addMemoryDoc: addMemoryDoc,
     addMemoryLink: addMemoryLink,
@@ -132949,6 +133179,13 @@ function filterLiturgyItems() {
   .cv-sec__note small { color: #6b7fa6; font-weight: 400; }
   .cv-sec__note p { margin: 4px 0 0; font-style: italic; line-height: 1.4; }
   .cv-words--song pre { margin: 6px 0 0; white-space: pre-wrap; font-family: 'Roboto Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 0.75rem; line-height: 1.45; color: #1f2933; }
+  /* A song's words in the review, and the way to edit them (2026-12-05). */
+  .cv-songed { flex-basis: 100%; margin: 0 0 4px 28px; }
+  .cv-songed .cv-words { margin: 0; }
+  .cv-songed__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; }
+  .cv-songed__btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 1.5px solid #7a2e2a; border-radius: 8px; background: #fff; color: #7a2e2a; font: 600 0.8rem 'Poppins', sans-serif; cursor: pointer; }
+  .cv-songed__btn:hover { background: #fbf3ef; }
+  .cv-songed__back { border: 0; background: none; padding: 4px 0; color: #7a2e2a; font: 600 0.78rem 'Poppins', sans-serif; text-decoration: underline; cursor: pointer; }
   .svl-note { display: block; margin: 2px 0 4px; font-style: italic; font-size: 0.78rem; color: #2f4f86; line-height: 1.35; }
   .cv-chk { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
   .cv-chk input { width: 20px; height: 20px; accent-color: #7a2e2a; }
@@ -133421,6 +133658,11 @@ function filterLiturgyItems() {
   .spp-part--lock > i { color: #8a7a62; }
   .spp-part--lock > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .spp-part--lock > small { margin-left: auto; flex-shrink: 0; font-size: 0.7rem; color: #6b5f50; }
+  /* A song: its words and chords open in the Lyrics & Chords editor. */
+  .spp-part--song { flex-wrap: wrap; border-style: solid; background: #fff; }
+  .spp-part--song > small { white-space: normal; text-align: right; }
+  .spp-part--song.is-changed { border-color: #c98a00; background: #fffaf0; }
+  .spp-mini--song { display: inline-flex; align-items: center; gap: 6px; }
   .spp-part--gone { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 10px; border: 1px dashed #f0b3b0; background: #fff7f6; font-size: 0.82rem; color: #3d3226; }
   .spp-part--gone > i { color: #b42318; }
   .spp-sec--gone { border: 1px dashed #f0b3b0; background: #fff7f6; }

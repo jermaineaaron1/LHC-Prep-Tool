@@ -7707,6 +7707,62 @@ the anon key -- verify as `postgres`, not as the app.
     live outlines (`tools/fixtures/advent3-liturgy.pdfjs.json`,
     `advent3-outline-1..3.json`, 4e), with 45 mutation cases.
 
+132. **A song's words and chords are changed from Convert's review and from
+    Show liturgy, through the Lyrics & Chords editor LENT to them.** From the
+    operator (2026-12-05), after converting the 3rd Sunday of Advent: "For
+    the songs added I would like to be able to change the lyrics and chords
+    too from the conversion panel and the show liturgy window". Both windows
+    hold a DRAFT and save it whole, so the editor does not save anything
+    itself: `window.lhcLyricsLend({ title, words, font, save(text), closed() })`
+    opens it in mode `'__lend__'`, dressed as the Songbook's (`--sb` and
+    `--sheet`: its look, no slide preview, the chord grid's face from
+    `WO.sbFontGrid()`), and `saveLyricsEditor` hands the words back
+    (`save` returning false keeps it open); `closeLyricsEditor` calls
+    `closed()`. The section tags are made brackets first, as on every save
+    (gotcha 123). It sits at z-index 20000, over both windows.
+    - **Convert's review** (`_cvSongWordsHtml`): a song from the library shows
+      the words the file keeps -- the verses printed, or the whole song, from
+      `part.libLyrics`, which `_cvSongPart` now carries -- with **Edit words &
+      chords** (`cvSongEdit`). `_cvSongSet` (pure) makes what comes back the
+      file's words: none when it is the library's exactly (the whole song,
+      trailing spaces aside), else the words, their verses read again; what
+      the file kept first is remembered (`p.printed`) for **Put back as
+      printed** (`cvSongBack`), and edited back to it is no change. Only
+      `p.lyrics` reaches the saved liturgy (`_woDocLiturgy`'s `customLyrics`).
+      A song not in the library has nothing to edit.
+    - **Show liturgy's window** (`#spPad`): a song is no longer a locked row.
+      `_spPadFrom` asks `WO.libSongWords(item)` (`_woLibSongWords`: the
+      Builder's entry when it holds the order, else the stored item -- the
+      same order of words `_absorbOrderItem` uses) for its words as shown,
+      in the key SUNG (`_sbLyrShown` by `_sbmStepsOf`), as stored, the steps
+      and the key. **Words & chords** (`spoPadSong`) lends the editor; what
+      comes back goes into the draft through `_spPadDo` (one Undo step; every
+      place the key is listed, `_spPadSongsIn`), marked Words changed with a
+      way back (`spoPadSongBack`). `_spPadPlan` sends each song once
+      (`plan.songs`: id, words, shown, stored, steps) and counts it in
+      `plan.any`. The comparison with the original does not count a song's
+      words: songs are the Songbook's, never the file's.
+    - **The save** (`_woLibPad`): before anything changes, each song is
+      refused whole (code `changed`) when its stored words are not what the
+      window opened on, or (code `held`) when another device holds its edit
+      lock (`edIsLockedByOther(_sbEditKey(base))`, the Songbook editors'
+      rule, gotcha 58); then, inside the same `_lbdChange` (one Builder
+      Undo), the words go back into the copy's own key (`_woLibSongBack`,
+      `_sbNpMap`: a line shown goes back as stored, a chord line typed or
+      changed moved back by the steps) and are written by `_sbSetCopyWords`,
+      as the Songbook's editor writes them: the LCD's slides split again
+      when the projected words changed (gotcha 84), the saves and the live
+      nudge. This service's copy only, never the library song.
+    - Measured in the read-only preview: the 3rd Sunday's review with its
+      outline stood in -- the editor over it, two half steps up, Save; the
+      row said its chords were changed and `WO.docLiturgy` carried them as
+      the song's words; then the 6 Dec order's Show liturgy -- a word typed,
+      Words changed, Save through the Builder (the write refused by the
+      preview): the Builder's copy and its LCD slides had the word.
+    `tools/liturgy-song-words-harness.js` checks it, running the lent editor,
+    `_cvSongSet`, `_woLibSongWords`, `_woLibSongBack`, `_woLibPad`'s songs and
+    the window's draft, with 20 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
