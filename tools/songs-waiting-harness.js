@@ -164,7 +164,7 @@ try {
     'function _lbdLibSong() { return null; } function _woNewSongEntry() { return {}; } function _lbdSortSongsByService() {}\n' +
     'function _svlSuppInto() { return { items: [], from: [] }; } function _lbdCloseSheet() {} function _woUndoOpts() { return {}; }\n' +
     'function showToast(m) { env.toasts.push(m); } function _lbdFillReadings() { return Promise.resolve(0); }\n' +
-    ['_svlSongSec', '_svlTradPlace', '_svlNotesMerge', '_svlApply'].map(fn).join('\n') + '\nreturn _svlApply;';
+    ['_svlKeepsId', '_svlOwnWords', '_svlSongSec', '_svlTradPlace', '_svlNotesMerge', '_svlApply'].map(fn).join('\n') + '\nreturn _svlApply;';
   new Function('env', body)(env)(d, { kind: 'saved', id: 'svl1', title: 'Christmas Day' }, false, true, {});
   L = { songs, order, toasts: env.toasts };
 } catch (x) { lErr = x.message; }
