@@ -55,7 +55,7 @@ check('...the sheet lists the sections, the one it is in ticked and not to be ch
 
 console.log('\nThe move, run on a service');
 const pick = fn('sbmMoveToSectionPick');
-const parts = ['_lbdPlaceSong', '_lbdUnplaceSong', '_lbdSortSongsByService', '_woSongCopyIn'].map(fn);
+const parts = ['_lbdPlaceSong', '_lbdUnplaceSong', '_lbdSortSongsByService', '_woSongCopyIn', '_woSongsWait'].map(fn);
 if (pick && parts.every(Boolean)) {
   const world = () => {
     const W = { lcd: false, toasts: [], cur: null };
@@ -64,7 +64,7 @@ if (pick && parts.every(Boolean)) {
     W.songs = [S('a', 'Come, Now', 'prep'), S('b', 'We Praise You', 'prep'), S('c', 'Unto Thee', 'resp'), S('d', 'Give Me Oil', 'dism'), S('b2', 'We Praise You', 'dism', 'b')];
     W.medleys = [];
     const make = new Function('W', [
-      'var songOrderSections = W.songs, _woSongsTakenOutOfSections = {};',
+      'var songOrderSections = W.songs, _woSongsTakenOutOfSections = W.taken = {}, _SBM_WAIT = "__wait__";',
       'function _sbmSong() { return W.cur; }',
       'function _woLcdInPage() { return W.lcd; }',
       'function _woSectionList() { return W.secs; }',
@@ -93,6 +93,17 @@ if (pick && parts.every(Boolean)) {
     W.where() === start && /already sung in Dismissal Song/.test(W.toasts[0].m) && !W.toasts[0].o, W.toasts[0] && W.toasts[0].m);
   W = world(); W.lcd = true; W.cur = W.songs[2]; W.move('dism');
   check('...and so is a move while LCD Projection is open', W.where() === start && /Close LCD Projection first/.test(W.toasts[0].m));
+  // Not decided yet (2026-12-04): the song waits for the liturgy.
+  W = world(); W.medleys = [{ songs: ['a', 'b'] }]; W.cur = W.songs[0]; W.move('__wait__');
+  check('Not decided yet: the song and its medley leave every section and wait, last, marked as taken out on purpose',
+    W.where() === 'Unto Thee@resp, Give Me Oil@dism, We Praise You@dism, Come, Now@, We Praise You@' && W.taken.a && W.taken.b &&
+    /The medley waits for a section/.test(W.toasts[0].m), W.where());
+  check('...and its Undo puts them back', (W.undo(), W.where() === start && !W.taken.a), W.where());
+  W = world(); W.songs[2].serviceSections = []; W.songs[2].sectionId = ''; W.cur = W.songs[2]; const was = W.where(); W.move('__wait__');
+  check('...a song already waiting is left as it is', W.where() === was && !W.toasts.length, W.where());
+  check('the sheet offers Not decided yet first, ticked for a song already waiting',
+    /var rows = waitRow \+ list\.map/.test(fn('sbmMoveToSection')) && /WO\.sbmMoveToSectionPick\(\\'' \+ _SBM_WAIT \+ '\\'\)/.test(fn('sbmMoveToSection')) &&
+    /\(cur \? '' : ' disabled'\)/.test(fn('sbmMoveToSection')));
 } else check('the move and the Builder\'s place, unplace and sort are functions of their own', false);
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

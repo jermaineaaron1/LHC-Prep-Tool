@@ -45036,6 +45036,64 @@ var WO = (function() {
     return made;
   }
 
+  // ── Songs waiting for a section ─────────────────────────────────────────
+  // A song can be in the service before anybody knows where it is sung: the
+  // worship team practises it while the liturgy is decided, and the Liturgy
+  // Builder places it once it is (the operator, 2026-12-04: "as the worship
+  // team awaits for the confirmed liturgy, the worship team can start working
+  // on the songs at least ... I'm not sure where exactly can that be fitted
+  // in"). Such a song is an ordinary entry in no section: the Songbook lists
+  // it last, as "Not decided yet"; the Builder keeps it at the foot of the
+  // page; LCD Projection shows it only once it is placed; and a liturgy
+  // loaded or used leaves it waiting (_svlApply).
+  var _SBM_WAIT = '__wait__';
+
+  // The order's copy of a library song that is waiting, or null.
+  function _woWaitCopy(libId, list) {
+    list = list || _woSectionList();
+    for (var i = 0; i < songOrderSections.length; i++) {
+      var s = songOrderSections[i];
+      if (s && s.itemType !== 'blank' && s.songId === libId && !_woSongSectionIds(s, list).length) return s;
+    }
+    return null;
+  }
+
+  // A library song into the order, waiting. One the order already has --
+  // placed or waiting -- is not added again. Returns the entry, or null.
+  function _woAddSongWaiting(libSong) {
+    if (!currentOrderData || !libSong) return null;
+    var list = _woSectionList();
+    var have = _woSongCopyIn(libSong.id, '', list);
+    if (have) {
+      var at = _woSongSectionIds(have, list);
+      showToast('“' + (libSong.title || 'That song') + '” is already in this service' +
+        (at.length ? ', in ' + _lbdSecTitle(at[0]) : ', waiting for a section'), 'info');
+      return null;
+    }
+    var entry = _woNewSongEntry(libSong, '');
+    entry.serviceSections = [];
+    entry.sectionId = '';
+    var ok = _woSongsChange(function() { songOrderSections.push(entry); });
+    return ok === false ? null : entry;
+  }
+
+  // Songs taken out of every section, to wait -- a medley's songs together,
+  // or it would fall apart (gotcha 42). Marked as taken out on purpose, or
+  // the save would put each back in the section it last saved (gotcha 109).
+  // Called inside a change.
+  function _woSongsWait(members) {
+    members.forEach(function(m) {
+      if (!m) return;
+      m.serviceSections = [];
+      m.sectionId = '';
+      _woSongsTakenOutOfSections[m.id] = true;
+      var at = songOrderSections.indexOf(m);
+      if (at !== -1) songOrderSections.splice(at, 1);
+      songOrderSections.push(m);
+    });
+    _lbdSortSongsByService();
+  }
+
   // A library song put in one section of the order, from the Songbook. With
   // LCD Projection's schedule in the page its slides are drawn into that
   // section the way the LCD's own library adds a song; otherwise it goes
@@ -45049,7 +45107,7 @@ var WO = (function() {
       return null;
     }
     // A song waiting in no section is placed; one sung elsewhere gets a copy.
-    var entry = _woSongCopyIn(libSong.id, '', list);
+    var entry = _woWaitCopy(libSong.id, list) || _woSongCopyIn(libSong.id, '', list);
     if (entry && !_woSongSectionIds(entry, list).length) {
       _lbdPlaceSong(entry, secId, list);
       entry.savedSlides = null;
@@ -54822,6 +54880,13 @@ var WO = (function() {
     }
     return '';
   }
+  // Where a song is in the service, for the book's lists: its section, or
+  // Not decided yet for one waiting for a section (a service's book only).
+  function _sbmPlaceLabel(song) {
+    var l = _sbmSectionLabel(song);
+    if (l || _sbStandaloneId || !currentOrderData || !song) return l;
+    return 'Not decided yet';
+  }
   function _sbmSong() {
     var list = _sbmSongs();
     var hit = list.find(function(x) { return x.id === _sbmSid; });
@@ -57760,7 +57825,7 @@ var WO = (function() {
     html += list.map(function(x, i) {
       var lib = (window.STATE && STATE.songs) ? STATE.songs.find(function(q) { return q && q.id === (x.songId || x.id); }) : null;
       var theme = String(x.theme || (lib && lib.theme) || '').split(',').map(function(t) { return t.trim(); }).filter(Boolean).slice(0, 2);
-      var sub = [_sbmSectionLabel(x), x.artist || ''].concat(theme).filter(Boolean).join(' \u00b7 ') + (_sbSongHasChoir(x) ? ' \u00b7 choir parts' : '');
+      var sub = [_sbmPlaceLabel(x), x.artist || ''].concat(theme).filter(Boolean).join(' \u00b7 ') + (_sbSongHasChoir(x) ? ' \u00b7 choir parts' : '');
       var id = escapeHtml(x.id);
       var m = mp[x.id];
       return '<div class="sbm-index__row' + (x.id === _sbmSid ? ' is-on' : '') + (m ? ' sbm-index__row--md' : '') + '">' +
@@ -59471,7 +59536,7 @@ var WO = (function() {
     if (!list.length) { showToast('Add a song to this service first.', 'info'); return; }
     var what = (it.title && it.title !== it.url) ? it.title : it.url;
     var rows = list.map(function(x, i) {
-      var note = [x.id === _sbmSid ? 'The song you are on' : '', on && on.id === x.id ? 'It is on this one now' : '', _sbmSectionLabel(x)].filter(Boolean).join(' · ');
+      var note = [x.id === _sbmSid ? 'The song you are on' : '', on && on.id === x.id ? 'It is on this one now' : '', _sbmPlaceLabel(x)].filter(Boolean).join(' · ');
       return '<button class="' + (x.id === _sbmSid ? 'is-on' : '') + '"' + (on && on.id === x.id ? ' disabled' : '') +
         ' onclick="WO.sbmInboxAttachTo(\'' + escapeJsArg(String(it.id)) + '\',\'' + escapeJsArg(x.id) + '\')">' +
         '<span class="n">' + (i + 1) + '</span><span>' + escapeHtml(x.title || 'Song ' + (i + 1)) +
@@ -59566,9 +59631,13 @@ var WO = (function() {
   function sbmMoveToSection() {
     var song = _sbmSong(); if (!song || !_sbmOrderBook()) return;
     var list = _woSectionList();
-    if (!list.length) { showToast('This order has no sections yet. Add them in the Liturgy Builder first.', 'info'); return; }
     var cur = _woSongFirstSec(song, list), md = _woMedleyOf(song.id);
-    var rows = list.map(function(sec, i) {
+    // Not decided yet: the song waits for the liturgy (the operator, 2026-12-04).
+    var waitRow = '<button class="sbm-btn' + (cur ? '' : ' is-on') + '"' + (cur ? '' : ' disabled') +
+      ' onclick="WO.sbmMoveToSectionPick(\'' + _SBM_WAIT + '\')">' +
+      '<i class="fa-solid fa-' + (cur ? 'hourglass-half' : 'check') + '"></i>Not decided yet' +
+      '<small>' + (cur ? 'waits for the liturgy' : 'waiting now') + '</small></button>';
+    var rows = waitRow + list.map(function(sec, i) {
       var here = sec.id === cur;
       return '<button class="sbm-btn' + (here ? ' is-on' : '') + '"' + (here ? ' disabled' : '') +
         ' onclick="WO.sbmMoveToSectionPick(\'' + escapeJsArg(sec.id) + '\')">' +
@@ -59583,20 +59652,22 @@ var WO = (function() {
     var song = _sbmSong(); if (!song || !toSec) return;
     if (_woLcdInPage()) { showToast('Close LCD Projection first: it shows the songs where they are now.', 'info'); return; }
     var list = _woSectionList();
+    var wait = toSec === _SBM_WAIT;
     var md = _woMedleyOf(song.id);
     var members = (md ? md.medley.songs : [song.id]).map(function(id) {
       return songOrderSections.filter(function(s) { return s && s.id === id; })[0];
     }).filter(Boolean);
     if (!members.length) return;
-    if (members.every(function(m) { return _woSongSectionIds(m, list).join() === toSec; })) { _sbmCloseSheet(); return; }
-    var title = _lbdSecTitle(toSec);
-    var clash = members.filter(function(m) { var c = _woSongCopyIn(m.songId, toSec, list); return c && c !== m; })[0];
+    if (members.every(function(m) { return _woSongSectionIds(m, list).join() === (wait ? '' : toSec); })) { _sbmCloseSheet(); return; }
+    var title = wait ? '' : _lbdSecTitle(toSec);
+    var clash = wait ? null : members.filter(function(m) { var c = _woSongCopyIn(m.songId, toSec, list); return c && c !== m; })[0];
     if (clash) { showToast('“' + (clash.title || 'That song') + '” is already sung in ' + title + '.', 'info'); return; }
     var before = {
       order: songOrderSections.slice(),
       at: members.map(function(m) { return { m: m, ss: (m.serviceSections || []).slice(), sid: m.sectionId }; })
     };
     var ok = _woSongsChange(function() {
+      if (wait) { _woSongsWait(members); return; }
       members.forEach(function(m) {
         _woSongSectionIds(m, list).forEach(function(id) { _lbdUnplaceSong(m, id, list); });
         songOrderSections.splice(songOrderSections.indexOf(m), 1);
@@ -59608,7 +59679,8 @@ var WO = (function() {
     if (ok === false) return;
     _sbmCloseSheet();
     renderSongbookLive();
-    showToast((md ? 'The medley moved' : '“' + (song.title || 'The song') + '” moved') + ' to ' + title, 'success', {
+    showToast(wait ? (md ? 'The medley waits' : '“' + (song.title || 'The song') + '” waits') + ' for a section: the Liturgy Builder places it once the liturgy is ready'
+                   : (md ? 'The medley moved' : '“' + (song.title || 'The song') + '” moved') + ' to ' + title, 'success', {
       action: 'Undo', onAction: function() {
         if (_woLcdInPage()) { showToast('Close LCD Projection first: it shows the songs where they are now.', 'info'); return; }
         _woSongsChange(function() {
@@ -59627,14 +59699,16 @@ var WO = (function() {
   function sbmAddSong() {
     if (!_sbmOrderBook()) { showToast('Add songs to a standalone songbook from Song Finder, with the bookmark button.', 'info'); return; }
     var list = _woSectionList();
-    if (!list.length) { showToast('This order has no sections yet. Add them in the Liturgy Builder first.', 'info'); return; }
     var cur = _sbmSong();
+    // The section of the song in front; Not decided yet when that song is
+    // waiting for one, or the order has no sections; else a music section.
     var def = (cur && _woSongFirstSec(cur, list)) || '';
+    if (!def && (cur || !list.length)) def = _SBM_WAIT;
     if (!def) {
       var music = list.filter(function(s) { return /song|hymn|praise|worship|music/i.test(s.title); })[0];
       def = (music || list[0]).id;
     }
-    var opts = list.map(function(s, i) {
+    var opts = '<option value="' + _SBM_WAIT + '"' + (def === _SBM_WAIT ? ' selected' : '') + '>Not decided yet (waits for the liturgy)</option>' + list.map(function(s, i) {
       return '<option value="' + escapeHtml(s.id) + '"' + (s.id === def ? ' selected' : '') + '>' + (i + 1) + '. ' + escapeHtml(s.title) + '</option>';
     }).join('');
     _sbmSheet('Add a song', '<div class="sbm-add">' +
@@ -59650,6 +59724,7 @@ var WO = (function() {
     var box = document.getElementById('sbmAddList'); if (!box) return;
     var q = String((document.getElementById('sbmAddQ') || {}).value || '').trim().toLowerCase();
     var secId = (document.getElementById('sbmAddSec') || {}).value || '';
+    var wait = secId === _SBM_WAIT;
     var lib = ((window.LHC_STATE && window.LHC_STATE.songs) || []).slice();
     if (!lib.length) { box.innerHTML = '<p class="sbm-empty">The song library is still loading…</p>'; return; }
     var list = _woSectionList(), inOrder = {};
@@ -59662,8 +59737,9 @@ var WO = (function() {
     rows.sort(function(a, b) { return String(a.title).localeCompare(String(b.title)); });
     box.innerHTML = rows.slice(0, 60).map(function(s) {
       var o = inOrder[s.id];
-      var here = !!(o && _woSongCopyIn(s.id, secId, list));
-      var badge = here ? '<span class="sbm-add__badge">In this section</span>'
+      // Waiting, a song the service has anywhere is not added again.
+      var here = !!(o && (wait || _woSongCopyIn(s.id, secId, list)));
+      var badge = here ? '<span class="sbm-add__badge">' + (wait ? 'In this service' : 'In this section') + '</span>'
                 : (o ? '<span class="sbm-add__badge sbm-add__badge--soft">In this service</span>' : '');
       return '<button class="sbm-add__song"' + (here ? ' disabled' : '') + ' onclick="WO.sbmAddSongPick(\'' + escapeJsArg(s.id) + '\')">' +
         '<span class="sbm-add__t">' + escapeHtml(s.title) + '<small>' + escapeHtml([s.artist, s.key ? 'Key ' + s.key : '', s.theme].filter(Boolean).join(' · ')) + '</small></span>' +
@@ -59675,7 +59751,8 @@ var WO = (function() {
     var lib = _lbdLibSong(libId); if (!lib) return;
     var secId = (document.getElementById('sbmAddSec') || {}).value || '';
     if (!secId) return;
-    var entry = _woAddSongToSection(secId, lib);
+    var wait = secId === _SBM_WAIT;
+    var entry = wait ? _woAddSongWaiting(lib) : _woAddSongToSection(secId, lib);
     if (!entry) return;
     // The book's record of the song's own words, as openSongbook seeds it,
     // and of its page markings (a second copy brings the first's).
@@ -59688,7 +59765,8 @@ var WO = (function() {
     _sbmIndexOpen = false;
     try { localStorage.setItem('lhc_sbm_song_' + ((currentOrderData && currentOrderData.id) || ''), entry.id); } catch (e) {}
     renderSongbookLive();
-    showToast('Added “' + (lib.title || 'the song') + '” to ' + _lbdSecTitle(secId), 'success');
+    showToast(wait ? 'Added “' + (lib.title || 'the song') + '”. Its place is not decided yet: practise it here, and the Liturgy Builder places it once the liturgy is ready.'
+                   : 'Added “' + (lib.title || 'the song') + '” to ' + _lbdSecTitle(secId), 'success');
   }
 
   // ---- medleys, in the book ----
@@ -60995,7 +61073,7 @@ var WO = (function() {
       var i = list.indexOf(x), id = escapeHtml(x.id);
       return '<button class="sbm-side__item' + (song && x.id === song.id ? ' is-on' : '') + '" draggable="true" onclick="WO.sbmSelectSong(\'' + id + '\')" ondragstart="WO.sbmDragSong(event,\'' + id + '\')" ondragover="WO.sbmDragOverSong(event,this)" ondragleave="this.classList.remove(\'is-over\')" ondrop="WO.sbmDropSong(event,\'' + id + '\')" ondragend="WO.sbmDragEndSong(event)">' +
         '<span class="n">' + (i + 1) + '</span><span class="t">' + escapeHtml(x.title || 'Song ' + (i + 1)) +
-        ((_sbmSectionLabel(x) || x.artist) ? '<small>' + escapeHtml([_sbmSectionLabel(x), x.artist || ''].filter(Boolean).join(' · ')) + '</small>' : '') + '</span></button>';
+        ((_sbmPlaceLabel(x) || x.artist) ? '<small>' + escapeHtml([_sbmPlaceLabel(x), x.artist || ''].filter(Boolean).join(' · ')) + '</small>' : '') + '</span></button>';
     };
     // A medley's songs in a box of their own, under its name.
     var body = _woUnits(list, _woMedleys()).map(function(u) {
@@ -82049,7 +82127,7 @@ var WO = (function() {
       showToast('“' + (libSong.title || 'That song') + '” is already in this section', 'info');
       return false;
     }
-    var existing = _woSongCopyIn(libSong.id, '', list);
+    var existing = _woWaitCopy(libSong.id, list) || _woSongCopyIn(libSong.id, '', list);
     var loose = !!existing && !_woSongSectionIds(existing, list).length;
     var ok = _lbdChange(function() {
       if (loose) {
@@ -82113,6 +82191,19 @@ var WO = (function() {
       _woUserClearedTypes.song = true;
     });
     showToast('Removed “' + (s.title || 'Song') + '” from the order', 'info', { action: 'Undo', duration: 6000, onAction: lbdUndo });
+  }
+
+  // From a song's menu: Not decided yet -- out of its section, with its
+  // medley, to wait at the foot of the page; still in the Songbook (the
+  // operator, 2026-12-04). One step, with Undo.
+  function lbdWaitSong(songId) {
+    var s = _lbdSong(songId);
+    if (!s) return;
+    var md = _woMedleyOf(s.id);
+    var members = (md ? md.medley.songs : [s.id]).map(_lbdSong).filter(Boolean);
+    if (!_lbdChange(function() { _woSongsWait(members); })) return;
+    showToast((md ? 'The medley waits' : '“' + (s.title || 'Song') + '” waits') + ' for a section, at the foot of the page. It stays in the Songbook.', 'info',
+      { action: 'Undo', duration: 6000, onAction: lbdUndo });
   }
 
   function lbdMoveSongToSection(songId, fromSec, toSec) {
@@ -84331,7 +84422,9 @@ var WO = (function() {
       return '<option value="' + _lbdEsc(sec.id) + '">' + (i + 1) + '. ' + _lbdEsc(sec.title) + '</option>';
     }).join('');
     return '<div class="lbw-unplaced" id="lbwUnplaced">' +
-      '<div class="lbw-unplaced-head"><i class="fa-solid fa-music" aria-hidden="true"></i> Songs in this order but not yet in a section <span class="lbw-badge">' + un.length + '</span></div>' +
+      '<div class="lbw-unplaced-head"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> Songs waiting for a section <span class="lbw-badge">' + un.length + '</span>' +
+        '<button type="button" class="lbw-unplaced-add" data-act="wait-add" title="A song for this service, its place not decided yet"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a song</button></div>' +
+      '<p class="lbw-unplaced-hint">Not decided yet. The worship team can practise them in the Songbook; choose where each is sung once the liturgy is ready.</p>' +
       un.map(function(s) {
         return '<div class="lbw-el lbw-el--song" data-song="' + _lbdEsc(s.id) + '" data-unplaced="1">' +
           '<div class="lbw-el-line"><span class="lbw-kind">Song</span><span class="lbw-el-title">' + _lbdEsc(s.title || 'Song') + '</span></div>' +
@@ -85871,6 +85964,21 @@ var WO = (function() {
     (out.clearedSections || []).forEach(function(c) { if (c && c.sectionId) c.sectionId = to(c.sectionId); });
     return { data: out, map: map };
   }
+  // The service notes when a liturgy comes in (pure): what the team typed
+  // stays, with the liturgy's own notes after it. prev is what the last
+  // liturgy brought, taken out first, so loading one liturgy over another
+  // does not pile both up (the operator, 2026-12-04: notes the team typed
+  // were replaced by the liturgy's).
+  function _svlNotesMerge(cur, prev, lit) {
+    var raw = String(cur || ''), own = raw.trim();
+    prev = String(prev || '').trim(); lit = String(lit || '').trim();
+    var cut = false;
+    if (prev && own === prev) { own = ''; cut = true; }
+    else if (prev && own.length > prev.length && own.slice(-prev.length) === prev) { own = own.slice(0, -prev.length).trim(); cut = true; }
+    if (!own) return lit;
+    if (!lit || own.indexOf(lit) !== -1) return cut ? own : raw;
+    return own + '\n\n' + lit;
+  }
   // Where a song already in the order goes in the liturgy's sections (pure):
   // the same section when the order and the liturgy shared a template, else
   // the section of the same name, else the same kind; '' for none.
@@ -86724,7 +86832,7 @@ var WO = (function() {
   }
   function _svlApply(d, x, songs, readings, more) {
     more = more || {};
-    var added = 0, extrasIn = [], madeSpecial = false, addedIds = [], suppIn = null, rehomed = 0, stranded = 0;
+    var added = 0, extrasIn = [], madeSpecial = false, addedIds = [], suppIn = null, rehomed = 0, stranded = 0, waited = 0;
     // What the order was, so Remove can put it back (gotcha 104). An order
     // Use made has nothing to go back to: Remove deletes it.
     var useRec = more.use || { made: false }, usePre = useRec.made ? null : _svlUseSnap();
@@ -86769,9 +86877,12 @@ var WO = (function() {
       var sameTpl = more.special ? oldType === (more.fromType || 'traditional') : true;
       var byId = {}; oldList.forEach(function(sx) { byId[sx.id] = sx; });
       songOrderSections.forEach(function(sg) {
-        if (!sg || addedIds.indexOf(sg.id) !== -1) return;
+        if (!sg || sg.itemType === 'blank' || addedIds.indexOf(sg.id) !== -1) return;
         var was = Array.isArray(sg.serviceSections) && sg.serviceSections.length ? sg.serviceSections : (sg.sectionId ? [sg.sectionId] : []);
-        if (!was.length || was.every(function(id) { return ids[id]; })) return;
+        // A song added before anybody knew where it is sung keeps waiting:
+        // where it goes is the liturgist's to say (the operator, 2026-12-04).
+        if (!was.length) { waited++; return; }
+        if (was.every(function(id) { return ids[id]; })) return;
         var now = [];
         was.forEach(function(id) {
           var n = ids[id] ? id : _svlSongSec(id, byId[id], sameTpl, map, lay);
@@ -86815,7 +86926,12 @@ var WO = (function() {
       }
       if (songs || more.special || suppIn || rehomed) _lbdSortSongsByService();
       if (!currentOrderData.template) currentOrderData.template = {};
-      currentOrderData.template.serviceNotes = d.serviceNotes || '';
+      // What the team wrote for the whole service stays, with the liturgy's
+      // own notes after it (_svlNotesMerge); what the last liturgy brought is
+      // remembered, so one loaded over another does not pile both up.
+      var tpl0 = currentOrderData.template;
+      tpl0.serviceNotes = _svlNotesMerge(tpl0.serviceNotes, tpl0.serviceNotesFrom, d.serviceNotes);
+      tpl0.serviceNotesFrom = String(d.serviceNotes || '');
       // Where its liturgy came from: a saved one (Save over is offered), or a past service.
       currentOrderData.template.serviceLiturgy = x.kind === 'order'
         ? { fromOrder: x.id, title: x.title, occasion: x.occasion, year: x.year }
@@ -86847,7 +86963,10 @@ var WO = (function() {
       (suppIn && suppIn.from.length ? ', and parts of ' + suppIn.from.map(function(f) { return '“' + f.title + '”'; }).join(', ') : '') + (madeSpecial ? '. It is a Special service now' : '');
     // A song whose section has no match is kept, at the foot of the page.
     var strandNote = stranded ? '. ' + stranded + ' of your songs had no matching section: ' + (stranded === 1 ? 'it waits' : 'they wait') +
-      ' at the foot of the page, under Songs not yet in a section' : '';
+      ' at the foot of the page, under Songs waiting for a section' : '';
+    // The songs added before the liturgy, still waiting: the liturgist places them.
+    if (waited) strandNote += '. ' + (waited === 1 ? '1 song is' : waited + ' songs are') + ' still waiting for a section' +
+      (stranded ? '' : ', at the foot of the page') + ': choose where ' + (waited === 1 ? 'it is' : 'each is') + ' sung';
     if (readings) { showToast(said + strandNote, 'success', _woUndoOpts()); return Promise.resolve(true); }
     // This date's readings from the roster go in as part of the same step:
     // one Undo takes the order back to before the liturgy came in. The
@@ -88069,7 +88188,9 @@ var WO = (function() {
         '-',
         { label: 'Move up', icon: 'fa-solid fa-arrow-up', disabled: k <= 0, run: function() { lbdMoveSong(s.id, c.sec, -1); } },
         { label: 'Move down', icon: 'fa-solid fa-arrow-down', disabled: k < 0 || k >= inSec.length - 1, run: function() { lbdMoveSong(s.id, c.sec, 1); } },
-        { label: 'Move to section\u2026', icon: 'fa-solid fa-right-left', sub: _lbdMoveSub(c.sec, function(to) { lbdMoveSongToSection(s.id, c.sec, to); }) },
+        { label: 'Move to section\u2026', icon: 'fa-solid fa-right-left', sub: [
+          { label: 'Not decided yet (waits for the liturgy)', icon: 'fa-solid fa-hourglass-half', run: function() { lbdWaitSong(s.id); } }, '-'
+        ].concat(_lbdMoveSub(c.sec, function(to) { lbdMoveSongToSection(s.id, c.sec, to); })) },
         '-',
         { label: md ? 'Edit the medley\u2026' : 'Make a medley\u2026', icon: 'fa-solid fa-layer-group', run: function() { openMedleyEditor(s.id); } }
       ];
@@ -88462,6 +88583,7 @@ var WO = (function() {
       case 'fill-readings': lbdFillReadings(); break;
       case 'open-book': _lbdBookIntroEnd(); openLiturgyBook(); break;
       case 'import': _lbdOpenImportSheet(); break;
+      case 'wait-add': _lbdOpenSongSheet('', '', true); break;
       case 'goto-unplaced':
         var u = $('lbwUnplaced');
         if (u) u.scrollIntoView({ block: 'center' });
@@ -89450,7 +89572,13 @@ var WO = (function() {
     }
     if (act === 'pick-song') {
       var lib = _lbdLibSong(btn.getAttribute('data-id'));
-      if (lib && _lbdAddSong(st.sectionId, lib, st.after) !== false) {
+      if (lib && st.wait) {
+        if (_woAddSongWaiting(lib)) {
+          showToast('Added “' + (lib.title || 'song') + '”, waiting for a section at the foot of the page', 'success');
+          _lbdCloseSheet();
+          _lbdReveal('#lbwUnplaced');
+        }
+      } else if (lib && _lbdAddSong(st.sectionId, lib, st.after) !== false) {
         showToast('Added “' + (lib.title || 'song') + '” to ' + _lbdSecTitle(st.sectionId), 'success');
         _lbdCloseSheet();
       }
@@ -89462,9 +89590,9 @@ var WO = (function() {
         _lbdCloseSheet();
       }
     } else if (act === 'new-song') {
-      var nsSec = st.sectionId, nsAfter = st.after, nsTitle = String(st.q || '').trim();
+      var nsSec = st.sectionId, nsAfter = st.after, nsTitle = String(st.q || '').trim(), nsWait = !!st.wait;
       _lbdCloseSheet();
-      _lbdNewSong(nsSec, nsAfter, nsTitle);
+      _lbdNewSong(nsSec, nsAfter, nsTitle, nsWait);
     } else if (act === 'write-own') {
       var secId = st.sectionId, after = st.after;
       _lbdCloseSheet();
@@ -89525,6 +89653,7 @@ var WO = (function() {
     if (!_lbdSheetState) return;
     var st = _lbdSheetState;
     if (f === 'ins-sec') { st.sectionId = e.target.value; return; }
+    if (f === 'wait') { st.wait = !!e.target.checked; _lbdRenderSongResults(); return; }
     if (f === 'type') { st.type = e.target.value; _lbdRenderLiturgyResults(); }
     else if (f === 'slot') _lbdSyncAlleluia();
     else if (f === 'imp-file') {
@@ -89550,11 +89679,16 @@ var WO = (function() {
     if (e.key === 'Enter' && f === 'ref') { e.preventDefault(); _lbdLookupPassage(); }
   }
 
-  function _lbdOpenSongSheet(secId, after) {
-    _lbdSheet('Add a song to <b>' + _lbdEsc(_lbdSecTitle(secId)) + '</b>',
+  // wait: the song's place is not decided yet -- it waits at the foot of the
+  // page (_woAddSongWaiting). Opened from a section, a tick says so; opened
+  // with no section (the waiting songs' own Add a song), it always waits.
+  function _lbdOpenSongSheet(secId, after, wait) {
+    _lbdSheet(secId ? 'Add a song to <b>' + _lbdEsc(_lbdSecTitle(secId)) + '</b>' : 'Add a song <b>waiting for a section</b>',
       '<input type="search" class="lbd-input lbd-search" data-sfield="q" data-autofocus placeholder="Search songs by title, artist or theme" autocomplete="off">' +
-      '<div class="lbd-results" id="lbdResults"></div>', { kind: 'song', sectionId: secId, q: '', after: after || '' },
-      '<button type="button" class="lbd-head-btn" data-sact="new-song" title="A song the library does not have yet: add it, and it goes straight into this section">' +
+      (secId ? '<label class="lbd-check lbd-check--wait"><input type="checkbox" data-sfield="wait"' + (wait ? ' checked' : '') + '> ' +
+        '<span><b>Not decided yet</b> — it waits for the liturgy, at the foot of the page</span></label>' : '') +
+      '<div class="lbd-results" id="lbdResults"></div>', { kind: 'song', sectionId: secId, q: '', after: after || '', wait: !!wait || !secId },
+      '<button type="button" class="lbd-head-btn" data-sact="new-song" title="A song the library does not have yet: add it, and it goes straight into this service">' +
         '<i class="fa-solid fa-plus" aria-hidden="true"></i><span>New song</span></button>');
     _lbdRenderSongResults();
   }
@@ -89564,7 +89698,7 @@ var WO = (function() {
   // on, after the part the cursor was on. Cancelling the form adds nothing
   // (closeModal forgets the hand-over), and a song saved after this order or
   // the builder was left goes only into the library.
-  function _lbdNewSong(secId, after, title) {
+  function _lbdNewSong(secId, after, title, wait) {
     var orderId = currentOrderData && currentOrderData.id;
     if (!orderId) return;
     window._lhcNewSongThen = function(songId) {
@@ -89574,6 +89708,7 @@ var WO = (function() {
       }
       var lib = _lbdLibSong(songId);
       if (!lib) { showToast('The song is in the library, but could not be added to this section', 'error'); return; }
+      if (wait) { if (_woAddSongWaiting(lib)) showToast('Added “' + (lib.title || 'song') + '”, waiting for a section at the foot of the page', 'success'); return; }
       if (_lbdAddSong(secId, lib, after) !== false) showToast('Added “' + (lib.title || 'song') + '” to ' + _lbdSecTitle(secId), 'success');
     };
     openNewSongFromWO();
@@ -89606,8 +89741,9 @@ var WO = (function() {
     if (!lib.length) { box.innerHTML = '<p class="lbd-empty">The song library is still loading…</p>'; return; }
     box.innerHTML = rows.slice(0, 80).map(function(s) {
       var o = inOrder[s.id];
-      var here = !!(o && _woSongCopyIn(s.id, st.sectionId, list));
-      var badge = here ? '<span class="lbd-badge">In this section</span>'
+      // Waiting, a song the order has anywhere is not added again.
+      var here = !!(o && (st.wait || _woSongCopyIn(s.id, st.sectionId, list)));
+      var badge = here ? '<span class="lbd-badge">' + (st.wait ? 'In this order' : 'In this section') + '</span>'
                 : (o ? '<span class="lbd-badge lbd-badge--soft">In this order</span>' : '');
       return '<button type="button" class="lbd-result" data-sact="pick-song" data-id="' + _lbdEsc(s.id) + '"' + (here ? ' disabled' : '') + '>' +
         '<span class="lbd-result-main"><span class="lbd-result-title">' + _lbdEsc(s.title) + '</span>' +
@@ -89617,7 +89753,7 @@ var WO = (function() {
     // Nothing found: offer it as a new song, its title what was searched for.
     if (!rows.length && q) box.insertAdjacentHTML('beforeend',
       '<button type="button" class="lbd-write" data-sact="new-song"><i class="fa-solid fa-plus"></i><span><b>Add “' + _lbdEsc(String(st.q).trim()) + '” as a new song</b>' +
-      '<small>Fill in the song, save it, and it goes straight into this section</small></span></button>');
+      '<small>Fill in the song, save it, and it goes straight into ' + (st.wait ? 'the songs waiting for a section' : 'this section') + '</small></span></button>');
   }
 
   function _lbdOpenLiturgySheet(secId, after, preset) {
@@ -104423,7 +104559,7 @@ var WO = (function() {
     var list = (currentOrderData && !_sbStandaloneId) ? _woSectionList() : [];
     var rows = [];
     _woUnits(_sbmSongs(), md).forEach(function(u) {
-      var sec = _sbmSectionLabel(u.items[0], true);
+      var sec = _sbmSectionLabel(u.items[0], true) || ((currentOrderData && !_sbStandaloneId) ? 'Not decided yet' : '');
       // The section's id as well as its name: two sections side by side with
       // one name ("Song", "Song") were merged under one heading.
       var secId = list.length ? (_woSongFirstSec(u.items[0], list) || '') : '';
@@ -135094,7 +135230,12 @@ button.lbw-el-line:hover .lbw-el-title { text-decoration: underline; text-decora
 }
 .lbw-add-sec:hover { background: #f1f8f3; }
 .lbw-unplaced { margin-top: 14px; padding: 8px 12px; border: 1px solid #dde6f2; border-radius: 10px; background: #f8fbff; }
-.lbw-unplaced-head { margin-bottom: 4px; font-size: 13px; font-weight: 700; color: #36506b; }
+.lbw-unplaced-head { margin-bottom: 4px; font-size: 13px; font-weight: 700; color: #36506b; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lbw-unplaced-add { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 10px; border: 1px solid #c9d7ea; border-radius: 999px; background: #fff; color: #234a74; font: 600 12px/1.2 inherit; cursor: pointer; }
+.lbw-unplaced-add:hover { background: #eef4fc; }
+.lbw-unplaced-hint { margin: 0 0 6px; font-size: 12px; line-height: 1.4; color: #5b6f86; }
+.lbd-check--wait { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0 2px; padding: 8px 10px; border: 1px dashed #c9d7ea; border-radius: 8px; background: #f8fbff; font-size: 13px; line-height: 1.35; color: #36506b; cursor: pointer; }
+.lbd-check--wait input { margin-top: 2px; }
 .lbw-unplaced .lbw-el { margin: 0; align-items: center; }
 .lbw-select { height: 32px; max-width: 220px; padding: 0 8px; border: 1px solid #cfdcd3; border-radius: 7px; background: #fff; color: #24302a; font-size: 13px; }
 .lbw-badge { flex: 0 0 auto; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border-radius: 9px; background: #dcf0e2; color: #1d6b3d; font-size: 11px; font-weight: 700; }

@@ -127,6 +127,7 @@ const ins = (afterId) => {
   const E = new Function('songOrderSections', 'showToast', `
     function _woSectionList() { return []; }
     function _woSongCopyIn() { return null; }
+    function _woWaitCopy() { return null; }
     function _woSongSectionIds() { return []; }
     function _woNewSongEntry(lib) { return { id: 'NEW' }; }
     function _woSongCopy(e) { return { id: 'NEW' }; }
