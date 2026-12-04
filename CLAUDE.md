@@ -7458,7 +7458,20 @@ the anon key -- verify as `postgres`, not as the app.
       `template.serviceNotesFrom` remembers what the last liturgy brought, so
       loading one over another swaps those and does not pile both up. The
       notes on each SECTION still go with the sections they were on.
-    `tools/songs-waiting-harness.js` checks it (31 checks), with 8 mutation
+    - **Add New Song** (the operator, the same day, on a screenshot of the
+      Songbook's Add a song: "another way of adding a new song to the system
+      without having to exit the songbook page"): a button under the search,
+      and "Add "<search>" as a new song" when nothing matches
+      (`sbmNewSong`). The sheet closes, the library's own Add Song form opens
+      over the Songbook (z-index 10005 over 2200) with the search as its
+      title, and once it is saved the song goes in where Sung in said -- a
+      section or Not decided yet -- through `_sbmAddPicked`, the same step a
+      song picked from the list takes. It is the Builder's New song
+      hand-over (`window._lhcNewSongThen`, taken by `saveNewSong` before the
+      form closes, forgotten by `closeModal('addSongModal')`): a cancelled
+      form adds nothing, and a song saved after the Songbook closed or
+      another order opened goes only into the library, with a toast.
+    `tools/songs-waiting-harness.js` checks it (39 checks), with 12 mutation
     cases; `songbook-move-section-harness.js` runs the Songbook's move.
 
 ## Quick Commands for Claude Code

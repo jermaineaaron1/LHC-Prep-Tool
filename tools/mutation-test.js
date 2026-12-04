@@ -3047,6 +3047,15 @@ const CASES = [
     s => s.replace("    var members = (md ? md.medley.songs : [s.id]).map(_lbdSong).filter(Boolean);", "    var members = [s];")],
   ['songs-waiting-harness.js', 'the Songbook does not say a waiting song is Not decided yet',
     s => s.replace("    return 'Not decided yet';", "    return l;")],
+  // Add New Song from the Songbook's Add a song (2026-12-04, gotcha 130).
+  ['songs-waiting-harness.js', 'a new song saved after the Songbook closed still goes into a service',
+    s => s.replace("      if (!currentOrderData || currentOrderData.id !== orderId || !_sbmBookOpen()) {", "      if (false) {")],
+  ['songs-waiting-harness.js', 'the Songbook\'s Add a song has no Add New Song',
+    s => s.replace("Add New Song<small>", "<small>")],
+  ['songs-waiting-harness.js', 'a new song ignores the section Sung in said and always waits',
+    s => s.replace("    var secId = (document.getElementById('sbmAddSec') || {}).value || _SBM_WAIT;", "    var secId = _SBM_WAIT;")],
+  ['songs-waiting-harness.js', 'the Add Song form opens without the title that was searched for',
+    s => s.replace("    var title = String((document.getElementById('sbmAddQ') || {}).value || '').trim();", "    var title = '';")],
   // A read-back compared whatever order jsonb gives its keys (2026-11-27, gotcha 120).
   ['liturgy-sundays-harness.js', 'a read-back is compared key order and all again',
     s => s.replace("    return '{' + Object.keys(v).filter(function(k) { return v[k] !== undefined && typeof v[k] !== 'function'; }).sort()", "    return '{' + Object.keys(v).filter(function(k) { return v[k] !== undefined && typeof v[k] !== 'function'; })")],

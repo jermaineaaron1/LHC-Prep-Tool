@@ -182,8 +182,10 @@ function sbWorld(cur, secs) {
   const B = { sheet: null, added: [], toasts: [], sel: '' };
   const body = [
     'var _SBM_WAIT = "__wait__", _sbmSid = null, _sbmIndexOpen = true, songOriginalLyrics = {}, songOriginalRichLyrics = {}, sbTransposeSteps = {};',
-    'var document = { getElementById: function(id) { if (id === "sbmAddSec") return { value: B.sel }; return null; } };',
-    'var localStorage = { setItem: function() {} }, currentOrderData = { id: "o1" };',
+    'var document = { getElementById: function(id) { if (id === "sbmAddSec") return { value: B.sel }; if (id === "sbmAddQ") return { value: B.q || "" };',
+    '  if (id === "newSongTitle") return B.titleEl; return null; } };',
+    'var localStorage = { setItem: function() {} }, currentOrderData = B.order = { id: "o1" }, window = B.win = {};',
+    'function openNewSongFromWO() { B.formOpened = true; } function _sbmBookOpen() { return !B.closed; }',
     'function setTimeout() {} function _sbFoldPhone() { return true; }',
     'function escapeHtml(t) { return String(t); } function escapeJsArg(t) { return String(t); }',
     'function _sbmOrderBook() { return true; } function _sbmSong() { return B.cur; }',
@@ -193,10 +195,11 @@ function sbWorld(cur, secs) {
     'function _lbdLibSong(id) { return { id: id, title: "Song " + id }; }',
     'function _woAddSongWaiting(l) { B.added.push(["wait", l.id]); return { id: "w-" + l.id }; }',
     'function _woAddSongToSection(sec, l) { B.added.push([sec, l.id]); return { id: "s-" + l.id }; }',
-    'function formatLyricsWithHighlights() { return ""; } function _sbArrSeedMarks() {} function _sbmCloseSheet() {} function renderSongbookLive() {}',
+    'function formatLyricsWithHighlights() { return ""; } function _sbArrSeedMarks() {} function _sbmCloseSheet() { B.sheetClosed = true; } function renderSongbookLive() {}',
     'function _lbdSecTitle(id) { return id; } function showToast(m) { B.toasts.push(m); }',
-    fn('sbmAddSong'), fn('sbmAddSongPick'),
-    'return { open: sbmAddSong, pick: sbmAddSongPick };'
+    fn('sbmAddSong'), fn('sbmAddSongPick'), fn('_sbmAddPicked'), fn('sbmNewSong'),
+    'var none = function() { B.missing = true; };',
+    'return { open: sbmAddSong, pick: sbmAddSongPick, newSong: typeof sbmNewSong === "function" ? sbmNewSong : none };'
   ].join('\n');
   B.cur = cur; B.secs = secs;
   Object.assign(B, new Function('B', body)(B));
@@ -217,6 +220,39 @@ B = sbWorld(null, SECS); B.sel = 'wo-section-3'; B.pick('jw');
 check('...picked with a section, it goes into that section as before', JSON.stringify(B.added) === '[["wo-section-3","jw"]]');
 check('the search disables, while waiting, a song the service has anywhere',
   /var here = !!\(o && \(wait \|\| _woSongCopyIn\(s\.id, secId, list\)\)\);/.test(fn('sbmAddSongFilter')));
+
+// ------------------------------------------------------------ 6b. Add New Song
+// From the operator, the same day, on a screenshot of this sheet: "add a
+// button that says 'Add New Song' and it will direct the user to the add
+// song modal ... without having to exit the songbook page".
+console.log('\n6b. The Songbook\'s Add a song: Add New Song');
+B = sbWorld(null, SECS); B.open();
+check('the sheet has Add New Song under the search, opening the library\'s form',
+  /<button type="button" class="sbm-add__new" onclick="WO\.sbmNewSong\(\)">[^]*Add New Song<small>/.test(B.sheet || '') &&
+  (B.sheet || '').indexOf('sbmAddQ') < (B.sheet || '').indexOf('sbm-add__new') && (B.sheet || '').indexOf('sbm-add__new') < (B.sheet || '').indexOf('sbmAddList'),
+  (B.sheet || '').slice(-400));
+B = sbWorld(null, SECS); B.sel = 'wo-section-9'; B.q = 'O Holy Night';
+B.titleEl = { value: '', fired: 0, dispatchEvent: function() { this.fired++; } };
+B.newSong();
+check('Add New Song closes the sheet, opens the Add Song form, its title what was searched for',
+  !B.missing && B.sheetClosed && B.formOpened && B.titleEl.value === 'O Holy Night' && B.titleEl.fired === 1 && typeof B.win._lhcNewSongThen === 'function');
+if (typeof B.win._lhcNewSongThen === 'function') B.win._lhcNewSongThen('ohn');
+check('...saved, the song goes into the section Sung in said, and is shown', JSON.stringify(B.added) === '[["wo-section-9","ohn"]]' && /to wo-section-9/.test(B.toasts[0] || ''), JSON.stringify(B.added));
+B = sbWorld(null, SECS); B.sel = '__wait__'; B.titleEl = null; B.newSong();
+if (typeof B.win._lhcNewSongThen === 'function') B.win._lhcNewSongThen('ohn');
+check('...or waits, when Sung in said Not decided yet', JSON.stringify(B.added) === '[["wait","ohn"]]', JSON.stringify(B.added));
+B = sbWorld(null, SECS); B.sel = 'wo-section-3'; B.titleEl = null; B.newSong(); B.closed = true;
+if (typeof B.win._lhcNewSongThen === 'function') B.win._lhcNewSongThen('ohn');
+check('...saved after the Songbook was closed, it goes only into the library, and the toast says so',
+  B.added.length === 0 && /The song is in the library/.test(B.toasts[0] || ''), JSON.stringify(B.toasts));
+B = sbWorld(null, SECS); B.sel = 'wo-section-3'; B.titleEl = null; B.newSong(); B.order.id = 'o2';
+if (typeof B.win._lhcNewSongThen === 'function') B.win._lhcNewSongThen('ohn');
+check('...nor into another service opened meanwhile', B.added.length === 0);
+check('a search that finds nothing offers it as a new song, titled with the search, and the module exports it',
+  /'<span class="sbm-add__t">Add “' \+ escapeHtml\(String\(\(document\.getElementById\('sbmAddQ'\) \|\| \{\}\)\.value \|\| ''\)\.trim\(\)\) \+ '” as a new song'/.test(fn('sbmAddSongFilter')) &&
+  has(/sbmAddSongPick: sbmAddSongPick, sbmNewSong: sbmNewSong,/));
+check('a cancelled form adds nothing: closing it forgets the hand-over, a save takes it first',
+  has(/if \(modalId === 'addSongModal'\) window\._lhcNewSongThen = null;/) && has(/var _then = window\._lhcNewSongThen;\r?\n\s*window\._lhcNewSongThen = null;/));
 
 // ------------------------------------------------------------ 7. where the Songbook says it is
 console.log('\n7. The Songbook says Not decided yet');
