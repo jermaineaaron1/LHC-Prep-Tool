@@ -61,6 +61,17 @@ export const maxDuration = 60;
 const DEADLINE_MS = 54000;
 // No try starts with less than this left: too little to write a liturgy in.
 const MIN_TRY_MS = 8000;
+// The most one try at an OUTLINE may take. The outline is short: the lighter
+// model wrote the 2nd Advent PDF's (172 paragraphs) in 3-4s, five times out of
+// five (measured 2026-12-04). That day the main model wrote about 20 tokens a
+// second and never finished it, at any thinking setting, so the whole minute
+// went on one try, and the lighter model -- busy a moment before, free a
+// moment after -- was never asked again. A try that runs past this goes on to
+// the other model and round again (cutOffIsBusy), as a busy answer does.
+const OUTLINE_TRY_MS = 15000;
+// ...and as many rounds as the time allows, the waits short: the lighter
+// model's "high demand" comes and goes within seconds.
+const OUTLINE_RETRY = { cutOffIsBusy: true, rounds: 6, waits: [1500, 2500, 4000] };
 
 const LITURGY_SCHEMA = {
   type: Type.OBJECT,
@@ -284,9 +295,11 @@ export async function POST(req: NextRequest) {
     // busy answer on 2026-11-14 listed only gemini-flash-latest, the lighter
     // model never asked. withBusyRetry decides when to ask again, and whom.
     const ai = new GoogleGenAI({ apiKey, httpOptions: { retryOptions: { attempts: 1 } } });
-    // One try: cut off when the deadline comes (Math.max: never an instant
-    // abort), and written to the log -- which model, which setting, how long,
-    // what came of it -- so a failure can be pinned down from Vercel's logs.
+    // One try: cut off when the deadline comes, or for an outline after
+    // OUTLINE_TRY_MS (Math.max: never an instant abort), and written to the
+    // log -- which model, which setting, how long, what came of it -- so a
+    // failure can be pinned down from Vercel's logs.
+    const tryMs = outline ? OUTLINE_TRY_MS : DEADLINE_MS;
     const ask = async (model: string, thinking: (typeof THINKING)[number]) => {
       const at = Date.now();
       const how = thinking ? JSON.stringify(thinking) : 'default thinking';
@@ -298,7 +311,7 @@ export async function POST(req: NextRequest) {
             responseMimeType: 'application/json',
             responseSchema: outline ? OUTLINE_SCHEMA : LITURGY_SCHEMA,
             ...(thinking ? { thinkingConfig: thinking } : {}),
-            abortSignal: AbortSignal.timeout(Math.max(1000, left())),
+            abortSignal: AbortSignal.timeout(Math.max(1000, Math.min(left(), tryMs))),
           },
         });
         console.log('parse-liturgy try:', model, how, (Date.now() - at) + 'ms', 'answered');
@@ -316,7 +329,7 @@ export async function POST(req: NextRequest) {
     let response;
     try {
       ({ value: response } = await withBusyRetry(GEMINI_MODELS, (model) => ladder(model, (thinking) => ask(model, thinking)),
-        { budgetMs: left() - MIN_TRY_MS }));
+        { budgetMs: left() - MIN_TRY_MS, ...(outline ? OUTLINE_RETRY : {}) }));
     } catch (err: unknown) {
       if (err instanceof AiBusyError) {
         // What each model said, word for word, so "busy" can be told apart

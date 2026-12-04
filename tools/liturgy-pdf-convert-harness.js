@@ -245,6 +245,73 @@ check('the schema is chosen by the mode', /responseSchema: outline \? OUTLINE_SC
 check('the answer is numbers checked against the paragraphs, marked as an outline', /const num = \(v: unknown\) => \{ const k = Math\.round\(Number\(v\)\); return k >= 1 && k <= n \? k : null; \};/.test(RSRC) &&
   /NextResponse\.json\(\{ outline: true, title:/.test(RSRC));
 
-console.log('\n' + pass + ' passed, ' + fail + ' failed');
-if (EXPECT_BROKEN) { console.log(fail > 0 ? '(expected failures: OK)' : 'expected failures but none'); process.exit(fail > 0 ? 0 : 1); }
-process.exit(fail ? 1 : 0);
+// ── 7. A slow model ──────────────────────────────────────────────────────
+// Live, 2026-12-04, the first Convert after the outline went in: the lighter
+// model answered "high demand" (503) and the main model, asked next, ran 53s
+// without finishing. Measured on a preview the same hour: the lighter model
+// wrote this outline in 3-4s five times out of five; the main model wrote about
+// 20 tokens a second and never finished it, at any thinking setting. So an
+// outline's try is cut short, and a try cut short goes on to the other model
+// and round again, as a busy one does -- a whole liturgy's try still runs to
+// the deadline, where a long wait means a long answer being written.
+(async () => {
+  console.log('\n7. A slow model');
+  const RETRY = path.join(__dirname, '..', 'app', 'api', '_lib', 'aiRetry.ts');
+  let R = null;
+  try {
+    const ts = require('typescript');
+    const js = ts.transpileModule(fs.readFileSync(RETRY, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 } }).outputText;
+    const mod = { exports: {} };
+    new Function('module', 'exports', 'require', js)(mod, mod.exports, require);
+    R = mod.exports;
+  } catch (e) { console.log('  (aiRetry.ts could not be compiled: ' + e.message + ')'); }
+  const lit = re => { const m = RSRC.match(re); try { return m ? new Function('return ' + m[1])() : null; } catch (e) { return null; } };
+  const TRY = lit(/const OUTLINE_TRY_MS = (\d+);/), OPTS = lit(/const OUTLINE_RETRY = (\{[^;]*\});/);
+  const DEADLINE = lit(/const DEADLINE_MS = (\d+);/), MIN_TRY = lit(/const MIN_TRY_MS = (\d+);/);
+  check('an outline\'s try has a limit of its own, well inside the deadline', typeof TRY === 'number' && TRY >= 8000 && TRY <= 20000 && TRY < DEADLINE, String(TRY));
+  check('a try cut short goes on to the other model, round again, for an outline only',
+    !!OPTS && OPTS.cutOffIsBusy === true && OPTS.rounds >= 4 &&
+    /const tryMs = outline \? OUTLINE_TRY_MS : DEADLINE_MS;/.test(RSRC) &&
+    /AbortSignal\.timeout\(Math\.max\(1000, Math\.min\(left\(\), tryMs\)\)\)/.test(RSRC) &&
+    /\{ budgetMs: left\(\) - MIN_TRY_MS, \.\.\.\(outline \? OUTLINE_RETRY : \{\}\) \}/.test(RSRC));
+  if (R && R.withBusyRetry) {
+    const BUSY = Object.assign(new Error('{"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}'), { status: 503 });
+    const CUT = Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+    // Each model's answers in turn, the clock moved as long as each took: a
+    // busy answer 0.7s, a try cut short the outline's limit, an answer 3.5s.
+    const run = async (said, opts) => {
+      const calls = [], waits = [];
+      let t = 0;
+      const out = await R.withBusyRetry(['lite', 'flash'], async (model) => {
+        calls.push(model);
+        const a = said[model].length > 1 ? said[model].shift() : said[model][0];
+        if (a === CUT) { t += TRY || 15000; throw CUT; }
+        if (a instanceof Error) { t += 700; throw a; }
+        t += 3500;
+        return a;
+      }, Object.assign({ sleep: async (ms) => { waits.push(ms); t += ms; }, now: () => t }, opts)).then(v => v, e => ({ err: e }));
+      return { out, calls, waits, t };
+    };
+    const budget = (DEADLINE || 54000) - (MIN_TRY || 8000);
+    let r = await run({ lite: [BUSY, 'outline'], flash: [CUT] }, Object.assign({ budgetMs: budget }, OPTS));
+    check('the lighter model busy, the main one too slow: the lighter one is asked again, and answers',
+      r.out.model === 'lite' && r.out.value === 'outline' && r.calls.join() === 'lite,flash,lite' && r.waits.length === 1, r.calls.join() + ' ' + JSON.stringify(r.out.err && r.out.err.reasons));
+    r = await run({ lite: [BUSY, BUSY, 'outline'], flash: [CUT] }, Object.assign({ budgetMs: budget }, OPTS));
+    check('...on its third try too, inside the deadline (the main model never answering)',
+      r.out.model === 'lite' && r.calls.filter(m => m === 'lite').length === 3 && r.t <= (DEADLINE || 54000), r.calls.join() + ' at ' + r.t + 'ms');
+    r = await run({ lite: [CUT], flash: [CUT] }, Object.assign({ budgetMs: budget }, OPTS));
+    check('every try too slow: "too slow" in the end, with what each said, no try started past the budget',
+      r.out.err && r.out.err.busy === true && r.out.err.slow === true && r.calls.length >= 3 &&
+      (r.out.err.reasons || []).every(x => /no answer in time/.test(x)) && r.t - (TRY || 15000) <= budget,
+      r.calls.join() + ' ' + JSON.stringify(r.out.err && r.out.err.reasons));
+    r = await run({ lite: [BUSY], flash: [BUSY] }, Object.assign({ budgetMs: budget }, OPTS));
+    check('busy every time is still "busy", not "too slow"', r.out.err && r.out.err.busy === true && r.out.err.slow === false);
+    r = await run({ lite: [CUT], flash: ['liturgy'] }, { budgetMs: budget });
+    check('a whole liturgy cut off still ends the run (a long answer was being written)',
+      r.out.err && r.out.err.slow === true && r.calls.join() === 'lite');
+  } else check('the retry is there', false);
+
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  if (EXPECT_BROKEN) { console.log(fail > 0 ? '(expected failures: OK)' : 'expected failures but none'); process.exit(fail > 0 ? 0 : 1); }
+  process.exit(fail ? 1 : 0);
+})();

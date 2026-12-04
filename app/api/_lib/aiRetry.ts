@@ -122,6 +122,12 @@ export type RetryOptions = {
   rounds?: number;                         // how many times round the models (default 2)
   sleep?: (ms: number) => Promise<void>;   // for the harness
   now?: () => number;                      // for the harness
+  // A try cut off by its own time limit goes on to the next model, as a busy
+  // one does, rather than ending the run. For an answer that is short when it
+  // comes (a liturgy's outline): there, a try that runs long is a model that is
+  // slow just now, not a long answer being written, and the other model, or the
+  // same one a moment later, may answer in seconds.
+  cutOffIsBusy?: boolean;
 };
 
 // Asks the models in turn, round and round: the first, the next, then (after
@@ -142,6 +148,7 @@ export async function withBusyRetry<T>(models: string[], attempt: (model: string
   const budget = typeof opts.budgetMs === 'number' ? opts.budgetMs : 25000;
   const start = now();
   let busy: unknown = null;
+  let cut = false;
   // The last thing each model said, in the order they were asked; a model
   // that failed some way other than busy is not asked again.
   const said: { [model: string]: string } = {};
@@ -149,7 +156,7 @@ export async function withBusyRetry<T>(models: string[], attempt: (model: string
   const reasons = () => models.filter((k) => said[k]).map((k) => k + ': ' + said[k]);
   const outOfTime = (slow = false) => {
     models.forEach((k) => { if (!said[k]) said[k] = 'not asked: out of time'; });
-    return new AiBusyError(busy ? errorText(busy) : 'out of time', reasons(), slow);
+    return new AiBusyError(busy ? errorText(busy) : 'out of time', reasons(), slow || cut);
   };
   for (let round = 0; round < rounds; round++) {
     if (round > 0) {
@@ -165,10 +172,15 @@ export async function withBusyRetry<T>(models: string[], attempt: (model: string
         return { value: await attempt(model), model };
       } catch (err) {
         said[model] = reasonOf(err);
-        // Cut off by the deadline: it was writing, and the time is gone.
+        // Cut off by the deadline: it was writing, and the time is gone --
+        // unless the caller's answers are short (cutOffIsBusy), when a try
+        // that ran long was a slow model, and the next is asked.
         if (isCutOff(err)) {
           said[model] = 'no answer in time (' + said[model] + ')';
-          throw outOfTime(true);
+          if (!opts.cutOffIsBusy) throw outOfTime(true);
+          cut = true;
+          busy = err;
+          continue;
         }
         if (!isBusy(err)) {
           // The first answer of all being a real error is the file or the
@@ -183,5 +195,5 @@ export async function withBusyRetry<T>(models: string[], attempt: (model: string
       }
     }
   }
-  throw new AiBusyError(errorText(busy), reasons());
+  throw new AiBusyError(errorText(busy), reasons(), cut);
 }
