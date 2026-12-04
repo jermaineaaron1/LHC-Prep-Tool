@@ -16,7 +16,12 @@
 //      short lines kept, a new paragraph for each speaker; every word kept.
 //   3. Slides the size the church's are, words never changed.
 //   4. The outline put together: words only from the paragraphs, what the
-//      outline left out kept out, what it forgot never dropped.
+//      outline left out kept out, what it forgot never dropped -- each part a
+//      section of its own, the instructions its note (2026-12-04).
+//   4b. The three outlines Google gave on a preview, with the library's own
+//      hymn: the Pastor's line kept, the blue instructions notes, the hymn in
+//      its place with the two verses printed, the places for hymns kept.
+//   4c. A hymn's verses, and a song the library lacks.
 //   5. The wiring: a PDF goes this way, a scan goes whole, readings in
 //      capitals are recognised, no lookbehind.
 //   6. The server: an outline mode that writes no words and fetches nothing.
@@ -64,14 +69,21 @@ const none = () => { throw new Error('missing'); };
 const safe = f => { try { return f(); } catch (e) { return undefined; } };
 
 const CONSTS = [/  var CV_PDF_MIN_LETTERS = [^\n]*;/, /  var CV_SLIDE_MAX = [^\n]*;/, /  var CV_SLIDE_LINES = [^\n]*;/,
-  /  var CV_PDF_SPEAKER = [^\n]*;/, /  var CV_BOOKS = [^\n]*;/].map(line);
-const NAMES = ['_cvPdfLines', '_cvPdfWrapped', '_cvPdfParas', '_cvParaMark', '_cvPieces', '_cvPackSlides', '_cvFromOutline', '_cvBook', '_cvRefOf'];
+  /  var CV_PDF_SPEAKER = [^\n]*;/, /  var CV_BOOKS = [^\n]*;/, /  var CV_PLACE = [^\n]*;/, /  var CV_READ_SEC = [^\n]*;/].map(line);
+const NAMES = ['_cvPdfLines', '_cvPdfWrapped', '_cvPdfParas', '_cvParaMark', '_cvPieces', '_cvPackSlides', '_cvFromOutline', '_cvBook', '_cvRefOf',
+  '_cvPlaceName', '_cvWordKey', '_cvSongPrinted', '_cvPrintedLyrics', '_cvSongVerses', '_cvSongByWords', '_cvSongPart', '_cvSongId'];
+// The page's own section-label reader and chord test, at the top level of the
+// page (window.lhcSectionTag; isChordLineGlobal over its chord chain).
+const topFn = n => { try { return extractFrom(SRC, new RegExp('^function ' + n + '\\s*\\(')); } catch (e) { return ''; } };
+const GLOBALS = [(SRC.match(/^var _LHC_SECTION_NAMES = \{[\s\S]*?\};/m) || [''])[0], (SRC.match(/^var CHORD_TOKEN_RE = [^\n]*/m) || [''])[0],
+  topFn('lhcChordAscii'), topFn('isChordToken'), topFn('isChordLineGlobal'), topFn('lhcSectionTag'),
+  'window.lhcSectionTag = typeof lhcSectionTag === "function" ? lhcSectionTag : undefined;'].join('\n');
 let L = {};
 try {
   const bodies = NAMES.map(fn);
   const have = NAMES.filter((n, i) => bodies[i]);
-  L = new Function(CONSTS.filter(Boolean).join('\n') + '\n' + bodies.filter(Boolean).join('\n') +
-    '\nreturn {' + have.map(n => n + ': ' + n).join(', ') + '};')();
+  L = new Function('window', GLOBALS + '\n' + CONSTS.filter(Boolean).join('\n') + '\n' + bodies.filter(Boolean).join('\n') +
+    '\nreturn {' + have.map(n => n + ': ' + n).concat(['isChord: typeof isChordLineGlobal === "function" ? isChordLineGlobal : null']).join(', ') + '};')({});
 } catch (e) { console.log('  (could not build the functions: ' + e.message + ')'); }
 const F = name => (typeof L[name] === 'function' ? L[name] : none);
 
@@ -189,33 +201,107 @@ const outline = {
   omit: [1, 3, 4, 9999]
 };
 const res = safe(() => F('_cvFromOutline')(paras, outline)) || { sections: [] };
-const gat = res.sections.find(s => s.title === 'Gathering') || { parts: [] };
-const inv = gat.parts.find(p => p.title === 'Invocation');
+const secOf = t => res.sections.find(s => s.title === t) || { parts: [], notes: '' };
+const all = [].concat(...res.sections.map(s => s.parts));
+// Each part a section of its own (the operator chose it, 2026-12-04).
+check('each part is a section of its own; a heading over several is not a section',
+  ['Invocation', 'Thou Didst Leave Thy Throne', 'Isaiah 11:1-10', 'Nicene Creed'].every(t => res.sections.some(s => s.title === t)) &&
+  !res.sections.some(s => s.title === 'Word') && res.sections.indexOf(secOf('Gathering')) !== 0 && res.sections.every(s => s.parts.length <= 1), res.sections.map(s => s.title).join(' | '));
+const inv = secOf('Invocation').parts[0];
 check('a part\'s slides are its paragraphs\' words, exactly', !!inv && inv.slides[0] === 'P: In the name of the Father, and of the + Son, and of the Holy Spirit.\nC: Amen.', inv && JSON.stringify(inv.slides[0]));
-check('a heading paragraph is not words', !res.sections.some(s => s.parts.some(p => p.slides.some(t => /^GATHERING$/m.test(t)))));
-check('a paragraph the outline leaves out stays out ("Stand", the rubric)', !JSON.stringify(gat).includes('Stand') && !JSON.stringify(res).includes('The minister leads the congregation'));
-const song = gat.parts.find(p => p.kind === 'song');
-check('a song has no slides: its words are the Songbook\'s', !!song && song.slides.length === 0);
-const after = gat.parts[gat.parts.indexOf(song) + 1];
-check('words the outline put nowhere are never dropped: after a song they are a part of their own', !!after && after.kind === 'liturgy' && /Thy holy nativity/.test(after.slides.join(' ')));
-const between = gat.parts.find(p => p.title === 'Invocation');
-check('words the outline forgot after a liturgy part join it (the Confession after the Invocation)', !!between && /Almighty God, to whom all hearts are open/.test(between.slides.join(' ')));
-const word = res.sections.find(s => s.title === 'Word') || { parts: [] };
-const twice = word.parts.find(p => p.title === 'Twice');
-check('a paragraph two parts claim goes to the first only', !twice && (word.parts.find(p => p.title === 'Nicene Creed') || { slides: [] }).slides.length > 0);
-check('a reading keeps its reference and no slides', (word.parts.find(p => p.kind === 'reading') || {}).title === 'Isaiah 11:1-10');
-check('numbers outside the paragraphs are ignored, and an unknown kind is liturgy', !JSON.stringify(res).includes('Bad numbers') && !word.parts.some(p => p.kind === 'oops'));
+check('a heading paragraph is not words', !all.some(p => p.slides.some(t => /^GATHERING$/m.test(t))));
+check('a paragraph the outline leaves out is never on a slide ("Stand", the rubric)', !!inv && !inv.slides.some(t => /^Stand$/m.test(t)) && !all.some(p => p.slides.some(t => /The minister leads the congregation/.test(t))));
+check('...it is the note of the section it leads into, after the heading over it',
+  /^GATHERING\nStand\nThe minister leads the congregation in the invocation/.test(secOf('Invocation').notes), JSON.stringify(secOf('Invocation').notes));
+const songSec = secOf('Thou Didst Leave Thy Throne'), song = songSec.parts[0];
+check('a song has no slides: its words are the Songbook\'s; its printed lines go with it', !!song && song.kind === 'song' && song.slides.length === 0 &&
+  (song.lines || []).indexOf('VERSE 1:') !== -1, song && JSON.stringify(song.lines));
+const after = res.sections[res.sections.indexOf(songSec) + 1] || { parts: [] };
+check('words the outline put nowhere are never dropped: after a song they are a section of their own', (after.parts[0] || {}).kind === 'liturgy' && /Thy holy nativity/.test(after.parts[0].slides.join(' ')));
+check('words the outline forgot after a liturgy part join it (the Confession after the Invocation)', !!inv && /Almighty God, to whom all hearts are open/.test(inv.slides.join(' ')));
+check('a paragraph two parts claim goes to the first only', !res.sections.some(s => s.title === 'Twice') && (secOf('Nicene Creed').parts[0] || { slides: [] }).slides.length > 0);
+check('a reading keeps its reference and no slides', (secOf('Isaiah 11:1-10').parts[0] || {}).kind === 'reading' && secOf('Isaiah 11:1-10').parts[0].slides.length === 0);
+check('numbers outside the paragraphs are ignored, and an unknown kind is liturgy', !JSON.stringify(res).includes('Bad numbers') && !all.some(p => p.kind === 'oops'));
 const allSlides = [].concat(...res.sections.map(s => [].concat(...s.parts.map(p => p.slides))));
 const sw = words(allSlides.join(' '));
 check('every word on a slide is the PDF\'s', sw.every(w => paraWords.includes(w)));
 const lead = safe(() => F('_cvFromOutline')([{ text: 'Advent Liturgy', gap: true }, { text: 'Welcome to worship.', gap: true }, { text: 'Gathering', gap: true }, { text: 'P: Grace to you.', gap: true }],
   { title: 'Advent Liturgy', sections: [{ title: 'Gathering', at: 3, parts: [{ kind: 'liturgy', title: 'Greeting', from: 4, to: 4 }] }], omit: [] })) || { sections: [] };
-check('words before the first heading are kept as a section of their own; the title alone is not',
-  lead.sections.length === 2 && lead.sections[0].title === 'Before the first heading' && lead.sections[0].parts[0].slides[0] === 'Welcome to worship.', JSON.stringify(lead.sections));
+check('words before the first heading are kept as a section of their own; the title alone is not; the heading is the next one\'s note',
+  lead.sections.length === 2 && lead.sections[0].title === 'Before the first heading' && lead.sections[0].parts[0].slides[0] === 'Welcome to worship.' &&
+  lead.sections[1].title === 'Greeting' && lead.sections[1].notes === 'Gathering', JSON.stringify(lead.sections));
 const gapped = safe(() => F('_cvFromOutline')([{ text: 'Prayers', gap: true }, { text: 'P: Let us pray.', gap: true }, { text: 'After each petition:', gap: true }, { text: 'P: Lord, in your mercy,', gap: false }, { text: 'C: hear our prayer.', gap: false }],
   { sections: [{ title: 'Prayers', at: 1, parts: [{ kind: 'liturgy', title: 'Prayers', from: 2, to: 5 }] }], omit: [3] })) || { sections: [] };
 const gp = ((gapped.sections[0] || {}).parts || [])[0] || { slides: [] };
-check('a rubric left out between two lines starts a new slide (a new moment in the service)', gp.slides.length === 2 && gp.slides[1] === 'P: Lord, in your mercy,\nC: hear our prayer.', JSON.stringify(gp.slides));
+check('a rubric left out between two lines starts a new slide (a new moment in the service), and is the note',
+  gp.slides.length === 2 && gp.slides[1] === 'P: Lord, in your mercy,\nC: hear our prayer.' && (gapped.sections[0] || {}).notes === 'After each petition:', JSON.stringify(gapped.sections));
+
+// ── 4b. The 2nd Advent liturgy, as Google outlined it ────────────────────
+// Live, 2026-12-04, after the outline went in: "some parts omitted. Such as
+// the Pastors part in between those blue wordings ... the worship team should
+// be able to see it [the instructions] ... the song, Thou Didst Leave Thy
+// Throne song is completely omitted where the liturgy has included just 2
+// verses". Three outlines Google gave for this PDF on a preview the same day,
+// and the song library's own hymn (four verses).
+console.log('\n4b. The 2nd Advent liturgy, as Google outlined it');
+const HYMN = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'thou-didst-leave-thy-throne.json'), 'utf8'));
+[1, 2, 3].forEach(k => {
+  const o = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'advent2-outline-' + k + '.json'), 'utf8'));
+  const r = safe(() => F('_cvFromOutline')(paras, o)) || { sections: [] };
+  const S = r.sections, find = re => S.findIndex(s => re.test(s.title)), slides = [].concat(...S.map(s => [].concat(...s.parts.map(p => p.slides))));
+  const w = find(/Advent Wreath/), h = find(/Thou Didst Leave/), cr = find(/^Congregational Response$/);
+  const wr = S[w] || { parts: [], notes: '' };
+  check(k + ': the Pastor\'s "P: In this season of preparation..." is kept, first in the lighting of the wreath (Google left it out)',
+    /^P: In this season of preparation/.test(((wr.parts[0] || {}).slides || [])[0] || '') && o.omit.indexOf(20) !== -1);
+  check(k + ': the blue instructions around it are the wreath\'s note, never a slide',
+    /The advent wreath developed/.test(wr.notes) && /The Leader explains the candle/.test(wr.notes) &&
+    !slides.some(t => /The advent wreath developed|The Leader explains the candle|^Stand$|^Kneel\/Sit$/m.test(t)));
+  const hp = ((S[h] || {}).parts || [])[0] || {};
+  const sp = safe(() => F('_cvSongPart')(hp, [HYMN], L.isChord)) || {};
+  check(k + ': the hymn is in its place, after the wreath and before the Congregational Response, from the song library',
+    w >= 0 && h === w + 1 && cr === h + 1 && sp.kind === 'song' && sp.songId === HYMN.id, [w, h, cr, sp.songId].join());
+  check(k + ': it keeps the two verses the liturgy prints, each with its chorus, chords and all',
+    JSON.stringify(sp.verses) === '["Verse 1","Verse 2"]' && /^\[Verse 1\]\nD {11}A7/.test(sp.lyrics || '') && /Heaven’s arches rang/.test(sp.lyrics || '') &&
+    (sp.lyrics.match(/O come to my heart, Lord Jesus/g) || []).length === 2 && !/\[Verse 3\]|Thou camest, O Lord, with the living word/.test(sp.lyrics), JSON.stringify(sp.verses));
+  const place = t => S.find(s => s.title === t && s.place && !s.parts.length);
+  check(k + ': the places the order prints for a hymn or the sermon are sections, in order, with nothing in them yet',
+    ['Opening Hymn', 'Hymn of Preparation', 'The Sermon', 'Hymn of Response', 'Hymn'].every(place) &&
+    S.indexOf(place('The Sermon')) > find(/^Gospel Response$/) && S.indexOf(place('The Sermon')) < find(/Nicene Creed/));
+  check(k + ': a heading over several parts is the note of the first ("GATHERING", "MEAL (1ST AND 3RD SUNDAYS ONLY)")',
+    /^GATHERING\n/.test((S[find(/^Invocation$/)] || {}).notes || '') && /^MEAL \(1ST AND 3RD SUNDAYS ONLY\)/.test((S[find(/Great Thanksgiving/)] || {}).notes || ''));
+  check(k + ': a line spoken inside a reading\'s range is kept ("C: Glory to you, O Lord.")', slides.some(t => /^C: Glory to you, O Lord\.$/m.test(t)));
+  const canticle = S.find(s => /Post-Communion Canticle/.test(s.title)) || { parts: [] };
+  const cp = safe(() => F('_cvSongPart')(canticle.parts[0] || {}, [HYMN], L.isChord)) || {};
+  check(k + ': a sung canticle the library lacks keeps its printed words, as slides', cp.kind === 'liturgy' && cp.fromSong === true && /Thank the Lord and sing his praise/.test((cp.slides || []).join(' ')));
+  check(k + ': the title and a bare "C:" are neither notes nor slides; every word on a slide is the PDF\'s',
+    !S.some(s => /2ND ADVENT LITURGY|^C:$/m.test(s.notes)) && !slides.some(t => /2ND ADVENT LITURGY/.test(t)) && words(slides.join(' ')).every(x => paraWords.includes(x)));
+});
+
+// ── 4c. A hymn's verses, and a song the library lacks ─────────────────────
+console.log('\n4c. A hymn\'s verses, and a song the library lacks');
+const st = (...xs) => xs.map(([tag, ...lines]) => ({ tag, lines }));
+const SEP = '[Verse 1]\nG     C\nAmazing grace how sweet the sound\n[Chorus]\nMy chains are gone I have been set free\n[Verse 2]\nTwas grace that taught my heart to fear\n[Verse 3]\nThrough many dangers toils and snares';
+check('a chorus the song keeps apart is sung where the liturgy prints it, each time',
+  safe(() => F('_cvSongVerses')(SEP, st(['[Verse 1]', 'Amazing grace, how sweet the sound'], ['[Chorus]', 'My chains are gone, I have been set free'], ['[Verse 2]', 'Twas grace that taught my heart to fear'], ['[Chorus]', 'My chains are gone, I have been set free']), L.isChord)) ===
+  '[Verse 1]\nG     C\nAmazing grace how sweet the sound\n\n[Chorus]\nMy chains are gone I have been set free\n\n[Verse 2]\nTwas grace that taught my heart to fear\n\n[Chorus]\nMy chains are gone I have been set free');
+check('every verse in order is the whole song: no words of its own', safe(() => F('_cvSongVerses')(HYMN.lyrics, st(['', 'Thou didst leave Thy throne and Thy kingly crown'], ['', 'Heaven’s arches rang when the angels sang'], ['', 'Thou camest, O Lord'], ['', 'When the heavens shall ring, and the angels sing']), L.isChord)) === '');
+check('words the library does not have are kept as printed, with their labels as markers',
+  safe(() => F('_cvSongVerses')(HYMN.lyrics, st(['', 'Thou didst leave Thy throne and all Thy glory too']), L.isChord)) === null &&
+  safe(() => F('_cvSongPart')({ kind: 'song', title: 'Thou Didst Leave Thy Throne', lines: ['VERSE 1:', 'Thou didst leave Thy throne and all Thy glory too', 'For me and all the world'] }, [HYMN], L.isChord).lyrics) ===
+    '[Verse 1]\nThou didst leave Thy throne and all Thy glory too\nFor me and all the world');
+check('a hymn the order calls by another name is found by its first line; two songs with it, neither',
+  safe(() => F('_cvSongPart')({ kind: 'song', title: 'Hymn', lines: ['Thou didst leave Thy throne and Thy kingly crown,', 'When Thou camest to earth for me;'] }, [HYMN], L.isChord).songId) === HYMN.id &&
+  safe(() => F('_cvSongByWords')(st(['', 'Thou didst leave Thy throne and Thy kingly crown']), [HYMN, Object.assign({}, HYMN, { id: 'other' })], L.isChord)) === '');
+const ph = safe(() => F('_cvSongPart')({ kind: 'song', title: 'Opening Hymn', lines: ['Opening Hymn'] }, [HYMN], L.isChord)) || {};
+check('a song only named ("Opening Hymn") is a place, not words', ph.kind === 'song' && !ph.songId && ph.use === false && !ph.lyrics);
+check('printed lines: the song\'s own name, a bare "C:" and labels are not words; under 40 letters is a song named',
+  JSON.stringify(safe(() => F('_cvSongPrinted')(['Thou Didst Leave Thy Throne', 'C:', 'VERSE 1:', 'C: Thou didst leave Thy throne and Thy kingly crown,'], 'Thou Didst Leave Thy Throne'))) ===
+    '[{"tag":"[Verse 1]","lines":["Thou didst leave Thy throne and Thy kingly crown,"]}]' &&
+  safe(() => F('_cvSongPrinted')(['O come, Lord'], 'X')).length === 0);
+check('a place is a short heading naming something sung or preached; an instruction is not',
+  safe(() => F('_cvPlaceName')('Opening Hymn')) === 'Opening Hymn' && safe(() => F('_cvPlaceName')('The Sermon.')) === 'The Sermon' &&
+  safe(() => F('_cvPlaceName')('The Post-Communion canticle or appropriate hymn is sung.')) === '' && safe(() => F('_cvPlaceName')('C: Hymn')) === '' &&
+  safe(() => F('_cvPlaceName')('Stand')) === '');
 
 // ── 5. The wiring ────────────────────────────────────────────────────────
 console.log('\n5. The wiring');
@@ -229,7 +315,30 @@ check('the window says the words are the PDF\'s, and offers the whole-PDF readin
 check('a reference in capitals is a reference', safe(() => F('_cvRefOf')('ISAIAH 11:1–10')) === 'Isaiah 11:1-10' && safe(() => F('_cvRefOf')('PSALM 72: 1-7, 18-19')) === 'Psalm 72:1-7, 18-19');
 check('"The Gospel is announced - LUKE 3:7-14"', safe(() => F('_cvRefOf')('The Gospel is announced - LUKE 3:7–14')) === 'Luke 3:7-14');
 check('"III JOHN 1:2" keeps its number', safe(() => F('_cvRefOf')('III JOHN 1:2')) === '3 John 1:2');
-const NEW = NAMES.slice(0, 7).map(fn).join('\n');
+check('the review: a song through _cvSongPart, a one-reading section named for its reading, the notes carried',
+  /if \(p\.kind === 'song'\) return _cvSongPart\(p, lib, isChord\);/.test(read) &&
+  /if \(one && one\.kind === 'reading' && one\.role && CV_READ_SEC\[one\.role\] && _cvRefOf\(title\)\) title = CV_READ_SEC\[one\.role\];/.test(read) &&
+  /notes: s\.notes \|\| '', target: target, include: true, parts: parts/.test(read) &&
+  JSON.stringify(safe(() => new Function(line(/  var CV_READ_SEC = [^\n]*;/) + ' return CV_READ_SEC;')())) === '{"reading1":"1st Reading","psalm":"Psalm","reading2":"2nd Reading","gospel":"Gospel Reading"}');
+check('the review shows each section\'s note, never on the screen, and what a hymn keeps',
+  /class="cv-sec__note"[\s\S]{0,200}Note for the worship team<\/b> <small>not shown on the screen/.test(draw) &&
+  /'In the song library · ' \+ \(p\.verses && p\.verses\.length \? p\.verses\.join\(', '\) \+ ', as printed'/.test(draw) &&
+  /'Not in the song library: its words kept as '/.test(draw) && /The words it keeps<\/summary><pre>' \+ _lfE\(p\.lyrics\)/.test(draw));
+check('the save carries the notes', /return \{ title: s\.title, target: s\.target, notes: s\.notes \|\| '', parts: s\.parts\.filter/.test(fn('cvSave')));
+const DOCLIT = fn('_woDocLiturgy');
+const doc = safe(() => new Function('_woTypeSections', DOCLIT + ' return _woDocLiturgy;')(() => [{ id: 'wo-section-0', title: 'Scripture Readings', serviceSectionId: 'scripture' }])([
+  { title: 'Lighting of the Advent Wreath', target: '', notes: 'The advent wreath developed...\nThe Leader explains the candle...', parts: [{ kind: 'liturgy', title: 'Lighting of the Advent Wreath', slides: ['P: In this season of preparation'] }] },
+  { title: 'Thou Didst Leave Thy Throne', target: '', notes: '', parts: [{ kind: 'song', title: 'Thou Didst Leave Thy Throne', songId: 's1', lyrics: '[Verse 1]\nThou didst leave' }] },
+  { title: 'Opening Hymn', target: '', parts: [] }], 'special')) || {};
+check('the saved liturgy keeps a section\'s note, a hymn\'s verses as its own words, and a place with nothing in it',
+  (doc.sectionLayout || []).length === 3 && doc.sectionLayout[0].notes === 'The advent wreath developed...\nThe Leader explains the candle...' && !('notes' in doc.sectionLayout[1]) &&
+  (doc.songs || [])[0] && doc.songs[0].customLyrics === '[Verse 1]\nThou didst leave' && doc.songs[0].sections[0] === doc.sectionLayout[1].id && doc.sectionLayout[2].title === 'Opening Hymn', JSON.stringify(doc));
+check('loading it, the hymn\'s verses are the copy\'s own words (the library\'s stay its master)',
+  /if \(sg\.customLyrics\) \{ entry\.lyrics = sg\.customLyrics; entry\.customLyrics = sg\.customLyrics; entry\.hasCustomLyrics = true; \}/.test(fn('_svlApply')));
+check('the Load window and the Library\'s preview show the notes, and the hymn\'s own words',
+  /notes: String\(sec\.notes \|\| ''\)\.trim\(\),/.test(fn('_svlOutline')) && /class="svl-note">' \+ _lbdEsc\(sec\.notes\)/.test(fn('_svlOutlineHtml')) &&
+  /if \(sg\.customLyrics\) texts = \[sg\.customLyrics\];/.test(fn('_svlItemHtml')));
+const NEW = NAMES.slice(0, 7).concat(NAMES.slice(9)).map(fn).join('\n');
 check('no regex lookbehind in the new code (Safari before 16.4 refuses the whole script, gotcha 71)', NEW.length > 1000 && !/\(\?<[=!]/.test(NEW));
 
 // ── 6. The server ────────────────────────────────────────────────────────
