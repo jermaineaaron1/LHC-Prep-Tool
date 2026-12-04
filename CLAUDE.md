@@ -1751,8 +1751,27 @@ the anon key -- verify as `postgres`, not as the app.
     and the toast says how many. Use from the Liturgy Library always did
     this; the Builder's Load kept a song only in a section of the same id
     until then (it is always the same kind of service, so `sameTpl` is
-    true and there is no id map). In the window a past service's liturgist
-    sits beside its name and the line under it (date, day, kind, counts) is
+    true and there is no id map). **A section a document made is the same
+    section only under the same name** (live, 2026-12-04, the 6 Dec order:
+    its liturgy converted again from the same PDF): `wo-section-doc<k>` is
+    only the section's place in its document, so "doc0" was Gathering in the
+    first conversion and the Invocation in the second, and by id the hymn
+    would have gone into the Invocation and Salt and Light into the
+    Pronouncement of Forgiveness. `_svlKeepsId(id, oldSec, lay)` (pure) says
+    whether a song's section is still there: any other id by id alone, a
+    document's only when the name matches too -- in the re-home loop and in
+    `_svlSongSec`. **A song the liturgy sings that the order already has is
+    placed by the liturgy** when its copy is left with no section (waiting,
+    or its section gone): it was never added a second time, and it used to
+    wait at the foot of the page while the liturgy's place for it stood
+    empty. The copy goes into the liturgy's section for it; one with no
+    words of its own (`_svlOwnWords`: none, or the library's, and on no
+    version) takes the verses the liturgy brings (a converted PDF's hymn,
+    gotcha 131) -- its formatting dropped and its slides split again
+    (`refreshSongSlidesInOrder`, gotcha 84) -- while one with words of its
+    own keeps them; a copy already in a section is left where the team put
+    it. The toast counts it as the liturgy's song. In the window a past
+    service's liturgist sits beside its name and the line under it (date, day, kind, counts) is
     2px larger, only its date bold (a saved liturgy's date is its year).
     `tools/builder-load-liturgy-harness.js` checks it. A preview's PARTS are
     buttons (`_svlOutlineHtml`, the outline's `ref`: 'i:<n>' into the

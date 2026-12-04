@@ -193,7 +193,7 @@ try {
     'function _lbdCloseSheet() {} function _woUndoOpts() { return {}; }\n' +
     'function showToast(m) { env.toasts.push(m); }\n' +
     'function _lbdFillReadings() { return Promise.resolve(0); }\n' +
-    fn('_svlSongSec') + '\n' + fn('_svlTradPlace') + '\n' + fn('_svlNotesMerge') + '\n' + apply + '\nreturn _svlApply;';
+    fn('_svlKeepsId') + '\n' + fn('_svlOwnWords') + '\n' + fn('_svlSongSec') + '\n' + fn('_svlTradPlace') + '\n' + fn('_svlNotesMerge') + '\n' + apply + '\nreturn _svlApply;';
   const A = new Function('env', body)(env);
   A(d, { kind: 'saved', id: 'svl1', title: 'Advent 2025' }, false, true, {});
   rh = { songs, order, toasts };
@@ -207,6 +207,100 @@ check('...one whose section went goes to the section of the same name, else the 
 check('...one with no match, or whose match already sings that song, waits in no section, and the toast says so',
   !!rh && JSON.stringify(at('D')) === '[]' && JSON.stringify(at('B')) === '[]' && JSON.stringify(at('F')) === '["wo-section-9"]' &&
   /2 of your songs had no matching section: they wait at the foot of the page/.test(rh.toasts[0] || ''), rh && rh.toasts[0]);
+// A liturgy converted again from its document, used over the order that had
+// the first conversion (live, 2026-12-04, the 6 Dec order). A document's
+// section ids only count places ("wo-section-doc0" was Gathering and is now
+// the Invocation), so by id alone the hymn would have gone into the
+// Invocation and Salt and Light into the Pronouncement of Forgiveness; and
+// the liturgy's hymn, already in the order, was never placed.
+const FULL = '[Verse 1]\nThou didst leave Thy throne\n\n[Verse 2]\nHeaven\'s arches rang\n\n[Verse 3]\nFoxes found rest\n\n[Verse 4]\nThou camest, O Lord';
+const TWO = '[Verse 1]\nD    A7\nThou didst leave Thy throne\n\n[Verse 2]\nHeaven\'s arches rang';
+const safe = f => { try { return f(); } catch (e) { return undefined; } };
+function runApply(orderLayout, songs, d, more) {
+  const toasts = [], refreshed = [];
+  const order = { id: 'o6', type: 'special', sectionLayout: orderLayout, allItems: songs.map(x => ({ id: x.id, itemType: 'song' })), template: {} };
+  const env = { currentOrderData: order, currentOrderType: 'special', songOrderSections: songs, toasts, refreshed, orderStructures: { traditional: [] },
+    lib: { LH: { id: 'LH', title: 'Thou Didst Leave Thy Throne', lyrics: FULL }, LS: { id: 'LS', title: 'Salt and Light', lyrics: 'You make me want' } } };
+  const body =
+    'var currentOrderData = env.currentOrderData, currentOrderType = env.currentOrderType, songOrderSections = env.songOrderSections, orderStructures = env.orderStructures;\n' +
+    'var _svlUse = "", _svlOpen = "", _lbdUndoStack = [], LiturgyModule;\n' +
+    'function _woSectionList() { return currentOrderData.sectionLayout.map(function(s) { return { id: s.id, title: s.title, serviceSectionId: s.serviceSectionId }; }); }\n' +
+    'function _svlUseSnap() { return {}; }\n' +
+    'function _lbdChange(f) { return f() !== false; }\n' +
+    'function _lbdPfx() { return "o6__"; } var _u = 0; function _lbdUid() { return String(++_u); }\n' +
+    'function _lbdLibSong(id) { return env.lib[id] || null; }\n' +
+    'function _woNewSongEntry(lib, sec) { return { id: "new-" + lib.id, songId: lib.id, title: lib.title, lyrics: lib.lyrics, masterLyrics: lib.lyrics, customLyrics: "", sectionId: sec, serviceSections: [sec] }; }\n' +
+    'function _lbdSortSongsByService() {}\n' +
+    'function _svlSuppInto() { return { items: [], from: [] }; }\n' +
+    'function _lbdCloseSheet() {} function _woUndoOpts() { return {}; }\n' +
+    'function showToast(m) { env.toasts.push(m); }\n' +
+    'function _lbdFillReadings() { return Promise.resolve(0); }\n' +
+    'function _sbProjectionWords(t) { return String(t || "").split("\\n").filter(function(l) { return !/^[A-G][#b]?\\d?(\\s+[A-G][#b]?\\d?)*\\s*$/.test(l.trim()); }).join("\\n"); }\n' +
+    'function refreshSongSlidesInOrder(id, words) { env.refreshed.push(id + ":" + words.split("\\n").length); }\n' +
+    fn('_svlKeepsId') + '\n' + fn('_svlOwnWords') + '\n' + fn('_svlSongSec') + '\n' + fn('_svlTradPlace') + '\n' + fn('_svlNotesMerge') + '\n' + apply + '\nreturn _svlApply;';
+  new Function('env', body)(env)(d, { kind: 'saved', id: 'svl6', title: '2nd Advent Liturgy' }, true, true, Object.assign({ special: true, fromType: 'special' }, more || {}));
+  return { songs, toasts, refreshed };
+}
+const OLD6 = [
+  { id: 'wo-section-doc0', title: 'Gathering', serviceSectionId: '' }, { id: 'wo-section-doc1', title: 'Word', serviceSectionId: '' },
+  { id: 'wo-section-doc2', title: 'Meal', serviceSectionId: '' }, { id: 'wo-section-doc3', title: 'Sending', serviceSectionId: '' }];
+const NEW6 = { sectionLayout: [
+  { id: 'wo-section-doc0', title: 'Invocation', serviceSectionId: '' }, { id: 'wo-section-doc1', title: 'Brief Order for Confession and Forgiveness', serviceSectionId: '' },
+  { id: 'wo-section-doc2', title: 'Pronouncement of Forgiveness', serviceSectionId: '' }, { id: 'wo-section-doc3', title: 'Advent Wreath Liturgy', serviceSectionId: '' },
+  { id: 'wo-section-doc4', title: 'Thou Didst Leave Thy Throne', serviceSectionId: '' }, { id: 'wo-section-doc5', title: 'Congregational Response', serviceSectionId: '' },
+  { id: 'wo-section-doc6', title: 'Sending', serviceSectionId: '' }],
+  items: [], songs: [{ songId: 'LH', title: 'Thou Didst Leave Thy Throne', sections: ['wo-section-doc4'], customLyrics: TWO }] };
+let r6 = null, r6Err = '';
+try {
+  r6 = runApply(JSON.parse(JSON.stringify(OLD6)), [
+    { id: 'H', songId: 'LH', title: 'Thou Didst Leave Thy Throne', serviceSections: ['wo-section-doc0'], sectionId: 'wo-section-doc0', lyrics: FULL, customLyrics: FULL, masterLyrics: FULL, customRichLyrics: '<b>Thou</b>' },
+    { id: 'S', songId: 'LS', title: 'Salt and Light', serviceSections: ['wo-section-doc2'], sectionId: 'wo-section-doc2', lyrics: 'You make me want', masterLyrics: 'You make me want' },
+    { id: 'K', songId: 'LK', title: 'Kept', serviceSections: ['wo-section-doc3'], sectionId: 'wo-section-doc3' }], JSON.parse(JSON.stringify(NEW6)));
+} catch (e) { r6Err = e.message; }
+const s6 = id => r6 && (r6.songs.filter(x => x.id === id)[0] || {});
+check('a document\'s section id is the same section only under the same name: Salt and Light does not land in the Pronouncement of Forgiveness',
+  !!r6 && JSON.stringify(s6('S').serviceSections) === '[]' && JSON.stringify(s6('K').serviceSections) === '["wo-section-doc6"]', r6Err || JSON.stringify(r6 && r6.songs.map(x => x.id + ':' + (x.serviceSections || []).join('+'))));
+check('...the order\'s copy of the liturgy\'s hymn goes where the liturgy sings it, not into the Invocation, and no second copy is made',
+  !!r6 && JSON.stringify(s6('H').serviceSections) === '["wo-section-doc4"]' && s6('H').sectionId === 'wo-section-doc4' && r6.songs.length === 3);
+check('...a copy whose words are the library\'s takes the verses the liturgy prints; its formatting goes, and its slides follow',
+  !!r6 && s6('H').customLyrics === TWO && s6('H').lyrics === TWO && s6('H').hasCustomLyrics === true && !('customRichLyrics' in s6('H')) &&
+  JSON.stringify(r6.refreshed) === '["H:5"]', r6 && JSON.stringify([s6('H').customLyrics, r6.refreshed]));
+check('...the toast counts it as the liturgy\'s song, and says the others wait',
+  !!r6 && /and its 1 song/.test(r6.toasts[0] || '') && /1 of your songs had no matching section: it waits/.test(r6.toasts[0] || ''), r6 && r6.toasts[0]);
+let r6b = null, r6bErr = '';
+try {
+  r6b = runApply(JSON.parse(JSON.stringify(OLD6)).concat([{ id: 'wo-section-doc6', title: 'Sending', serviceSectionId: '' }]), [
+    { id: 'H2', songId: 'LH', title: 'Thou Didst Leave Thy Throne', serviceSections: ['wo-section-doc1'], sectionId: 'wo-section-doc1', lyrics: 'Our own verse', customLyrics: 'Our own verse', masterLyrics: FULL },
+    { id: 'W', songId: 'LS', title: 'Salt and Light', serviceSections: ['wo-section-doc6'], sectionId: 'wo-section-doc6' }], JSON.parse(JSON.stringify(NEW6)));
+} catch (e) { r6bErr = e.message; }
+check('a copy with words of its own is placed and keeps them; a section of the same id and name keeps its song',
+  !!r6b && JSON.stringify((r6b.songs[0] || {}).serviceSections) === '["wo-section-doc4"]' && r6b.songs[0].customLyrics === 'Our own verse' && !r6b.refreshed.length &&
+  JSON.stringify((r6b.songs[1] || {}).serviceSections) === '["wo-section-doc6"]', r6bErr || JSON.stringify(r6b && r6b.songs));
+let r6c = null, r6cErr = '';
+try {
+  r6c = runApply(JSON.parse(JSON.stringify(OLD6)), [
+    { id: 'H3', songId: 'LH', title: 'Thou Didst Leave Thy Throne', serviceSections: [], sectionId: '', lyrics: FULL, customLyrics: '', masterLyrics: FULL },
+    { id: 'H4', songId: 'LH', title: 'Thou Didst Leave Thy Throne', serviceSections: ['wo-section-doc1'], sectionId: 'wo-section-doc1', lyrics: FULL, customLyrics: '', masterLyrics: FULL }], JSON.parse(JSON.stringify(NEW6)));
+} catch (e) { r6cErr = e.message; }
+check('a copy waiting for the liturgy goes where the liturgy sings it, and is no longer counted as waiting; a second copy stays where it was left',
+  !!r6c && JSON.stringify(r6c.songs[0].serviceSections) === '["wo-section-doc4"]' && r6c.songs[0].customLyrics === TWO && JSON.stringify(r6c.songs[1].serviceSections) === '[]' &&
+  !/still waiting/.test(r6c.toasts[0] || '') && /and its 1 song\. 1 of your songs had no matching section/.test(r6c.toasts[0] || ''), r6cErr || JSON.stringify(r6c && [r6c.songs.map(x => x.serviceSections), r6c.toasts]));
+let r6d = null;
+try {
+  r6d = runApply(JSON.parse(JSON.stringify(OLD6)).concat([{ id: 'wo-section-doc4', title: 'Thou Didst Leave Thy Throne', serviceSectionId: '' }]), [
+    { id: 'H5', songId: 'LH', title: 'Thou Didst Leave Thy Throne', serviceSections: ['wo-section-doc4'], sectionId: 'wo-section-doc4', lyrics: FULL, customLyrics: FULL, masterLyrics: FULL }], JSON.parse(JSON.stringify(NEW6)));
+} catch (e) {}
+check('a copy already in the liturgy\'s section (same id, same name) is left exactly as it is',
+  !!r6d && JSON.stringify(r6d.songs[0].serviceSections) === '["wo-section-doc4"]' && r6d.songs[0].customLyrics === FULL && !r6d.refreshed.length);
+check('a document\'s id, and only a document\'s, needs the name too; a template\'s or the Builder\'s id is the same section whatever it is called',
+  safe(() => new Function(fn('_svlKeepsId') + ' return _svlKeepsId;')()('wo-section-doc2', { title: 'Meal' }, [{ id: 'wo-section-doc2', title: 'Pronouncement of Forgiveness' }])) === false &&
+  safe(() => new Function(fn('_svlKeepsId') + ' return _svlKeepsId;')()('wo-section-doc2', { title: '3. Meal' }, [{ id: 'wo-section-doc2', title: 'meal' }])) === true &&
+  safe(() => new Function(fn('_svlKeepsId') + ' return _svlKeepsId;')()('wo-section-3', { title: 'Entrance Hymn' }, [{ id: 'wo-section-3', title: 'Opening Song' }])) === true &&
+  safe(() => new Function(fn('_svlKeepsId') + ' return _svlKeepsId;')()('wo-section-3', { title: 'X' }, [])) === false);
+check('whose words are its own: none or the library\'s are not; a version\'s are',
+  safe(() => { const f = new Function(fn('_svlOwnWords') + ' return _svlOwnWords;')();
+    return f({ customLyrics: '' }, 'A') === false && f({ customLyrics: 'A \r\nB', masterLyrics: 'A\nB' }, '') === false && f({ customLyrics: 'A', masterLyrics: 'B' }, 'A') === false &&
+      f({ customLyrics: 'Ours', masterLyrics: 'B' }, 'C') === true && f({ customLyrics: '', versionId: 'v1' }, '') === true; }) === true);
 check('the order notes where its liturgy came from: a saved one (Save over is offered) or a past service',
   /\? \{ fromOrder: x\.id, title: x\.title, occasion: x\.occasion, year: x\.year \}\r?\n\s*: \{ id: x\.id, title: x\.title, occasion: x\.occasion, year: x\.year \};/.test(apply) &&
   /isFrom = !!\(from && \(saved \? from\.id === x\.id : from\.fromOrder === x\.id\)\)/.test(fn('_svlCardHtml')));

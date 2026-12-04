@@ -86037,10 +86037,35 @@ var WO = (function() {
   // Where a song already in the order goes in the liturgy's sections (pure):
   // the same section when the order and the liturgy shared a template, else
   // the section of the same name, else the same kind; '' for none.
+  // Whether a song's section is still the same section in the liturgy coming
+  // in (pure). An id from the order type's template or from the Builder names
+  // one section; one a document made ("wo-section-doc<k>") only counts the
+  // section's place in that document, so another document -- or the same one
+  // converted again -- names a different section by it, and it is the same
+  // section only when its name is (live, 2026-12-04: a reconverted liturgy
+  // would have put the hymn in the Invocation and Salt and Light in the
+  // Pronouncement of Forgiveness).
+  function _svlKeepsId(id, oldSec, lay) {
+    var s = (lay || []).filter(function(x) { return x && x.id === id; })[0];
+    if (!s) return false;
+    if (!/^wo-section-doc\d+$/.test(String(id)) || !oldSec) return true;
+    var norm = function(t) { return String(t || '').toLowerCase().replace(/^\d+\.\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
+    return norm(s.title) === norm(oldSec.title);
+  }
+  // Whether a copy's words are its own (pure): not when it has none, or they
+  // are the library's -- its master, as a copy added from the library carries
+  // them. A copy on a version of the song sings that version's.
+  function _svlOwnWords(e, libLyrics) {
+    if (!e) return false;
+    if (e.versionId) return true;
+    var norm = function(t) { return String(t || '').replace(/\r\n?/g, '\n').split('\n').map(function(l) { return l.replace(/\s+$/, ''); }).join('\n').trim(); };
+    var w = norm(e.customLyrics);
+    return !!w && w !== norm(e.masterLyrics) && w !== norm(libLyrics);
+  }
   function _svlSongSec(oldId, oldSec, sameTpl, map, lay) {
     var norm = function(t) { return String(t || '').toLowerCase().replace(/^\d+\.\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
     if (sameTpl && Object.prototype.hasOwnProperty.call(map, oldId)) return map[oldId];
-    if (sameTpl && lay.some(function(s) { return s.id === oldId; })) return oldId;
+    if (sameTpl && _svlKeepsId(oldId, oldSec, lay)) return oldId;
     if (!oldSec) return '';
     var hit = lay.filter(function(s) { return norm(s.title) && norm(s.title) === norm(oldSec.title); })[0] ||
       (oldSec.serviceSectionId ? lay.filter(function(s) { return s.serviceSectionId === oldSec.serviceSectionId; })[0] : null);
@@ -86887,7 +86912,7 @@ var WO = (function() {
   }
   function _svlApply(d, x, songs, readings, more) {
     more = more || {};
-    var added = 0, extrasIn = [], madeSpecial = false, addedIds = [], suppIn = null, rehomed = 0, stranded = 0, waited = 0;
+    var added = 0, extrasIn = [], madeSpecial = false, addedIds = [], suppIn = null, rehomed = 0, stranded = 0, waited = 0, placed = 0;
     // What the order was, so Remove can put it back (gotcha 104). An order
     // Use made has nothing to go back to: Remove deletes it.
     var useRec = more.use || { made: false }, usePre = useRec.made ? null : _svlUseSnap();
@@ -86905,10 +86930,18 @@ var WO = (function() {
         .filter(function(it) { return !it.sectionId || ids[it.sectionId]; })
         .map(function(it) { it.id = _lbdPfx() + 'svl_' + _lbdUid(); return it; });
       currentOrderData.allItems = (currentOrderData.allItems || []).filter(function(it) { return it && it.itemType === 'song'; }).concat(items);
+      var brought = [];
       if (songs) (d.songs || []).forEach(function(sg) {
         var lib = _lbdLibSong(sg.songId);
-        if (!lib || songOrderSections.some(function(e) { return e && e.songId === sg.songId; })) return;
+        if (!lib) return;
         var secs = (sg.sections || []).filter(function(sid) { return ids[sid]; });
+        // A song the order already sings is not added again: its copy is the
+        // service's own (key, words, drawings). Where that copy is left with no
+        // section, it takes the liturgy's place for it (below).
+        if (songOrderSections.some(function(e) { return e && e.songId === sg.songId; })) {
+          if (secs.length) brought.push({ sg: sg, secs: secs, lib: lib });
+          return;
+        }
         var entry = _woNewSongEntry(lib, secs[0] || '');
         entry.serviceSections = secs; entry.sectionId = secs[0] || '';
         entry.transposeSteps = parseInt(sg.transposeSteps, 10) || 0;
@@ -86933,24 +86966,48 @@ var WO = (function() {
       var lay = currentOrderData.sectionLayout, map = more.special ? (more.map || {}) : {}, back = {};
       Object.keys(map).forEach(function(k) { back[map[k]] = k; });
       var sameTpl = more.special ? oldType === (more.fromType || 'traditional') : true;
-      var byId = {}; oldList.forEach(function(sx) { byId[sx.id] = sx; });
+      var byId = {}, how = {}; oldList.forEach(function(sx) { byId[sx.id] = sx; });
       songOrderSections.forEach(function(sg) {
         if (!sg || sg.itemType === 'blank' || addedIds.indexOf(sg.id) !== -1) return;
         var was = Array.isArray(sg.serviceSections) && sg.serviceSections.length ? sg.serviceSections : (sg.sectionId ? [sg.sectionId] : []);
         // A song added before anybody knew where it is sung keeps waiting:
         // where it goes is the liturgist's to say (the operator, 2026-12-04).
-        if (!was.length) { waited++; return; }
-        if (was.every(function(id) { return ids[id]; })) return;
+        if (!was.length) { waited++; how[sg.id] = 'waited'; return; }
+        if (was.every(function(id) { return _svlKeepsId(id, byId[id], lay); })) return;
         var now = [];
         was.forEach(function(id) {
-          var n = ids[id] ? id : _svlSongSec(id, byId[id], sameTpl, map, lay);
-          if (n && !ids[id] && sg.songId && songOrderSections.some(function(o) {
+          var keep = _svlKeepsId(id, byId[id], lay);
+          var n = keep ? id : _svlSongSec(id, byId[id], sameTpl, map, lay);
+          if (n && !keep && sg.songId && songOrderSections.some(function(o) {
             return o && o !== sg && o.songId === sg.songId && ((o.serviceSections || []).indexOf(n) !== -1 || o.sectionId === n);
           })) n = '';
           if (n && now.indexOf(n) === -1) now.push(n);
         });
         sg.serviceSections = now; sg.sectionId = now[0] || '';
-        if (now.length) rehomed++; else stranded++;
+        if (now.length) rehomed++; else { stranded++; how[sg.id] = 'stranded'; }
+      });
+      // A song the liturgy sings that the order already had, left with no
+      // section -- waiting, or its section gone: the copy goes where the
+      // liturgy sings it (live, 2026-12-04: the order's 4-verse copy of the
+      // hymn would have waited at the foot of the page while the liturgy's
+      // place for it stood empty). A copy with no words of its own takes the
+      // verses the liturgy prints, and its slides follow them (gotcha 84); one
+      // with words of its own keeps them. A song already sung in a section
+      // stays there: the team put it there.
+      brought.forEach(function(b) {
+        var copies = songOrderSections.filter(function(e) { return e && e.itemType !== 'blank' && e.songId === b.sg.songId; });
+        if (!copies.length || copies.some(function(e) { return (e.serviceSections || []).length || e.sectionId; })) return;
+        var e = copies[0];
+        e.serviceSections = b.secs.slice(); e.sectionId = b.secs[0];
+        if (how[e.id] === 'waited') waited--; else if (how[e.id] === 'stranded') stranded--;
+        placed++;
+        if (!b.sg.customLyrics || _svlOwnWords(e, b.lib && b.lib.lyrics)) return;
+        var before = e.lyrics || '';
+        e.lyrics = String(b.sg.customLyrics); e.customLyrics = e.lyrics; e.hasCustomLyrics = true;
+        delete e.richLyrics; delete e.customRichLyrics;
+        if (typeof refreshSongSlidesInOrder === 'function' && typeof _sbProjectionWords === 'function' && _sbProjectionWords(before) !== _sbProjectionWords(e.lyrics)) {
+          refreshSongSlidesInOrder(e.id, _sbProjectionWords(e.lyrics), { keepLyrics: true });
+        }
       });
       if (more.special) {
         // The Traditional parts chosen, each after the last section that comes
@@ -86982,7 +87039,7 @@ var WO = (function() {
           { id: function() { return 'wo-section-' + (t0s + (ns++)); }, src: function() { return 'lbd_' + _lbdUid(); }, pfx: _lbdPfx() });
         Array.prototype.push.apply(currentOrderData.allItems, suppIn.items);
       }
-      if (songs || more.special || suppIn || rehomed) _lbdSortSongsByService();
+      if (songs || more.special || suppIn || rehomed || placed) _lbdSortSongsByService();
       if (!currentOrderData.template) currentOrderData.template = {};
       // What the team wrote for the whole service stays, with the liturgy's
       // own notes after it (_svlNotesMerge); what the last liturgy brought is
@@ -87016,7 +87073,7 @@ var WO = (function() {
     _svlUse = ''; _svlOpen = '';
     _lbdCloseSheet();
     var said = 'This service now has ' + (x.kind === 'order' ? 'the liturgy of the ' + (x.date || x.title) + ' service' : '“' + (x.title || 'the liturgy') + '”') +
-      (added ? ' and its ' + added + ' song' + (added === 1 ? '' : 's') : '') +
+      (added + placed ? ' and its ' + (added + placed) + ' song' + (added + placed === 1 ? '' : 's') : '') +
       (extrasIn.length ? ', with ' + extrasIn.join(', ') : '') +
       (suppIn && suppIn.from.length ? ', and parts of ' + suppIn.from.map(function(f) { return '“' + f.title + '”'; }).join(', ') : '') + (madeSpecial ? '. It is a Special service now' : '');
     // A song whose section has no match is kept, at the foot of the page.
