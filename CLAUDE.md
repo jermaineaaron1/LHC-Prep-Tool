@@ -7624,12 +7624,33 @@ the anon key -- verify as `postgres`, not as the app.
       singing the whole hymn keeps it until it is trimmed in the Songbook; and
       an app file converted before this keeps its four big sections until its
       document is converted again.
+    - **A hymn the outline left inside a part is found anyway** (the first
+      live Convert after the above: Google marked no song this time, and the
+      hymn -- a bare "C:", then VERSE 1:, CHORUS:, VERSE 2: -- went into the
+      lighting of the wreath as twenty-one slides, with the Congregational
+      Response after it). Before the parts become sections, each part of
+      words is read for a RUN: it starts at a verse's or chorus's name
+      ("VERSE 1:"; a bracketed line is no name -- "[Silence]") or at a speaker
+      with nothing after it ("C:"), and goes on over consecutive plain lines
+      nobody is named as saying. A line after a speaker's line is that
+      speaker's ("L: Let us pray." and the prayer under it), so it never
+      starts one. The run is a song when it holds two verse or chorus names,
+      or when the song library has it (`opt.songOf`, handed in by `_cvRead`
+      over `_cvSongOf`: the first printed line, one song only) AND most of its
+      lines (60%) are that song's -- a creed that opens with a song's words is
+      not the song. Its tail loses a verse name with nothing under it and a
+      heading the song does not have ("Congregational Response"), or, with no
+      library, a heading just before somebody speaks. It becomes a song part
+      (the library's title, else "Hymn", which `_cvSongPart` swaps for the
+      library's title when it finds the song by its words), and the rest of
+      the part after it a part of its own under its printed heading. So the
+      hymn's place no longer rests on what the AI marks.
     `tools/liturgy-pdf-convert-harness.js` checks it over the real pdf.js
     capture (`tools/fixtures/advent2-liturgy.pdfjs.json`, 291 pieces), the
     three outlines the route gave on the preview
     (`tools/fixtures/advent2-outline-1..3.json`) and the library's hymn
-    (`tools/fixtures/thou-didst-leave-thy-throne.json`), with 23 mutation
-    cases.
+    (`tools/fixtures/thou-didst-leave-thy-throne.json`), and outline 1
+    reshaped as the live one (4d), with 31 mutation cases.
 
 ## Quick Commands for Claude Code
 
