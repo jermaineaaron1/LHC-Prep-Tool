@@ -6188,7 +6188,12 @@ the anon key -- verify as `postgres`, not as the app.
     - **A special liturgy's own wins at Use**: readings already go on the
       Roster (gotcha 104). The prayer now too: `_spFilePrayer(data)` reads the
       file's Prayer of the Day part through the new `lhcDayPrayer.words`
-      (after "Let us pray", speakers and Amen aside, '' for an empty "C :");
+      (after "Let us pray", speakers and Amen aside, '' for an empty "C :";
+      a converted PDF's part has no heading slide and opens with the lead-in
+      itself, "L: Let us pray …", which is taken off only when a stop follows
+      it -- "Let us pray for the whole people of God" is a prayer. Live,
+      2026-12-05: the 3rd Advent's went onto the Readings page as "Let us
+      pray … Stir up the wills");
       the Use window's Readings step offers This liturgy's (default) or The
       Readings page's (`spUsePrayFrom`), and `spUseGo` writes it with
       `SBQ_PRAYERS.set`, noting `use.prayer = { text, was, wasFile, wasOcc }`
@@ -7692,7 +7697,9 @@ the anon key -- verify as `postgres`, not as the app.
       part named for itself ("Post-Communion Canticle", printed as prose
       under "C:") keeps its name, and now its "C:". **A bare speaker says the
       line under it** (`_cvPackSlides`): "A:" then the prayer is "A: Stir up
-      the wills...", never across space, onto a speaker or a verse's name.
+      the wills...", never across space, onto a speaker or a verse's name;
+      left out by the outline straight over a part's first words, it is that
+      part's (the operator's own conversion lost it so).
       "Announcements" is in `CV_PLACE`; "&" and "and" are one in a name, so
       "BRIEF ORDER FOR CONFESSION & FORGIVENESS" is no note of "...and
       Forgiveness"; a section's own heading is never also a place beside it.
