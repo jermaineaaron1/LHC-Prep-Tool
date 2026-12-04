@@ -7474,6 +7474,82 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/songs-waiting-harness.js` checks it (39 checks), with 12 mutation
     cases; `songbook-move-section-harness.js` runs the Songbook's move.
 
+131. **A PDF liturgy with words in it is read as printed; the AI marks only
+    its outline.** From the operator (2026-12-04), a screenshot of Convert to
+    a Liturgy App File ending in "Reading this liturgy took longer than the
+    page can wait": Google's lighter model was busy (503) and the other was
+    cut off at the 54s deadline. The document, "2026 2nd Advent Liturgy
+    (1).pdf", is 7 pages and about 10,000 characters, every word of it in the
+    text layer, and it had gone to Google WHOLE with the AI asked to write
+    every word back as slides -- about a minute of writing on a good day.
+    - **The words are read in the browser** (`_cvPdfRead`: pdf.js, on the
+      page since boot, `getTextContent` beside `getOperatorList`, which is
+      what loads each font so `page.commonObjs.get(fontName).name` says
+      "Cambria-Bold"; pdf.js's own `fontName` is only "g_d0_f1"). 111ms for
+      the 7 pages. `_cvPdfLines` (pure) groups pieces by BASELINE -- small
+      capitals are two sizes of letter on one baseline ("G" 12pt +
+      "ATHERING" 8.4pt), a superscript ("1ST") sits 4.65pt up, so the
+      tolerance is 0.42 of the larger size -- sorts each line across (pdf.js
+      promises no order), and adds a space only where a gap of 0.18 of the
+      size opens. Bold and italic are the share of letters in a font whose
+      name says so.
+    - **Paragraphs** (`_cvPdfParas`, pure): a page's first or last line that
+      is a number ("3", "Page 3 of 7"), or the same line at the same height
+      on most pages, is page furniture and goes. A line runs on into the
+      next only when the next line's first word would not have fitted
+      (`_cvPdfWrapped`: a LETTER's width from the next line's own letters --
+      counting its spaces made "and" fit where Word found it did not), with
+      no new speaker (`CV_PDF_SPEAKER`: the name straight before its colon,
+      so "people of God:" mid-sentence is not one), the same bold and
+      italic, and no deeper indent. So a creed's and a hymn's short lines stay
+      lines. Space above a paragraph (`gap`) is 1.75 times the line spacing,
+      and the spacing is read at the 20th percentile of the steps down a
+      page: most steps in a liturgy are BETWEEN paragraphs, so the median is
+      the wrong one. Every word of the PDF is kept, in order.
+    - **The AI is asked for the outline only** (`/api/parse-liturgy` with
+      `paras`, the paragraphs marked [B] / [I] / [BI]; the route numbers
+      them): each section's heading paragraph (`at`), each part's kind,
+      title and `from` / `to`, and `omit`, the stage directions, rubrics,
+      headings of parts, page furniture and title. `OUTLINE_SCHEMA` has no
+      field for words, and nothing is fetched for it. A few hundred
+      characters back, not ten thousand.
+    - **Put together from the paragraphs** (`_cvFromOutline`, pure), in the
+      shape the whole-document reader answers in, so the review and the save
+      are as they were: a part's slides are ITS PARAGRAPHS' words, never the
+      AI's. A paragraph two parts claim goes to the first; numbers outside
+      the paragraphs are ignored; a paragraph the outline put NOWHERE (not a
+      heading, not omitted, in no part) is never dropped: it joins the
+      liturgy part before it in its section, or becomes a part of its own
+      after a song, or a "Before the first heading" section -- the review
+      shows it and it can be unticked.
+    - **Slides the size the church's are** (`_cvPackSlides`, `_cvPieces`):
+      988 liturgy slides in orders were 83 characters at the median, 133 at
+      the 90th percentile, two lines, so `CV_SLIDE_MAX` is 150 and
+      `CV_SLIDE_LINES` 4. A paragraph starts a line; its sentences run on
+      along it while there is room; a sentence too long for a slide is cut
+      into as few even pieces as fit, at the comma or semicolon nearest each
+      share, what is left measured again after every cut. Space above a
+      paragraph, or anything left out between two (a rubric, "Stand"),
+      starts a new slide. The Word path (`_cvSlides`) is unchanged.
+    - **A scan goes whole**: under `max(200, 60 a page)` letters the PDF has
+      no words to copy, and the old reader (`{ url }`) reads its pages
+      (`cv.scan`, said in the window). The review offers "Let the AI read
+      the whole PDF instead" (`cvHow('ai')`) for a PDF whose outline looks
+      wrong; it is the slower path that timed out.
+    - `_cvRefOf` reads a book set in capitals ("ISAIAH 11:1-10", "LUKE
+      3:7-14"), "II" and "III" left as numbers -- the Word path gains it too.
+    - No regex lookbehind in the sentence split (gotcha 71): sentence ends
+      are marked with a NUL and split on.
+    - **Measured** in the preview on the real document, the AI stood in for
+      (no `/api` there): 172 paragraphs sent in place of the file, the review
+      4 sections, 16 liturgy parts, 76 slides (median 101 characters), the
+      hymn found in the song library, Isaiah, the Psalm and Luke kept as the
+      1st Reading, Psalm and Gospel. The outline call itself runs only on the
+      live site, where GEMINI_API_KEY is.
+    `tools/liturgy-pdf-convert-harness.js` checks it over the real pdf.js
+    capture (`tools/fixtures/advent2-liturgy.pdfjs.json`, 291 pieces), with
+    12 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

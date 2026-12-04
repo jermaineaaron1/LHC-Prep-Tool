@@ -16,6 +16,15 @@
 //
 // Requires GEMINI_API_KEY (Vercel only). Takes { url } of a file this app
 // uploaded (isOwnStorage), as parse-lectionary does.
+//
+// Or { paras }: a PDF's paragraphs, read in the browser from its text layer
+// exactly as printed (2026-12-04, gotcha 131). Then the AI is asked for the
+// OUTLINE only -- which paragraph is each heading, where each part begins and
+// ends, which paragraphs are stage directions -- by number, and writes none of
+// the words back. The 2nd Advent PDF (7 pages, about 10,000 characters) had
+// the AI write every word, which ran past the time a page can wait the day
+// the lighter model was busy; an outline is a few hundred characters. Nothing
+// is fetched for it, so the storage check does not apply.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
@@ -101,6 +110,65 @@ const PROMPT =
   'Leave out page numbers, headers and footers, the church name, the date, and stage directions such as "(Please stand)". ' +
   'Do not invent anything that is not in the document.';
 
+// The outline of a PDF's paragraphs: numbers only, never the words.
+const OUTLINE_SCHEMA = {
+  type: Type.OBJECT,
+  description: 'The outline of a church service liturgy whose numbered paragraphs are given: headings, parts and stage directions, by paragraph number. No words are copied.',
+  properties: {
+    title: { type: Type.STRING, nullable: true, description: 'The name of the service as the document gives it, e.g. "2nd Advent Liturgy". Null if it gives none.' },
+    sections: {
+      type: Type.ARRAY,
+      description: 'The sections of the service in order: each heading of the order of worship (Invocation, Confession, Prayer of the Day, Sermon, Benediction...).',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING, description: 'The section heading, in ordinary capitals ("Gathering", not "GATHERING"), without its number and without who leads it (put that in leader).' },
+          leader: { type: Type.STRING, nullable: true, description: 'Who leads this part if the heading says so, e.g. "Pastor Justin". Null if not stated.' },
+          at: { type: Type.INTEGER, nullable: true, description: 'The number of the paragraph that IS this heading. Null when the section has no heading paragraph of its own.' },
+          parts: {
+            type: Type.ARRAY,
+            description: 'What happens in this section, in order.',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                kind: { type: Type.STRING, enum: ['liturgy', 'reading', 'song', 'text'], description: 'liturgy: words said or sung by leader and people (prayers, responses, creeds, blessings). reading: a Bible reading. song: a hymn or song. text: anything else to show on the screen.' },
+                title: { type: Type.STRING, description: 'For a reading, its reference written as Book Chapter:Verses, e.g. "Isaiah 11:1-10", "Psalm 72:1-7, 18-19". For a song, its title only, without the hymn number. Otherwise a short name for the part, usually its heading.' },
+                from: { type: Type.INTEGER, description: 'The number of the first paragraph of its words. For a reading or a song, the paragraph that names it.' },
+                to: { type: Type.INTEGER, description: 'The number of the last paragraph of its words. For a song whose words are printed, the last of them.' },
+              },
+              required: ['kind', 'title', 'from', 'to'],
+            },
+          },
+        },
+        required: ['title', 'parts'],
+      },
+    },
+    omit: {
+      type: Type.ARRAY,
+      description: 'The numbers of every paragraph that is not words for the congregation\'s screen.',
+      items: { type: Type.INTEGER },
+    },
+  },
+  required: ['sections', 'omit'],
+};
+
+const OUTLINE_PROMPT =
+  'Above are the numbered paragraphs of a church service liturgy -- the order of worship for one service -- read from a PDF ' +
+  'exactly as printed. A mark in brackets says how a paragraph is set: [B] bold, [I] italic, [BI] bold italic; headings are often ' +
+  'in capitals, rubrics and instructions in italics, the congregation\'s lines in bold. The words are already exact: do NOT copy, ' +
+  'retype or return any of them. Return only the outline, by paragraph number. sections: each heading of the order of worship, in ' +
+  'order, with "at", the number of the paragraph that is the heading. parts: what happens in each section, in order, each with its ' +
+  'kind, a short title, and "from" and "to", the first and last paragraph of its words -- not its heading. A part whose heading is a ' +
+  'paragraph of its own starts after it, and that heading paragraph goes in omit. omit: every paragraph that is not words for the ' +
+  'screen -- stage directions (Stand, Sit, Kneel), instructions and explanations for the leader or the congregation, a part\'s own ' +
+  'heading, page numbers, headers and footers, the church name, the date, and the document\'s title. Every paragraph should be a ' +
+  'section heading, inside a part, or in omit.';
+
+// The most a page's paragraphs may be: a long service is about 400 of them
+// and 40,000 characters. Anything far past that is not a liturgy.
+const MAX_PARAS = 2000;
+const MAX_PARA_CHARS = 200000;
+
 function extFromUrl(url: string): string {
   const clean = url.split('?')[0].split('#')[0];
   const m = clean.match(/\.([a-zA-Z0-9]+)$/);
@@ -141,6 +209,8 @@ function legacyDocText(buf: Buffer): string {
 
 type Part = { kind: string; title: string; slides: string[] };
 type Section = { title: string; leader?: string | null; parts: Part[] };
+type OutlinePart = { kind?: string; title?: string; from?: number; to?: number };
+type OutlineSection = { title?: string; leader?: string | null; at?: number | null; parts?: OutlinePart[] };
 
 export async function POST(req: NextRequest) {
   // Ours, inside the platform's 60s: what is left of it is handed to each
@@ -148,51 +218,66 @@ export async function POST(req: NextRequest) {
   const t0 = Date.now();
   const left = () => DEADLINE_MS - (Date.now() - t0);
   try {
-    const { url } = await req.json();
-    if (!url || typeof url !== 'string') {
+    const body = await req.json();
+    const url = body && body.url;
+    const paras: unknown = body && body.paras;
+    const outline = Array.isArray(paras);
+    if (outline) {
+      const list = paras as unknown[];
+      const total = list.reduce((n: number, p) => n + (typeof p === 'string' ? p.length : 0), 0);
+      if (!list.length || list.length > MAX_PARAS || total > MAX_PARA_CHARS || !list.every((p) => typeof p === 'string')) {
+        return NextResponse.json({ error: 'paras must be a list of at most ' + MAX_PARAS + ' paragraphs of text.' }, { status: 400 });
+      }
+    } else if (!url || typeof url !== 'string') {
       return NextResponse.json({ error: 'url is required' }, { status: 400 });
     }
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return NextResponse.json({ error: 'Reading liturgies with AI is not set up on this server (missing GEMINI_API_KEY).' }, { status: 500 });
     }
-    // Before the extension, which constrains nothing (see _lib/isOwnStorage).
-    if (!isOwnStorage(url)) {
-      return NextResponse.json({ error: 'That file is not one this app uploaded. Upload it to the Liturgy Library and try again.' }, { status: 400 });
-    }
-    const ext = extFromUrl(url);
-    if (!['pdf', 'doc', 'docx', 'xls', 'xlsx'].includes(ext)) {
-      return NextResponse.json({ error: `A .${ext || '?'} file cannot be read as a liturgy. PDF, Word and Excel can.` }, { status: 415 });
-    }
-    const fileRes = await fetch(url);
-    if (!fileRes.ok) {
-      return NextResponse.json({ error: `The file could not be downloaded (status ${fileRes.status}).` }, { status: 502 });
-    }
-    const buf = Buffer.from(await fileRes.arrayBuffer());
-
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-    if (ext === 'pdf') {
-      parts.push({ inlineData: { mimeType: 'application/pdf', data: buf.toString('base64') } });
-    } else if (ext === 'docx') {
-      const mammoth = await import('mammoth');
-      const { value: text } = await mammoth.extractRawText({ buffer: buf });
-      if (!text || !text.trim()) return NextResponse.json({ error: 'No words could be read from this Word document.' }, { status: 502 });
-      parts.push({ text: `Document contents:\n\n${text}` });
-    } else if (ext === 'doc') {
-      const text = legacyDocText(buf);
-      if (text.length < 40) {
-        return NextResponse.json({ error: 'No words could be read from this old Word (.doc) file. Open it in Word, save it as .docx, and upload that.' }, { status: 502 });
-      }
-      parts.push({ text: 'The text below was pulled out of an old Word (.doc) file and may include stray fragments of the file\'s ' +
-        'formatting information or other characters. Ignore anything that is not part of the service.\n\nDocument contents:\n\n' + text });
+    if (outline) {
+      const list = paras as string[];
+      parts.push({ text: 'Paragraphs:\n\n' + list.map((p, i) => (i + 1) + '. ' + String(p).replace(/\s+/g, ' ').trim()).join('\n') });
+      parts.push({ text: OUTLINE_PROMPT });
     } else {
-      const XLSX = await import('xlsx');
-      const workbook = XLSX.read(buf, { type: 'buffer' });
-      const text = workbook.SheetNames.map((name) => `Sheet "${name}":\n${XLSX.utils.sheet_to_csv(workbook.Sheets[name])}`).join('\n\n');
-      if (!text.trim()) return NextResponse.json({ error: 'No words could be read from this spreadsheet.' }, { status: 502 });
-      parts.push({ text: `Spreadsheet contents (each row a line, cells separated by commas):\n\n${text}` });
+      // Before the extension, which constrains nothing (see _lib/isOwnStorage).
+      if (!isOwnStorage(url)) {
+        return NextResponse.json({ error: 'That file is not one this app uploaded. Upload it to the Liturgy Library and try again.' }, { status: 400 });
+      }
+      const ext = extFromUrl(url);
+      if (!['pdf', 'doc', 'docx', 'xls', 'xlsx'].includes(ext)) {
+        return NextResponse.json({ error: `A .${ext || '?'} file cannot be read as a liturgy. PDF, Word and Excel can.` }, { status: 415 });
+      }
+      const fileRes = await fetch(url);
+      if (!fileRes.ok) {
+        return NextResponse.json({ error: `The file could not be downloaded (status ${fileRes.status}).` }, { status: 502 });
+      }
+      const buf = Buffer.from(await fileRes.arrayBuffer());
+
+      if (ext === 'pdf') {
+        parts.push({ inlineData: { mimeType: 'application/pdf', data: buf.toString('base64') } });
+      } else if (ext === 'docx') {
+        const mammoth = await import('mammoth');
+        const { value: text } = await mammoth.extractRawText({ buffer: buf });
+        if (!text || !text.trim()) return NextResponse.json({ error: 'No words could be read from this Word document.' }, { status: 502 });
+        parts.push({ text: `Document contents:\n\n${text}` });
+      } else if (ext === 'doc') {
+        const text = legacyDocText(buf);
+        if (text.length < 40) {
+          return NextResponse.json({ error: 'No words could be read from this old Word (.doc) file. Open it in Word, save it as .docx, and upload that.' }, { status: 502 });
+        }
+        parts.push({ text: 'The text below was pulled out of an old Word (.doc) file and may include stray fragments of the file\'s ' +
+          'formatting information or other characters. Ignore anything that is not part of the service.\n\nDocument contents:\n\n' + text });
+      } else {
+        const XLSX = await import('xlsx');
+        const workbook = XLSX.read(buf, { type: 'buffer' });
+        const text = workbook.SheetNames.map((name) => `Sheet "${name}":\n${XLSX.utils.sheet_to_csv(workbook.Sheets[name])}`).join('\n\n');
+        if (!text.trim()) return NextResponse.json({ error: 'No words could be read from this spreadsheet.' }, { status: 502 });
+        parts.push({ text: `Spreadsheet contents (each row a line, cells separated by commas):\n\n${text}` });
+      }
+      parts.push({ text: PROMPT });
     }
-    parts.push({ text: PROMPT });
 
     // ONE attempt per ask: the SDK's own retry (5 tries, waits growing from
     // 1s) spent the whole time budget on the first model -- the live reader's
@@ -211,7 +296,7 @@ export async function POST(req: NextRequest) {
           contents: [{ role: 'user', parts }],
           config: {
             responseMimeType: 'application/json',
-            responseSchema: LITURGY_SCHEMA,
+            responseSchema: outline ? OUTLINE_SCHEMA : LITURGY_SCHEMA,
             ...(thinking ? { thinkingConfig: thinking } : {}),
             abortSignal: AbortSignal.timeout(Math.max(1000, left())),
           },
@@ -237,6 +322,12 @@ export async function POST(req: NextRequest) {
         // What each model said, word for word, so "busy" can be told apart
         // from a free-tier key turned away or a backup model this key lacks.
         console.warn('parse-liturgy: every try was turned away:', err.reasons.join(' | '));
+        if (err.slow && outline) {
+          return NextResponse.json({
+            error: 'Marking the sections of this liturgy took longer than the page can wait. Press Try again in a minute.',
+            slow: true, reasons: err.reasons,
+          }, { status: 504 });
+        }
         if (err.slow) {
           // Cut off while it was writing: the document is long for one go.
           return NextResponse.json({
@@ -251,6 +342,32 @@ export async function POST(req: NextRequest) {
     }
     const raw = response.text;
     if (!raw) return NextResponse.json({ error: 'The AI did not return a liturgy.' }, { status: 502 });
+    if (outline) {
+      // Numbers only, each checked against the paragraphs given: the words
+      // are put together in the browser, from the paragraphs themselves.
+      let got: { title?: string | null; sections?: OutlineSection[]; omit?: unknown[] };
+      try { got = JSON.parse(raw); } catch {
+        return NextResponse.json({ error: 'The AI returned something that could not be read.' }, { status: 502 });
+      }
+      const n = (paras as string[]).length;
+      const num = (v: unknown) => { const k = Math.round(Number(v)); return k >= 1 && k <= n ? k : null; };
+      const kinds = ['liturgy', 'reading', 'song', 'text'];
+      const sections = (got.sections || []).map((s) => ({
+        title: String(s.title || '').replace(/\s+/g, ' ').trim(),
+        leader: s.leader ? String(s.leader).trim() : null,
+        at: num(s.at),
+        parts: (s.parts || []).map((p) => ({
+          kind: kinds.includes(String(p.kind)) ? String(p.kind) : 'liturgy',
+          title: String(p.title || '').replace(/\s+/g, ' ').trim(),
+          from: num(p.from), to: num(p.to),
+        })).filter((p) => p.from || p.to),
+      })).filter((s) => s.title || s.parts.length);
+      if (!sections.length) {
+        return NextResponse.json({ error: 'No order of worship could be found in this document.' }, { status: 422 });
+      }
+      const omit = (Array.isArray(got.omit) ? got.omit : []).map(num).filter((k): k is number => k !== null);
+      return NextResponse.json({ outline: true, title: got.title ? String(got.title).trim() : null, sections, omit });
+    }
     let parsed: { title?: string | null; sections?: Section[] };
     try { parsed = JSON.parse(raw); } catch {
       return NextResponse.json({ error: 'The AI returned something that could not be read.' }, { status: 502 });

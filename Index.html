@@ -116170,6 +116170,9 @@ var LiturgyModule = (function() {
   // Roster writes one: "Isaiah 61:1-4, 8-11", "Psalm 80:1-7". '' for none.
   function _cvRefOf(text) {
     var t = String(text || '').replace(/[\u2013\u2014]/g, '-').replace(/\s+/g, ' ');
+    // A book set in capitals ("ISAIAH 11:1-10", "LUKE 3:7-14") is the book;
+    // "II" and "III" stay the numbers they are.
+    t = t.replace(/\b([A-Z])([A-Z]{2,})\b/g, function(m, a, b) { return /^I+$/.test(m) ? m : a + b.toLowerCase(); });
     var re = /(?:^|[^A-Za-z0-9])((?:[1-3]|I{1,3})\s*)?([A-Z][a-z]+(?:\s+of\s+(?:Solomon|Songs))?)\.?\s+(\d{1,3}(?:\s*[:.]\s*\d{1,3}[a-z]?)?(?:\s*-\s*\d{1,3}(?:\s*[:.]\s*\d{1,3})?[a-z]?)?(?:\s*[,;]\s*\d{1,3}(?:\s*[:.]\s*\d{1,3})?[a-z]?(?:\s*-\s*\d{1,3}(?:\s*[:.]\s*\d{1,3})?[a-z]?)?)*)/g;
     var m;
     while ((m = re.exec(t))) {
@@ -116295,6 +116298,254 @@ var LiturgyModule = (function() {
     });
     return out;
   }
+  // ── A PDF liturgy, read as printed (2026-12-04) ──────────────────────
+  // From the operator, on "Reading this liturgy took longer than the page can
+  // wait": the 2nd Advent PDF (7 pages, every word in its text layer) went to
+  // Google whole, and the AI was asked to write every word back as slides --
+  // about a minute of writing, which ran out of time the day the lighter
+  // model was busy. A PDF that HAS its words is now read here, exactly, and
+  // the AI is asked only where each section and part begins (a few hundred
+  // characters back, not the whole liturgy; /api/parse-liturgy's `paras`).
+  // A scan, with no words in it, still goes to the AI whole. Gotcha 131.
+  var CV_PDF_MIN_LETTERS = 200;
+  // A slide's size: the church's own slides are 83 characters at the median
+  // and 133 at the 90th percentile, two lines (988 liturgy slides, 2026-12-04).
+  var CV_SLIDE_MAX = 150;
+  var CV_SLIDE_LINES = 4;
+  // Who speaks, at a line's start, with the colon straight after the name: a
+  // wrapped line that begins "people of God: ..." is not a new speaker.
+  var CV_PDF_SPEAKER = /^\s*(L|P|C|A|R|M|All|Leader|Pastor|People|Congregation|Cong|Liturgist|Minister|Reader|Choir|Women|Men|Everyone)\s*(\([^)]{0,20}\))?\s*:/i;
+  // A PDF's text in reading order, one entry a printed line (pure): pdf.js's
+  // pieces grouped by their baseline -- a small capital, a superscript ("1ST")
+  // and its line share it -- each line's pieces in order across, with a space
+  // where a gap opens. Bold and italic come from the fonts' own names.
+  function _cvPdfLines(items, fonts) {
+    var byPage = {};
+    (items || []).forEach(function(it) {
+      if (!it || typeof it.str !== 'string' || !it.str.length) return;
+      (byPage[it.page] || (byPage[it.page] = [])).push(it);
+    });
+    var out = [];
+    Object.keys(byPage).map(Number).sort(function(a, b) { return a - b; }).forEach(function(pg) {
+      var rows = [];
+      byPage[pg].slice().sort(function(a, b) { return (b.y - a.y) || (a.x - b.x); }).forEach(function(it) {
+        var r = rows[rows.length - 1], size = it.size || 0;
+        if (r && Math.abs(r.y0 - it.y) <= Math.max(2, 0.42 * Math.max(r.size, size))) {
+          r.items.push(it);
+          if (size > r.size) { r.size = size; r.y = it.y; }
+        } else rows.push({ y0: it.y, y: it.y, size: size, items: [it] });
+      });
+      rows.forEach(function(r) {
+        r.items.sort(function(a, b) { return a.x - b.x; });
+        var text = '', end = null, x = null, ink = 0, bold = 0, ital = 0;
+        r.items.forEach(function(it) {
+          var str = it.str, name = String((fonts || {})[it.font] || ''), n = str.replace(/\s+/g, '').length;
+          if (end !== null && it.x - end > 0.18 * (it.size || r.size || 10) && text && !/\s$/.test(text) && !/^\s/.test(str)) text += ' ';
+          text += str;
+          end = it.x + (it.w || 0);
+          if (n && x === null) x = it.x;
+          ink += n;
+          if (/bold|black|heavy|semibold|demi/i.test(name)) bold += n;
+          if (/italic|oblique/i.test(name)) ital += n;
+        });
+        text = text.replace(/\s+/g, ' ').trim();
+        if (text) out.push({ page: pg, text: text, x: x === null ? 0 : x, end: end || 0, y: r.y, size: r.size, b: ink > 0 && bold === ink, i: ink > 0 && ital === ink });
+      });
+    });
+    return out;
+  }
+  // Did a line run on to the next (pure)? Only when the next line's first
+  // word would not have fitted on it: a short line ended on purpose (a
+  // creed's, a hymn's) is kept as its own line.
+  function _cvPdfWrapped(prev, l, right) {
+    var text = String(l.text || ''), word = text.split(' ')[0] || '', ink = text.replace(/\s+/g, '').length;
+    // A letter's width from the next line's own letters (its spaces are
+    // narrower, and counting them made "and" fit where Word found it did not).
+    var per = ink && l.end > l.x ? (l.end - l.x) / ink : 0;
+    return per > 0 && prev.end + (word.length + 0.5) * per > right - 2;
+  }
+  // A PDF's lines as paragraphs (pure): page numbers and running heads gone,
+  // the lines a paragraph wrapped onto joined back, a paragraph wherever
+  // somebody new speaks, the setting changes (bold, italic), a line is
+  // indented, or a line ends short. `gap` marks one with space above it.
+  function _cvPdfParas(lines) {
+    lines = (lines || []).filter(function(l) { return l && String(l.text || '').trim(); });
+    var first = {}, last = {}, seen = {}, pages = [];
+    lines.forEach(function(l, k) { if (!(l.page in first)) { first[l.page] = k; pages.push(l.page); } last[l.page] = k; });
+    var key = function(l) { return l.text.replace(/\d+/g, '#').toLowerCase() + '@' + Math.round(l.y / 4); };
+    var edge = {};
+    pages.forEach(function(pg) {
+      [first[pg], last[pg]].forEach(function(k) { edge[k] = 1; (seen[key(lines[k])] = seen[key(lines[k])] || {})[pg] = 1; });
+    });
+    var keep = lines.filter(function(l, k) {
+      if (!edge[k]) return true;
+      if (/^(page\s*)?\d{1,3}(\s*(of|\/)\s*\d{1,3})?$/i.test(l.text)) return false;
+      return !(pages.length >= 3 && Object.keys(seen[key(l)]).length >= Math.max(3, Math.ceil(pages.length / 2)));
+    });
+    var right = 0;
+    keep.forEach(function(l) { if (l.text.length >= 20 && l.end > right) right = l.end; });
+    var steps = [];
+    for (var k = 1; k < keep.length; k++) if (keep[k].page === keep[k - 1].page && keep[k - 1].y > keep[k].y) steps.push(keep[k - 1].y - keep[k].y);
+    // A paragraph's own line spacing is the smallest step, so it is read low
+    // down the list: most steps in a liturgy are BETWEEN paragraphs.
+    steps.sort(function(a, b) { return a - b; });
+    var step = steps.length ? steps[Math.floor(steps.length / 5)] : 14;
+    var out = [], cur = null;
+    keep.forEach(function(l) {
+      var prev = cur && cur.last, samePage = prev && prev.page === l.page;
+      var gap = !!(prev && samePage && prev.y - l.y > step * 1.75);
+      if (prev && !gap && !CV_PDF_SPEAKER.test(l.text) && prev.b === l.b && prev.i === l.i && l.x <= prev.x + 4 && _cvPdfWrapped(prev, l, right)) {
+        cur.text += ' ' + l.text;
+        cur.last = l;
+        return;
+      }
+      cur = { text: l.text, b: l.b, i: l.i, gap: !prev || gap, last: l };
+      out.push(cur);
+    });
+    return out.map(function(p) { return { text: p.text, b: p.b, i: p.i, gap: p.gap }; });
+  }
+  // A paragraph as it goes to the AI: its words and how it is set.
+  function _cvParaMark(p) { return (p.b && p.i ? '[BI] ' : p.b ? '[B] ' : p.i ? '[I] ' : '') + p.text; }
+  // A paragraph in pieces that fit a slide (pure): its sentences, and a
+  // sentence too long for one in as few even pieces as fit, each cut at the
+  // comma or semicolon nearest its share, else at the nearest space.
+  function _cvPieces(text, max) {
+    var t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t) return [];
+    if (t.length <= max) return [t];
+    // Sentence ends marked, then split there (no lookbehind: Safari before
+    // 16.4 refuses the whole script for one, gotcha 71).
+    var sents = t.replace(/([.!?]["\u201d\u2019')\]]*)\s+(?=\S)/g, '$1\u0000').split('\u0000');
+    if (sents.length > 1) return [].concat.apply([], sents.map(function(x) { return _cvPieces(x, max); }));
+    var marks = [], spaces = [], out = [], from = 0;
+    t.replace(/[,;:](?=\s)/g, function(m, i) { marks.push(i + 1); return m; });
+    t.replace(/\s/g, function(m, i) { spaces.push(i); return m; });
+    var near = function(list, want, lo, hi) {
+      var best = -1;
+      list.forEach(function(i) { if (i > lo && i < hi && (best < 0 || Math.abs(i - want) < Math.abs(best - want))) best = i; });
+      return best;
+    };
+    // What is left is measured again after every cut, so no piece is longer
+    // than a slide unless it has no space in it at all.
+    while (t.length - from > max) {
+      var left = t.length - from, want = from + left / Math.ceil(left / max), room = max / 2;
+      var cut = near(marks, want, Math.max(from + 10, want - room), Math.min(from + max, want + room) + 1);
+      if (cut < 0) cut = near(spaces, want, from, from + max + 1);
+      if (cut <= from) break;
+      out.push(t.slice(from, cut).trim());
+      from = cut;
+    }
+    out.push(t.slice(from).trim());
+    return out.filter(Boolean);
+  }
+  // Paragraphs into slides the size the church's are (pure): a paragraph
+  // starts a line, its sentences run on along it while the slide has room,
+  // and space above a paragraph in the document starts a new slide.
+  function _cvPackSlides(paras) {
+    var out = [], lines = [], size = 0, open = false;
+    var flush = function() { if (lines.length) out.push(lines.join('\n')); lines = []; size = 0; open = false; };
+    (paras || []).forEach(function(p, k) {
+      if (k && p.gap) flush();
+      open = false;
+      _cvPieces(p.text, CV_SLIDE_MAX).forEach(function(pc) {
+        if (size && (size + pc.length + 1 > CV_SLIDE_MAX || (!open && lines.length >= CV_SLIDE_LINES))) flush();
+        if (open) { lines[lines.length - 1] += ' ' + pc; size += pc.length + 1; }
+        else { lines.push(pc); size += pc.length; open = true; }
+      });
+    });
+    flush();
+    return out;
+  }
+  // The AI's outline over the paragraphs, as a liturgy (pure), in the shape
+  // the whole-document reader answers in: the words are the paragraphs', never
+  // the AI's. A paragraph the outline put nowhere -- not a heading, not left
+  // out, in no part -- is not dropped: it joins the part before it in its
+  // section, or becomes a part of its own, and the review shows it.
+  function _cvFromOutline(paras, o) {
+    paras = paras || [];
+    var n = paras.length, omit = {}, head = {}, owner = [];
+    var num = function(v) { v = Math.round(Number(v)); return v >= 1 && v <= n ? v : 0; };
+    var clean = function(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); };
+    var kinds = ['liturgy', 'reading', 'song', 'text'];
+    ((o && o.omit) || []).forEach(function(v) { var k = num(v); if (k) omit[k] = 1; });
+    var secs = ((o && o.sections) || []).map(function(sx) {
+      var at = num(sx && sx.at);
+      if (at) head[at] = 1;
+      return { title: clean(sx && sx.title), leader: sx && sx.leader ? clean(sx.leader) : null, at: at, raw: (sx && sx.parts) || [], parts: [], start: at };
+    });
+    secs.forEach(function(sx) {
+      sx.raw.forEach(function(px) {
+        var from = num(px && px.from), to = num(px && px.to);
+        if (!from) from = to;
+        if (!to || to < from) to = from;
+        var part = { kind: kinds.indexOf(String(px && px.kind)) !== -1 ? String(px.kind) : 'liturgy', title: clean(px && px.title), idx: [] };
+        for (var k = from; k && k <= to; k++) if (!omit[k] && !head[k] && !owner[k]) { owner[k] = part; part.idx.push(k); }
+        if (from && (!sx.start || from < sx.start)) sx.start = from;
+        sx.parts.push(part);
+      });
+    });
+    var title = clean(o && o.title), key = function(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+    for (var k = 1; k <= n; k++) {
+      if (omit[k] || head[k] || owner[k]) continue;
+      var t = clean(paras[k - 1] && paras[k - 1].text);
+      if (!t) continue;
+      var sec = null;
+      secs.forEach(function(sx) { if (sx.start && sx.start <= k && (!sec || sx.start >= sec.start)) sec = sx; });
+      if (!sec) {
+        if (title && key(t) === key(title)) continue;
+        sec = secs[0] && !secs[0].start && !secs[0].title ? secs[0] : null;
+        if (!sec) { sec = { title: 'Before the first heading', leader: null, at: 0, parts: [], start: 1 }; secs.unshift(sec); }
+      }
+      var at = -1, best = 0;
+      sec.parts.forEach(function(px, i) { px.idx.forEach(function(j) { if (j < k && j > best) { best = j; at = i; } }); });
+      var host = at >= 0 ? sec.parts[at] : null;
+      if (!host || (host.kind !== 'liturgy' && host.kind !== 'text')) {
+        host = { kind: 'liturgy', title: sec.title || 'Liturgy', idx: [] };
+        sec.parts.splice(at + 1, 0, host);
+      }
+      host.idx.push(k);
+      owner[k] = host;
+    }
+    return { title: title, sections: secs.map(function(sx) {
+      return { title: sx.title, leader: sx.leader, parts: sx.parts.map(function(px) {
+        // Anything left out between two paragraphs (a rubric, "Stand") marks
+        // a new moment, and starts a new slide, as space above one does.
+        var words = px.idx.slice().sort(function(a, b) { return a - b; }).map(function(j, w, all) {
+          var p = paras[j - 1] || {};
+          return { text: p.text, gap: !!p.gap || (w > 0 && j - all[w - 1] > 1) };
+        });
+        return { kind: px.kind, title: px.title || sx.title || 'Liturgy', slides: (px.kind === 'liturgy' || px.kind === 'text') ? _cvPackSlides(words) : [] };
+      }).filter(function(px) { return px.kind === 'song' || px.kind === 'reading' || px.slides.length; }) };
+    }).filter(function(sx) { return sx.title || sx.parts.length; }) };
+  }
+  // A PDF's text, through pdf.js (on the page since boot; _asPdfLib loads it
+  // where it is not): each page's pieces, and the name of the font each is in.
+  function _cvPdfRead(ab) {
+    var load = typeof window._asPdfLib === 'function' ? window._asPdfLib()
+      : (window.pdfjsLib ? Promise.resolve(window.pdfjsLib) : Promise.reject(new Error('the PDF reader did not load')));
+    return load.then(function(lib) { return lib.getDocument({ data: ab }).promise; }).then(function(pdf) {
+      var items = [], fonts = {}, chain = Promise.resolve();
+      var page = function(pn) {
+        return pdf.getPage(pn).then(function(pg) {
+          // The operator list loads each font, which is where its name is.
+          return Promise.all([pg.getTextContent(), pg.getOperatorList().catch(function() { return null; })]).then(function(r) {
+            (r[0].items || []).forEach(function(it) {
+              if (!it || typeof it.str !== 'string') return;
+              var f = it.fontName || '', tr = it.transform || [0, 0, 0, 0, 0, 0];
+              if (f && !(f in fonts)) { var fo = null; try { fo = pg.commonObjs.has(f) ? pg.commonObjs.get(f) : null; } catch (e) {} fonts[f] = (fo && fo.name) || ''; }
+              items.push({ page: pn, str: it.str, x: tr[4], y: tr[5], w: it.width || 0, size: Math.abs(tr[3]) || it.height || 0, font: f });
+            });
+          });
+        });
+      };
+      for (var pn = 1; pn <= pdf.numPages; pn++) chain = chain.then(page.bind(null, pn));
+      return chain.then(function() {
+        var letters = items.reduce(function(sum, it) { return sum + (it.str.match(/[A-Za-z]/g) || []).length; }, 0), pages = pdf.numPages;
+        try { if (pdf.destroy) pdf.destroy(); } catch (e) {}
+        return { pages: pages, letters: letters, lines: _cvPdfLines(items, fonts) };
+      });
+    });
+  }
   // Which of the order type's sections a document's section goes in (pure):
   // the same name, a name the church uses for it, or one that names it.
   var CV_SAME = {
@@ -116351,7 +116602,7 @@ var LiturgyModule = (function() {
     // A document named for one Sunday ("1st Sunday Advent") starts ticked for it.
     var named = _llSundayOf(it.title || '');
     _cv = { itemId: itemId, occ: occId, name: it.title || it.fileName || 'Liturgy', url: it.fileUrl, ext: gd ? 'gdoc' : ext, gdoc: gd || '',
-            how: (ext === 'docx' || gd) ? 'word' : 'ai', step: 'read', title: '', year: y, yearFixed: !!docYear,
+            how: (ext === 'docx' || gd) ? 'word' : ext === 'pdf' ? 'pdf' : 'ai', step: 'read', title: '', year: y, yearFixed: !!docYear,
             forDays: opts.days ? opts.days.slice() : (named && named.occ === occId ? [named.key] : []),
             // The kind of service: as asked, else the coming service's (a
             // season mixes them; Advent 1 is Contemporary this year).
@@ -116372,15 +116623,26 @@ var LiturgyModule = (function() {
           throw new Error(j.error || (cv.gdoc ? 'Google would not hand the document over' : 'the file could not be downloaded'));
         });
       }).then(function(ab) { return WO.docxParas(ab); }).then(_cvFromParas);
+    } else if (cv.how === 'pdf') {
+      // Its words read here, as printed; the AI marks only where the sections
+      // and parts begin. A scan has no words to read, and goes whole.
+      got = fetch(cv.url).then(function(r) {
+        if (!r.ok) throw new Error('the file could not be downloaded (status ' + r.status + ')');
+        return r.arrayBuffer();
+      }).then(_cvPdfRead).then(function(rd) {
+        if (_cv !== cv) return null;
+        if (!rd || rd.letters < Math.max(CV_PDF_MIN_LETTERS, 60 * (rd.pages || 1))) {
+          cv.how = 'ai'; cv.scan = true; _cvDraw();
+          return _cvAsk({ url: cv.url });
+        }
+        var paras = _cvPdfParas(rd.lines);
+        return _cvAsk({ paras: paras.map(_cvParaMark) }).then(function(j) { return _cvFromOutline(paras, j); });
+      });
     } else {
-      got = fetch('/api/parse-liturgy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: cv.url }) })
-        .then(function(r) { return r.json().catch(function() { throw new Error('the reader did not answer (status ' + r.status + ')'); }).then(function(j) {
-          if (!r.ok || j.error) { var e = new Error(j.error || ('status ' + r.status)); e.reasons = Array.isArray(j.reasons) ? j.reasons : []; throw e; }
-          return j;
-        }); });
+      got = _cvAsk({ url: cv.url });
     }
     got.then(function(res) {
-      if (_cv !== cv) return;
+      if (_cv !== cv || !res) return;
       var tpl = (window.WO && WO.typeSections) ? WO.typeSections(cv.type) : [], used = {}, lib = (window.LHC_STATE && window.LHC_STATE.songs) || [];
       var norm = (window.WO && WO.normTitle) ? WO.normTitle : function(x) { return String(x || '').toLowerCase(); };
       cv.title = String(res.title || '').trim() || cv.name;
@@ -116412,6 +116674,15 @@ var LiturgyModule = (function() {
       _cvDraw();
     });
   }
+  // The liturgy reader (/api/parse-liturgy): a whole document by its url, or
+  // a PDF's paragraphs for their outline. A refusal carries what Google said.
+  function _cvAsk(body) {
+    return fetch('/api/parse-liturgy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r) { return r.json().catch(function() { throw new Error('the reader did not answer (status ' + r.status + ')'); }).then(function(j) {
+        if (!r.ok || j.error) { var e = new Error(j.error || ('status ' + r.status)); e.reasons = Array.isArray(j.reasons) ? j.reasons : []; throw e; }
+        return j;
+      }); });
+  }
   function _cvCounts(cv) {
     var c = { secs: 0, parts: 0, slides: 0, songs: 0 };
     (cv.secs || []).forEach(function(s) {
@@ -116442,7 +116713,10 @@ var LiturgyModule = (function() {
             '<div class="cv-msg__acts"><button type="button" class="lf-btn" onclick="LiturgyModule.cvRetry()">Try again</button>' +
             (cv.how === 'word' && !cv.gdoc ? '<button type="button" class="lf-btn" onclick="LiturgyModule.cvHow(\'ai\')"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Read it with AI</button>' : '') + '</div></div>'
         : '<div class="cv-msg"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><p>' +
-            (cv.how === 'word' ? 'Reading the Word document…' : 'The AI is reading the document. A long liturgy takes up to a minute…') + '</p></div>';
+            (cv.how === 'word' ? 'Reading the Word document…'
+              : cv.how === 'pdf' ? 'Reading the PDF’s words as printed, then marking where each section begins. A few seconds…'
+              : cv.scan ? 'This PDF is a scan, with no words in it to copy, so the AI reads its pages. A long liturgy takes up to a minute…'
+              : 'The AI is reading the document. A long liturgy takes up to a minute…') + '</p></div>';
     } else {
       var c = _cvCounts(cv);
       var secOpts = function(sel) {
@@ -116459,7 +116733,10 @@ var LiturgyModule = (function() {
         '<p class="cv-how">' + (cv.how === 'word'
           ? '<i class="fa-solid fa-file-word" aria-hidden="true"></i> Read as written: its headings became sections.' +
             (cv.gdoc ? '' : ' Not right? <button type="button" class="lf-link" onclick="LiturgyModule.cvHow(\'ai\')">Read it with AI instead</button>')
-          : '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Read by AI. Check the words before keeping it.') + '</p>' +
+          : cv.how === 'pdf'
+            ? '<i class="fa-solid fa-file-pdf" aria-hidden="true"></i> The words are copied from the PDF exactly as printed; the AI only marked where each section and part begins.' +
+              ' Not right? <button type="button" class="lf-link" onclick="LiturgyModule.cvHow(\'ai\')">Let the AI read the whole PDF instead</button> (slower)'
+            : '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ' + (cv.scan ? 'This PDF is a scan, so the AI read its pages.' : 'Read by AI.') + ' Check the words before keeping it.') + '</p>' +
         '<div class="cv-fields">' +
           '<label class="mv-ed__lbl">Name<input id="cvTitle" type="text" maxlength="80" value="' + _lfE(cv.title) + '" oninput="LiturgyModule.cvSet(\'title\', this.value)"></label>' +
           (cv.yearFixed

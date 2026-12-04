@@ -297,8 +297,11 @@ try {
     /select\('id,title,year,occasion_id,data'\)\.eq\('id', saved\.id\)/.test(save) && /ensureOccYearFolder\(saved\.occasion_id, saved\.year\)/.test(save) &&
     /WO\.docLiturgy\(plan, cv\.type\)/.test(save));
   const read = fn('_cvRead');
-  check('Word is read in the browser; everything else by the server\'s AI', /WO\.docxParas\(ab\)/.test(read) && /fetch\('\/api\/parse-liturgy'/.test(read) &&
-    /how: \(ext === 'docx' \|\| gd\) \? 'word' : 'ai'/.test(fn('spConvert')));
+  // A PDF with words in it is read in the browser too, the AI asked only for
+  // its outline (gotcha 131, liturgy-pdf-convert-harness.js).
+  check('Word is read in the browser; a PDF read for its outline; everything else by the server\'s AI', /WO\.docxParas\(ab\)/.test(read) &&
+    /got = _cvAsk\(\{ url: cv\.url \}\);/.test(read) && /fetch\('\/api\/parse-liturgy'/.test(fn('_cvAsk')) &&
+    /how: \(ext === 'docx' \|\| gd\) \? 'word' : ext === 'pdf' \? 'pdf' : 'ai'/.test(fn('spConvert')));
   check('the Word reader notes a paragraph set wholly in bold', /b: _lbdWBold\(p\)/.test(SRC) && /if \(!b \|\| v === '0' \|\| v === 'false'\) all = false;/.test(fn('_lbdWBold')));
   try {
     // Uploading, run: the year from the name, the folder for it, the kind.
@@ -495,7 +498,7 @@ try {
   }
   const cvr = fn('_cvRead'), cvd = fn('_cvDraw');
   check('the review window shows what Google said under the message',
-    /e\.reasons = Array\.isArray\(j\.reasons\) \? j\.reasons : \[\];/.test(cvr) && /cv\.why = \(e && Array\.isArray\(e\.reasons\)\)/.test(cvr) &&
+    /e\.reasons = Array\.isArray\(j\.reasons\) \? j\.reasons : \[\];/.test(fn('_cvAsk')) && /cv\.why = \(e && Array\.isArray\(e\.reasons\)\)/.test(cvr) &&
     /class="cv-why"><b>What Google said<\/b>/.test(cvd));
   if (RSRC) {
     check('the route asks flash-lite, then flash, through the retry, and says "busy" in words',
