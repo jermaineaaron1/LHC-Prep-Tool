@@ -271,9 +271,14 @@ const HYMN = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'thou-d
   check(k + ': a heading over several parts is the note of the first ("GATHERING", "MEAL (1ST AND 3RD SUNDAYS ONLY)")',
     /^GATHERING\n/.test((S[find(/^Invocation$/)] || {}).notes || '') && /^MEAL \(1ST AND 3RD SUNDAYS ONLY\)/.test((S[find(/Great Thanksgiving/)] || {}).notes || ''));
   check(k + ': a line spoken inside a reading\'s range is kept ("C: Glory to you, O Lord.")', slides.some(t => /^C: Glory to you, O Lord\.$/m.test(t)));
+  // Printed as prose under "C:", it is the people's words, kept as they are
+  // printed, speaker and all (since 2026-12-05; a song part the library
+  // lacks is still kept as words by _cvSongPart, 4c).
   const canticle = S.find(s => /Post-Communion Canticle/.test(s.title)) || { parts: [] };
-  const cp = safe(() => F('_cvSongPart')(canticle.parts[0] || {}, [HYMN], L.isChord)) || {};
-  check(k + ': a sung canticle the library lacks keeps its printed words, as slides', cp.kind === 'liturgy' && cp.fromSong === true && /Thank the Lord and sing his praise/.test((cp.slides || []).join(' ')));
+  const cp0 = canticle.parts[0] || {};
+  const cp = cp0.kind === 'song' ? (safe(() => F('_cvSongPart')(cp0, [HYMN], L.isChord)) || {}) : cp0;
+  check(k + ': a sung canticle the library lacks keeps its printed words, as slides, under its own name',
+    cp.kind === 'liturgy' && /^(C: )?Thank the Lord and sing his praise/.test((cp.slides || [])[0] || '') && /Post-Communion Canticle/.test(cp.title || ''), cp.title + ' ' + ((cp.slides || [])[0] || '').slice(0, 40));
   check(k + ': the title and a bare "C:" are neither notes nor slides; every word on a slide is the PDF\'s',
     !S.some(s => /2ND ADVENT LITURGY|^C:$/m.test(s.notes)) && !slides.some(t => /2ND ADVENT LITURGY/.test(t)) && words(slides.join(' ')).every(x => paraWords.includes(x)));
 });
@@ -293,6 +298,9 @@ check('words the library does not have are kept as printed, with their labels as
 check('a hymn the order calls by another name is found by its first line; two songs with it, neither',
   safe(() => F('_cvSongPart')({ kind: 'song', title: 'Hymn', lines: ['Thou didst leave Thy throne and Thy kingly crown,', 'When Thou camest to earth for me;'] }, [HYMN], L.isChord).songId) === HYMN.id &&
   safe(() => F('_cvSongByWords')(st(['', 'Thou didst leave Thy throne and Thy kingly crown']), [HYMN, Object.assign({}, HYMN, { id: 'other' })], L.isChord)) === '');
+const nl = safe(() => F('_cvSongPart')({ kind: 'song', title: 'Gathering Canticle', lines: ['VERSE 1:', 'Thank the Lord and sing his praise, tell everyone what he has done.', 'Let everyone who seeks the Lord rejoice and proudly bear his name.'] }, [HYMN], L.isChord)) || {};
+check('a sung part the song library lacks keeps its printed words, as slides under its name',
+  nl.kind === 'liturgy' && nl.fromSong === true && nl.title === 'Gathering Canticle' && /^Thank the Lord and sing his praise/.test((nl.slides || [])[0] || ''));
 const ph = safe(() => F('_cvSongPart')({ kind: 'song', title: 'Opening Hymn', lines: ['Opening Hymn'] }, [HYMN], L.isChord)) || {};
 check('a song only named ("Opening Hymn") is a place, not words', ph.kind === 'song' && !ph.songId && ph.use === false && !ph.lyrics);
 check('printed lines: the song\'s own name, a bare "C:" and labels are not words; under 40 letters is a song named',
@@ -353,6 +361,85 @@ const so = safe(() => F('_cvSongOf')(['C:', 'VERSE 1:', 'Thou didst leave Thy th
 check('the song a run of lines is: its library title, and its words without chords or labels',
   so.id === HYMN.id && so.title === 'Thou Didst Leave Thy Throne' && /^Thou didst leave Thy throne/.test(so.words || '') && !/\[|\bA7\b|\bBm\b/.test(so.words || '') &&
   safe(() => F('_cvSongOf')(['Lord have mercy upon us all'], [HYMN], L.isChord)) === null, JSON.stringify(so).slice(0, 160));
+
+// ── 4e. The 3rd Advent liturgy, as Google outlined it ────────────────────
+// 2026-12-05, before the operator converted it: "the format is more or less
+// the same for the 2nd Sunday". It is, with differences the three outlines
+// Google gave for it on the live site showed up: two made "The Sermon.", "The
+// offering is taken." or "Announcements" a slide (italics nobody says are the
+// leaders' instructions); one called the hymn "VERSE 1", for the line over
+// it; one marked the Prayer of the Day -- "A:" on a line of its own, then the
+// prayer -- a song, "Opening Song", for the heading over it; and the bare
+// "A:" stood alone on its slide. The whole Apostles' Creed is in bold
+// italics, the face of "Stand", and must stay words.
+console.log('\n4e. The 3rd Advent liturgy, as Google outlined it');
+const FX3 = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'advent3-liturgy.pdfjs.json'), 'utf8'));
+const paras3 = safe(() => F('_cvPdfParas')(F('_cvPdfLines')(FX3.items.map(a => ({ page: a[0], str: a[1], x: a[2], y: a[3], w: a[4], font: a[5], size: a[6] })), FX3.fonts))) || [];
+const paraWords3 = [].concat(...paras3.map(p => words(p.text)));
+check('the 3rd Sunday reads as 128 paragraphs, the bare "A:" one of them', paras3.length === 128 && paras3.some(p => p.text === 'A:'), String(paras3.length));
+const songOf3 = lines => safe(() => F('_cvSongOf')(lines, [HYMN], L.isChord)) || null;
+[1, 2, 3].forEach(k => {
+  const o = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'advent3-outline-' + k + '.json'), 'utf8'));
+  const r = safe(() => F('_cvFromOutline')(paras3, o, { songOf: songOf3 })) || { sections: [] };
+  const S = r.sections, find = re => S.findIndex(s => re.test(s.title)), slides = [].concat(...S.map(s => [].concat(...s.parts.map(p => p.slides))));
+  check(k + ': no instruction in italics is a slide: not "The Sermon.", "The offering is taken.", "Announcements", nor a hymn\'s place',
+    slides.length > 40 && !slides.some(t => /The Sermon\.|The offering is taken|^Announcements$|After the reading the minister|The doxology is sung|^Opening Song$|^Hymn of (Preparation|Response)$|^Closing Hymn$|The minister blesses|The prayers conclude/m.test(t)));
+  const once = t => S.filter(s => s.title === t).length === 1;
+  const place = t => S.find(s => s.title === t && s.place && !s.parts.length);
+  check(k + ': each place the order prints is one section, in order: Opening Song, Hymn of Preparation, The Sermon, Hymn of Response, Announcements, Closing Hymn',
+    ['Opening Song', 'Hymn of Preparation', 'The Sermon', 'Hymn of Response', 'Announcements', 'Closing Hymn'].every(once) && place('The Sermon') && place('Announcements') &&
+    ['Opening Song', 'Hymn of Preparation', 'The Sermon', 'Hymn of Response', 'Announcements', 'Closing Hymn'].map(t => S.findIndex(s => s.title === t)).every((v, i, a) => !i || v > a[i - 1]),
+    S.map(s => s.title).join(' | '));
+  const h = find(/Thou Didst Leave/);
+  const sp = safe(() => F('_cvSongPart')(((S[h] || {}).parts || [])[0] || {}, [HYMN], L.isChord)) || {};
+  check(k + ': the hymn is under its own name, never "VERSE 1", after the wreath, with the three verses printed and each its chorus',
+    h === find(/Advent Wreath/) + 1 && find(/^VERSE/i) === -1 && sp.songId === HYMN.id && JSON.stringify(sp.verses) === '["Verse 1","Verse 2","Verse 3"]' &&
+    (sp.lyrics.match(/O come to my heart, Lord Jesus/g) || []).length === 3 && !/When the heavens shall ring/.test(sp.lyrics), JSON.stringify(sp.verses));
+  const pr = S.find(s => s.parts.some(p => p.kind === 'liturgy' && p.slides.some(t => /Stir up the wills/.test(t)))) || { parts: [] };
+  const ps = (pr.parts[0] || {}).slides || [];
+  check(k + ': the Prayer of the Day is liturgy, not "Opening Song": "L: Let us pray", then "A: Stir up the wills..." on one line',
+    /^Prayer( of the Day)?$/.test(pr.title) && /^L: Let us pray/.test(ps[0] || '') && ps.some(t => /^A: Stir up the wills of your faithful people/m.test(t)) &&
+    !slides.some(t => /^A:$/m.test(t)) && S.indexOf(pr) === S.findIndex(s => s.title === 'Opening Song') + 1, pr.title + ' ' + JSON.stringify(ps).slice(0, 120));
+  const cr = S[find(/Apostles/)] || { parts: [] }, crs = ((cr.parts[0] || {}).slides || []).join('\n');
+  check(k + ': the Apostles\' Creed, in bold italics, is every line words: from "C: I believe in God" to "and the life everlasting. Amen"',
+    /^C: I believe in God, the Father almighty/.test(crs) && /He descended into hell\./.test(crs) && /I believe in the Holy Spirit,/.test(crs) && /and the life everlasting\. Amen$/.test(crs));
+  check(k + ': the readings, in order: Isaiah 35:1-10, Psalm 146, Luke 1:46-55',
+    S.filter(s => s.parts.some(p => p.kind === 'reading')).map(s => s.parts[0].title).join(' | ').replace(/[\u2013]/g, '-') === 'Isaiah 35:1-10 | Psalm 146 | Luke 1:46-55');
+  check(k + ': "The offering is taken." is a note, of the section after the Peace; "Stand" and "Sit" notes, never slides',
+    /The offering is taken\./.test((S[find(/Peace/) + 1] || {}).notes || '') && !slides.some(t => /^(Stand|Sit|Kneel\/Sit)$/m.test(t)));
+  check(k + ': a section\'s printed name is no note of it when only "&" and "and" differ',
+    !/BRIEF ORDER/.test((S[find(/Confession/)] || {}).notes || ''));
+  check(k + ': every word on a slide is the PDF\'s', words(slides.join(' ')).every(x => paraWords3.includes(x)));
+});
+const pk = (...xs) => safe(() => F('_cvPackSlides')(xs.map(x => typeof x === 'string' ? { text: x } : x))) || [];
+check('a speaker on a line of their own says the line under it; not over a verse\'s name, a speaker, or across space',
+  JSON.stringify(pk('A:', 'Stir up the wills of your faithful people.')) === '["A: Stir up the wills of your faithful people."]' &&
+  JSON.stringify(pk('C:', 'VERSE 1:', 'Thou didst leave')) === '["C:\\nVERSE 1:\\nThou didst leave"]' &&
+  JSON.stringify(pk('C:', 'L: Let us pray.')) === '["C:\\nL: Let us pray."]' &&
+  JSON.stringify(pk('C:', { text: 'Amen.', gap: true })) === '["C:","Amen."]');
+check('Announcements is a place in the order of service', safe(() => F('_cvPlaceName')('Announcements')) === 'Announcements');
+// A part of words holding only a rubric is no part; a "song" printed as
+// prose is liturgy, named for itself unless the name is a heading of its own.
+const PI = (...xs) => xs.map(([t, i, b]) => ({ text: t, i: !!i, b: !!b }));
+const r4e = safe(() => F('_cvFromOutline')(PI(['The Sermon.', 1], ['L: Hear the word.'], ['Opening Song', 1], ['L: Let us pray.'], ['A:', 0, 1], ['Stir up the wills of your faithful people, Lord God, and open our ears to the words of your prophets, that, anointed by your Spirit, we may testify to your light.', 0, 1]),
+  { title: '', omit: [], sections: [{ title: 'X', at: 0, parts: [{ kind: 'text', title: 'Sermon', from: 1, to: 1 }, { kind: 'liturgy', title: 'Word', from: 2, to: 2 }, { kind: 'song', title: 'Opening Song', from: 3, to: 6 }] }] })) || { sections: [] };
+// A part of words left with nothing is no host for a line the outline forgot.
+const e4e = safe(() => F('_cvFromOutline')(PI(['The Sermon.', 1], ['L: Hear the word of the Lord.']), { title: '', omit: [], sections: [{ title: 'X', at: 0, parts: [{ kind: 'text', title: 'Sermon', from: 1, to: 1 }] }] })) || { sections: [] };
+check('a line the outline forgot after a part of only a rubric is not put under that part\'s name',
+  e4e.sections.map(s => s.title + (s.place ? '*' : '') + ':' + s.parts.map(p => p.kind).join('+')).join(' | ') === 'The Sermon*: | X:liturgy', JSON.stringify(e4e.sections.map(s => [s.title, s.parts.map(p => p.title)])));
+// The verse's name printed over a hymn, left out, is the hymn's first line:
+// its first verse keeps its marker when the library lacks the song.
+const n4e = safe(() => F('_cvFromOutline')(PI(['VERSE 1', 0, 1], ['Some new song line one here today', 0, 1], ['And another line of the new song', 0, 1], ['VERSE 2:', 0, 1], ['Second verse line of the new song', 0, 1]),
+  { title: '', omit: [1], sections: [{ title: 'X', at: 0, parts: [{ kind: 'song', title: 'New Song', from: 2, to: 5 }] }] })) || { sections: [] };
+check('the verse\'s name printed straight over a hymn is the hymn\'s, and no note',
+  JSON.stringify(((n4e.sections[0] || { parts: [{}] }).parts[0] || {}).lines || []).indexOf('["VERSE 1","Some new song') === 0 && !(n4e.sections[0] || {}).notes);
+const v4e = safe(() => F('_cvFromOutline')(PI(['VERSE 1', 0, 1], ['Thou didst leave Thy throne and Thy kingly crown,', 0, 1], ['Announcements', 1]),
+  { title: '', omit: [1], sections: [{ title: 'X', at: 0, parts: [{ kind: 'liturgy', title: 'Hymn words', from: 2, to: 2 }] }, { title: 'Announcements', at: 3, parts: [] }] })) || { sections: [] };
+check('a verse\'s name left out is neither a part\'s heading nor a note; a section\'s own heading is that section, not a place beside it',
+  v4e.sections.map(s => s.title + (s.place ? '*' : '') + '[' + s.notes + ']').join(' | ') === 'Hymn words[] | Announcements*[]', JSON.stringify(v4e.sections.map(s => [s.title, s.place, s.notes])));
+check('a part of only a rubric is a place; a "song" that is a prayer under a heading of its own is liturgy, named "Prayer", with "Let us pray" in it',
+  r4e.sections.map(s => s.title + (s.place ? '*' : '') + ':' + s.parts.map(p => p.kind).join('+')).join(' | ') === 'The Sermon*: | Word:liturgy | Opening Song*: | Prayer:liturgy' &&
+  /^L: Let us pray\./.test(((r4e.sections[3] || { parts: [{}] }).parts[0].slides || [])[0] || ''), JSON.stringify(r4e.sections.map(s => [s.title, s.place, s.parts.map(p => p.kind + ':' + p.title)])));
 
 // ── 5. The wiring ────────────────────────────────────────────────────────
 console.log('\n5. The wiring');

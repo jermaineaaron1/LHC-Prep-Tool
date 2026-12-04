@@ -7664,12 +7664,48 @@ the anon key -- verify as `postgres`, not as the app.
       library's title when it finds the song by its words), and the rest of
       the part after it a part of its own under its printed heading. So the
       hymn's place no longer rests on what the AI marks.
+    - **The 3rd Sunday, before it was converted** (2026-12-05: "the format is
+      more or less the same for the 2nd Sunday"). Three outlines from the
+      live route showed what varies from run to run, and each is now settled
+      by the paragraphs, not the outline. **Italics nobody says are the
+      leaders' instructions** (`rubric`: italic, not bold, no speaker with
+      words): omitted whatever part the outline put them in, so "The
+      Sermon.", "The offering is taken." and "Announcements" are a place or a
+      note, never a slide (two runs in three had made one a slide). Every
+      italic paragraph in both Sundays' PDFs is a rubric or a heading. Bold
+      italics are NOT rubrics by that test: the whole Apostles' Creed is
+      bold italic, the face of "Stand", and stays words -- "Stand" and "Sit"
+      are notes because the outline leaves them out. A song keeps its own
+      italic heading ("Hymn of Preparation", "The doxology is sung.") as its
+      place where the outline did not leave it out (`aiOmit`), or the place
+      showed twice. **A verse's name is no heading** (`songTag` in
+      `headish`): one run called the hymn "VERSE 1" for the line over it; a
+      verse's name left out straight over a song is the song's line, and
+      elsewhere neither a title nor a note. **A "song" printed as prose, or
+      mostly said, that the library does not have, is liturgy**: one run
+      marked the Prayer of the Day ("A:" on a line of its own, then the
+      prayer) a song, "Opening Song", for the heading over it. Its italic
+      heading goes back to being a place, and a part named for a place the
+      order prints as a heading of its own is renamed, after the lines that
+      lead into it have joined it: "Prayer" when "pray" is in it ("L: Let us
+      pray" joins it as the next words after a rubric), else "Liturgy"; a
+      part named for itself ("Post-Communion Canticle", printed as prose
+      under "C:") keeps its name, and now its "C:". **A bare speaker says the
+      line under it** (`_cvPackSlides`): "A:" then the prayer is "A: Stir up
+      the wills...", never across space, onto a speaker or a verse's name.
+      "Announcements" is in `CV_PLACE`; "&" and "and" are one in a name, so
+      "BRIEF ORDER FOR CONFESSION & FORGIVENESS" is no note of "...and
+      Forgiveness"; a section's own heading is never also a place beside it.
+      The three runs now give the same 23 sections, the Prayer named
+      "Prayer" in one and "Prayer of the Day" in two (the AI's name, kept).
     `tools/liturgy-pdf-convert-harness.js` checks it over the real pdf.js
     capture (`tools/fixtures/advent2-liturgy.pdfjs.json`, 291 pieces), the
     three outlines the route gave on the preview
     (`tools/fixtures/advent2-outline-1..3.json`) and the library's hymn
-    (`tools/fixtures/thou-didst-leave-thy-throne.json`), and outline 1
-    reshaped as the live one (4d), with 31 mutation cases.
+    (`tools/fixtures/thou-didst-leave-thy-throne.json`), outline 1
+    reshaped as the live one (4d), and the 3rd Sunday's capture and three
+    live outlines (`tools/fixtures/advent3-liturgy.pdfjs.json`,
+    `advent3-outline-1..3.json`, 4e), with 45 mutation cases.
 
 ## Quick Commands for Claude Code
 
