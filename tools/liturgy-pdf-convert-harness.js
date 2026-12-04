@@ -22,6 +22,7 @@
 //      hymn: the Pastor's line kept, the blue instructions notes, the hymn in
 //      its place with the two verses printed, the places for hymns kept.
 //   4c. A hymn's verses, and a song the library lacks.
+//   4d. A hymn the outline left inside a part of words.
 //   5. The wiring: a PDF goes this way, a scan goes whole, readings in
 //      capitals are recognised, no lookbehind.
 //   6. The server: an outline mode that writes no words and fetches nothing.
@@ -71,7 +72,7 @@ const safe = f => { try { return f(); } catch (e) { return undefined; } };
 const CONSTS = [/  var CV_PDF_MIN_LETTERS = [^\n]*;/, /  var CV_SLIDE_MAX = [^\n]*;/, /  var CV_SLIDE_LINES = [^\n]*;/,
   /  var CV_PDF_SPEAKER = [^\n]*;/, /  var CV_BOOKS = [^\n]*;/, /  var CV_PLACE = [^\n]*;/, /  var CV_READ_SEC = [^\n]*;/].map(line);
 const NAMES = ['_cvPdfLines', '_cvPdfWrapped', '_cvPdfParas', '_cvParaMark', '_cvPieces', '_cvPackSlides', '_cvFromOutline', '_cvBook', '_cvRefOf',
-  '_cvPlaceName', '_cvWordKey', '_cvSongPrinted', '_cvPrintedLyrics', '_cvSongVerses', '_cvSongByWords', '_cvSongPart', '_cvSongId'];
+  '_cvPlaceName', '_cvWordKey', '_cvSongPrinted', '_cvPrintedLyrics', '_cvSongVerses', '_cvSongByWords', '_cvSongPart', '_cvSongId', '_cvSongOf'];
 // The page's own section-label reader and chord test, at the top level of the
 // page (window.lhcSectionTag; isChordLineGlobal over its chord chain).
 const topFn = n => { try { return extractFrom(SRC, new RegExp('^function ' + n + '\\s*\\(')); } catch (e) { return ''; } };
@@ -303,12 +304,64 @@ check('a place is a short heading naming something sung or preached; an instruct
   safe(() => F('_cvPlaceName')('The Post-Communion canticle or appropriate hymn is sung.')) === '' && safe(() => F('_cvPlaceName')('C: Hymn')) === '' &&
   safe(() => F('_cvPlaceName')('Stand')) === '');
 
+// ── 4d. A hymn the outline left inside a part of words ───────────────────
+// Live, 2026-12-04, the first Convert after the change above: Google marked
+// no song this time, and the hymn's sixteen lines -- with the Congregational
+// Response after them -- went into the lighting of the wreath as twenty-one
+// slides. The outline below is outline 1 as Google gave that one: the wreath
+// from 22 to 51, no song part, nothing between them omitted.
+console.log('\n4d. A hymn the outline left inside a part of words');
+const LIVE = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'advent2-outline-1.json'), 'utf8'));
+LIVE.sections[0].parts = LIVE.sections[0].parts.filter(p => !/Thou Didst Leave|Advent Response/.test(p.title));
+LIVE.sections[0].parts.find(p => /Advent Wreath/.test(p.title)).to = 51;
+LIVE.omit = LIVE.omit.filter(k => k < 28 || k > 45);
+const songOf = lines => safe(() => F('_cvSongOf')(lines, [HYMN], L.isChord)) || null;
+const lv = safe(() => F('_cvFromOutline')(paras, LIVE, { songOf })) || { sections: [] };
+const LS = lv.sections, lfind = re => LS.findIndex(s => re.test(s.title));
+const lw = lfind(/Advent Wreath/), lh = lfind(/Thou Didst Leave/), lcr = lfind(/^Congregational Response$/);
+const lsp = safe(() => F('_cvSongPart')(((LS[lh] || {}).parts || [])[0] || {}, [HYMN], L.isChord)) || {};
+check('the hymn inside the wreath\'s part is a section of its own, in its place, from the song library',
+  lw >= 0 && lh === lw + 1 && lcr === lh + 1 && lsp.songId === HYMN.id && JSON.stringify(lsp.verses) === '["Verse 1","Verse 2"]', [lw, lh, lcr, lsp.songId, JSON.stringify(lsp.verses)].join(' '));
+const wSlides = (((LS[lw] || {}).parts || [])[0] || {}).slides || [];
+check('the wreath keeps only its own words: no hymn line and no Congregational Response on its slides',
+  wSlides.length > 0 && /^P: In this season of preparation/.test(wSlides[0]) && !wSlides.some(t => /Thou didst leave|VERSE 1|O come to my heart|We light this candle/.test(t)), wSlides.length + ' slides');
+check('what came after the hymn in that part is a part of its own, under its printed heading',
+  /^L: We light this candle/.test(((((LS[lcr] || {}).parts || [])[0] || {}).slides || [])[0] || ''));
+// With no song library to ask, two verse or chorus names are enough, and the
+// heading just before somebody speaks is not the hymn's.
+const lv0 = safe(() => F('_cvFromOutline')(paras, LIVE)) || { sections: [] };
+const h0 = lv0.sections.find(s => s.parts.length === 1 && s.parts[0].kind === 'song' && s.parts[0].lines && s.parts[0].lines.some(t => /Thou didst leave/.test(t))) || { parts: [{}] };
+const sp0 = safe(() => F('_cvSongPart')(h0.parts[0], [HYMN], L.isChord)) || {};
+check('with no library, its verse names make it a song ("Hymn"), found later by its first line and named for it',
+  h0.parts[0].title === 'Hymn' && sp0.songId === HYMN.id && sp0.title === 'Thou Didst Leave Thy Throne' && !h0.parts[0].lines.includes('Congregational Response'),
+  JSON.stringify(h0.parts[0].lines));
+// What is not a hymn: a prayer after "Let us pray", a creed opening with a
+// song's words, one verse name, a bracketed rubric.
+const PP = (...xs) => xs.map(t => ({ text: t, b: false, i: false }));
+const one = (pp, opt) => (safe(() => F('_cvFromOutline')(pp, { title: '', omit: [], sections: [{ title: 'X', at: 0, parts: [{ kind: 'liturgy', title: 'X', from: 1, to: pp.length }] }] }, opt)) || { sections: [] })
+  .sections.map(s => s.parts.map(p => p.kind).join('+')).join(' | ');
+const CREEDSONG = { id: 'cs', title: 'We Believe', lyrics: 'We believe in one God the Father almighty\nAnd in His Son our Lord\nWe believe' };
+const creed4d = PP('L: Let us confess our faith.', 'C:', 'We believe in one God, the Father almighty,', 'maker of heaven and earth,', 'of all that is, seen and unseen.', 'We believe in one Lord, Jesus Christ,', 'the only Son of God, eternally begotten of the Father.');
+check('a creed that opens with a song\'s words is not that song: most of its lines are not the song\'s',
+  one(creed4d, { songOf: l => safe(() => F('_cvSongOf')(l, [CREEDSONG], L.isChord)) }) === 'liturgy');
+check('the lines under "L: Let us pray." are the leader\'s prayer, never a song',
+  one(PP('L: Let us pray.', 'Thou didst leave Thy throne and Thy kingly crown,', 'When Thou camest to earth for me;', 'But in Bethlehem’s home was there found no room', 'For Thy holy nativity.'), { songOf }) === 'liturgy');
+check('one verse name alone, with no library, is not enough; a bracketed rubric is no verse name',
+  one(PP('C:', 'Verse:', 'Lord have mercy upon us and grant us your peace this day', 'Christ have mercy upon us and grant us your peace this day')) === 'liturgy' &&
+  one(PP('C:', '[Silence]', 'Lord have mercy upon us and grant us your peace this day', '[Pause]', 'Christ have mercy upon us and grant us your peace this day')) === 'liturgy');
+const so = safe(() => F('_cvSongOf')(['C:', 'VERSE 1:', 'Thou didst leave Thy throne and Thy kingly crown,'], [HYMN], L.isChord)) || {};
+check('the song a run of lines is: its library title, and its words without chords or labels',
+  so.id === HYMN.id && so.title === 'Thou Didst Leave Thy Throne' && /^Thou didst leave Thy throne/.test(so.words || '') && !/\[|\bA7\b|\bBm\b/.test(so.words || '') &&
+  safe(() => F('_cvSongOf')(['Lord have mercy upon us all'], [HYMN], L.isChord)) === null, JSON.stringify(so).slice(0, 160));
+
 // ── 5. The wiring ────────────────────────────────────────────────────────
 console.log('\n5. The wiring');
 const conv = fn('spConvert'), read = fn('_cvRead'), draw = fn('_cvDraw');
 check('a PDF is read as printed', /ext === 'pdf' \? 'pdf' : 'ai'/.test(conv));
 check('its paragraphs are sent, not the file', /cv\.how === 'pdf'[\s\S]{0,900}_cvAsk\(\{ paras: paras\.map\(_cvParaMark\) \}\)/.test(read));
-check('and the answer is put together from them', /\.then\(function\(j\) \{ return _cvFromOutline\(paras, j\); \}\)/.test(read));
+check('and the answer is put together from them, the song library asked for a hymn left inside a part',
+  /return _cvFromOutline\(paras, j, \{ songOf: function\(lines\) \{ return _cvSongOf\(lines, lib0, isCh\); \} \}\);/.test(read) &&
+  /var lib0 = \(window\.LHC_STATE && window\.LHC_STATE\.songs\) \|\| \[\]/.test(read));
 check('a scan, with too few letters to copy, goes to the AI whole', /rd\.letters < Math\.max\(CV_PDF_MIN_LETTERS, 60 \* \(rd\.pages \|\| 1\)\)[\s\S]{0,120}cv\.how = 'ai'; cv\.scan = true;[\s\S]{0,80}_cvAsk\(\{ url: cv\.url \}\)/.test(read));
 check('the PDF is read with the font names (getOperatorList loads them)', /getOperatorList\(\)/.test(fn('_cvPdfRead')) && /pg\.commonObjs\.get\(f\)/.test(fn('_cvPdfRead')));
 check('the window says the words are the PDF\'s, and offers the whole-PDF reading', /copied from the PDF exactly as printed/.test(draw) && /LiturgyModule\.cvHow\(\\'ai\\'\)">Let the AI read the whole PDF instead/.test(draw));

@@ -116483,7 +116483,7 @@ var LiturgyModule = (function() {
     t = String(t || '').replace(/\s+/g, ' ').trim().replace(/[.:]+$/, '').trim();
     return t && t.length <= 40 && t.split(' ').length <= 7 && !/[,;?!]/.test(t) && !CV_PDF_SPEAKER.test(t) && CV_PLACE.test(t) ? t : '';
   }
-  function _cvFromOutline(paras, o) {
+  function _cvFromOutline(paras, o, opt) {
     paras = paras || [];
     var n = paras.length, omit = {}, head = {}, owner = [];
     var num = function(v) { v = Math.round(Number(v)); return v >= 1 && v <= n ? v : 0; };
@@ -116562,6 +116562,68 @@ var LiturgyModule = (function() {
       host.idx.push(k);
       owner[k] = host;
     }
+    // A hymn inside a part of words (live, 2026-12-04: the outline put "Thou
+    // Didst Leave Thy Throne" -- a bare "C:", then VERSE 1:, CHORUS:, VERSE
+    // 2: -- into the lighting of the wreath, as twenty-one slides of liturgy;
+    // the run before had marked it a song). A run of the part's paragraphs
+    // that starts at a verse's or chorus's name ("VERSE 1:") or at a speaker
+    // with nothing after it ("C:") and goes on over lines nobody is named as
+    // saying is a song when it names two verses or choruses, or when the song
+    // library has its words (opt.songOf). It becomes a song part of its own,
+    // and the rest of the part after it a part of its own. A line after a
+    // speaker's line is that speaker's ("L: Let us pray." and the prayer
+    // under it), so it never starts one.
+    var tagOf = typeof window.lhcSectionTag === 'function' ? window.lhcSectionTag : function() { return null; };
+    var songTag = function(t) { return !!tagOf(t) && !/^\s*\[/.test(t); };
+    var songOf = opt && typeof opt.songOf === 'function' ? opt.songOf : null;
+    var plain = function(k) { var t = textOf(k); return !!t && !(paras[k - 1] || {}).i && !CV_PDF_SPEAKER.test(t); };
+    secs.forEach(function(sx) {
+      for (var pi = 0; pi < sx.parts.length; pi++) {
+        var px = sx.parts[pi];
+        if (!words(px) || px.idx.length < 3) continue;
+        px.idx.sort(function(a, b) { return a - b; });
+        for (var w = 0; w < px.idx.length; w++) {
+          var t0 = textOf(px.idx[w]);
+          if (!songTag(t0) && !(CV_PDF_SPEAKER.test(t0) && !said(t0))) continue;
+          var e = w + 1;
+          while (e < px.idx.length && px.idx[e] === px.idx[e - 1] + 1 && (songTag(textOf(px.idx[e])) || plain(px.idx[e]))) e++;
+          var run = px.idx.slice(w, e), song = songOf ? songOf(run.map(textOf)) : null;
+          var lyr = function(k) { return plain(k) && !songTag(textOf(k)); };
+          // Most of its lines the song's, or it is a creed that happens to
+          // open with a song's words.
+          if (song) {
+            var sk0 = ' ' + _cvWordKey(song.words) + ' ', all = run.filter(lyr);
+            if (all.filter(function(k) { return sk0.indexOf(' ' + _cvWordKey(textOf(k)) + ' ') !== -1; }).length < 0.6 * all.length) song = null;
+          }
+          var sk = song ? ' ' + _cvWordKey(song.words) + ' ' : '';
+          // What it ends with that is not the song: a verse's name with
+          // nothing under it, and the heading of what comes next
+          // ("Congregational Response") -- a line the song does not have, or,
+          // with no song to ask, a heading just before somebody speaks.
+          while (run.length > 1) {
+            var kz = run[run.length - 1], tz = textOf(kz);
+            var notSong = song ? sk.indexOf(' ' + _cvWordKey(tz) + ' ') === -1 : said(textOf(kz + 1));
+            if (songTag(tz) || (headish(kz) && notSong)) run.pop(); else break;
+          }
+          var tags = run.filter(function(k) { return songTag(textOf(k)); }).length;
+          var sung = run.filter(lyr).map(textOf).join(' ').replace(/[^A-Za-z]/g, '');
+          if ((tags < 2 && !song) || sung.length < 40) { w = e - 1; continue; }
+          var before = px.idx.slice(0, w), after = px.idx.slice(w + run.length);
+          var sp = { kind: 'song', title: (song && song.title) || 'Hymn', idx: run, from: run[0] };
+          var into = [sp];
+          run.forEach(function(k) { owner[k] = sp; });
+          if (after.length) {
+            var ap = { kind: px.kind, title: px.title, idx: after, from: after[0] };
+            after.forEach(function(k) { owner[k] = ap; });
+            into.push(ap);
+          }
+          if (before.length) { px.idx = before; into.unshift(px); }
+          sx.parts.splice.apply(sx.parts, [pi, 1].concat(into));
+          pi += into.length - (after.length ? 2 : 1);
+          break;
+        }
+      }
+    });
     // Each part a section of its own (the operator, 2026-12-04, choosing it
     // from two layouts): the Invocation, the Confession, the lighting of the
     // wreath, the hymn... as the church's Word liturgies convert, each matched
@@ -116715,6 +116777,19 @@ var LiturgyModule = (function() {
     });
     return hits.length === 1 ? hits[0].id : '';
   }
+  // The song a run of printed lines is, when the song library has it (pure
+  // but for the library): by the first printed line, one song only, with its
+  // words to tell the song's lines from what follows them.
+  function _cvSongOf(lines, lib, isChord) {
+    var st = _cvSongPrinted(lines, '');
+    if (!st.length) return null;
+    var id = _cvSongByWords(st, lib, isChord), s = id ? (lib || []).filter(function(x) { return x && x.id === id; })[0] : null;
+    if (!s) return null;
+    var ls = String(s.lyrics || '').replace(/\r\n?/g, '\n').split('\n');
+    return { id: s.id, title: s.title || '', words: ls.filter(function(l, i) {
+      return l.trim() && !/^\s*\[[^\]]*\]\s*$/.test(l) && !(isChord && isChord(l, ls[i + 1] || ''));
+    }).join(' ') };
+  }
   // A song part of the review (pure but for the library): found in the song
   // library by name or by its first line, keeping the verses the liturgy
   // prints (lyrics: the copy's own words in the order; '' the whole song).
@@ -116724,6 +116799,11 @@ var LiturgyModule = (function() {
     var st = _cvSongPrinted(p.lines, p.title);
     var songId = _cvSongId(p.title, lib) || (st.length ? _cvSongByWords(st, lib, isChord) : '');
     var part = { kind: 'song', title: p.title || '', slides: p.slides || [], songId: songId, ref: '', role: '', use: !!songId };
+    // Found by its words under no name of its own ("Hymn"): the library's.
+    if (songId && (!p.title || /^(hymn|song)$/i.test(p.title))) {
+      var named = (lib || []).filter(function(x) { return x && x.id === songId; })[0];
+      if (named && named.title) part.title = named.title;
+    }
     if (songId && st.length) {
       var ls = (lib || []).filter(function(x) { return x && x.id === songId; })[0];
       var v = _cvSongVerses(ls && ls.lyrics, st, isChord);
@@ -116860,7 +116940,10 @@ var LiturgyModule = (function() {
           return _cvAsk({ url: cv.url });
         }
         var paras = _cvPdfParas(rd.lines);
-        return _cvAsk({ paras: paras.map(_cvParaMark) }).then(function(j) { return _cvFromOutline(paras, j); });
+        var lib0 = (window.LHC_STATE && window.LHC_STATE.songs) || [], isCh = typeof isChordLineGlobal === 'function' ? isChordLineGlobal : null;
+        return _cvAsk({ paras: paras.map(_cvParaMark) }).then(function(j) {
+          return _cvFromOutline(paras, j, { songOf: function(lines) { return _cvSongOf(lines, lib0, isCh); } });
+        });
       });
     } else {
       got = _cvAsk({ url: cv.url });
