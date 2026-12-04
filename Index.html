@@ -116513,12 +116513,23 @@ var LiturgyModule = (function() {
   // starts a line, its sentences run on along it while the slide has room,
   // and space above a paragraph in the document starts a new slide.
   function _cvPackSlides(paras) {
-    var out = [], lines = [], size = 0, open = false;
+    var out = [], lines = [], size = 0, open = false, list = paras || [];
     var flush = function() { if (lines.length) out.push(lines.join('\n')); lines = []; size = 0; open = false; };
-    (paras || []).forEach(function(p, k) {
-      if (k && p.gap) flush();
+    var bare = function(t) { t = String(t || '').trim(); return CV_PDF_SPEAKER.test(t) && !t.replace(CV_PDF_SPEAKER, '').trim(); };
+    var tagOf = typeof window.lhcSectionTag === 'function' ? window.lhcSectionTag : function() { return null; };
+    var carry = '';
+    list.forEach(function(p, k) {
+      // A speaker printed on a line of their own, over what they say (the 3rd
+      // Advent liturgy's "A:" over the Prayer of the Day), says the next line:
+      // "A: Stir up the wills...". Not across space, nor onto a speaker or a
+      // verse's name.
+      var nx = list[k + 1];
+      if (bare(p.text) && nx && !nx.gap && nx.text && !CV_PDF_SPEAKER.test(nx.text) && !tagOf(nx.text)) { carry = String(p.text).trim(); if (k && p.gap) flush(); return; }
+      var text = carry ? carry + ' ' + String(p.text || '').trim() : p.text;
+      if (k && p.gap && !carry) flush();
+      carry = '';
       open = false;
-      _cvPieces(p.text, CV_SLIDE_MAX).forEach(function(pc) {
+      _cvPieces(text, CV_SLIDE_MAX).forEach(function(pc) {
         if (size && (size + pc.length + 1 > CV_SLIDE_MAX || (!open && lines.length >= CV_SLIDE_LINES))) flush();
         if (open) { lines[lines.length - 1] += ' ' + pc; size += pc.length + 1; }
         else { lines.push(pc); size += pc.length; open = true; }
@@ -116535,7 +116546,7 @@ var LiturgyModule = (function() {
   // A heading the order of service prints for a place in it -- "Opening
   // Hymn", "The Sermon.", "Hymn of Response", "Traditional Kyrie & This is
   // the Feast." -- short, and naming something sung or preached (pure).
-  var CV_PLACE = /\b(hymns?|songs?|sermon|homily|canticle|anthem|kyrie|gloria|this is the feast|special music)\b/i;
+  var CV_PLACE = /\b(hymns?|songs?|sermon|homily|canticle|anthem|kyrie|gloria|this is the feast|special music|announcements?)\b/i;
   function _cvPlaceName(t) {
     t = String(t || '').replace(/\s+/g, ' ').trim().replace(/[.:]+$/, '').trim();
     return t && t.length <= 40 && t.split(' ').length <= 7 && !/[,;?!]/.test(t) && !CV_PDF_SPEAKER.test(t) && CV_PLACE.test(t) ? t : '';
@@ -116545,7 +116556,7 @@ var LiturgyModule = (function() {
     var n = paras.length, omit = {}, head = {}, owner = [];
     var num = function(v) { v = Math.round(Number(v)); return v >= 1 && v <= n ? v : 0; };
     var clean = function(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); };
-    var key = function(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+    var key = function(v) { return String(v || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ''); };
     var textOf = function(k) { return clean(paras[k - 1] && paras[k - 1].text); };
     var kinds = ['liturgy', 'reading', 'song', 'text'];
     // A line somebody says -- "P: ...", "C: ...", "Leader: ..." -- is words for
@@ -116553,12 +116564,23 @@ var LiturgyModule = (function() {
     // this season of preparation..." between two rubrics (live, 2026-12-04). A
     // bare "C:" over a hymn says nothing, and may go.
     var said = function(t) { return CV_PDF_SPEAKER.test(t) && !!t.replace(CV_PDF_SPEAKER, '').trim(); };
-    // A printed heading of a part: bold, short, nobody saying it, no sentence.
+    var tagOf = typeof window.lhcSectionTag === 'function' ? window.lhcSectionTag : function() { return null; };
+    var songTag = function(t) { return !!tagOf(t) && !/^\s*\[/.test(t); };
+    // A printed heading of a part: bold, short, nobody saying it, no sentence
+    // -- and not a verse's name ("VERSE 1" over a hymn).
     var headish = function(k) {
       var p = paras[k - 1] || {}, t = textOf(k);
-      return !!p.b && !p.i && t.length > 0 && t.length <= 60 && !CV_PDF_SPEAKER.test(t) && !/[.!?,;:]$/.test(t);
+      return !!p.b && !p.i && t.length > 0 && t.length <= 60 && !CV_PDF_SPEAKER.test(t) && !/[.!?,;:]$/.test(t) && !songTag(t);
     };
-    ((o && o.omit) || []).forEach(function(v) { var k = num(v); if (k && !said(textOf(k))) omit[k] = 1; });
+    // Italics nobody says are the leaders' instructions -- "The Sermon.", "The
+    // offering is taken.", "After the reading the minister may say..." -- in
+    // every liturgy this church prints, whatever part the outline put them in
+    // (3rd Advent, 2026-12-05: two outlines in three made "The offering is
+    // taken." a slide). They are notes, or a place, never words on the wall.
+    var rubric = function(k) { var p = paras[k - 1] || {}; return !!p.i && !p.b && !said(textOf(k)); };
+    for (var r0 = 1; r0 <= n; r0++) if (rubric(r0)) omit[r0] = 1;
+    var aiOmit = {};
+    ((o && o.omit) || []).forEach(function(v) { var k = num(v); if (k && !said(textOf(k))) omit[k] = aiOmit[k] = 1; });
     var secs = ((o && o.sections) || []).map(function(sx) {
       var at = num(sx && sx.at);
       if (at) head[at] = 1;
@@ -116575,7 +116597,10 @@ var LiturgyModule = (function() {
           // A hymn's printed lines are its words even where the outline left
           // them out (it once left out all sixteen) -- though not a rubric in
           // italics inside its range.
-          if (omit[k] && !(part.kind === 'song' && !(paras[k - 1] || {}).i)) continue;
+          // A song's own italic heading ("Hymn of Preparation", "The doxology
+          // is sung.") is the song's place, where the outline did not leave it
+          // out.
+          if (omit[k] && !(part.kind === 'song' && (!(paras[k - 1] || {}).i || !aiOmit[k]))) continue;
           // A reading's words come from the Roster; a line spoken in its range
           // ("C: Glory to you, O Lord.") is liturgy, kept with the parts by it.
           if (part.kind === 'reading' && said(textOf(k))) continue;
@@ -116583,8 +116608,38 @@ var LiturgyModule = (function() {
           owner[k] = part;
           part.idx.push(k);
         }
+        // "VERSE 1" printed straight over the hymn, left out: the hymn's.
+        if (part.kind === 'song') for (var kb = from - 1; kb >= 1 && omit[kb] && !owner[kb] && !head[kb] && songTag(textOf(kb)); kb--) {
+          delete omit[kb]; owner[kb] = part; part.idx.unshift(kb); from = kb;
+        }
         if (from && (!sx.start || from < sx.start)) sx.start = from;
         sx.parts.push(part);
+      });
+    });
+    // A "song" printed as prose, or said, and not one the library has, is
+    // liturgy: one outline marked the 3rd Advent's Prayer of the Day ("A:",
+    // then the prayer) a song, "Opening Song", for the heading over it. A
+    // hymn's lines are printed a line at a time; a hymn inside it is found
+    // again below, as in any part of words.
+    var songOf0 = opt && typeof opt.songOf === 'function' ? opt.songOf : null;
+    secs.forEach(function(sx) {
+      sx.parts.forEach(function(px) {
+        if (px.kind !== 'song' || !px.idx.length) return;
+        var ws = px.idx.filter(function(k) { return !songTag(textOf(k)) && !(CV_PDF_SPEAKER.test(textOf(k)) && !said(textOf(k))); });
+        var prose = ws.some(function(k) { return textOf(k).length > 120; });
+        var spoken = ws.filter(function(k) { return said(textOf(k)); }).length;
+        if (!ws.length || !(prose || spoken * 2 >= ws.length)) return;
+        if (songOf0 && songOf0(px.idx.map(textOf))) return;
+        px.kind = 'liturgy';
+        // Its italic heading ("Opening Song") is a place, never its words.
+        px.idx = px.idx.filter(function(k) { if (!rubric(k)) return true; delete owner[k]; omit[k] = 1; return false; });
+        // Named for a place the order prints as a heading of its own ("Opening
+        // Song", over the prayer), it is not that: it is named once the lines
+        // that lead into it ("L: Let us pray") have joined it, below. A part
+        // named for itself ("Post-Communion Canticle") keeps its name.
+        var placed = false;
+        for (var kh = 1; kh <= n && !placed; kh++) if (omit[kh] && key(textOf(kh)) === key(px.title)) placed = true;
+        if (!px.title || songTag(px.title) || (placed && _cvPlaceName(px.title))) px.rename = true;
       });
     });
     var title = clean(o && o.title);
@@ -116619,6 +116674,10 @@ var LiturgyModule = (function() {
       host.idx.push(k);
       owner[k] = host;
     }
+    secs.forEach(function(sx) { sx.parts.forEach(function(px) {
+      if (px.rename) px.title = px.idx.some(function(k) { return /\bpray/i.test(textOf(k)); }) ? 'Prayer' : 'Liturgy';
+      delete px.rename;
+    }); });
     // A hymn inside a part of words (live, 2026-12-04: the outline put "Thou
     // Didst Leave Thy Throne" -- a bare "C:", then VERSE 1:, CHORUS:, VERSE
     // 2: -- into the lighting of the wreath, as twenty-one slides of liturgy;
@@ -116630,9 +116689,7 @@ var LiturgyModule = (function() {
     // and the rest of the part after it a part of its own. A line after a
     // speaker's line is that speaker's ("L: Let us pray." and the prayer
     // under it), so it never starts one.
-    var tagOf = typeof window.lhcSectionTag === 'function' ? window.lhcSectionTag : function() { return null; };
-    var songTag = function(t) { return !!tagOf(t) && !/^\s*\[/.test(t); };
-    var songOf = opt && typeof opt.songOf === 'function' ? opt.songOf : null;
+    var songOf = songOf0;
     var plain = function(k) { var t = textOf(k); return !!t && !(paras[k - 1] || {}).i && !CV_PDF_SPEAKER.test(t); };
     secs.forEach(function(sx) {
       for (var pi = 0; pi < sx.parts.length; pi++) {
@@ -116712,7 +116769,7 @@ var LiturgyModule = (function() {
       });
     });
     for (var m0 = 1; m0 <= n; m0++) {
-      var pn = omit[m0] ? _cvPlaceName(textOf(m0)) : '';
+      var pn = omit[m0] && !head[m0] ? _cvPlaceName(textOf(m0)) : '';
       if (pn) { placeAt[m0] = { title: pn, leader: null, notes: [], parts: [], place: true, pos: m0 }; out.push(placeAt[m0]); }
     }
     out.sort(function(a, b) { return a.pos - b.pos; });
@@ -116733,6 +116790,8 @@ var LiturgyModule = (function() {
       // A part's own printed heading, left out just before its words.
       var px1 = owner[m + 1];
       if (omit[m] && px1 && px1.out === dst && px1.idx[0] === m + 1 && headish(m)) { dst.title = px1.title = tm; continue; }
+      // A verse's name left out, wherever it fell, is no note.
+      if (songTag(tm)) continue;
       dst.notes.push(tm);
     }
     return { title: title, sections: out.map(function(s) {
@@ -116857,7 +116916,8 @@ var LiturgyModule = (function() {
     var songId = _cvSongId(p.title, lib) || (st.length ? _cvSongByWords(st, lib, isChord) : '');
     var part = { kind: 'song', title: p.title || '', slides: p.slides || [], songId: songId, ref: '', role: '', use: !!songId };
     // Found by its words under no name of its own ("Hymn"): the library's.
-    if (songId && (!p.title || /^(hymn|song)$/i.test(p.title))) {
+    var tagOf = typeof window.lhcSectionTag === 'function' ? window.lhcSectionTag : function() { return null; };
+    if (songId && (!p.title || /^(hymn|song)$/i.test(p.title) || tagOf(p.title))) {
       var named = (lib || []).filter(function(x) { return x && x.id === songId; })[0];
       if (named && named.title) part.title = named.title;
     }
