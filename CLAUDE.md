@@ -7514,8 +7514,9 @@ the anon key -- verify as `postgres`, not as the app.
       field for words, and nothing is fetched for it. A few hundred
       characters back, not ten thousand.
     - **Put together from the paragraphs** (`_cvFromOutline`, pure), in the
-      shape the whole-document reader answers in, so the review and the save
-      are as they were: a part's slides are ITS PARAGRAPHS' words, never the
+      shape the whole-document reader answers in (with a section's `notes`
+      and `place` beside it, below), so the review and the save are as they
+      were: a part's slides are ITS PARAGRAPHS' words, never the
       AI's. A paragraph two parts claim goes to the first; numbers outside
       the paragraphs are ignored; a paragraph the outline put NOWHERE (not a
       heading, not omitted, in no part) is never dropped: it joins the
@@ -7566,9 +7567,69 @@ the anon key -- verify as `postgres`, not as the app.
       `vercel curl` once (it makes the protection bypass token), then plain
       curl with `x-vercel-protection-bypass` -- Git Bash turns `vercel curl
       /api/...` into a Windows path. GEMINI_API_KEY is set for Preview.
+    - **Each part a section of its own, the rubrics its note** (the operator,
+      2026-12-04, after the first live Convert: the Pastor's "P: In this
+      season of preparation..." between two blue rubrics was gone, the
+      rubrics should reach the worship team and not the screen, and "Thou
+      Didst Leave Thy Throne", printed with two of its verses, was gone
+      whole; asked, they chose each part its own section). The outline is
+      not trusted with what is SAID: a paragraph opening with a speaker and
+      words after it (`said`) is never omitted, whatever `omit` says -- all
+      three outlines taken from the preview left that line out -- and a line
+      the outline put nowhere with a rubric or heading between it and the
+      part before (`fresh`) joins the part AFTER it, so the P: line opens the
+      lighting of the wreath, not the end of the confession. A song claims
+      the plain (not italic) lines in its range even when omitted -- one
+      outline omitted all sixteen of the hymn's; a reading leaves a spoken
+      line in its range ("C: Glory to you, O Lord.") to the liturgy. Every
+      part is then a section (the answer is `{ title, sections: [{ title,
+      leader, notes, place, parts }] }`), so a hymn can stand between two
+      liturgy parts: in one section the Builder draws songs first (gotcha
+      121). A part whose first paragraph is only its printed name takes it as
+      its title ("Congregational Response"). What was left out -- the
+      italics, "Stand", a heading over several parts ("GATHERING", "MEAL (1ST
+      AND 3RD SUNDAYS ONLY)") -- is the NOTE of the section it leads into
+      (`into`: the next place before the next words, else the section of
+      those words), never a slide: `_woDocLiturgy` writes it as the layout
+      entry's `notes`, so it shows in the Builder's margin, the Liturgy Book,
+      the Songbook and the LCD rail and is never projected; the review and
+      the Load window's outline show it, blue and italic. The title and a
+      bare "C:" are not notes. A rubric printed AFTER a part leads into the
+      next section's note ("The ministers and congregation greet one
+      another..." sits on Offering). A heading left out that names a place
+      (`_cvPlaceName`, `CV_PLACE`: "Opening Hymn", "The Sermon.",
+      "Traditional Kyrie & This is the Feast.", seven words at most) is an
+      empty section, where the team puts the song. A reading's section is
+      named for its role (`CV_READ_SEC`: 1st Reading, Psalm, 2nd Reading,
+      Gospel Reading), so `_woReadingSecs` gives each reading its own
+      (gotcha 104); a second section matched to the readings' section gets an
+      id of its own and keeps its kind.
+    - **A hymn keeps the verses printed** (`_cvSongPart`). Found by title
+      (`_cvSongId`), else by its first printed line's first six words when
+      one library song alone has them (`_cvSongByWords`). The printed lines
+      are read as stanzas (`_cvSongPrinted`: tags by `lhcSectionTag`, the
+      title line and speakers dropped; under 40 letters is no words) and each
+      is matched to the library song's blocks by words (`_cvSongVerses`), the
+      blocks taken in printed order; a stanza matching every block, or the
+      block just taken, is the refrain inside each verse (this hymn writes its
+      chorus into three of its four verses) and adds none. All the blocks in
+      order is the whole song (`lyrics` ''); fewer is the copy's own words --
+      the LIBRARY's blocks, chords and all ("Verse 1, Verse 2") -- written as
+      the song entry's `customLyrics`, which `_svlApply` makes the copy's
+      words (`lyrics`, `customLyrics`, `hasCustomLyrics`). Printed words that
+      match no block are kept as printed (`_cvPrintedLyrics`). A sung part
+      the library does not have ("Post-Communion Canticle") keeps its printed
+      words as liturgy slides (`fromSong`) rather than vanishing. Using a
+      liturgy adds a song only where the order lacks it, so an order already
+      singing the whole hymn keeps it until it is trimmed in the Songbook; and
+      an app file converted before this keeps its four big sections until its
+      document is converted again.
     `tools/liturgy-pdf-convert-harness.js` checks it over the real pdf.js
-    capture (`tools/fixtures/advent2-liturgy.pdfjs.json`, 291 pieces), with
-    12 mutation cases.
+    capture (`tools/fixtures/advent2-liturgy.pdfjs.json`, 291 pieces), the
+    three outlines the route gave on the preview
+    (`tools/fixtures/advent2-outline-1..3.json`) and the library's hymn
+    (`tools/fixtures/thou-didst-leave-thy-throne.json`), with 23 mutation
+    cases.
 
 ## Quick Commands for Claude Code
 
