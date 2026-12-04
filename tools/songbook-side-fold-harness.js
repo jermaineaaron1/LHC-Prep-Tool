@@ -59,7 +59,7 @@ const unHtml = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&l
 console.log('\n1. The song list folds into a rail of the songs\' numbers');
 let side = null;
 try {
-  side = new Function('_sbmOrderBook', '_woMedleys', '_sbmSectionLabel',
+  side = new Function('_sbmOrderBook', '_woMedleys', '_sbmSectionLabel', '_sbmPlaceLabel',
     ESC + extractFn('escapeJsArg') + '\n' + extractFn('_woUnits') + '\n' + extractFn('_sbmSideHtml') + '\nreturn _sbmSideHtml;');
 } catch (e) { check('the list can be built', false, e.message); }
 const songs = [
@@ -71,7 +71,7 @@ const songs = [
 ];
 const medleys = [{ id: 'm1', songs: ["s3'x", 's4'] }];
 let html = '';
-try { html = side ? side(() => true, () => medleys, () => '')(songs, songs[2]) : ''; } catch (e) { check('the list draws', false, e.message); }
+try { html = side ? side(() => true, () => medleys, () => '', () => '')(songs, songs[2]) : ''; } catch (e) { check('the list draws', false, e.message); }
 const fullAt = html.indexOf('class="sbm-side__full"'), railAt = html.indexOf('class="sbm-side__rail"');
 check('the list is drawn whole AND as a rail, side by side, so folding needs no redraw', fullAt >= 0 && railAt > fullAt, html.slice(0, 200));
 const full = railAt > 0 ? html.slice(fullAt, railAt) : '', rail = railAt > 0 ? html.slice(railAt) : '';
@@ -92,7 +92,7 @@ try {
 check('a number opens its song, an id with an apostrophe included', picked === "s3'x", String(picked));
 check('Add a song is on the rail too, for a service\'s book', /sbm-side__dot sbm-side__dot--add" onclick="WO\.sbmAddSong\(\)"/.test(rail));
 let html2 = '';
-try { html2 = side ? side(() => false, () => [], () => '')(songs, songs[0]) : ''; } catch (e) {}
+try { html2 = side ? side(() => false, () => [], () => '', () => '')(songs, songs[0]) : ''; } catch (e) {}
 check('...and not for a book that cannot add songs', !!html2 && !/sbm-side__dot--add/.test(html2) && !/sbm-side__add/.test(html2));
 
 // ------------------------------------------------------------ 2. folding

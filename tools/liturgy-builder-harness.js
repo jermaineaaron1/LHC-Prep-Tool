@@ -701,7 +701,7 @@ console.log('\n[service liturgies]');
   check('Add a song offers a new song: in its head, and when a search finds nothing, titled with the search',
     has(/'<button type="button" class="lbd-head-btn" data-sact="new-song"/) &&
     has(/if \(!rows\.length && q\) box\.insertAdjacentHTML\('beforeend',\r?\n\s*'<button type="button" class="lbd-write" data-sact="new-song">/) &&
-    has(/\} else if \(act === 'new-song'\) \{\r?\n\s*var nsSec = st\.sectionId, nsAfter = st\.after, nsTitle = String\(st\.q \|\| ''\)\.trim\(\);\r?\n\s*_lbdCloseSheet\(\);\r?\n\s*_lbdNewSong\(nsSec, nsAfter, nsTitle\);/));
+    has(/\} else if \(act === 'new-song'\) \{\r?\n\s*var nsSec = st\.sectionId, nsAfter = st\.after, nsTitle = String\(st\.q \|\| ''\)\.trim\(\), nsWait = !!st\.wait;\r?\n\s*_lbdCloseSheet\(\);\r?\n\s*_lbdNewSong\(nsSec, nsAfter, nsTitle, nsWait\);/));
   check('...the saved song goes into the section it was asked from, only while that order is in the builder',
     has(/window\._lhcNewSongThen = function\(songId\) \{\r?\n\s*if \(!currentOrderData \|\| currentOrderData\.id !== orderId \|\| !_lbdIsActive\(\)\) \{/) &&
     has(/if \(_lbdAddSong\(secId, lib, after\) !== false\) showToast\(/));

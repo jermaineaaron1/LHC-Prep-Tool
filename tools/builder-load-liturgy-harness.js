@@ -193,7 +193,7 @@ try {
     'function _lbdCloseSheet() {} function _woUndoOpts() { return {}; }\n' +
     'function showToast(m) { env.toasts.push(m); }\n' +
     'function _lbdFillReadings() { return Promise.resolve(0); }\n' +
-    fn('_svlSongSec') + '\n' + fn('_svlTradPlace') + '\n' + apply + '\nreturn _svlApply;';
+    fn('_svlSongSec') + '\n' + fn('_svlTradPlace') + '\n' + fn('_svlNotesMerge') + '\n' + apply + '\nreturn _svlApply;';
   const A = new Function('env', body)(env);
   A(d, { kind: 'saved', id: 'svl1', title: 'Advent 2025' }, false, true, {});
   rh = { songs, order, toasts };

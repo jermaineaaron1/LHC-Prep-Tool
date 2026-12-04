@@ -322,7 +322,7 @@ if (T) {
     sbAt > ln.indexOf('5. Hari Ini (F)') && ln[sbAt + 1] === '' && ln[sbAt + 2] === 'Song Playlist (YouTube): https://x/?playlist=abc' &&
     ln[ln.length - 1] === '_LHC Worship Prep_', JSON.stringify(ln.slice(sbAt)));
   check('...its sections by their names, as the builder has them, without their numbers',
-    /var sec = _sbmSectionLabel\(u\.items\[0\], true\);/.test(SRC) && /return bare \? list\[i\]\.title : \(i \+ 1\) \+ '\. ' \+ list\[i\]\.title;/.test(SRC));
+    /var sec = _sbmSectionLabel\(u\.items\[0\], true\) \|\| /.test(SRC) && /return bare \? list\[i\]\.title : \(i \+ 1\) \+ '\. ' \+ list\[i\]\.title;/.test(SRC));
   const plain = T._sbShareMessage({ title: 'Book', rows: [{ section: '', text: 'One' }, { section: '', text: 'Two' }] });
   check('a book without sections lists its songs with no headings', plain === '*Book*\n\n1. One\n2. Two\n\n\n_LHC Worship Prep_', JSON.stringify(plain));
 }

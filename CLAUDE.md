@@ -7419,6 +7419,48 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/gas-leftovers-harness.js` checks it (37 checks), with 10 mutation
     cases in `tools/mutation-test.js`.
 
+130. **A song can wait for the liturgy: in the service, in no section.** From
+    the operator (2026-12-04): "as the worship team awaits for the confirmed
+    liturgy, the worship team can start working on the songs at least. Take
+    Christmas day for example, I've added 2 songs but I'm not sure where
+    exactly can that be fitted in". Add a song made you pick a section, so
+    both Christmas songs sat in Entrance Hymn as a guess.
+    - **Not decided yet** is a choice wherever a song is added or moved: the
+      Songbook's Add a song (`_SBM_WAIT`, first in Sung in; chosen when the
+      song in front is waiting, or the order has no sections) and Move to
+      section; the Builder's Add a song (a tick, `data-sfield="wait"`, or the
+      waiting songs' own Add a song, `data-act="wait-add"`, which always
+      waits) and a song's Move to section (`lbdWaitSong`). A new song made
+      from either sheet waits too (`_lbdNewSong(..., wait)`).
+    - **Such a song is an ordinary entry in no section** -- `serviceSections`
+      [] and `sectionId` '' -- added by `_woAddSongWaiting` (never a second
+      copy of a song the service already has, placed or waiting) and moved
+      by `_woSongsWait` (a medley's songs together, each marked in
+      `_woSongsTakenOutOfSections`, or the save would put it back in the
+      section it last saved, gotcha 109). Its key, words, chords, version,
+      drawings and recordings are its own, as any copy's.
+    - **Where it shows:** the Songbook lists it last with "Not decided yet"
+      under its name (`_sbmPlaceLabel`, never `_sbmSectionLabel`, which the
+      version names and share headings also read) and the shared song list
+      heads it so; the Builder keeps it at the foot of the page under Songs
+      waiting for a section, each with Place in; LCD Projection, the Liturgy
+      Book and the exports show it only once it is placed.
+    - **Placed later**, adding the song to a section takes the WAITING copy
+      (`_woWaitCopy`, first in `_lbdAddSong` and `_woAddSongToSection`), not
+      the first copy found, which may be one sung elsewhere.
+    - **A liturgy loaded or used leaves it waiting** (`_svlApply`: `waited`
+      counts them; a blank page is not a song) and the toast says "1 song is
+      still waiting for a section ... choose where it is sung". The re-home of
+      gotcha 51 is for songs that HAD a section.
+    - **The service notes typed before the liturgy stay** (the same day: they
+      were replaced by the liturgy's). `_svlNotesMerge(cur, prev, lit)`
+      (pure) keeps the team's words and adds the liturgy's after them;
+      `template.serviceNotesFrom` remembers what the last liturgy brought, so
+      loading one over another swaps those and does not pile both up. The
+      notes on each SECTION still go with the sections they were on.
+    `tools/songs-waiting-harness.js` checks it (31 checks), with 8 mutation
+    cases; `songbook-move-section-harness.js` runs the Songbook's move.
+
 ## Quick Commands for Claude Code
 
 ```bash
