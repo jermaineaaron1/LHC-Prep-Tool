@@ -485,7 +485,10 @@ try {
     check('the route keeps its own deadline inside Vercel\'s 60s: every call cut off when it comes, no try started too late',
       /const DEADLINE_MS = 54000;/.test(RSRC) && /export const maxDuration = 60;/.test(RSRC) &&
       /const left = \(\) => DEADLINE_MS - \(Date\.now\(\) - t0\);/.test(RSRC) &&
-      /abortSignal: AbortSignal\.timeout\(Math\.max\(1000, left\(\)\)\),/.test(RSRC) && /\{ budgetMs: left\(\) - MIN_TRY_MS \}/.test(RSRC));
+      /abortSignal: AbortSignal\.timeout\(Math\.max\(1000, Math\.min\(left\(\), tryMs\)\)\),/.test(RSRC) &&
+      // A whole liturgy's try may run to the deadline; only an outline's is shorter.
+      /const tryMs = outline \? OUTLINE_TRY_MS : DEADLINE_MS;/.test(RSRC) &&
+      /\{ budgetMs: left\(\) - MIN_TRY_MS, \.\.\.\(outline \? OUTLINE_RETRY : \{\}\) \}/.test(RSRC));
     check('a liturgy cut off is told so in words (504, slow), never Vercel\'s error page',
       /if \(err\.slow\) \{[\s\S]{0,200}error: 'Reading this liturgy took longer than the page can wait/.test(RSRC) &&
       /slow: true, reasons: err\.reasons,\s*\}, \{ status: 504 \}\);/.test(RSRC));

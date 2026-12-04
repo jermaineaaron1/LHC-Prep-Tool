@@ -7546,6 +7546,26 @@ the anon key -- verify as `postgres`, not as the app.
       hymn found in the song library, Isaiah, the Psalm and Luke kept as the
       1st Reading, Psalm and Gospel. The outline call itself runs only on the
       live site, where GEMINI_API_KEY is.
+    - **An outline's try that runs long goes back to the other model** (the
+      first live Convert after this, the same day, failed the same way: the
+      lighter model busy, the main one running 53s on the outline). Measured
+      on a preview through a throwaway probe route: the lighter model
+      (gemini-3.5-flash-lite, MINIMAL thinking) wrote this outline in 3-4s
+      five times out of five; the main model (gemini-3.8-flash) wrote about
+      20 tokens a second and never finished it at any thinking setting, the
+      ~1,600-token answer being over a minute's writing. A shorter answer
+      format cut it only to ~950 tokens and was not kept. So an outline's try
+      is cut at `OUTLINE_TRY_MS` (15s) and `withBusyRetry`'s `cutOffIsBusy`
+      treats a try cut short like a busy one -- the other model, and round
+      again (`OUTLINE_RETRY`: 6 rounds, waits 1.5 / 2.5 / 4s) -- so the
+      lighter model is asked three times inside the deadline even when the
+      main one never answers. A whole liturgy's try still runs to the
+      deadline: there a long wait is a long answer being written. On the
+      preview, three calls answered in 4.8s, 4.1s and 23.5s, the last after
+      the main model was cut at 15s. A preview's routes are reached with
+      `vercel curl` once (it makes the protection bypass token), then plain
+      curl with `x-vercel-protection-bypass` -- Git Bash turns `vercel curl
+      /api/...` into a Windows path. GEMINI_API_KEY is set for Preview.
     `tools/liturgy-pdf-convert-harness.js` checks it over the real pdf.js
     capture (`tools/fixtures/advent2-liturgy.pdfjs.json`, 291 pieces), with
     12 mutation cases.
