@@ -81874,9 +81874,64 @@ var WO = (function() {
   }
 
   // ── History ─────────────────────────────────────────────────────────────
+  // A copy's words, as a Builder step may change them -- Show liturgy's
+  // Save (_woLibPad), a liturgy giving a waiting copy its printed verses
+  // (_svlApply) -- by reference: a string is never changed in place.
+  function _lbdWordsOf(s) {
+    s = s || {};
+    return { lyrics: s.lyrics, customLyrics: s.customLyrics, hasCustomLyrics: s.hasCustomLyrics,
+             richLyrics: s.richLyrics, customRichLyrics: s.customRichLyrics };
+  }
+  function _lbdWordsKey(w) {
+    w = w || {};
+    return String(w.lyrics == null ? '' : w.lyrics) + '\u0001' + String(w.customLyrics == null ? '' : w.customLyrics) + '\u0001' + (w.hasCustomLyrics ? 1 : 0);
+  }
+  // The songs whose words a step changed (pure but for the songs it holds):
+  // each with the words it has now (from) and had before it (to). Undo puts
+  // them back only while they are still the step's -- words changed since,
+  // in a Songbook or on another device, are somebody's later work (review,
+  // 2026-12-05: Undo after Show liturgy's Save left the new words in place).
+  function _lbdWordsDelta(snap) {
+    var out = [];
+    ((snap && snap.songs) || []).forEach(function(s, i) {
+      var was = snap.words && snap.words[i];
+      if (!s || !was) return;
+      var now = _lbdWordsOf(s);
+      if (_lbdWordsKey(now) !== _lbdWordsKey(was)) out.push({ s: s, from: now, to: was });
+    });
+    return out;
+  }
+  // A copy's words put back exactly, with the Songbook's baselines for them
+  // and its LCD slides, split again when the projected words differ.
+  function _lbdPutWords(s, w) {
+    var before = s.lyrics;
+    ['lyrics', 'customLyrics', 'hasCustomLyrics', 'richLyrics', 'customRichLyrics'].forEach(function(k) {
+      if (w[k] === undefined) delete s[k]; else s[k] = w[k];
+    });
+    _woWordsFollow(s, before);
+  }
+  // What follows a copy's words being put back without its editor: the
+  // transposition's baseline (as _sbSetCopyWords sets it) and the slides
+  // the LCD projects (gotcha 84).
+  function _woWordsFollow(s, before) {
+    if (!s || !s.id) return;
+    songOriginalLyrics[s.id] = s.lyrics || '';
+    songOriginalRichLyrics[s.id] = s.richLyrics || null;
+    _sbCanonicalText[s.id] = s.lyrics || '';
+    _sbSlidesFollow(s, before);
+  }
+  // Words put back by Undo or Redo reach the Songbook as its editor's save
+  // does: the quick sync, the live nudge, the book drawn again.
+  function _lbdWordsSaved() {
+    sbAutoSave();
+    _sbmLiveSend();
+    if (_sbmBookOpen()) renderSongbookLive();
+  }
+
   // A snapshot of everything the builder writes. Song objects are kept by
   // reference (the Songbook and Song Order hold them too) with the three
-  // fields the builder changes copied beside them.
+  // fields the builder changes copied beside them -- and their words, which
+  // a step changed only when _lbdChange found it so (wd).
   function _lbdSnapshot() {
     var o = currentOrderData || {};
     return {
@@ -81892,6 +81947,7 @@ var WO = (function() {
       ub: (o.template && o.template.useBefore) || null,
       type: o.type || '',
       songs: songOrderSections.slice(),
+      words: songOrderSections.map(_lbdWordsOf),
       fields: songOrderSections.map(function(s) {
         return { ss: Array.isArray(s.serviceSections) ? s.serviceSections.slice() : s.serviceSections,
                  sid: s.sectionId, notes: s.liturgistNotes, taken: !!_woSongsTakenOutOfSections[s.id] };
@@ -81922,6 +81978,15 @@ var WO = (function() {
       if (f.taken) _woSongsTakenOutOfSections[s.id] = true;
       else delete _woSongsTakenOutOfSections[s.id];
     });
+    // The words the step changed go back, while they are still the step's.
+    // Answers what it put back the other way round, for Redo (or Undo).
+    var inv = [];
+    (snap.wd || []).forEach(function(d) {
+      if (!d || !d.s || _lbdWordsKey(_lbdWordsOf(d.s)) !== _lbdWordsKey(d.from)) return;
+      _lbdPutWords(d.s, d.to);
+      inv.push({ s: d.s, from: d.to, to: d.from });
+    });
+    return inv;
   }
 
   function _lbdPushUndo(snap) {
@@ -81933,18 +81998,22 @@ var WO = (function() {
   function lbdUndo() {
     _lbdFlushTyping();
     if (!_lbdUndoStack.length) { showToast('Nothing to undo', 'info'); return; }
-    _lbdRedoStack.push(_lbdSnapshot());
-    _lbdRestore(_lbdUndoStack.pop());
+    var cur = _lbdSnapshot();
+    cur.wd = _lbdRestore(_lbdUndoStack.pop());
+    _lbdRedoStack.push(cur);
     _lbdCommit();
+    if (cur.wd.length) _lbdWordsSaved();
     showToast('Undone', 'info');
   }
 
   function lbdRedo() {
     _lbdFlushTyping();
     if (!_lbdRedoStack.length) { showToast('Nothing to redo', 'info'); return; }
-    _lbdUndoStack.push(_lbdSnapshot());
-    _lbdRestore(_lbdRedoStack.pop());
+    var cur = _lbdSnapshot();
+    cur.wd = _lbdRestore(_lbdRedoStack.pop());
+    _lbdUndoStack.push(cur);
     _lbdCommit();
+    if (cur.wd.length) _lbdWordsSaved();
     showToast('Redone', 'info');
   }
 
@@ -81977,6 +82046,7 @@ var WO = (function() {
     _woEnsureLayout();
     var before = _lbdSnapshot();
     if (fn() === false) return false;
+    before.wd = _lbdWordsDelta(before);
     _lbdPushUndo(before);
     _lbdCommit();
     return true;
@@ -86113,7 +86183,11 @@ var WO = (function() {
   function _svlKeepsId(id, oldSec, lay) {
     var s = (lay || []).filter(function(x) { return x && x.id === id; })[0];
     if (!s) return false;
-    if (!/^wo-section-doc\d+$/.test(String(id)) || !oldSec) return true;
+    if (!/^wo-section-doc\d+$/.test(String(id))) return true;
+    // A document's section the order no longer has names no section: by
+    // its place alone it would be the new liturgy's k-th, whatever that is
+    // (review, 2026-12-05).
+    if (!oldSec) return false;
     var norm = function(t) { return String(t || '').toLowerCase().replace(/^\d+\.\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
     return norm(s.title) === norm(oldSec.title);
   }
@@ -86193,7 +86267,20 @@ var WO = (function() {
     o.allItems = (o.allItems || []).filter(function(it) { return it && it.itemType === 'song' && !gone[it.id]; }).concat(cp(snap.items || []));
     var was = {}; (snap.songs || []).forEach(function(x) { was[x.id] = x; });
     var kept = (songs || []).filter(function(sg) { return sg && !gone[sg.id]; });
-    kept.forEach(function(sg) { var w = was[sg.id]; if (w) { sg.serviceSections = (w.ss || []).slice(); sg.sectionId = w.sid || ''; } });
+    var norm = function(t) { return String(t == null ? '' : t).replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').trim(); };
+    kept.forEach(function(sg) {
+      var w = was[sg.id];
+      if (!w) return;
+      sg.serviceSections = (w.ss || []).slice(); sg.sectionId = w.sid || '';
+      // The words the liturgy gave a copy that was waiting (its printed
+      // verses, _svlApply) go back, while the copy still has them (review,
+      // 2026-12-05: Remove kept the two verses and lost the team's four).
+      if (w.words && w.given != null && norm(sg.customLyrics || sg.lyrics) === norm(w.given)) {
+        ['lyrics', 'customLyrics', 'hasCustomLyrics', 'richLyrics', 'customRichLyrics'].forEach(function(k) {
+          if (w.words[k] === undefined) delete sg[k]; else sg[k] = w.words[k];
+        });
+      }
+    });
     if (!o.template) o.template = {};
     o.template.serviceNotes = snap.svcNotes || '';
     o.template.medleys = cp(snap.medleys || []);
@@ -86208,7 +86295,11 @@ var WO = (function() {
     var t = currentOrderData.template || {}, svl = t.serviceLiturgy, b = t.useBefore;
     if (!svl || !svl.use || svl.use.made || !b || !b.snap || b.at !== svl.use.at) return Promise.reject(new Error('this order does not keep what it was before its liturgy came in'));
     var ok = _lbdChange(function() {
+      var lyr = {};
+      songOrderSections.forEach(function(sg) { if (sg) lyr[sg.id] = sg.lyrics; });
       songOrderSections = _svlUnuse(currentOrderData, songOrderSections, b.snap, svl.use.songs || []);
+      // A copy given its words back: its slides and baselines with them.
+      songOrderSections.forEach(function(sg) { if (sg && sg.id in lyr && sg.lyrics !== lyr[sg.id]) _woWordsFollow(sg, lyr[sg.id]); });
       currentOrderType = currentOrderData.type;
       _lbdSortSongsByService();
     });
@@ -87110,17 +87201,32 @@ var WO = (function() {
       // verses the liturgy prints, and its slides follow them (gotcha 84); one
       // with words of its own keeps them. A song already sung in a section
       // stays there: the team put it there.
+      var placedIn = function(e) { return !!((e.serviceSections || []).length || e.sectionId); };
       brought.forEach(function(b) {
         var copies = songOrderSections.filter(function(e) { return e && e.itemType !== 'blank' && e.songId === b.sg.songId; });
-        if (!copies.length || copies.some(function(e) { return (e.serviceSections || []).length || e.sectionId; })) return;
+        if (!copies.length || copies.some(placedIn)) return;
         var e = copies[0];
-        e.serviceSections = b.secs.slice(); e.sectionId = b.secs[0];
-        if (how[e.id] === 'waited') waited--; else if (how[e.id] === 'stranded') stranded--;
-        placed++;
+        // A waiting medley goes in as one: its members share a section, so
+        // one placed alone dropped out of it and the medley fell apart
+        // (gotcha 42; review, 2026-12-05).
+        var md = typeof _woMedleyOf === 'function' ? _woMedleyOf(e.id) : null;
+        var group = !md ? [e] : md.medley.songs.map(function(id) {
+          return songOrderSections.filter(function(o) { return o && o.id === id; })[0];
+        }).filter(function(o) { return o && !placedIn(o); });
+        if (group.indexOf(e) === -1) group.unshift(e);
+        group.forEach(function(m) {
+          m.serviceSections = b.secs.slice(); m.sectionId = b.secs[0];
+          if (how[m.id] === 'waited') waited--; else if (how[m.id] === 'stranded') stranded--;
+          placed++;
+        });
         if (!b.sg.customLyrics || _svlOwnWords(e, b.lib && b.lib.lyrics)) return;
         var before = e.lyrics || '';
+        var wasW = { lyrics: e.lyrics, customLyrics: e.customLyrics, hasCustomLyrics: e.hasCustomLyrics, richLyrics: e.richLyrics, customRichLyrics: e.customRichLyrics };
         e.lyrics = String(b.sg.customLyrics); e.customLyrics = e.lyrics; e.hasCustomLyrics = true;
         delete e.richLyrics; delete e.customRichLyrics;
+        // What it had, for Remove (_svlUnuse): back while it still has these.
+        var rec = usePre && Array.isArray(usePre.songs) ? usePre.songs.filter(function(r) { return r && r.id === e.id; })[0] : null;
+        if (rec) { rec.words = wasW; rec.given = e.lyrics; }
         if (typeof refreshSongSlidesInOrder === 'function' && typeof _sbProjectionWords === 'function' && _sbProjectionWords(before) !== _sbProjectionWords(e.lyrics)) {
           refreshSongSlidesInOrder(e.id, _sbProjectionWords(e.lyrics), { keepLyrics: true });
         }
@@ -116782,8 +116888,10 @@ var LiturgyModule = (function() {
           // italics inside its range.
           // A song's own italic heading ("Hymn of Preparation", "The doxology
           // is sung.") is the song's place, where the outline did not leave it
-          // out.
-          if (omit[k] && !(part.kind === 'song' && (!(paras[k - 1] || {}).i || !aiOmit[k]))) continue;
+          // out -- its first paragraph only: an instruction printed between
+          // its verses ("All stand for the last verse") is never a lyric,
+          // whatever the outline says (review, 2026-12-05).
+          if (omit[k] && !(part.kind === 'song' && (!(paras[k - 1] || {}).i || (!aiOmit[k] && k === from)))) continue;
           // A reading's words come from the Roster; a line spoken in its range
           // ("C: Glory to you, O Lord.") is liturgy, kept with the parts by it.
           if (part.kind === 'reading' && said(textOf(k))) continue;
@@ -117050,6 +117158,19 @@ var LiturgyModule = (function() {
       if (l.trim() && !(isChord && isChord(l, ls[i + 1] || ''))) cur.words.push(l);
     });
     var sung = blocks.filter(function(b) { b.key = ' ' + _cvWordKey(b.words.join(' ')) + ' '; return !!b.key.trim(); });
+    // A song in the library with no markers -- its stanzas set apart by blank
+    // lines alone -- is read by those: taken as one block, every liturgy
+    // printing two of its four verses sang all four (review, 2026-12-05).
+    if (sung.length < 2) {
+      blocks = []; cur = null;
+      ls.forEach(function(l, i) {
+        if (!l.trim()) { cur = null; return; }
+        if (!cur) { cur = { lines: [], words: [] }; blocks.push(cur); }
+        cur.lines.push(l);
+        if (!/^\s*\[[^\]]+\]\s*$/.test(l) && !tagOf(l) && !(isChord && isChord(l, ls[i + 1] || ''))) cur.words.push(l);
+      });
+      sung = blocks.filter(function(b) { b.key = ' ' + _cvWordKey(b.words.join(' ')) + ' '; return !!b.key.trim(); });
+    }
     if (sung.length < 2) return '';
     var picked = [], last = -1;
     for (var s = 0; s < (st || []).length; s++) {
@@ -117335,7 +117456,10 @@ var LiturgyModule = (function() {
         ? '<div class="cv-msg cv-msg--err"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><p>' + _lfE(cv.err) + '</p>' +
             (cv.why && cv.why.length ? '<div class="cv-why"><b>What Google said</b><ul>' + cv.why.map(function(w) { return '<li>' + _lfE(w) + '</li>'; }).join('') + '</ul></div>' : '') +
             '<div class="cv-msg__acts"><button type="button" class="lf-btn" onclick="LiturgyModule.cvRetry()">Try again</button>' +
-            (cv.how === 'word' && !cv.gdoc ? '<button type="button" class="lf-btn" onclick="LiturgyModule.cvHow(\'ai\')"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Read it with AI</button>' : '') + '</div></div>'
+            // A PDF the page could not read (or found no order of worship in)
+            // can still go to the AI whole, as every PDF did before 2026-12-04.
+            ((cv.how === 'word' && !cv.gdoc) || cv.how === 'pdf' ? '<button type="button" class="lf-btn" onclick="LiturgyModule.cvHow(\'ai\')"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>' +
+              (cv.how === 'pdf' ? 'Let the AI read the whole PDF' : 'Read it with AI') + '</button>' : '') + '</div></div>'
         : '<div class="cv-msg"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><p>' +
             (cv.how === 'word' ? 'Reading the Word document…'
               : cv.how === 'pdf' ? 'Reading the PDF’s words as printed, then marking where each section begins. A few seconds…'
