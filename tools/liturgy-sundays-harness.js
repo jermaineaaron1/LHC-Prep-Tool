@@ -192,7 +192,7 @@ try {
   const conv = fn('spConvert'), rd = fn('_cvRead'), draw = fn('_cvDraw'), keep = fn('cvSave');
   check('Make ready reads a Google Doc as Word, through the server; it is not offered to the AI, which reads only our own files',
     /fetch\(cv\.gdoc \? '\/api\/google-doc\?id=' \+ encodeURIComponent\(cv\.gdoc\) : cv\.url\)/.test(rd) && /WO\.docxParas\(ab\)/.test(rd) &&
-    /cv\.how === 'word' && !cv\.gdoc \?/.test(draw) && /\(cv\.gdoc \? '' : ' Not right\?/.test(draw));
+    /\(cv\.how === 'word' && !cv\.gdoc\) \|\| cv\.how === 'pdf' \?/.test(draw) && /\(cv\.gdoc \? '' : ' Not right\?/.test(draw));
   check('...says why when Google will not hand it over', /throw new Error\(j\.error \|\| \(cv\.gdoc \? 'Google would not hand the document over'/.test(rd));
   check('Make ready asks which Sundays, starting from the one the document is named for, and keeps them with the liturgy',
     /forDays: opts\.days \? opts\.days\.slice\(\) : \(named && named\.occ === occId \? \[named\.key\] : \[\]\)/.test(conv) && /_llDaysHtml\(cv\.occ, cv\.forDays, 'cvDay'\)/.test(draw) &&
@@ -918,7 +918,7 @@ try {
     /SBQ_READINGS\.setServiceType\(key, pl\.roster\)/.test(fn('spoRemoveGo')) && /if \(viaBuilder\) llBackToLib\(\); else _spLoad\(occ\);/.test(fn('spoRemoveGo')));
   check('...a made order is let go of here first, never while LCD Projection has it; a put-back is one Undo, its save waited on',
     /if \(_woLcdInPage\(\)\) return Promise\.reject\(new Error\('it is open in LCD Projection here: close that first'\)\);/.test(fn('_woLibDelete')) &&
-    /_forgetDeletedOrder\(orderId\)/.test(fn('_woLibDelete')) && /_lbdChange\(function\(\) \{\s+songOrderSections = _svlUnuse\(/.test(fn('_woLibUnuse')) &&
+    /_forgetDeletedOrder\(orderId\)/.test(fn('_woLibDelete')) && /_lbdChange\(function\(\) \{[\s\S]{0,240}?songOrderSections = _svlUnuse\(/.test(fn('_woLibUnuse')) &&
     /return _soSaveSettled\(12000\)/.test(fn('_woLibUnuse')));
   check('...it asks first, saying exactly what happens, and nothing for a liturgy it has no record of',
     /Take this liturgy off ' \+ _lfE\(when\) \+ '\?/.test(fn('_spRmDraw')) && /The order made for it is deleted/.test(fn('_spRmDraw')) &&

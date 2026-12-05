@@ -7770,6 +7770,49 @@ the anon key -- verify as `postgres`, not as the app.
     `_cvSongSet`, `_woLibSongWords`, `_woLibSongBack`, `_woLibPad`'s songs and
     the window's draft, with 20 mutation cases.
 
+133. **A Builder step's song WORDS are undone with it, and Remove gives
+    back the words a liturgy took.** From the review of #556-#565
+    (2026-12-05). `_lbdSnapshot` keeps songs by reference with only their
+    places copied, so a step that changed a copy's words -- Show liturgy's
+    Save (`_woLibPad`, gotcha 132), a liturgy giving a waiting copy its
+    printed verses (`_svlApply`, gotcha 130) -- was undone to the sections
+    and left the new words, while the toast's Undo said it was done. Now
+    the snapshot carries every song's words by reference (`words`,
+    `_lbdWordsOf`), `_lbdChange` notes the songs the step changed
+    (`wd`, `_lbdWordsDelta`: from the words now, to the words before),
+    and `_lbdRestore` puts each back -- `_lbdPutWords`, the fields exactly,
+    a field the song did not have taken off again -- ONLY while the song
+    still has the step's words: words changed since in a Songbook or on
+    another device are somebody's later work, and stay. It answers what it
+    put back the other way round, which `lbdUndo` / `lbdRedo` keep on the
+    snapshot they push, so Redo puts the words on again. Words put back
+    bring their LCD slides and Songbook baselines with them
+    (`_woWordsFollow`: `songOriginalLyrics`, `_sbCanonicalText`,
+    `_sbSlidesFollow`) and the Songbook is told (`_lbdWordsSaved`). The
+    Liturgy Book's own word edit keeps its own Undo, as before (gotcha 111).
+    **Remove from this service** (`_svlUnuse`): when Use gave a waiting
+    copy the verses its liturgy prints, `_svlApply` writes what the copy
+    had into Use's snapshot (`useBefore.snap.songs[i].words`, and `given`,
+    what it was given), and Remove puts them back while the copy still has
+    the given words; `_woLibUnuse` then follows with its slides. The same
+    review: **a document's section the order no longer has names no
+    section** (`_svlKeepsId`: `!oldSec` is false for a `wo-section-doc` id,
+    or the song went to the new liturgy's k-th section by its place alone);
+    **a waiting medley is placed as one** when the liturgy names one of its
+    songs (members share a section, so one placed alone fell out of it --
+    only the song named takes the liturgy's verses); **a library hymn with
+    no markers is read by its blank lines** (`_cvSongVerses`: taken as one
+    block, a liturgy printing two of its four verses sang all four); **an
+    italic instruction inside a hymn's range is never a lyric**
+    (`_cvFromOutline`: only the song's FIRST paragraph, its own heading, is
+    claimed from the rubrics; "All stand for the last verse" between its
+    verses becomes the section's note); and **a PDF the page could not
+    read, or found no order of worship in, can still go to the AI whole**
+    from the error (Let the AI read the whole PDF, `cvHow('ai')`) -- Try
+    again only repeated the same failure. `tools/review-after-565-harness.js`
+    runs the Undo, Remove, stale section and medley; section 4f of
+    `tools/liturgy-pdf-convert-harness.js` the hymn, the rubric and the
+    error's button.
 134. **A service's page shows one DATE at a time, and any date of its
     church year can be chosen; a Church Year tile opens the service, not
     its readings.** From the operator (2026-12-05), on five marked-up

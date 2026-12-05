@@ -450,6 +450,57 @@ check('a part of only a rubric is a place; a "song" that is a prayer under a hea
   r4e.sections.map(s => s.title + (s.place ? '*' : '') + ':' + s.parts.map(p => p.kind).join('+')).join(' | ') === 'The Sermon*: | Word:liturgy | Opening Song*: | Prayer:liturgy' &&
   /^L: Let us pray\./.test(((r4e.sections[3] || { parts: [{}] }).parts[0].slides || [])[0] || ''), JSON.stringify(r4e.sections.map(s => [s.title, s.place, s.parts.map(p => p.kind + ':' + p.title)])));
 
+// ── 4f. The review of 2026-12-05 ─────────────────────────────────────────
+// A library hymn with no markers, its stanzas set apart by blank lines only
+// (taken as one block, every liturgy printing two of its verses sang all of
+// them); an instruction printed between a hymn's verses (a lyric, on the
+// run where the outline did not leave it out); a PDF the page could not read
+// (Try again repeated the same failure, with no way to the AI).
+console.log('\n4f. A hymn with no markers, an instruction inside a hymn, a PDF that will not read');
+{
+  const BARE = 'D        A7\nThou didst leave Thy throne and Thy kingly crown\nG        D\nWhen Thou camest to earth for me\n\n' +
+    'D\nHeaven\'s arches rang when the angels sang\nA7       D\nProclaiming Thy royal degree\n\n' +
+    'The foxes found rest and the birds their nest\nIn the shade of the forest tree\n\n' +
+    'G        D\nThou camest, O Lord, with the living word\nA7       D\nThat should set Thy people free';
+  const st = [{ tag: '', lines: ['Thou didst leave Thy throne and Thy kingly crown', 'When Thou camest to earth for me'] },
+    { tag: '', lines: ['Thou camest, O Lord, with the living word', 'That should set Thy people free'] }];
+  const v = safe(() => F('_cvSongVerses')(BARE, st, L.isChord));
+  check('a library hymn with no [Verse] markers keeps only the verses printed, chords and all',
+    typeof v === 'string' && /Thou didst leave/.test(v) && /^D {8}A7$/m.test(v) && /living word/.test(v) && !/Heaven/.test(v) && !/foxes/.test(v), JSON.stringify(v));
+  const all = [st[0], { tag: '', lines: ['Heaven\'s arches rang when the angels sang'] }, { tag: '', lines: ['The foxes found rest and the birds their nest'] }, st[1]];
+  check('...all of them, in order, is the whole song as it is (\'\')', safe(() => F('_cvSongVerses')(BARE, all, L.isChord)) === '');
+  check('...and a song of one stanza is the whole song', safe(() => F('_cvSongVerses')('Thou didst leave Thy throne and Thy kingly crown\nWhen Thou camest to earth for me', st.slice(0, 1), L.isChord)) === '');
+  check('...a song WITH markers is read by them, as before',
+    safe(() => F('_cvSongVerses')('[Verse 1]\n' + BARE.split('\n\n')[0] + '\n\n[Verse 2]\n' + BARE.split('\n\n')[1] + '\n\n[Verse 3]\n' + BARE.split('\n\n')[2] + '\n\n[Verse 4]\n' + BARE.split('\n\n')[3], st, L.isChord)) ===
+      '[Verse 1]\n' + BARE.split('\n\n')[0] + '\n\n[Verse 4]\n' + BARE.split('\n\n')[3]);
+
+  const P = [
+    { text: 'Hymn of the Day', b: false, i: true, gap: true },
+    { text: 'VERSE 1:', b: false, i: false, gap: true },
+    { text: 'Thou didst leave Thy throne and Thy kingly crown', b: false, i: false, gap: false },
+    { text: 'When Thou camest to earth for me', b: false, i: false, gap: false },
+    { text: 'All stand for the last verse.', b: false, i: true, gap: true },
+    { text: 'VERSE 4:', b: false, i: false, gap: true },
+    { text: 'Thou camest, O Lord, with the living word', b: false, i: false, gap: false },
+    { text: 'That should set Thy people free', b: false, i: false, gap: false },
+    { text: 'Benediction', b: true, i: false, gap: true },
+    { text: 'L: The Lord bless you and keep you.', b: false, i: false, gap: true }];
+  const O = { title: null, omit: [], sections: [
+    { title: 'Hymn of the Day', at: null, parts: [{ kind: 'song', title: 'Thou Didst Leave Thy Throne', from: 1, to: 8 }] },
+    { title: 'Benediction', at: 9, parts: [{ kind: 'liturgy', title: 'Benediction', from: 10, to: 10 }] }] };
+  const r = safe(() => F('_cvFromOutline')(P, O, {}));
+  const song = r && r.sections.reduce((a, s) => a.concat(s.parts), []).filter(p => p.kind === 'song')[0];
+  const notes = r ? r.sections.map(s => s.notes).join('\n') : '';
+  check('an italic instruction between a hymn\'s verses is not one of its lines, though the outline did not leave it out',
+    !!song && song.lines.indexOf('All stand for the last verse.') === -1 && song.lines.indexOf('Thou camest, O Lord, with the living word') !== -1, song && JSON.stringify(song.lines));
+  check('...it is a note for the worship team instead', /All stand for the last verse\./.test(notes), notes);
+  check('...and the hymn\'s own italic heading, its first paragraph, is still the hymn\'s', !!song && song.lines[0] === 'Hymn of the Day', song && JSON.stringify(song.lines));
+
+  const draw = fn('_cvDraw');
+  check('a PDF that will not read, or holds no order of worship, can still go to the AI whole from the error',
+    /\(\(cv\.how === 'word' && !cv\.gdoc\) \|\| cv\.how === 'pdf' \?/.test(draw) && /cv\.how === 'pdf' \? 'Let the AI read the whole PDF' : 'Read it with AI'/.test(draw));
+}
+
 // ── 5. The wiring ────────────────────────────────────────────────────────
 console.log('\n5. The wiring');
 const conv = fn('spConvert'), read = fn('_cvRead'), draw = fn('_cvDraw');
