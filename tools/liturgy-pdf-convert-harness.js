@@ -418,6 +418,15 @@ check('a speaker on a line of their own says the line under it; not over a verse
   JSON.stringify(pk('C:', 'L: Let us pray.')) === '["C:\\nL: Let us pray."]' &&
   JSON.stringify(pk('C:', { text: 'Amen.', gap: true })) === '["C:","Amen."]');
 check('Announcements is a place in the order of service', safe(() => F('_cvPlaceName')('Announcements')) === 'Announcements');
+// Live, 2026-12-05: the outline the operator's conversion got left the bare
+// "A:" out, and the Prayer of the Day lost who prays it.
+const oA = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'advent3-outline-2.json'), 'utf8'));
+const pA = oA.sections[0].parts.find(p => /Prayer of the Day/.test(p.title));
+pA.from = 62; oA.omit = oA.omit.concat([60, 61]);
+const rA = safe(() => F('_cvFromOutline')(paras3, oA, { songOf: songOf3 })) || { sections: [] };
+const sA = ((rA.sections.find(s => /Prayer of the Day/.test(s.title)) || { parts: [{}] }).parts[0] || {}).slides || [];
+check('a speaker on a line of their own, left out by the outline, straight over a part\'s words is the part\'s: "A: Stir up the wills..."',
+  sA.some(t => /^A: Stir up the wills of your faithful people/m.test(t)) && /^L: Let us pray/.test(sA[0] || ''), JSON.stringify(sA).slice(0, 160));
 // A part of words holding only a rubric is no part; a "song" printed as
 // prose is liturgy, named for itself unless the name is a heading of its own.
 const PI = (...xs) => xs.map(([t, i, b]) => ({ text: t, i: !!i, b: !!b }));

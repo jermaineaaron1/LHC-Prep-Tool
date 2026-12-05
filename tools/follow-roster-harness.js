@@ -184,6 +184,15 @@ if (D && D.words) {
   check('the words a Prayer of the Day part says: after "Let us pray", speakers and the Amen aside',
     D.words(slides) === 'Holy God, open our ears to your word, that we may hear it gladly and keep it in our hearts, through Jesus Christ our Lord.', D.words(slides));
   check('...and none for a template\'s empty "C :"', D.words(['Prayer of The Day\n\nL: Let us pray\n\nC :']) === '');
+  // A converted PDF's part has no heading slide: it opens with the lead-in
+  // (the 3rd Advent liturgy, 2026-12-05, whose "Let us pray …" reached the
+  // Readings page and the bulletin).
+  check('...a part that opens with "L: Let us pray …" itself: the prayer without the lead-in',
+    D.words(['L: Let us pray …', 'A: Stir up the wills of your faithful people, Lord God,', 'now and forever. Amen.']) === 'Stir up the wills of your faithful people, Lord God, now and forever.' &&
+    D.words(['L: Let us pray.', 'Stir up the wills of your faithful people, Lord God, now and forever.']) === 'Stir up the wills of your faithful people, Lord God, now and forever.',
+    D.words(['L: Let us pray …', 'A: Stir up the wills of your faithful people, Lord God,', 'now and forever. Amen.']));
+  check('...but a prayer that begins "Let us pray for" is the prayer',
+    D.words(['P: Let us pray for the whole people of God in Christ Jesus, and for all people.']) === 'Let us pray for the whole people of God in Christ Jesus, and for all people.');
 } else check('lhcDayPrayer.words is there', false);
 try {
   const F = new Function('window', fn('_spFilePrayer') + '\nreturn _spFilePrayer;')({ lhcDayPrayer: D });

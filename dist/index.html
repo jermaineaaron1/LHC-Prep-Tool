@@ -36356,6 +36356,12 @@ window.lhcDayPrayer = (function() {
       old.forEach(function(x) { if (!/be\s+with\s+you|also\s+with\s+you/i.test(x)) lines = lines.concat(x.split('\n')); });
     }
     var t = lines.map(function(l) { return l.replace(SPEAKER_RE, ''); }).join(' ').replace(/\s+/g, ' ').trim();
+    // A part with no heading slide opens with the lead-in itself -- the 3rd
+    // Advent liturgy's "L: Let us pray …" (2026-12-05: it went onto the
+    // Readings page, and the bulletin, as "Let us pray … Stir up the
+    // wills"). Only with a stop after it: "Let us pray for the whole people
+    // of God" is a prayer.
+    t = t.replace(/^let\s+us\s+pray\s*[.\u2026!:;,\u2013\u2014-]+\s*/i, '');
     t = t.replace(/\s*\bamen[.!]?\s*$/i, '').trim();
     return t.length >= 30 ? t : '';
   }
@@ -116611,6 +116617,14 @@ var LiturgyModule = (function() {
         // "VERSE 1" printed straight over the hymn, left out: the hymn's.
         if (part.kind === 'song') for (var kb = from - 1; kb >= 1 && omit[kb] && !owner[kb] && !head[kb] && songTag(textOf(kb)); kb--) {
           delete omit[kb]; owner[kb] = part; part.idx.unshift(kb); from = kb;
+        }
+        // A speaker on a line of their own, left out, straight over a part's
+        // first words is the part's: the 3rd Advent's "A:" over the Prayer of
+        // the Day (live, 2026-12-05: the outline left it out, and the slides
+        // lost who prays it).
+        if (part.kind !== 'song' && part.kind !== 'reading' && from > 1 && part.idx[0] === from && !(paras[from - 1] || {}).gap) {
+          var ks = from - 1, ts = textOf(ks);
+          if (omit[ks] && !owner[ks] && !head[ks] && CV_PDF_SPEAKER.test(ts) && !said(ts)) { delete omit[ks]; owner[ks] = part; part.idx.unshift(ks); from = ks; }
         }
         if (from && (!sx.start || from < sx.start)) sx.start = from;
         sx.parts.push(part);
