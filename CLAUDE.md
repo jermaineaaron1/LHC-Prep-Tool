@@ -425,8 +425,8 @@ than a bash heredoc, which quietly eats a level of backslashes.
   glossy since 2026-11-17 (72px on a phone, 104px on a desk): the icon on
   a glass tile, a sheen sweeping each in turn, a white Open pill whose
   arrow nudges, the three rising in one after another -- then the Church
-  Year (a tile per season,
-  opening Readings at its next service) and Recently Added. This Sunday went
+  Year (a tile per season, opening its service's page -- or, for a season
+  of several services, asking which; gotcha 134) and Recently Added. This Sunday went
   on 2026-11-17. The nav is Overview, Readings, Services, Memories.
 - **Readings** is the date's four readings as cards -- the reference opens
   the passage, and Open / Copy / Use in plan are icons beside the pen in the
@@ -7769,6 +7769,74 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/liturgy-song-words-harness.js` checks it, running the lent editor,
     `_cvSongSet`, `_woLibSongWords`, `_woLibSongBack`, `_woLibPad`'s songs and
     the window's draft, with 20 mutation cases.
+
+134. **A service's page shows one DATE at a time, and any date of its
+    church year can be chosen; a Church Year tile opens the service, not
+    its readings.** From the operator (2026-12-05), on five marked-up
+    screenshots: "I can only work on the upcoming service (as per the date)
+    and can't work on the previous and the upcoming, please grant access to
+    navigate between the Sundays" (drawn as "< 1st 2nd 3rd 4th >" under the
+    Active Liturgy card); thick borders on the files; a Church Year tile
+    should open "the specific Liturgy page" rather than Readings; and the
+    pages "neater and less wordy ... one step at a time".
+    - **The date.** `_spData.next` is the date CHOSEN, `_spData.coming` the
+      next service from today (`_spNextFor`), `_spData.dates` every date of
+      the service the roster has from a year back (`_spLoad` reads the
+      meta from today - 370 days; `upcoming` is still today on, for Use).
+      `_sp.at` remembers the choice: `_spLoad` keeps it while it is one of
+      the dates, `openService(occId, from, tab, at)` keeps it for the same
+      service unless `at` is given -- the Church Year tile, its window and
+      a Services card pass '' and so open on the coming service; the way
+      back from the Builder (`llBackToLib`) keeps it. `_spThisYear` reads
+      `coming`, so "This Year" does not move with the date chosen.
+    - **`spAt(key)`** chooses a date: `_spSelect` (pure but for d) sets
+      `next` and `past` and clears the date's own reads (`reads`, `prayer`,
+      `lect`, `people`, `order`, `orderTpl`, `orderFull`, `orderItems`),
+      the page draws at once, and `_spLoadDate(d, ++_spTok)` -- the second
+      half of what `_spLoad` used to be -- reads that date's readings,
+      prayer, people and order; a read answers only while its token and
+      date are current. The planning tabs follow (`_pl.key` cleared), and
+      `spGoUse` on another date of this service chooses it here instead of
+      opening the Builder.
+    - **The row** (`_spSunNavHtml`, under the card on This Year): the
+      chosen date's church year (`_llChurchYear`, pure: Advent to Advent),
+      seven at most around the one chosen (`_spRunOf`), each named by its
+      Sunday of the season ("2nd", `_spSunLabel`; a Sunday with a name of
+      its own -- Baptism, Transfiguration -- by that), the coming one marked
+      Next, one gone by greyed, a dot when its order is made (filled: a
+      liturgy is in it, `_spDayState` over `d.usesRaw`). The arrows step
+      through every date, across church years. Nothing for a service of
+      one date. A phone fits four Sundays and both arrows at 375px.
+    - **A date gone by** (`d.past`) says Past service on the card (a grey
+      bar); with no order, "No order was made for this service." and no
+      Use or Builder; with one, no Change (Use and blend are for coming
+      services) and no Update the order (the Roster follow is for upcoming
+      orders, gotcha 112).
+    - **Church Year tiles** (`llSeasonGo`): `LL_SEASON_OCCS` maps a season
+      to its services, kept only when the library has them
+      (`_llSeasonOccs`). One (Advent, Epiphany) opens its page at once;
+      several (Christmas, Lent -- Ash Wednesday and its Sundays --, Holy
+      Week, Easter, Pentecost, Ordinary Time) open a small window, "Which
+      service?" (`_llSeasonPick`, on `<body>`, z-index 10035, a sheet from
+      below on a phone, Escape and the backdrop close it), a row each with
+      its next date, soonest first (`_llSeasonNext`, pure, over
+      `_spNextFor`; the date needs the roster's LITURGICAL DAY -- 24 Dec and
+      31 Dec 2026 have a service type and none, so they say no date). A
+      season with no service of its own still opens Readings.
+    - **Less wordy:** no line under the Liturgy Library and Files
+      Repository headings; the double-tap tip is the list's `title`; the
+      how-to paragraphs and the Show me how button under a card with no
+      order went for a ? in the card's green bar (`_spActHd`, the walk
+      through); a file's line is its kind, year and lectionary year, its
+      size and when it was added its `title`; the drop zone says "Drop files
+      here to add them"; the readings note on the card is folded to its
+      line (`<details class="spi-follow__rd">`).
+    - **Thick edges:** every file in the repository is a box of its own
+      with a 2px dark edge (`#2b2419`), 10px apart, LCD cards too -- after
+      the older rule that drew them as one list, which it overrides.
+    `tools/liturgy-library-sundays-harness.js` checks it, running the
+    helpers, the row, `spAt`, `_spLoad`, `_spMakeHtml`, `spGoUse`,
+    `llSeasonGo` and its window against stand-ins.
 
 ## Quick Commands for Claude Code
 

@@ -161,10 +161,11 @@ try {
   // ------------------------------------------------------------ 5. the service page
   console.log('\n5. The service page');
   const mk = fn('_spMakeHtml');
-  check('This year\'s liturgy: the coming Sunday with its lectionary year, the ready liturgies for it with Use, and how to make one',
+  check('This year\'s liturgy: the coming Sunday with its lectionary year, the ready liturgies for it with Use, and how to make one (Show me how in its heading; the paragraphs went, 2026-12-05)',
     /_spForNext\(\(d && d\.rows\) \|\| \[\], sun && sun\.occ === occ \? sun\.key : ''\)/.test(mk) && /\[kind, cyc\]/.test(mk) &&
     /data-key="' \+ _lfE\(next\.key\) \+ '" onclick="LiturgyModule\.spUse\(this\.dataset\.id, this\.dataset\.key\)"><i class="fa-solid fa-download" aria-hidden="true"><\/i><span>Use<\/span>/.test(mk) &&
-    /How to make this year’s from a past one/.test(mk) && /No Liturgy App File for this Sunday yet\./.test(mk) && /a Year B liturgy from 2023 suits Year B again in 2026/.test(mk));
+    !/sp-how|sp-tourbtn|How to make this year/.test(mk) && /No Liturgy App File for this Sunday yet\./.test(mk) &&
+    /class="svp-act__help" onclick="LiturgyModule\.spTour\(\)" aria-label="Show me how"/.test(fn('_spActHd')));
   const ready = fn('_spAppRow') + fn('spDocAct') + fn('spConvAct');
   // Since 2026-11-17 a file is a row (its document's, or its own): its year
   // with its letter there, its Sundays from its menu.
@@ -343,7 +344,7 @@ try {
   const draw10 = fn('_cvDraw');
   check('Convert says what it does', /<b>What this does:<\/b> converts the document into a <b>Liturgy App File<\/b> the app can use/.test(draw10) &&
     /The document itself is not changed\./.test(draw10) && /the words are changed in the Liturgy Builder/.test(draw10));
-  check('Show me how starts the walk through, which starts by itself once on a device', /onclick="LiturgyModule\.spTour\(\)"><i class="fa-solid fa-person-chalkboard"/.test(fn('_spMakeHtml')) &&
+  check('Show me how starts the walk through, which starts by itself once on a device', /onclick="LiturgyModule\.spTour\(\)" aria-label="Show me how" title="Show me how"><i class="fa-solid fa-circle-question"/.test(fn('_spActHd')) &&
     /if \(tab === 'order' && d && !_spTourDone\(\)\) \{ _spTourMark\(\);/.test(ren10) && /var SP_TOUR_KEY = 'lhc_lit_tour_seen_v1';/.test(SRC) &&
     /localStorage\.setItem\(SP_TOUR_KEY, '1'\)/.test(fn('_spTourMark')));
   const steps10 = fn('_spTourSteps');
@@ -595,9 +596,9 @@ try {
   check('...a starred service is listed first instead', /var shown = _lsFavFirst\(_lsFilter\(/.test(grid13) && (() => {
     try { const f = new Function(fn('_lsFavFirst') + '\nreturn _lsFavFirst;')(); return f([{ id: 'a' }, { id: 'b' }, { id: 'c' }], ['c']).map(o => o.id).join() === 'c,a,b' && f([{ id: 'a' }], null).length === 1; } catch (e) { return false; }
   })());
-  check('a service\'s banner 10px shorter: 2 + 2 off its padding, 6 off its tabs; the documents come before the tip',
+  check('a service\'s banner 10px shorter: 2 + 2 off its padding, 6 off its tabs; the double-tap tip is the list\'s own title (2026-12-05)',
     /margin: -6px -6px 0; padding: 16px 22px 18px;/.test(SRC) && /\.pl-tab \{[^}]*min-height: 48px;/.test(SRC) && /\.pl-hero \{ margin: 0 -16px; padding: 12px 16px 14px;/.test(SRC) &&
-    /'<\/ul>' \+ tip\s*: '<p class="lf-muted sp-none svp-none">'/.test(res12) && /\.svp-box \.sp-tip \{ margin: 0;/.test(SRC));
+    /'<ul class="sp-docs svp-rows" title="' \+ _lfE\(tip\) \+ '">' \+ rowsHtml \+ '<\/ul>'\s*: '<p class="lf-muted sp-none svp-none">'/.test(res12) && !/class="sp-tip"/.test(res12));
 
   // ------------------------------------------------------------ 14. the liturgy's readings
   // From the operator (2026-11-16): "what if the readings differ from the
@@ -814,12 +815,12 @@ try {
   } catch (e) { check('the part\'s save runs', false, e.stack); }
   const mk16 = fn('_spMakeHtml'), use16 = fn('_spInUseHtml');
   check('This year\'s liturgy: with its order made, the Active Liturgy; else the files to use, as before',
-    /if \(d && d\.order && next\) return _spInUseHtml\(d, next, cyc, kind, list\);/.test(mk16) && /How to make this year’s from a past one/.test(mk16) &&
-    /_spActHd\(used \? 'Ready for Church Use' : 'Written in the Builder', used \? '' : 'is-plain'\)/.test(use16) &&
+    /if \(d && d\.order && next\) return _spInUseHtml\(d, next, cyc, kind, list\);/.test(mk16) && /No Liturgy App File for this Sunday yet/.test(mk16) &&
+    /_spActHd\(d\.past \? 'Past service' : used \? 'Ready for Church Use' : 'Written in the Builder', d\.past \? 'is-past' : used \? '' : 'is-plain'\)/.test(use16) &&
     /'<div class="svp-act__day">' \+ _spDateTile\(next\.key\)/.test(use16) && /<h3>Active Liturgy<\/h3>/.test(fn('_spActHd')));
   check('...read from the Builder\'s own copy when it holds the order here, else from the stored order (kept by _spLoad)',
     /var mem = \(window\.WO && WO\.libOutlineOf\) \? WO\.libOutlineOf\(d\.order\.id\) : null;/.test(fn('_spOrderOutline')) &&
-    /d\.orderItems = got\.items \|\| \[\];/.test(fn('_spLoad')) && /if \(!_woLibHeld\(orderId\) \|\| !_lbdIsActive\(\) \|\| _woLcdInPage\(\)\) return null;/.test(fn('_woLibOutlineOf')));
+    /d\.orderItems = got\.items \|\| \[\];/.test(fn('_spLoadDate')) && /if \(!_woLibHeld\(orderId\) \|\| !_lbdIsActive\(\) \|\| _woLcdInPage\(\)\) return null;/.test(fn('_woLibOutlineOf')));
   check('...the liturgy window: a liturgy part\'s words typed in place; readings and songs say where they change; a save made in the Builder that did not land says so',
     /'<textarea class="spp-text" data-k="' \+ k \+ '"/.test(fn('_spPadPartHtml')) && /From the Roster/.test(fn('_spPadPartHtml')) && /Words in the Songbook/.test(fn('_spPadPartHtml')) &&
     /if \(res\.saved === false\) showToast\('Changed in the Liturgy Builder, but it did not save/.test(fn('_spEdit')));
@@ -1230,7 +1231,7 @@ try {
     /if \(_sp\.year === thisY\) _sp\.year = 'this';/.test(res22) && /if \(_sp\.year && _sp\.year !== 'this' && !years\[_sp\.year\]\) _sp\.year = 'this';/.test(res22) &&
     /var sel = _sp\.year === 'this' \? thisY : _sp\.year;/.test(res22) && /return !sel \|\| \(_spYearOf\(it, occ\.id\) \|\| '—'\) === sel;/.test(res22));
   check('...This Year holds the Active Liturgy in the Liturgy Library card; every year its files in the Files Repository; the two cards side by side on a wide desk',
-    /chips \+ \(_sp\.year === 'this' \? _spMakeHtml\(d, orderId\) : ''\) \+ '<\/section>'/.test(res22) && !/_spReadyHtml/.test(res22) && /return libCard \+ filesCard;/.test(res22) &&
+    /chips \+ \(_sp\.year === 'this' \? _spMakeHtml\(d, orderId\) \+ _spSunNavHtml\(d\) : ''\) \+ '<\/section>'/.test(res22) && !/_spReadyHtml/.test(res22) && /return libCard \+ filesCard;/.test(res22) &&
     !/sp-lib__side|sp-lib__main/.test(tab22) &&
     /@media \(min-width: 1180px\) \{\s*#liturgyServicePanel \.sp-lib\.svp \{ display: grid; grid-template-columns: minmax\(0, 5fr\) minmax\(0, 6fr\); align-items: start; \}/.test(SRC));
   // The WO side, run against stand-ins.
@@ -1579,7 +1580,7 @@ try {
       O(d).id === 'NC' && !sbAsked.length);
   } catch (e) { check('the template is read from one copy', false, e.stack); }
   check('every read of which liturgy is in use goes through _spTpl; the stored template is only written (load, read again) and read there',
-    (SRC.match(/d\.orderTpl/g) || []).length === 3 && !/orderTpl\.serviceLiturgy|orderTpl && /.test(SRC) &&
+    (SRC.match(/d\.orderTpl/g) || []).length === 4 && /d\.orderTpl = null;/.test(fn('_spSelect')) && !/orderTpl\.serviceLiturgy|orderTpl && /.test(SRC) &&
     /return mem \|\| d\.orderTpl \|\| null;/.test(fn('_spTpl')) && /tpl = _spTpl\(d\), svl = tpl && tpl\.serviceLiturgy;/.test(fn('_spInUseHtml')) &&
     /var rec = _spUseRecord\(tpl, /.test(fn('spoRemove')) && /var svl = \(_spTpl\(d\) \|\| \{\}\)\.serviceLiturgy;/.test(fn('_spOrigRow')));
   check('...the Builder\'s template under the outline\'s own rule; its save can be waited on',
@@ -2118,14 +2119,14 @@ try {
   // its row.
   console.log('\n35. The service\'s page as the mockup draws it');
   const res35 = fn('_spResHtml'), use35 = fn('_spInUseHtml');
-  check('two cards: the Liturgy Library (its heading and line, + Add, the year folders, This Year\'s Active Liturgy) and the Files Repository (its heading and line, the kinds, the year\'s box)',
-    /<h2 id="svpLibT">Liturgy Library<\/h2><p>Manage liturgy folders by year and work with the active liturgy\.<\/p>/.test(res35) &&
-    /<h2 id="svpFilesT">Files Repository<\/h2><p>Stored documents, videos, and links for this liturgy and year\.<\/p>/.test(res35) &&
+  check('two cards: the Liturgy Library (its heading, + Add, the year folders, This Year\'s Active Liturgy) and the Files Repository (its heading, the kinds, the year\'s box); no line under either heading (2026-12-05)',
+    /<h2 id="svpLibT">Liturgy Library<\/h2><\/div>/.test(res35) && /<h2 id="svpFilesT">Files Repository<\/h2><\/div>/.test(res35) &&
+    !/Manage liturgy folders|Stored documents, videos/.test(res35) &&
     /'<header class="svp-hd">' \+ SP_ART \+/.test(res35) && /var SP_ART = '<svg class="svp-art"/.test(SRC) &&
     res35.indexOf('svpLibT') < res35.indexOf('svpFilesT') && /kindChips \+ box \+ '<\/section>'/.test(res35));
   check('the Active Liturgy: a green bar with its name and how it stands (Ready for Church Use, Written in the Builder, Not chosen yet), then the day, the source, the line and its buttons',
     /'<div class="svp-act__hd"><i class="fa-solid ' \+ \(icon \|\| 'fa-circle-check'\) \+ '" aria-hidden="true"><\/i><h3>Active Liturgy<\/h3>'/.test(fn('_spActHd')) &&
-    /_spActHd\(next \? 'Not chosen yet' : 'No date yet', 'is-wait', 'fa-pen-ruler'\)/.test(fn('_spMakeHtml')) &&
+    /_spActHd\(past \? 'Past service' : next \? 'Not chosen yet' : 'No date yet', past \? 'is-past' : 'is-wait', 'fa-pen-ruler'\)/.test(fn('_spMakeHtml')) &&
     /'<div class="svp-act__body">' \+ day \+ '<div class="svp-act__src">' \+ src/.test(use35) &&
     /\.svp-act__hd \{[^}]*background: linear-gradient\(180deg, #2a6b43, #1f5a37\);/.test(SRC) && /\.svp-act__badge \{[^}]*background: #a5ebab;/.test(SRC));
   try {
