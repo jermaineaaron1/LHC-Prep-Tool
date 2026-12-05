@@ -472,7 +472,8 @@ check('the review: a song through _cvSongPart, a one-reading section named for i
 check('the review shows each section\'s note, never on the screen, and what a hymn keeps',
   /class="cv-sec__note"[\s\S]{0,200}Note for the worship team<\/b> <small>not shown on the screen/.test(draw) &&
   /'In the song library · ' \+ \(p\.verses && p\.verses\.length \? p\.verses\.join\(', '\) \+ ', as printed'/.test(draw) &&
-  /'Not in the song library: its words kept as '/.test(draw) && /The words it keeps<\/summary><pre>' \+ _lfE\(p\.lyrics\)/.test(draw));
+  /'Not in the song library: its words kept as '/.test(draw) && /_cvSongWordsHtml\(p, i, j\)/.test(draw) &&
+  /\(p\.lyrics \? 'The words it keeps' : 'The whole song, as the song library has it'\) \+ '<\/summary><pre>' \+ _lfE\(w\)/.test(fn('_cvSongWordsHtml')));
 check('the save carries the notes', /return \{ title: s\.title, target: s\.target, notes: s\.notes \|\| '', parts: s\.parts\.filter/.test(fn('cvSave')));
 const DOCLIT = fn('_woDocLiturgy');
 const doc = safe(() => new Function('_woTypeSections', DOCLIT + ' return _woDocLiturgy;')(() => [{ id: 'wo-section-0', title: 'Scripture Readings', serviceSectionId: 'scripture' }])([

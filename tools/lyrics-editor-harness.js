@@ -152,7 +152,10 @@ check('the song form takes the look',
   /classList\.add\('lyrics-editor-modal--sheet'\)/.test(openEd), true);
 check('  and does not take the hiding',
   /classList\.remove\('lyrics-editor-modal--sb'\)/.test(openEd), true);
-const sbOpen = SRC.slice(SRC.indexOf("modal.classList.add('lyrics-editor-modal--sb');"));
+// The Songbook's own opener: the editor lent to the Library's windows
+// (lhcLyricsLend) takes both too, and comes earlier in the page.
+const sbOpenAt = SRC.indexOf('function sbOpenLyricsEditor(');
+const sbOpen = sbOpenAt < 0 ? '' : SRC.slice(sbOpenAt).slice(SRC.slice(sbOpenAt).indexOf("modal.classList.add('lyrics-editor-modal--sb');"));
 check('the Songbook takes both',
   /--sb'\);[\s\S]{0,120}--sheet'\);/.test(sbOpen), true);
 
