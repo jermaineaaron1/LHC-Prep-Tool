@@ -202,7 +202,7 @@ try {
   console.log('\n5. The page');
   check('a service\'s page is one of the library\'s panels', /<div id="liturgyServicePanel" class="ll-panel" style="display:none;"><\/div>/.test(SRC) &&
     /var LL_PANELS = \[[^\]]*'liturgyServicePanel'\];/.test(SRC) && /_llShowOnly\('liturgyServicePanel'\);/.test(fn('openService')));
-  check('a Services card opens it', /onclick="LiturgyModule\.openService\(this\.dataset\.id\)">' \+\s*\r?\n\s*_llArt\(o, 'ls-card__art'\)/.test(SRC));
+  check('a Services card opens it, on the coming Sunday', /onclick="LiturgyModule\.openService\(this\.dataset\.id, \\'services\\', \\'order\\', \\'\\'\)">' \+\s*\r?\n\s*_llArt\(o, 'ls-card__art'\)/.test(SRC));
   // Planning lives on the page itself now (2026-11-14); the old planning
   // panel is opened only for a service's preparation guide, and comes back.
   check('the preparation guide, opened from the page, comes back to it', /if \(_spBack && _spBack === occ\) \{ _spBack = ''; openService\(occ\); return; \}/.test(fn('backToLibrary')) &&

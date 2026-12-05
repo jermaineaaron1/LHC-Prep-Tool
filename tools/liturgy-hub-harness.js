@@ -107,8 +107,11 @@ const run = (names, env, ret) => {
       Y.cycle('2025-11-29') === 'Year C' && Y.cycle('2027-11-28') === 'Year C' && Y.cycle('') === '',
       [Y.cycle('2026-11-15'), Y.cycle('2026-11-29'), Y.cycle('2025-11-30'), Y.cycle('2025-11-29'), Y.cycle('2027-11-28')].join(','));
   }
+  // Since 2026-12-05 a tile opens its service's page; only a season with no
+  // service of its own still opens Readings (liturgy-library-sundays-harness).
   const go = fn('llSeasonGo');
-  check('a season\'s tile opens Readings at its next service, from the roster\'s liturgical days',
+  check('a season\'s tile opens its service (several: asked which); a season with none opens Readings at its next service',
+    /if \(ids\.length === 1\) \{ openService\(ids\[0\], 'hub', 'order', ''\); return; \}/.test(go) && /if \(ids\.length\) \{ _llSeasonPick\(s, ids\); return; \}/.test(go) &&
     /_llSeasonOf\(meta\[k\]\.day\) === key/.test(go) && /lfOpenDay\(next\)/.test(go));
 
   // ------------------------------------------------------------ 3. services

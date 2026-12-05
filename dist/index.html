@@ -111047,8 +111047,31 @@ var LiturgyModule = (function() {
       return _llYearMeta;
     }).catch(function() { return {}; });
   }
+  // A season's tile opens its service's page -- the liturgy first, not the
+  // readings (2026-12-05, the operator: "clicking on services within the
+  // respective event should actually directly go to the specific Liturgy
+  // page"). A season of one service goes straight there; one of several
+  // (Christmas Eve, Christmas Day, the Watchnight) asks which, each with its
+  // next date.
+  var LL_SEASON_OCCS = { advent: ['advent'], christmas: ['christmas-eve', 'christmas-day', 'watchnight'], epiphany: ['epiphany'],
+    lent: ['ash-wednesday', 'lent'], holyweek: ['palm-sunday', 'maundy-thursday', 'good-friday'], easter: ['easter', 'easter-season'],
+    pentecost: ['pentecost', 'holy-trinity'], ordinary: ['ordinary-traditional', 'ordinary-contemporary', 'reformation'] };
+  function _llSeasonOccs(key) {
+    return (LL_SEASON_OCCS[key] || []).filter(function(id) { return !!getOccasionById(id); });
+  }
+  // Each service's next date (pure): the soonest first, those with none
+  // last, in their own order.
+  function _llSeasonNext(ids, meta, today, occFor) {
+    return (ids || []).map(function(id, i) { return { id: id, i: i, next: _spNextFor(id, meta, today, occFor) }; }).sort(function(a, b) {
+      if (!!a.next !== !!b.next) return a.next ? -1 : 1;
+      return a.next ? String(a.next.key).localeCompare(String(b.next.key)) : a.i - b.i;
+    });
+  }
   function llSeasonGo(key) {
-    var s = _llSeason(key);
+    var s = _llSeason(key), ids = _llSeasonOccs(key);
+    if (ids.length === 1) { openService(ids[0], 'hub', 'order', ''); return; }
+    if (ids.length) { _llSeasonPick(s, ids); return; }
+    // A season with no service of its own: its readings, as before.
     _llYearMetaLoad().then(function(meta) {
       var today = _todayISO();
       var keys = Object.keys(meta).filter(function(k) { return _llSeasonOf(meta[k].day) === key; }).sort();
@@ -111056,6 +111079,52 @@ var LiturgyModule = (function() {
       if (!next) { showToast('The roster has no ' + (s ? s.label : 'such') + ' service in the coming year yet.', 'info'); return; }
       lfOpenDay(next);
     });
+  }
+  // Which service? A small window, one row a service.
+  var _llSpKey = null;
+  function _llSeasonPick(s, ids) {
+    llSeasonClose();
+    var W = document.createElement('div');
+    W.id = 'llSeasonPick'; W.className = 'llsp';
+    W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-labelledby', 'llspT');
+    var draw = function(rows) {
+      W.innerHTML = '<div class="llsp__bd" onclick="LiturgyModule.llSeasonClose()"></div>' +
+        '<div class="llsp__box"' + (s ? ' style="--ll-sink:' + s.ink + ';--ll-bg:' + s.bg + '"' : '') + '>' +
+          '<header class="llsp__hd">' + (s ? '<i class="fa-solid ' + s.icon + '" aria-hidden="true"></i>' : '') + '<h3 id="llspT">' + _lfE(s ? s.label : 'Services') + '</h3>' +
+            '<button type="button" class="llsp__x" onclick="LiturgyModule.llSeasonClose()" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></header>' +
+          '<p class="llsp__q">Which service?</p>' +
+          '<div class="llsp__list">' + rows.map(function(r) {
+            var o = getOccasionById(r.id) || { label: r.id };
+            var when = r.next === undefined ? 'Reading the roster…' : r.next ? 'Next: ' + _llDayShort(r.next.key) : 'No date on the roster yet';
+            return '<button type="button" class="llsp__row" data-id="' + _lfE(r.id) + '" onclick="LiturgyModule.llSeasonOpen(this.dataset.id)">' +
+              '<span class="llsp__ico" aria-hidden="true"><i class="fa-solid ' + _lfE(o.icon || 'fa-church') + '"></i></span>' +
+              '<span class="llsp__t"><b>' + _lfE(o.label) + '</b><small>' + _lfE(when) + '</small></span>' +
+              '<i class="fa-solid fa-chevron-right llsp__go" aria-hidden="true"></i></button>';
+          }).join('') + '</div></div>';
+      var f = W.querySelector('.llsp__row');
+      if (f && f.focus) f.focus();
+    };
+    document.body.appendChild(W);
+    draw(ids.map(function(id) { return { id: id, next: undefined }; }));
+    _llSpKey = function(e) { if (e.key === 'Escape') llSeasonClose(); };
+    document.addEventListener('keydown', _llSpKey);
+    _llYearMetaLoad().then(function(meta) {
+      if (!W.parentNode) return;
+      var occFor = (window.WO && WO.occasionFor) ? WO.occasionFor : null;
+      draw(_llSeasonNext(ids, meta, _todayISO(), occFor));
+    });
+  }
+  function llSeasonClose() {
+    var W = document.getElementById('llSeasonPick');
+    if (W && W.parentNode) W.parentNode.removeChild(W);
+    if (_llSpKey) { document.removeEventListener('keydown', _llSpKey); _llSpKey = null; }
+  }
+  function llSeasonOpen(id) { llSeasonClose(); openService(id, 'hub', 'order', ''); }
+  function _llDayShort(key) {
+    var p = String(key || '').slice(0, 10).split('-');
+    if (p.length !== 3) return '';
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   }
   function llCalendar() {
     _readingViewMode = 'month';
@@ -111151,7 +111220,7 @@ var LiturgyModule = (function() {
     var cards = shown.map(function(o) {
       var n = _lsCount(o.id), v = (_lsStats && _lsStats.svl[o.id]) || 0, fav = favs.indexOf(o.id) !== -1;
       return '<article class="ls-card' + (list ? ' ls-card--row' : '') + '">' +
-        '<button type="button" class="ls-card__main" data-id="' + _lfE(o.id) + '" onclick="LiturgyModule.openService(this.dataset.id)">' +
+        '<button type="button" class="ls-card__main" data-id="' + _lfE(o.id) + '" onclick="LiturgyModule.openService(this.dataset.id, \'services\', \'order\', \'\')">' +
           _llArt(o, 'ls-card__art') +
           '<span class="ls-card__text"><b>' + _lfE(o.label) + '</b><small>' + _lfE(o.desc || '') + '</small>' +
             '<span class="ls-card__meta"><span><i class="fa-solid fa-folder" aria-hidden="true"></i>' + n + ' doc' + (n === 1 ? '' : 's') + '</span>' +
@@ -111451,12 +111520,111 @@ var LiturgyModule = (function() {
       return m.day && occFor(m.day, kind) === occId ? { key: k, day: m.day, color: m.color || '', type: kind } : null;
     }).filter(Boolean);
   }
-  function openService(occId, from, tab) {
+  // ── Moving between the Sundays (2026-12-05, the operator: "I can only
+  // work on the upcoming service (as per the date) and can't work on the
+  // previous and the upcoming, please grant access to navigate between the
+  // Sundays"). The page shows one date at a time -- the coming one at first
+  // -- and a row of that church year's dates under the Active Liturgy card
+  // chooses another: the card, its readings, its order and the planning tabs
+  // follow the date chosen (spAt).
+  // The church year a date is in (pure): it begins at Advent, the Sunday
+  // from 27 Nov to 3 Dec.
+  function _llChurchYear(iso) {
+    var p = String(iso || '').slice(0, 10).split('-');
+    if (p.length !== 3) return null;
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    if (isNaN(d)) return null;
+    var dec3 = new Date(d.getFullYear(), 11, 3), adv = new Date(d.getFullYear(), 11, 3 - dec3.getDay());
+    return d >= adv ? d.getFullYear() : d.getFullYear() - 1;
+  }
+  // The dates in the row (pure): those of the chosen date's church year;
+  // more than max of them, the max around the one chosen.
+  function _spRunOf(dates, key, max) {
+    var list = dates || [];
+    if (!list.length) return [];
+    var at = key || list[list.length - 1].key, cy = _llChurchYear(at);
+    var run = list.filter(function(x) { return _llChurchYear(x.key) === cy; });
+    max = max || 7;
+    if (run.length <= max) return run;
+    var i = Math.max(0, run.map(function(x) { return x.key; }).indexOf(at));
+    var from = Math.min(Math.max(0, i - Math.floor(max / 2)), run.length - max);
+    return run.slice(from, from + max);
+  }
+  // A date's name in the row (pure): its Sunday of the season ("2nd"), its
+  // own name (Baptism, Transfiguration), else the date.
+  function _spSunLabel(x, occId) {
+    var s = x ? _llSundayOf(x.day) : null;
+    if (s && s.occ === occId) {
+      var n = String(s.key).split(':')[1];
+      // A numbered Sunday ("Advent 2", "Lent 3") by its ordinal; one with a
+      // name of its own (Baptism, Transfiguration) by its name.
+      return /^\d+$/.test(n) && / \d+$/.test(s.short || '') ? LL_ORD[+n] : s.short;
+    }
+    return x ? _lfShortDate(x.key) : '';
+  }
+  // Whether a date has its order, and a liturgy in it (pure): 'liturgy',
+  // 'order' or ''.
+  function _spDayState(raw, key) {
+    var day = String(key || '').slice(0, 10);
+    var o = (raw || []).filter(function(u) { return u && String(u.iso || '').slice(0, 10) === day; });
+    if (!o.length) return '';
+    return o.some(function(u) { return !!u.svl; }) ? 'liturgy' : 'order';
+  }
+  // The row (pure but for its lookups): the service before, the dates, the
+  // service after. The coming one is marked Next; a dot says its order is
+  // made (filled: a liturgy is in it).
+  function _spSunNavHtml(d) {
+    var all = (d && d.dates) || [];
+    if (all.length < 2) return '';
+    var cur = d.next ? d.next.key : '', keys = all.map(function(x) { return x.key; }), i = keys.indexOf(cur);
+    var prev = i > 0 ? all[i - 1] : (i === -1 ? all[all.length - 1] : null);
+    var nxt = i !== -1 && i < all.length - 1 ? all[i + 1] : null;
+    var today = _mvTodayIso(), coming = d.coming ? d.coming.key : '';
+    var arr = function(x, dir) {
+      return '<button type="button" class="svp-suns__arr"' + (x ? ' data-k="' + _lfE(x.key) + '" onclick="LiturgyModule.spAt(this.dataset.k)" title="' +
+          _lfE((dir < 0 ? 'Before: ' : 'After: ') + (x.day || _lfLongDate(x.key))) + '"' : ' disabled') +
+        ' aria-label="' + (dir < 0 ? 'The service before' : 'The service after') + '"><i class="fa-solid fa-chevron-' + (dir < 0 ? 'left' : 'right') + '" aria-hidden="true"></i></button>';
+    };
+    var chips = _spRunOf(all, cur || (prev && prev.key), 7).map(function(x) {
+      var on = x.key === cur, past = String(x.key).slice(0, 10) < today, nx = x.key === coming;
+      var lab = _spSunLabel(x, d.occ), date = _lfShortDate(x.key), st = _spDayState(d.usesRaw, x.key);
+      var tip = (x.day || _lfLongDate(x.key)) + ', ' + _lfLongDate(x.key) + (st === 'liturgy' ? '. Its liturgy is chosen.' : st === 'order' ? '. Its order is made.' : '');
+      return '<button type="button" class="svp-sun' + (on ? ' is-on' : '') + (past ? ' is-past' : '') + (nx ? ' is-next' : '') + '" data-k="' + _lfE(x.key) + '"' +
+        (on ? ' aria-current="date"' : '') + ' onclick="LiturgyModule.spAt(this.dataset.k)" title="' + _lfE(tip) + '">' +
+        (nx ? '<em>Next</em>' : '') + '<b>' + _lfE(lab) + '</b>' + (lab !== date ? '<small>' + _lfE(date) + '</small>' : '') +
+        (st ? '<i class="svp-sun__dot is-' + st + '" aria-hidden="true"></i>' : '') + '</button>';
+    }).join('');
+    var occ = getOccasionById(d.occ);
+    return '<nav class="svp-suns" aria-label="' + _lfE((occ ? occ.label : 'This service') + ': choose a date') + '">' + arr(prev, -1) +
+      '<div class="svp-suns__list">' + chips + '</div>' + arr(nxt, 1) + '</nav>';
+  }
+  // The date chosen (pure but for d): its own reads cleared until they are
+  // read again.
+  function _spSelect(d, t, today) {
+    d.next = t || null;
+    d.past = !!(t && String(t.key).slice(0, 10) < String(today || '').slice(0, 10));
+    d.reads = {}; d.prayer = ''; d.lect = null; d.people = {};
+    d.order = null; d.orderTpl = null; d.orderFull = null; d.orderItems = [];
+    return d;
+  }
+  // Choose a date: the card and everything under it follow it.
+  function spAt(key) {
+    var d = _spData;
+    if (!d || d.occ !== _sp.occ || !d.dates) return;
+    var t = d.dates.filter(function(x) { return x.key === key; })[0];
+    if (!t || (d.next && d.next.key === key)) return;
+    _sp.at = key; _sp.change = false; _sp.year = 'this';
+    if (_pl.occ === _sp.occ) _pl.key = '';
+    _spSelect(d, t, _mvTodayIso());
+    renderService();
+    _spLoadDate(d, ++_spTok);
+  }
+  function openService(occId, from, tab, at) {
     var occ = getOccasionById(occId);
     if (!occ) { openServices(); return; }
     // Liturgy Documents is the files' first tab (the operator, 2026-11-14).
     _sp = { occ: occId, res: _sp.occ === occId ? _sp.res : 'liturgy', year: 'this', from: from || 'services', tab: tab || 'order', fresh: '',
-            change: false };
+            change: false, at: at != null ? String(at) : (_sp.occ === occId ? (_sp.at || '') : '') };
     var oldPanel = document.getElementById('liturgyOccasionPanel');
     if (oldPanel) oldPanel.classList.remove('lit-occ--guide');
     _currentOccasion = occId;
@@ -111490,23 +111658,36 @@ var LiturgyModule = (function() {
 
   function _spLoad(occId) {
     var tok = ++_spTok, sb = SBQ_LITURGY._sb(), today = _mvTodayIso();
+    // A year back: the dates before the coming one are chosen from the same
+    // read (spAt).
+    var since = new Date(); since.setDate(since.getDate() - 370);
     var until = new Date(); until.setDate(until.getDate() + 200);
     var rowsP = sb ? Promise.resolve(sb.from('service_liturgies').select('*').eq('occasion_id', occId)).then(function(r) {
       if (r.error) return { rows: [], gone: /service_liturgies|42P01|PGRST205|schema cache/i.test(r.error.message || '') };
       return { rows: r.data || [], gone: false };
     }, function() { return { rows: [], gone: false }; }) : Promise.resolve({ rows: [], gone: false });
-    var metaP = SBQ_READINGS.getServiceMeta(today, _mvTodayIso(until)).catch(function() { return {}; });
+    var metaP = SBQ_READINGS.getServiceMeta(_mvTodayIso(since), _mvTodayIso(until)).catch(function() { return {}; });
     return Promise.all([rowsP, metaP]).then(function(res) {
       if (tok !== _spTok) return;
       var rows = (res[0].rows || []).slice().sort(function(a, b) {
         return ((b.year || 0) - (a.year || 0)) || String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
       });
       var occFor = (window.WO && WO.occasionFor) ? WO.occasionFor : null;
-      var next = _spNextFor(occId, res[1], today, occFor);
-      _spData = { occ: occId, rows: rows, svlGone: res[0].gone, next: next, upcoming: _spUpcomingFor(occId, res[1], today, occFor), reads: {}, prayer: '', people: {}, order: null };
+      var coming = _spNextFor(occId, res[1], today, occFor);
+      var dates = _spUpcomingFor(occId, res[1], '', occFor);
+      // The date chosen on the page (spAt), else the coming one.
+      var next = (_sp.at && dates.filter(function(x) { return x.key === _sp.at; })[0]) || coming;
+      _spData = _spSelect({ occ: occId, rows: rows, svlGone: res[0].gone, coming: coming, dates: dates,
+        upcoming: _spUpcomingFor(occId, res[1], today, occFor) }, next, today);
       renderService();
       _spUsesLoad(_spData);
-      if (!next) return;
+      return _spLoadDate(_spData, tok);
+    });
+  }
+  // The chosen date's readings, prayer, people and order.
+  function _spLoadDate(d, tok) {
+    var next = d && d.next;
+    if (!next) return Promise.resolve();
       var ordersP = (typeof SBQ !== 'undefined' && SBQ.loadOrders) ? Promise.resolve(SBQ.loadOrders()).catch(function() { return []; }) : Promise.resolve([]);
       return Promise.all([
         SBQ_READINGS.getRange(next.key, next.key).catch(function() { return {}; }),
@@ -111517,8 +111698,7 @@ var LiturgyModule = (function() {
         // liturgy names none (_spFollowData).
         (typeof SBQ_LECT_SOURCES !== 'undefined' ? SBQ_LECT_SOURCES.getLatest() : Promise.resolve(null)).catch(function() { return null; })
       ]).then(function(r2) {
-        if (tok !== _spTok) return;
-        var d = _spData;
+        if (tok !== _spTok || _spData !== d || d.next !== next) return;
         d.reads = (r2[0] || {})[next.key] || (r2[0] || {})[next.key.slice(0, 10)] || {};
         d.prayer = (r2[1] && r2[1].prayer) || '';
         var ls = r2[4];
@@ -111528,7 +111708,7 @@ var LiturgyModule = (function() {
         renderService();
         if (!d.order || !SBQ.loadOrder) return;
         return SBQ.loadOrder(d.order.id).then(function(got) {
-          if (tok !== _spTok) return;
+          if (tok !== _spTok || d.next !== next) return;
           d.orderTpl = (got.order && got.order.template) || {};
           // ...and its parts, for This year's liturgy's preview (2026-11-17).
           d.orderFull = got.order || null;
@@ -111536,7 +111716,6 @@ var LiturgyModule = (function() {
           renderService();
         }, function() {});
       });
-    });
   }
 
   var SP_KIND_ICON = { song: 'fa-music', liturgy: 'fa-book-bookmark', reading: 'fa-book-open', text: 'fa-align-left' };
@@ -111610,7 +111789,7 @@ var LiturgyModule = (function() {
   // Year"): the year of the coming service -- the one this year's liturgy is
   // about -- else the calendar's.
   function _spThisYear(d) {
-    var n = d && d.next, k = n ? String(n.key || '') : '';
+    var n = d && (d.coming || d.next), k = n ? String(n.key || '') : '';
     return /^\d{4}-/.test(k) ? k.slice(0, 4) : String(new Date().getFullYear());
   }
   // This year's liturgy: the coming Sunday, the ready liturgies made for it,
@@ -113238,27 +113417,28 @@ var LiturgyModule = (function() {
     // drawn as the operator's mockup has it).
     if (d && d.order && next) return _spInUseHtml(d, next, cyc, kind, list);
     // No order yet: the same panel, saying so, with the coming Sunday's
-    // Liturgy App Files to Use and the way to make this year's from a past one.
-    return '<section class="sp-make svp-act svp-act--none">' + _spActHd(next ? 'Not chosen yet' : 'No date yet', 'is-wait', 'fa-pen-ruler') +
+    // Liturgy App Files to Use (how to make one is the ? in its bar, the walk
+    // through). A date gone by with no order: said so, nothing to Use
+    // (2026-12-05).
+    var past = !!(d && d.past);
+    return '<section class="sp-make svp-act svp-act--none' + (past ? ' is-past' : '') + '">' +
+      _spActHd(past ? 'Past service' : next ? 'Not chosen yet' : 'No date yet', past ? 'is-past' : 'is-wait', 'fa-pen-ruler') +
       '<div class="svp-act__body">' +
         (next ? '<div class="svp-act__day">' + _spDateTile(next.key) + '<div class="svp-act__t"><b>' + _lfE(next.day || _lfLongDate(next.key)) + '</b><span>' +
             _lfE([kind, cyc].filter(Boolean).join(' · ') || _lfLongDate(next.key)) + '</span></div></div>'
               : '<p class="sp-make__when"><span>The roster has no date for this service yet.</span></p>') +
-        list +
-        '<button type="button" class="lf-btn sp-tourbtn" onclick="LiturgyModule.spTour()"><i class="fa-solid fa-person-chalkboard" aria-hidden="true"></i><span>Show me how</span></button>' +
-        '<details class="sp-how"><summary>How to make this year’s from a past one</summary><ol>' +
-          '<li>Find a past year’s liturgy in the library, or add it: <b>Upload a liturgy</b> (Word, PDF, Excel) or <b>Add a Google Doc</b>.</li>' +
-          '<li>Press <b>Convert</b>: it becomes a Liturgy App File in the same year. Check the words' + (LL_SUNDAYS[occ] ? ' and tick the Sundays it is for (one liturgy can be for every Sunday, or a few)' : '') + '.</li>' +
-          '<li>Press <b>Use</b> beside it here: the Liturgy Builder opens this Sunday’s order with it loaded. Change what differs this year.</li>' +
-        '</ol><p class="sp-how__yr"><b>Years:</b> a liturgy is filed under the year it was used, with its lectionary year beside it. The readings come round every three years, so a Year B liturgy from 2023 suits Year B again in 2026.</p></details>' +
+        (past ? '<p class="sp-make__none">No order was made for this service.</p>' : list +
         '<button type="button" class="lf-btn pl-btn-green svp-builder" onclick="LiturgyModule.spEdit()"' + (orderId ? '' : ' title="Make the order in Orders first"') + '>' +
-          '<i class="fa-solid fa-pen" aria-hidden="true"></i><span>' + (orderId ? 'Open in the Liturgy Builder' : 'Write it in the Liturgy Builder') + '</span></button>' +
+          '<i class="fa-solid fa-pen" aria-hidden="true"></i><span>' + (orderId ? 'Open in the Liturgy Builder' : 'Write it in the Liturgy Builder') + '</span></button>') +
       '</div></section>';
   }
   // The Active Liturgy's heading bar: its tick, its name and how it stands.
   function _spActHd(badge, mod, icon) {
     return '<div class="svp-act__hd"><i class="fa-solid ' + (icon || 'fa-circle-check') + '" aria-hidden="true"></i><h3>Active Liturgy</h3>' +
-      (badge ? '<span class="svp-act__badge' + (mod ? ' ' + mod : '') + '">' + _lfE(badge) + '</span>' : '') + '</div>';
+      (badge ? '<span class="svp-act__badge' + (mod ? ' ' + mod : '') + '">' + _lfE(badge) + '</span>' : '') +
+      // How it works, one step at a time (the walk through), in place of the
+      // paragraphs that said it (2026-12-05: "less wordy").
+      '<button type="button" class="svp-act__help" onclick="LiturgyModule.spTour()" aria-label="Show me how" title="Show me how"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button></div>';
   }
   // The coming service with its order made, as the mockup draws it, on every
   // screen: the day on its tile; where its liturgy came from (Source); whether
@@ -113274,7 +113454,7 @@ var LiturgyModule = (function() {
     var day = '<div class="svp-act__day">' + _spDateTile(next.key) +
         '<div class="svp-act__t"><b>' + _lfE(next.day || _lfLongDate(next.key)) + '</b><span>' + _lfE([kind, cyc].filter(Boolean).join(' · ') || _lfLongDate(next.key)) + '</span></div>' +
         // Change: the chooser, in sight (2026-11-16).
-        '<button type="button" class="svp-chg" onclick="LiturgyModule.spoPick()" title="Choose, change, blend or stop using the liturgy"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>Change</span></button></div>';
+        (d.past ? '' : '<button type="button" class="svp-chg" onclick="LiturgyModule.spoPick()" title="Choose, change, blend or stop using the liturgy"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>Change</span></button>') + '</div>';
     var src = used ? _spSourcesHtml(svl, occ) : '<p class="svp-act__from"><i class="fa-regular fa-file-lines" aria-hidden="true"></i><span>' + _lfE(fromName) + '</span></p>';
     var reads = !ol ? '<p class="lf-muted spi-wait"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Reading its order…</p>'
       : n.read ? '' : '<button type="button" class="spo-fill" onclick="LiturgyModule.spoReadings()"><i class="fa-solid fa-book-bible" aria-hidden="true"></i><span>No readings in it yet. <b>Put in this date’s readings from the Roster</b></span></button>';
@@ -113284,7 +113464,8 @@ var LiturgyModule = (function() {
         '<button type="button" class="lf-btn svp-more" onclick="LiturgyModule.spoMore(this)" aria-haspopup="menu" aria-label="More" title="The PDF, sharing it, the original file, change or remove"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>' +
       '</div>';
     var change = _sp.change ? '<div class="spi-change">' + list + '<p class="spi-change__hint">Use puts a Liturgy App File in its place. Convert a past year’s document in the library to make one.</p></div>' : '';
-    return '<section class="sp-make sp-make--use svp-act">' + _spActHd(used ? 'Ready for Church Use' : 'Written in the Builder', used ? '' : 'is-plain') +
+    return '<section class="sp-make sp-make--use svp-act' + (d.past ? ' is-past' : '') + '">' +
+      _spActHd(d.past ? 'Past service' : used ? 'Ready for Church Use' : 'Written in the Builder', d.past ? 'is-past' : used ? '' : 'is-plain') +
       '<div class="svp-act__body">' + day + '<div class="svp-act__src">' + src + '</div>' + _spDiffHtml(cmp) + (used ? _spFollowHtml(d) : '') + reads + acts + change + '</div></section>';
   }
   // What the service follows against its original (2026-11-21, the
@@ -113336,12 +113517,14 @@ var LiturgyModule = (function() {
         '<small>' + (x.was ? 'original: ' + _lfE(x.was) : 'not in the original') + '</small></li>';
     }).join('');
     return '<div class="spi-follow" role="note">' +
-      (f.diffs.length ? '<p class="spi-follow__h"><i class="fa-solid fa-book-bible" aria-hidden="true"></i><span><b>Readings from the Roster</b> \u00b7 ' +
-          f.diffs.length + ' differ' + (f.diffs.length === 1 ? 's' : '') + ' from the ' + (f.from === 'liturgy' ? 'liturgy’s own' : 'lectionary’s') + '</span></p>' +
-          '<ul class="spi-follow__list">' + list + '</ul>' : '') +
+      // Folded to its one line until opened (2026-12-05: "not revealing
+      // everything in one page").
+      (f.diffs.length ? '<details class="spi-follow__rd"><summary class="spi-follow__h"><i class="fa-solid fa-book-bible" aria-hidden="true"></i><span><b>Readings from the Roster</b> \u00b7 ' +
+          f.diffs.length + ' differ' + (f.diffs.length === 1 ? 's' : '') + ' from the ' + (f.from === 'liturgy' ? 'liturgy’s own' : 'lectionary’s') + '</span><i class="fa-solid fa-chevron-down spi-follow__chev" aria-hidden="true"></i></summary>' +
+          '<ul class="spi-follow__list">' + list + '</ul></details>' : '') +
       (f.pray ? '<details class="spi-follow__pray"><summary><i class="fa-solid fa-hands-praying" aria-hidden="true"></i><span><b>Prayer of the Day from the Readings page</b> \u00b7 differs from the liturgy’s own</span></summary>' +
           '<p class="spi-follow__now">' + _lfE(f.prayNow) + '</p><p class="spi-follow__was"><small>The liturgy’s own</small>' + _lfE(f.prayWas) + '</p></details>' : '') +
-      (f.lag ? '<button type="button" class="spo-fill spi-follow__go" onclick="LiturgyModule.spoFollow()"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>' +
+      (f.lag && !d.past ? '<button type="button" class="spo-fill spi-follow__go" onclick="LiturgyModule.spoFollow()"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>' +
           '<span>The order still has the readings from before. <b>Update the order now</b></span></button>' : '') +
       '</div>';
   }
@@ -113800,9 +113983,9 @@ var LiturgyModule = (function() {
       '<button type="button" class="svp-year svp-year--add" onclick="LiturgyModule.spNewYear()" title="Make a year folder"><i class="fa-solid fa-plus" aria-hidden="true"></i>Year</button></div>';
     var libCard = '<section class="svp-card svp-lib" aria-labelledby="svpLibT">' +
       '<header class="svp-hd">' + SP_ART + '<span class="svp-hd__ico" aria-hidden="true"><i class="fa-solid fa-book-bible"></i></span>' +
-        '<div class="svp-hd__t"><h2 id="svpLibT">Liturgy Library</h2><p>Manage liturgy folders by year and work with the active liturgy.</p></div>' +
+        '<div class="svp-hd__t"><h2 id="svpLibT">Liturgy Library</h2></div>' +
         '<button type="button" class="svp-add" onclick="LiturgyModule.spAddDocs(this)" aria-haspopup="menu" title="Upload a liturgy, a Google Doc, files, a link, or make a year folder"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Add</span></button></header>' +
-      chips + (_sp.year === 'this' ? _spMakeHtml(d, orderId) : '') + '</section>';
+      chips + (_sp.year === 'this' ? _spMakeHtml(d, orderId) + _spSunNavHtml(d) : '') + '</section>';
     // The files: the kind chosen, in the year chosen.
     var kinds = [['liturgy', 'fa-file-word', 'Liturgies', 'Liturgy Documents'], ['lcd', 'fa-display', 'LCD', 'LCD Materials'], ['files', 'fa-photo-film', SP_FILES_LABEL, SP_FILES_LABEL], ['links', 'fa-link', 'Links', 'Reference Links']];
     var kindChips = '<div class="svp-kinds" role="group" aria-label="Kinds of file">' + kinds.map(function(t) {
@@ -113835,9 +114018,10 @@ var LiturgyModule = (function() {
       var count = shown.length + apps.length;
       var rowsHtml = shown.map(function(it) { return _spDocRow(it, occ.id, tab); }).join('') + apps.map(function(r) { return _spAppRow(r, occ.id); }).join('');
       // A row opens its preview on a double-click or a double tap
-      // (_spBindOpen), as its Preview does in one press.
-      var tip = '<p class="sp-tip"><i class="fa-regular fa-hand-pointer" aria-hidden="true"></i><span>Double-tap ' + (tab === 'links' ? 'a link' : 'a file') + ' to preview it' +
-          (window.matchMedia && window.matchMedia('(hover: hover)').matches ? '; drag it onto a year to move it' : '') + '.</span></p>';
+      // (_spBindOpen), as its Preview does in one press: said by the list's
+      // own title, not a line under it (2026-12-05: "less wordy").
+      var tip = 'Double-tap ' + (tab === 'links' ? 'a link' : 'a file') + ' to preview it' +
+          (window.matchMedia && window.matchMedia('(hover: hover)').matches ? '; drag it onto a year to move it' : '') + '.';
       var upY = sel && sel !== '—' ? sel : '';
       var label = sel === '' ? 'All years' : sel === '—' ? 'No year' : (_sp.year === 'this' ? 'This Year · ' : '') + sel + (letter(sel) ? ' ' + letter(sel) : '');
       var lit = tab === 'liturgy';
@@ -113846,14 +114030,14 @@ var LiturgyModule = (function() {
                  links: '<button type="button" class="svp-up" onclick="LiturgyModule.spAddLink()" aria-label="Add a link" title="Add a link"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>' }[tab];
       box = '<div class="svp-box' + (lit ? ' svp-box--drop' : '') + '"' + (lit ? ' data-year="' + _lfE(upY) + '" ondragover="LiturgyModule.spDocsOver(event, this)" ondragleave="LiturgyModule.spDocsLeave(event, this)" ondrop="LiturgyModule.spDocsDrop(event, this)"' : '') + '>' +
         '<div class="svp-box__hd"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><b>' + _lfE(label) + '</b><span>' + count + ' file' + (count === 1 ? '' : 's') + '</span>' + up + '</div>' +
-        (rowsHtml ? '<ul class="sp-docs svp-rows">' + rowsHtml + '</ul>' + tip
+        (rowsHtml ? '<ul class="sp-docs svp-rows" title="' + _lfE(tip) + '">' + rowsHtml + '</ul>' 
           : '<p class="lf-muted sp-none svp-none">' + (lit ? 'No documents uploaded (PDF, Word, Google Docs, etc.)'
               : 'Nothing else filed for this service' + (sel && sel !== '—' ? ' under ' + _lfE(sel) : '') + '.') + '</p>') +
-        (lit ? '<p class="svp-drop"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>Drop Word, PDF or Excel files here to upload them' + (upY ? ' to ' + _lfE(upY) : '') + '.</p>' : '') + '</div>';
+        (lit ? '<p class="svp-drop"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>Drop files here to add them' + (upY ? ' to ' + _lfE(upY) : '') + '</p>' : '') + '</div>';
     }
     var filesCard = '<section class="svp-card svp-files" aria-labelledby="svpFilesT">' +
       '<header class="svp-hd">' + SP_ART + '<span class="svp-hd__ico" aria-hidden="true"><i class="fa-solid fa-folder-open"></i></span>' +
-        '<div class="svp-hd__t"><h2 id="svpFilesT">Files Repository</h2><p>Stored documents, videos, and links for this liturgy and year.</p></div></header>' +
+        '<div class="svp-hd__t"><h2 id="svpFilesT">Files Repository</h2></div></header>' +
       kindChips + box + '</section>';
     return libCard + filesCard;
   }
@@ -113916,8 +114100,8 @@ var LiturgyModule = (function() {
     var uses = conv.length ? _spUsesFor(conv.map(function(r) { return r.id; })) : [];
     var yc = y ? _llCycleFor(occId, y) : '';
     var size = it.fileSize > 0 ? formatFileSize(it.fileSize) : '';
-    var meta = '<small>' + _lfE(k.label) + (size ? ' · ' + _lfE(size) : '') + ' · <button type="button" class="sp-ychip" data-id="' + id + '" onclick="LiturgyModule.spYearMenu(this, this.dataset.id)" aria-haspopup="menu" title="Change its year">' +
-        _lfE(y || 'No year') + '<i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>' + (yc ? ' · ' + _lfE(yc) : '') + (added ? ' · ' + _lfE(added) : '') + '</small>';
+    var meta = '<small>' + _lfE(k.label) + ' · <button type="button" class="sp-ychip" data-id="' + id + '" onclick="LiturgyModule.spYearMenu(this, this.dataset.id)" aria-haspopup="menu" title="Change its year">' +
+        _lfE(y || 'No year') + '<i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>' + (yc ? ' · ' + _lfE(yc) : '') + '</small>';
     var state = conv.length
       ? '<button type="button" class="lf-btn sp-btn-sm sp-convd" data-id="' + id + '" onclick="LiturgyModule.spConvMenu(this, this.dataset.id)" aria-haspopup="menu" title="Converted to a Liturgy App File">' +
           '<i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>Converted</span><i class="fa-solid fa-caret-down sp-yearbtn__c" aria-hidden="true"></i></button>' +
@@ -113929,7 +114113,7 @@ var LiturgyModule = (function() {
       : (canConvert ? '<button type="button" class="lf-btn sp-btn-sm sp-btn-maroon lf-btn--primary" data-id="' + id + '" onclick="LiturgyModule.spConvert(this.dataset.id)" title="Convert to a Liturgy App File the Liturgy Builder and LCD can use">' +
           '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>Convert</span></button>' : '');
     return '<li class="sp-doc sp-doc2' + (conv.length ? ' sp-doc--conv' : '') + (uses.length ? ' is-used' : '') + (fresh ? ' is-new' : '') + '" tabindex="0" data-open="item" data-id="' + id + '" aria-label="' + _lfE(name) + ': double-tap to preview"' +
-        ' draggable="true" ondragstart="LiturgyModule.spDragStart(event, this.dataset.id)">' +
+        ' title="' + _lfE([k.label, size, added].filter(Boolean).join(' · ')) + '" draggable="true" ondragstart="LiturgyModule.spDragStart(event, this.dataset.id)">' +
       '<div class="sp-doc2__top">' + _lfBadge(k) + '<span class="sp-doc__t"><b>' + _lfE(name) + '</b>' + meta + '</span>' +
         '<span class="svp-row__acts">' + _spOpenBtn(it, name) +
           '<button type="button" class="svp-ic" data-id="' + id + '" onclick="LiturgyModule.lfShareItem(this.dataset.id)" aria-label="' + _lfE('Share ' + name) + '" title="Share"><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i></button>' +
@@ -113974,9 +114158,7 @@ var LiturgyModule = (function() {
   // date opens that service in the Liturgy Builder (its Back bar comes here).
   function spGoUse(orderId, iso) {
     var d = _spData;
-    if (d && d.order && d.order.id === orderId) {
-      _sp.tab = 'order'; _sp.res = 'liturgy'; _sp.year = 'this';
-      renderService();
+    var flash = function() {
       setTimeout(function() {
         var el = document.querySelector('#liturgyServicePanel .sp-make--use') || document.querySelector('#liturgyServicePanel .sp-thisyr__main');
         if (!el) return;
@@ -113984,6 +114166,21 @@ var LiturgyModule = (function() {
         el.classList.add('sp-flash');
         setTimeout(function() { el.classList.remove('sp-flash'); }, 1800);
       }, 60);
+    };
+    if (d && d.order && d.order.id === orderId) {
+      _sp.tab = 'order'; _sp.res = 'liturgy'; _sp.year = 'this';
+      renderService();
+      flash();
+      return;
+    }
+    // Another date of this service: chosen on this page (2026-12-05), its
+    // card lit when its order is read.
+    var day = String(iso || '').slice(0, 10);
+    var at = d && d.dates ? d.dates.filter(function(x) { return String(x.key).slice(0, 10) === day; })[0] : null;
+    if (at) {
+      _sp.tab = 'order'; _sp.res = 'liturgy';
+      spAt(at.key);
+      flash();
       return;
     }
     showToast('Opening the ' + _lfShortDate(iso) + ' service in the Liturgy Builder…', 'info');
@@ -124364,7 +124561,7 @@ var LiturgyModule = (function() {
     openHub: openHub, openServices: openServices, openCollection: openCollection, lfBackTo: lfBackTo,
     renderHub: renderHub, renderServices: renderServices, llFav: llFav, lsSet: lsSet, lsClear: lsClear,
     llCreateCollection: llCreateCollection, llCloseCollection: llCloseCollection, llSaveCollection: llSaveCollection,
-    llSeasonGo: llSeasonGo, llCalendar: llCalendar, llUseInPlan: llUseInPlan, llCopyReading: llCopyReading,
+    llSeasonGo: llSeasonGo, llSeasonClose: llSeasonClose, llSeasonOpen: llSeasonOpen, spAt: spAt, llCalendar: llCalendar, llUseInPlan: llUseInPlan, llCopyReading: llCopyReading,
     llCopyPrayer: llCopyPrayer, llExportReadings: llExportReadings, llReadingTools: llReadingTools,
     // for the harness
     _llSeasonOf: _llSeasonOf, _llCycle: _llCycle, _lsFilter: _lsFilter,
@@ -134364,6 +134561,81 @@ function filterLiturgyItems() {
     #liturgyServicePanel .svp-rows .svp-row__acts > button { width: 32px; height: 28px; min-height: 0; margin: 0; padding: 0; justify-content: center; border-radius: 8px; font-size: 0.78rem; }
     .svp-row__acts .svp-open span { display: none; }
     #liturgyServicePanel .svp-rows .sp-doc2__state, #liturgyServicePanel .svp-rows .sp-uses { padding-left: 0; }
+  }
+  /* Each file its own box with a clear, thick edge (2026-12-05, the
+     operator: "Give clear and thick borderlines on files in the file
+     repository"). */
+  #liturgyServicePanel .svp-rows { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+  #liturgyServicePanel .svp-rows .sp-doc.sp-doc2, #liturgyServicePanel .svp-rows .sp-doc.sp-doc2:first-child { border: 2px solid #2b2419; border-radius: 12px; }
+  #liturgyServicePanel .svp-rows .sp-doc.sp-doc2.is-new { border-color: #b7892c; box-shadow: 0 0 0 3px #f3d58a; }
+  #liturgyServicePanel .svp-box .sp-lcdcard { padding: 8px; border: 2px solid #2b2419; border-radius: 12px; background: #fff; }
+  @media (max-width: 600px) { #liturgyServicePanel .svp-rows { padding: 10px; gap: 8px; } }
+  /* The dates of this service under the Active Liturgy card (2026-12-05). */
+  .svp-suns { display: flex; align-items: center; gap: 6px; margin: -6px 14px 16px; }
+  .svp-suns__arr { flex: 0 0 auto; display: grid; place-items: center; width: 38px; height: 52px; padding: 0; border: 2px solid #1f5a37; border-radius: 12px; background: #fff; color: #1f5a37; cursor: pointer; font-size: 0.95rem; }
+  .svp-suns__arr:hover:not([disabled]) { background: #eef7f0; }
+  .svp-suns__arr[disabled] { border-color: #e3dccd; color: #c9bfae; cursor: default; }
+  .svp-suns__list { flex: 1 1 auto; min-width: 0; display: flex; gap: 6px; padding: 9px 0 2px; overflow-x: auto; scrollbar-width: none; }
+  .svp-suns__list::-webkit-scrollbar { display: none; }
+  .svp-sun { position: relative; flex: 1 0 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 52px; padding: 4px 8px;
+    border: 2px solid #d8cdb8; border-radius: 12px; background: #fff; color: #1d1a14; cursor: pointer; font-family: 'Poppins', sans-serif; }
+  .svp-sun b { font-size: 0.95rem; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+  .svp-sun small { font-size: 0.72rem; color: #5c5040; white-space: nowrap; }
+  .svp-sun:hover { background: #f7f3ea; }
+  .svp-sun.is-past { background: #f4f1ea; }
+  .svp-sun.is-past b { color: #5c5040; }
+  .svp-sun.is-next { border-color: #c9a24a; }
+  .svp-sun.is-on { background: #1f5a37; border-color: #1f5a37; }
+  .svp-sun.is-on b, .svp-sun.is-on small { color: #fff; }
+  .svp-sun em { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); padding: 1px 7px; border-radius: 999px; background: #f3d58a; color: #5c3d00;
+    font: 700 0.6rem 'Poppins', sans-serif; font-style: normal; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+  .svp-sun__dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border: 2px solid #1f7a3f; border-radius: 50%; background: #fff; }
+  .svp-sun__dot.is-liturgy { background: #1f7a3f; }
+  .svp-sun.is-on .svp-sun__dot { border-color: #a5ebab; background: transparent; }
+  .svp-sun.is-on .svp-sun__dot.is-liturgy { background: #a5ebab; }
+  .svp-sun:focus-visible, .svp-suns__arr:focus-visible { outline: 2px solid #b7892c; outline-offset: 2px; }
+  @media (max-width: 768px) { .svp-suns { margin-left: 10px; margin-right: 10px; } }
+  /* a phone: four Sundays and both arrows on one line at 375px */
+  @media (max-width: 420px) {
+    .svp-suns { gap: 4px; }
+    .svp-suns__arr { width: 28px; height: 48px; border-radius: 10px; }
+    .svp-suns__list { gap: 4px; }
+    .svp-sun { flex: 1 0 46px; min-height: 48px; padding: 4px 3px; border-radius: 10px; }
+    .svp-sun b { font-size: 0.86rem; }
+    .svp-sun small { font-size: 0.66rem; }
+  }
+  .svp-act__help { flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.16); color: #fff; cursor: pointer; font-size: 1.05rem; }
+  .svp-act__help:hover { background: rgba(255, 255, 255, 0.3); }
+  .svp-act__help:focus-visible { outline: 2px solid #ffd34d; outline-offset: 2px; }
+  .svp-act__badge.is-past { background: #e7e2d8; color: #3d3226; }
+  .svp-act.is-past { border-color: #6b6250; }
+  .svp-act.is-past .svp-act__hd { background: linear-gradient(180deg, #6f6656, #5b5344); }
+  .spi-follow__rd > summary { cursor: pointer; list-style: none; }
+  .spi-follow__rd > summary::-webkit-details-marker { display: none; }
+  .spi-follow__chev { margin: 3px 0 0 auto; font-size: 0.7rem; color: #a07a1f; transition: transform 0.15s; }
+  .spi-follow__rd[open] .spi-follow__chev { transform: rotate(180deg); }
+  .spi-follow__rd .spi-follow__list { margin-top: 6px; }
+  /* Which service? -- a season's tile with several (2026-12-05). On <body>. */
+  .llsp { position: fixed; inset: 0; z-index: 10035; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .llsp__bd { position: absolute; inset: 0; background: rgba(20, 16, 10, 0.45); }
+  .llsp__box { position: relative; width: min(420px, 100%); max-height: calc(100% - 32px); overflow: auto; border-radius: 18px; background: #fff; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28); font-family: 'Poppins', sans-serif; }
+  .llsp__hd { display: flex; align-items: center; gap: 10px; padding: 14px 16px; background: var(--ll-bg, #f4efe4); color: var(--ll-sink, #3d3226); }
+  .llsp__hd > i { font-size: 1.25rem; }
+  .llsp__hd h3 { flex: 1 1 auto; margin: 0; font: 700 1.2rem 'Cinzel', Georgia, serif; color: inherit; }
+  .llsp__x { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.75); color: #1d1a14; cursor: pointer; }
+  .llsp__q { margin: 12px 16px 4px; font-size: 0.86rem; font-weight: 600; color: #5c5040; }
+  .llsp__list { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 16px; }
+  .llsp__row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 2px solid #2b2419; border-radius: 14px; background: #fff; text-align: left; cursor: pointer; font-family: inherit; }
+  .llsp__row:hover { background: #f7f3ea; }
+  .llsp__row:focus-visible { outline: 3px solid var(--ll-sink, #1f5a37); outline-offset: 2px; }
+  .llsp__ico { flex: 0 0 auto; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--ll-bg, #f4efe4); color: var(--ll-sink, #3d3226); font-size: 1.1rem; }
+  .llsp__t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .llsp__t b { font-size: 1rem; color: #1d1a14; }
+  .llsp__t small { font-size: 0.8rem; color: #5c5040; }
+  .llsp__go { color: #8a7a64; }
+  @media (max-width: 600px) {
+    .llsp { align-items: flex-end; padding: 0; }
+    .llsp__box { width: 100%; max-height: 85%; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
   }
   .sp-year--this { display: inline-flex; align-items: center; gap: 6px; border-color: #c9a24a; color: #5c4a2c; }
   .sp-year--this i { font-size: 0.7rem; color: #b7892c; }

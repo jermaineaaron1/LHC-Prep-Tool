@@ -244,7 +244,7 @@ try {
 check('the card shows it under the comparison with the original, for a liturgy in use',
   /_spDiffHtml\(cmp\) \+ \(used \? _spFollowHtml\(d\) : ''\) \+ reads \+ acts \+ change/.test(fn('_spInUseHtml')) &&
   /Readings from the Roster<\/b>/.test(fn('_spFollowHtml')) && /Update the order now/.test(fn('_spFollowHtml')) && /Prayer of the Day from the Readings page<\/b>/.test(fn('_spFollowHtml')) &&
-  /SBQ_LECT_SOURCES\.getLatest\(\)/.test(fn('_spLoad')) && /SBQ_PRAYERS\.get\(next\.key, \{ fresh: true \}\)/.test(fn('_spLoad')));
+  /SBQ_LECT_SOURCES\.getLatest\(\)/.test(fn('_spLoadDate')) && /SBQ_PRAYERS\.get\(next\.key, \{ fresh: true \}\)/.test(fn('_spLoadDate')));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {
