@@ -113,6 +113,9 @@ check('in order: Full Screen, PDF / Print, WhatsApp, the size, undo, redo, More,
 check('...Chords, two columns, Sync, Save and the Builder are in More; Book Mode ("coming soon") is gone',
   !/lb2ToggleChords|lb2ToggleTwoCol|lb2OpenBookMode|lb2Refresh|lb2Save\(/.test(hd) &&
   ['lb2GoToOrder', 'lb2ToggleChords', 'lb2ToggleTwoCol', 'lb2Refresh', 'lb2Save'].every(f => new RegExp('run: ' + f + ' ').test(fn('lb2More'))));
+check('...and the Builder\'s Word document, beside the book\'s PDF / Print (2026-12-09: "please allow to export it to word doc also")',
+  /\{ label: 'Download as a Word document', icon: 'fa-regular fa-file-word', run: function\(\) \{ lbdExport\('docx'\); \} \}/.test(fn('lb2More')) &&
+  /title="More: the Builder, a Word document, chords, two columns, sync, save"/.test(hd));
 check('undo and redo are the builder\'s (they were TODO and did nothing)',
   /function lb2Undo\(\) \{ _lb2Blur\(\); lbdUndo\(\); _lb2Rerender\(true\); \}/.test(SRC) && /function lb2Redo\(\) \{ _lb2Blur\(\); lbdRedo\(\); _lb2Rerender\(true\); \}/.test(SRC));
 check('a phone: two rows, nothing scrolling sideways or off the screen',

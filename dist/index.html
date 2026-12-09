@@ -12889,7 +12889,7 @@ I once was lost but now am found"
           <span id="lb2SaveStatus" class="lb2-save-st"></span>
           <button class="lb2-tool-btn lb2-ic" onclick="WO.lb2Undo()" title="Undo" aria-label="Undo"><i class="fa-solid fa-rotate-left"></i></button>
           <button class="lb2-tool-btn lb2-ic" onclick="WO.lb2Redo()" title="Redo" aria-label="Redo"><i class="fa-solid fa-rotate-right"></i></button>
-          <button class="lb2-tool-btn lb2-ic" id="lb2MoreBtn" onclick="WO.lb2More(this)" title="More: the Builder, chords, two columns, sync, save" aria-haspopup="menu" aria-label="More"><i class="fa-solid fa-ellipsis"></i></button>
+          <button class="lb2-tool-btn lb2-ic" id="lb2MoreBtn" onclick="WO.lb2More(this)" title="More: the Builder, a Word document, chords, two columns, sync, save" aria-haspopup="menu" aria-label="More"><i class="fa-solid fa-ellipsis"></i></button>
         </div>
         <button class="lb2-close-btn" onclick="WO.closeLiturgyBook()" title="Close" aria-label="Close the Liturgy Book"><i class="fa-solid fa-times"></i></button>
       </div>
@@ -86428,27 +86428,42 @@ var WO = (function() {
       })
     };
   }
-  // Download it, or hand it to the phone's share sheet (WhatsApp, email...).
+  // Download it, or hand it to the phone's share sheet (WhatsApp, email...),
+  // as the Builder's PDF or -- kind 'docx' -- its Word document (the
+  // operator, 2026-12-09: "please allow to export it to word doc also").
   // All of it runs inside the click: a share sheet opened after a wait is
-  // refused for want of a tap. Answers what it did.
-  function _woLibPdf(orderId, order, items, meta, share) {
-    var m;
+  // refused for want of a tap. The .docx is zipped after the click (JSZip
+  // answers a promise), so a share sheet the browser refuses for that is a
+  // download instead. Answers what it did.
+  function _woLibPdf(orderId, order, items, meta, share, kind) {
+    var word = kind === 'docx', m;
     try { m = _woLibExportModel(orderId, order, items, meta); } catch (e) { return Promise.reject(e); }
+    var base = String((meta && meta.name) || m.service || 'Service').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim() + ' - Liturgy';
+    var name = base + (word ? '.docx' : '.pdf');
+    var type = word ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf';
+    var hand = function(blob) {
+      if (share && typeof File === 'function') {
+        var file = null;
+        try { file = new File([blob], name, { type: type }); } catch (e) { file = null; }
+        if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+          return navigator.share({ title: base, text: (meta && meta.text) || base, files: [file] })
+            .then(function() { return 'shared'; }, function(err) {
+              if (err && err.name === 'AbortError') return 'cancelled';
+              if (err && err.name === 'NotAllowedError') { _lbdDownload(blob, name); return 'saved'; }
+              throw err;
+            });
+        }
+      }
+      _lbdDownload(blob, name);
+      return Promise.resolve(share ? 'saved' : 'downloaded');
+    };
+    if (word) {
+      var made = _lbdExportDocx(m);
+      return made ? made.then(hand) : Promise.resolve('none');
+    }
     var doc = _lbdExportPdf(m);
     if (!doc) return Promise.resolve('none');
-    var blob = doc.output('blob');
-    var base = String((meta && meta.name) || m.service || 'Service').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim() + ' - Liturgy';
-    var name = base + '.pdf';
-    if (share && typeof File === 'function') {
-      var file = null;
-      try { file = new File([blob], name, { type: 'application/pdf' }); } catch (e) { file = null; }
-      if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-        return navigator.share({ title: base, text: (meta && meta.text) || base, files: [file] })
-          .then(function() { return 'shared'; }, function(err) { if (err && err.name === 'AbortError') return 'cancelled'; throw err; });
-      }
-    }
-    _lbdDownload(blob, name);
-    return Promise.resolve(share ? 'saved' : 'downloaded');
+    return hand(doc.output('blob'));
   }
   // A part's original slides put back (pure): the original's words and
   // formatting, each slide keeping the background the service gave its place.
@@ -90903,6 +90918,8 @@ var WO = (function() {
   function lb2More(btn) {
     _lbdOpenMenu(btn, 'Liturgy Book', [
       { label: 'Back to the Liturgy Builder', icon: 'fa-solid fa-arrow-left', run: lb2GoToOrder },
+      '-',
+      { label: 'Download as a Word document', icon: 'fa-regular fa-file-word', run: function() { lbdExport('docx'); } },
       '-',
       { label: _lb2ShowChords ? 'Lyrics on every song' : 'Chords on every song', icon: 'fa-solid fa-guitar', run: lb2ToggleChords },
       { label: _lb2TwoCol ? 'Two columns: on (tap for off)' : 'Two columns: off (tap for on)', icon: 'fa-solid fa-table-columns', run: lb2ToggleTwoCol },
@@ -112974,20 +112991,22 @@ var LiturgyModule = (function() {
     if (!oid || !(window.WO && WO.libStep)) return;
     WO.libStep(oid, false).then(function() { renderService(); });
   }
-  // The liturgy as the Builder's PDF: downloaded, or handed to the phone's
-  // share sheet (WhatsApp, email...). Made from what this page has, in the
-  // click, so the share sheet is allowed to open.
-  function spoPdf(share) {
+  // The liturgy as the Builder's PDF -- or, with word, its Word document --
+  // downloaded, or handed to the phone's share sheet (WhatsApp, email...).
+  // Made from what this page has, in the click, so the share sheet is
+  // allowed to open.
+  function spoPdf(share, word) {
     var d = _spData, next = d && d.next;
     if (!d || !d.order || !next || !(window.WO && WO.libPdf)) return;
     if (!d.orderFull && !(WO.libOutlineOf && WO.libOutlineOf(d.order.id))) { showToast('Still reading its order. Try again in a moment.', 'info'); return; }
     var when = _lfLongDate(next.key);
     var meta = { date: when, occasion: next.day || '', name: when + (next.day ? ' - ' + next.day : ''),
                  text: 'The liturgy for ' + when + (next.day ? ' (' + next.day + ')' : '') + ' - Luther House Chapel' };
-    WO.libPdf(d.order.id, d.orderFull, d.orderItems, meta, !!share).then(function(how) {
-      if (how === 'downloaded') showToast('Downloaded the liturgy as a PDF', 'success');
-      else if (how === 'saved') showToast('PDF saved. Attach it in WhatsApp or an email.', 'success');
-    }, function(e) { showToast('Could not make the PDF: ' + ((e && e.message) || e), 'error'); });
+    var what = word ? 'Word document' : 'PDF';
+    WO.libPdf(d.order.id, d.orderFull, d.orderItems, meta, !!share, word ? 'docx' : 'pdf').then(function(how) {
+      if (how === 'downloaded') showToast('Downloaded the liturgy as a ' + what, 'success');
+      else if (how === 'saved') showToast(what + ' saved. Attach it in WhatsApp or an email.', 'success');
+    }, function(e) { showToast('Could not make the ' + what + ': ' + ((e && e.message) || e), 'error'); });
   }
   // How this service's liturgy came in (pure): the order's own record, or --
   // for one put in before the app kept it -- worked out from the Roster's
@@ -115615,15 +115634,17 @@ var LiturgyModule = (function() {
     if (act === 'up') spUpload('liturgy'); else if (act === 'gdoc') spAddGdoc(); else if (act === 'year') spNewYear();
     else if (act === 'file') spUpload(''); else if (act === 'link') spAddLink(); else if (act === 'lcd') lfNew();
   }
-  // This year's liturgy's ⋯ on a phone: the PDF, sharing it, the original,
-  // another liturgy and Remove -- the desk's buttons, in one menu.
+  // This year's liturgy's ⋯ on a phone: the PDF, sharing it, the same as a
+  // Word document, the original, another liturgy and Remove -- the desk's
+  // buttons, in one menu.
   function spoMore(btn) {
     if (document.getElementById('spoMoreMenu')) { _spFloatClose('spoMoreMenu'); return; }
     var d = _spData, svl = (_spTpl(d) || {}).serviceLiturgy, used = !!(svl && (svl.id || svl.fromOrder));
     var ol = d && d.order ? _spOrderOutline(d) : null;
     var item = function(act, icon, label, rm) { return '<button type="button" role="menuitem"' + (rm ? ' class="is-danger"' : '') + ' data-act="' + act + '" onclick="LiturgyModule.spoMoreAct(this)"><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + label + '</button>'; };
     _spFloat(btn, 'spoMoreMenu',
-      (ol ? item('pdf', 'fa-file-pdf', 'Download the PDF') + item('share', 'fa-share-nodes', 'Share the PDF') : '') +
+      (ol ? item('pdf', 'fa-file-pdf', 'Download the PDF') + item('share', 'fa-share-nodes', 'Share the PDF') +
+        item('word', 'fa-file-word', 'Download as a Word document') + item('wshare', 'fa-paper-plane', 'Share the Word document') : '') +
       (used && svl.id ? item('orig', 'fa-folder-open', 'Go to the original file') : '') +
       item('change', 'fa-arrows-rotate', used ? 'Change or blend the liturgy' : 'Choose a Liturgy App File') +
       (used ? item('rm', 'fa-trash-can', 'Remove from this service', true) : ''), '');
@@ -115632,6 +115653,7 @@ var LiturgyModule = (function() {
     var act = b && b.getAttribute('data-act');
     _spFloatClose('spoMoreMenu');
     if (act === 'pdf') spoPdf(false); else if (act === 'share') spoPdf(true);
+    else if (act === 'word') spoPdf(false, true); else if (act === 'wshare') spoPdf(true, true);
     else if (act === 'orig') spoGoOrig(); else if (act === 'change') spoChange(); else if (act === 'rm') spoRemove();
   }
   function _spFloatClose(menuId) {
