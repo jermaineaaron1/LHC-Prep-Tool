@@ -1727,11 +1727,33 @@ So the client secret is rotated and the exposed one is gone. The loose end
 below is CLOSED, except that the refresh token it mentions died on its own
 long ago.
 
-**Still outstanding:** `GOOGLE_SLIDES_REFRESH_TOKEN`, minted with `drive.file`
-AND `presentations.readonly`. `/api/slide-page-ids` now answers 403 with its
-own scope message, which is the healthy state: the credential works and Google
-refuses it for scope. Until it is set, every .pptx import falls back to
-CloudConvert, exactly as before -- nothing is broken while it waits.
+**Half of it has since been granted** (measured 2026-12-09, both probes cheap
+and side-effect free):
+
+* `/api/slide-page-ids?id=<a made-up id>` answers **404 "No presentation found
+  with that link."**, not 403. Google was called and answered, so the token
+  does now carry `presentations.readonly` -- the sentence below that says
+  otherwise is stale.
+* `/api/convert-pptx-to-slides` POSTed a storage URL for a file that does not
+  exist answers **502 "Could not download file: HTTP 400"**, which is past
+  `getSlidesAccessToken()`. So the credential resolves there too.
+
+**Still unverified:** `drive.file`, the scope needed to CREATE the deck. The
+only way to know is a real conversion, which writes a Slides file into the
+church's Drive, so it was not done unasked. If it is missing, the route answers
+403 with its own NEEDS_SCOPE message and the import falls back to CloudConvert,
+exactly as before -- nothing is broken while it waits. **Do not probe
+`/api/convert-pptx`**: that is CloudConvert, and the quota is the church's and
+nearly spent.
+
+The original note, kept for its wording:
+
+> **Still outstanding:** `GOOGLE_SLIDES_REFRESH_TOKEN`, minted with
+> `drive.file` AND `presentations.readonly`. `/api/slide-page-ids` now answers
+> 403 with its own scope message, which is the healthy state: the credential
+> works and Google refuses it for scope. Until it is set, every .pptx import
+> falls back to CloudConvert, exactly as before -- nothing is broken while it
+> waits.
 
 **The probe, for next time** (a 1999 cell exists in neither `roster` nor
 `calendar_sync_events`, so `syncCell` returns `noop` before any Google call or

@@ -61,6 +61,21 @@ function scopeProblem(status: number, body: string): boolean {
   );
 }
 
+// Google's message out of its error body, for the client and the log. Short,
+// and only ever the `message`/`reason` fields -- never the whole body, which
+// can carry the request back.
+function googleReason(body: string): string {
+  try {
+    const j = JSON.parse(body) as { error?: { message?: string; errors?: { reason?: string }[] } };
+    const msg = j.error?.message || '';
+    const reason = j.error?.errors?.[0]?.reason || '';
+    const both = [reason, msg].filter(Boolean).join(': ');
+    return both.slice(0, 300);
+  } catch {
+    return body.slice(0, 200);
+  }
+}
+
 const NEEDS_SCOPE =
   'The Google account is connected but has not granted permission to create ' +
   'files in Drive. Re-consent GOOGLE_SLIDES_REFRESH_TOKEN (or the shared ' +
@@ -141,16 +156,25 @@ export async function POST(req: NextRequest) {
     });
     const text = await res.text();
     if (!res.ok) {
+      // Google's own reason, which this route used to throw away. The comment
+      // on the token failure above explains why THAT one is not echoed: it
+      // names env vars. This one is Google's message about Google's API and
+      // names nothing of ours, and without it a refusal is a dead end -- the
+      // operator sees "Google could not convert this presentation", the log
+      // holds nothing, and there is no way to tell a missing Drive scope from
+      // a full Drive from a malformed upload.
+      console.error('convert-pptx-to-slides: Drive refused', res.status, text.slice(0, 600));
       if (scopeProblem(res.status, text)) {
         return NextResponse.json({ error: NEEDS_SCOPE }, { status: 403 });
       }
       return NextResponse.json(
-        { error: 'Google could not convert this presentation.' },
+        { error: 'Google could not convert this presentation.', detail: googleReason(text), status: res.status },
         { status: res.status === 401 ? 401 : 502 }
       );
     }
     created = JSON.parse(text) as DriveFile;
-  } catch {
+  } catch (e: unknown) {
+    console.error('convert-pptx-to-slides: Drive upload threw', e);
     return NextResponse.json({ error: 'Google could not convert this presentation.' }, { status: 502 });
   }
 
