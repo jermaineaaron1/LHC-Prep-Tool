@@ -269,8 +269,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
      formatting block whose settings are out of the schema's order, and the
      harness checks every one. Nothing in either is placed by a fixed offset
      a word could be wider than: the speakers' column is as wide as the
-     part's widest name (gotcha 136). Edits the order's data directly; see
-     gotchas 34-37, 39-41 and 45.
+     part's widest name (gotcha 136). The same Word document is offered
+     wherever the PDF is: a service's page's ⋯ and the Liturgy Book's More.
+     Edits the order's data directly; see gotchas 34-37, 39-41 and 45.
   2. **Songbook** (music team) -- every song as the service runs: key, words
      and chords, markings, recordings, links. It opens over whichever step
      is showing and closes back to it. On a desk or a tablet its song list
@@ -7979,12 +7980,24 @@ the anon key -- verify as `postgres`, not as the app.
       title 52, headings 34 and 29, notes 25, labels 24, footer 20, the
       part's kind run 19 and meta 24). Change one, change them all: the
       harness pins every one.
+    - **A Word document wherever the PDF is** (the operator, the same day:
+      "please allow to export it to word doc also"). The Builder's Export
+      always offered both. A service's page's ⋯ (`spoMore`) now has
+      Download as a Word document and Share the Word document beside the
+      PDF's two (`spoPdf(share, word)` -> `WO.libPdf(..., share, 'docx')`,
+      `_woLibPdf`'s `kind`), and the Liturgy Book's More has Download as a
+      Word document (`lbdExport('docx')`) beside its PDF / Print. The .docx
+      is zipped after the tap (JSZip answers a promise), so a share sheet
+      the browser refuses for want of a tap (`NotAllowedError`) is a
+      download instead, for the PDF too.
     `tools/liturgy-builder-harness.js` checks it, running the real
     `_lbdExportPdf` against a jsPDF stand-in that records every piece of
     text drawn -- where, how big, how wide by the measure the layout was
     given -- and finding no two that overlap on any page, nothing past a
     margin and nothing in the footer; then the .docx's tabs, break and
-    sizes. 16 mutation cases.
+    sizes. 16 mutation cases. `liturgy-sundays-harness.js` runs the service
+    page's Word export and share, `liturgy-book-doc-harness.js` checks the
+    book's More; 5 mutation cases more.
 
 ## Quick Commands for Claude Code
 
