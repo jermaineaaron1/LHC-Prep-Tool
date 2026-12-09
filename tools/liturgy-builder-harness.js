@@ -789,7 +789,7 @@ console.log('\n[service liturgies]');
   check('the Word document is written by its own functions', docxSrc.every(Boolean));
   if (docxSrc.every(Boolean)) {
     // The helpers the export gained on 2026-12-09, when the source has them.
-    const docxExtra = ['_lbdSpeakerCol', '_lbdDocxPt', '_lbdOvLabel', '_lbdDocxLines', '_lbdDocxOvCols', '_lbdDocxOvScale', '_lbdDocxOv'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
+    const docxExtra = ['_lbdSpeakerCol', '_lbdDocxPt', '_lbdOvLabel', '_lbdDocxLines', '_lbdDocxOvCols', '_lbdDocxOvScale', '_lbdDocxOv', '_lbdDocxKeeps'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
     const D = new Function(docxExtra.concat(docxSrc).join('\n') + '\nreturn {' + docxNames.join(',') + '};')();
     const model = { service: 'Nov 8 & "Test" <draft>', date: 'Sunday, 8 November 2026', occasion: 'Pentecost 24', notes: 'Banner',
       sections: [
@@ -810,7 +810,7 @@ console.log('\n[service liturgies]');
     check('...the sections (and the overview) are Word\'s own Heading 1, the parts Heading 2, the speakers\' lines hang from a tab',
       (xml.match(/<w:pStyle w:val="Heading1"\/>/g) || []).length === 6 && (xml.match(/<w:pStyle w:val="Heading2"\/>/g) || []).length === 3 &&
       /<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"\/>/.test(sty) && /<w:ind w:left="680" w:hanging="680"\/>/.test(sty) &&
-      /<w:pStyle w:val="LbdLine"\/><\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">L:<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>/.test(xml));
+      /<w:pStyle w:val="LbdLine"\/>(?:<w:keepNext\/>)?<\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">L:<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>/.test(xml));
     check('...a verse number is raised, a plain text slide has no heading of its own, and names are escaped',
       /<w:vertAlign w:val="superscript"\/><\/w:rPr><w:t xml:space="preserve">1<\/w:t>/.test(xml) && xml.indexOf('>Text<', xml.indexOf('</w:tbl>')) === -1 &&
       xml.indexOf('Nov 8 &amp; &quot;Test&quot; &lt;draft&gt;') > 0 && xml.indexOf('<draft>') === -1);
@@ -862,12 +862,15 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
   };
   const W = 595.28, H = 841.89, L = 64, R = W - 64, FOOT = H - 46;
   function runPdf(model) {
-    const draws = [];
+    const draws = [], lines = [];
+    draws.lines = lines;
     function Doc() {
       const d = this;
-      d.pages = 1; d.page = 1; d.f = 'times'; d.st = 'normal'; d.sz = 16;
+      d.pages = 1; d.page = 1; d.f = 'times'; d.st = 'normal'; d.sz = 16; d.dc = [0, 0, 0]; d.lw = 1;
       d.internal = { pageSize: { getWidth: () => W, getHeight: () => H } };
-      d.setProperties = () => {}; d.setTextColor = () => {}; d.setDrawColor = () => {}; d.setLineWidth = () => {}; d.line = () => {};
+      d.setProperties = () => {}; d.setTextColor = () => {};
+      d.setDrawColor = (...c) => { d.dc = c; }; d.setLineWidth = w => { d.lw = w; };
+      d.line = (x1, y1, x2, y2) => { lines.push({ page: d.page, x1, y1, x2, y2, color: d.dc, width: d.lw }); };
       d.setFont = (f, st) => { d.f = f; d.st = st || 'normal'; };
       d.setFontSize = s => { d.sz = s; };
       d.getTextWidth = t => String(t).split('').reduce((a, ch) => a + em(ch, d.f, d.st), 0) * d.sz;
@@ -1022,12 +1025,72 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
     !rd.some(d => d.t === 'Overview') && (rd.find(d => d.t === '1.' && d.size === 17) || {}).page === 1 &&
     /var model = \{ service: m\.service \|\| '', date: m\.date \|\| '', occasion: m\.occasion \|\| '', notes: '', overview: false,/.test(SRC));
 
+  // The overview's line after every section is plain to see (the operator,
+  // 2026-12-09: "Please add borderlines after each section"): a darker
+  // line, the width of the page, under every one of its rows.
+  const ovLines = (draws.lines || []).filter(l => l.page <= (ov.pages || 0) && Math.abs(l.x1 - L) < 0.01 && Math.abs(l.x2 - R) < 0.01 && Math.abs(l.y1 - l.y2) < 0.01 &&
+    l.y1 > (ov.head ? ov.head.y + 8 : 1e9) && Math.max.apply(null, l.color) <= 160 && l.width >= 0.6);
+  check('the overview has a plain line after every section (darker than the old faint one, the page\'s width)',
+    ovLines.length === model.sections.length, ovLines.length + ' lines for ' + model.sections.length + ' sections');
+
+  // Where a part breaks across pages (the operator, 2026-12-09: "Try not to
+  // separate these sections as much as possible ... Either make the font
+  // smaller so it all fits in one page or separate half of the section to
+  // both pages (and not just one or two words)"). Sixty parts of 1 to 12
+  // lines, each line its own short words, so every line of the PDF can be
+  // told whose it is: no part is left with fewer than 3 lines before a break
+  // or fewer than half its lines (or 6) after one; a part drawn smaller is
+  // whole on its page and not under 85% (11.47pt); a part's heading, and its
+  // section's, are on the page its first line is.
+  let seed = 7;
+  const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const kSecs = Array.from({ length: 60 }, (_, i) => {
+    const n = 1 + rnd(12), paras = [];
+    let left = n, j = 0;
+    while (left > 0) {
+      const take = Math.min(left, 1 + rnd(3)), ls = [];
+      for (let t = 0; t < take; t++, j++) ls.push((t ? '' : (j % 2 ? 'C: ' : 'L: ')) + 'Z' + i + ' holy is the Lord');
+      paras.push(ls.join('\n'));
+      left -= take;
+    }
+    return { num: i + 1, title: 'S' + i, notes: '', n, parts: [P('Liturgy', 'T' + i, [paras.join('\n\n')])] };
+  });
+  const kd = runPdf({ service: 'S', date: '', occasion: '', notes: '', overview: false, sections: kSecs });
+  let splitN = 0, squeezed = 0;
+  const kBad = [];
+  kSecs.forEach((sec, i) => {
+    const ls = kd.filter(d => d.t === 'Z' + i), pages = Array.from(new Set(ls.map(d => d.page))).sort((a, b) => a - b);
+    const onFirst = ls.filter(d => d.page === pages[0]).length, size = ls.length ? ls[0].size : 0;
+    const title = kd.find(d => d.t === 'T' + i), num = kd.find(d => d.t === (i + 1) + '.' && d.size === 17);
+    if (ls.length !== sec.n) kBad.push(i + ': ' + ls.length + ' of ' + sec.n + ' lines drawn');
+    if (pages.length > 2 || (pages.length === 2 && pages[1] !== pages[0] + 1)) kBad.push(i + ': on pages ' + pages.join(','));
+    if (pages.length === 2) {
+      splitN++;
+      if (onFirst < 3 || sec.n - onFirst < Math.min(Math.ceil(sec.n / 2), 6)) kBad.push(i + ': ' + onFirst + ' + ' + (sec.n - onFirst) + ' of ' + sec.n);
+    }
+    if (size < 13.5) { squeezed++; if (pages.length !== 1 || size < 11.47 || ls.some(d => d.size !== size)) kBad.push(i + ': drawn at ' + size + ' over ' + pages.length + ' pages'); }
+    if (!title || !num || title.page !== pages[0] || num.page !== pages[0]) kBad.push(i + ': its heading on another page than its first line');
+  });
+  check('no part is split leaving fewer than 3 of its lines before the break or fewer than half its lines (or 6) after it; a part drawn smaller is whole, at 11.47pt or more',
+    kBad.length === 0 && splitN > 0 && squeezed > 0, kBad.slice(0, 4).join(' | ') + ' (' + splitN + ' split, ' + squeezed + ' smaller)');
+  check('...every part\'s heading and its section\'s are on the page its first line is, and nothing clashes or runs into the footer',
+    clashes(kd).length === 0 && !kd.filter(d => /\S/.test(d.t)).map(box).some(b => !b.foot && b.bot > FOOT), clashes(kd).slice(0, 2).join(' | '));
+  // The two the operator marked: a Benediction of 9 lines with 7 lines' room
+  // left, and a prayer of 4 lines and its "Amen." with 4 lines' room.
+  const filler = n => P('Liturgy', 'Filler', [Array.from({ length: n }, (_, j) => (j ? '' : 'L: ') + 'Fill holy is the Lord').join('\n')]);
+  const bene = P('Liturgy', 'Benediction', ['P: Zb1 The Lord bless you\nZb2 The Lord make His face\nZb3 and be gracious\n\nP: Zb4 The Lord look upon you\nZb5 and grant you peace\n\nP: Zb6 In the name of the Father\nZb7 and of the Son\nZb8 and of the Holy Spirit\n\nA: Zb9 Amen, Amen, A-men.']);
+  const tail = (d, re) => { const ls = d.filter(x => re.test(x.t)), last = Math.max.apply(null, ls.map(x => x.page)); return { n: ls.length, onLast: ls.filter(x => x.page === last).length, pages: new Set(ls.map(x => x.page)).size, size: ls[0] && ls[0].size }; };
+  const fills = Array.from({ length: 40 }, (_, i) => i + 4).map(f => tail(runPdf({ service: 'S', date: '', occasion: '', notes: '', overview: false,
+    sections: [{ num: 1, title: 'Before', notes: '', parts: [filler(f)] }, { num: 2, title: 'Benediction', notes: '', parts: [bene] }] }), /^Zb\d$/));
+  check('...a Benediction near the foot of a page never leaves one or two of its lines over the page: it is drawn smaller to stay whole, or split nearer half and half, at the end of a speaker\'s lines',
+    fills.every(t => t.n === 9 && (t.pages === 1 || (t.onLast >= 5 && [3, 5, 8].indexOf(t.n - t.onLast) >= 0))), JSON.stringify(fills.filter(t => t.pages > 1)));
+
   // The Word document: the same sizes, 4 half-points up; a speakers' tab as
   // wide as the part's widest name; a heading's tab past the widest number.
   const docxNames = ['_lbdX', '_lbdDocxRun', '_lbdDocxP', '_lbdVerseRuns', '_lbdExportCol', '_lbdDocxXml', '_lbdDocxStyles'];
   const dsrc = docxNames.map(n => extractFn(n, true));
   if (!dsrc.every(Boolean)) { check('the Word document is written by its own functions', false); return; }
-  const dextra = ['_lbdSpeakerCol', '_lbdDocxPt', '_lbdOvLabel', '_lbdDocxLines', '_lbdDocxOvCols', '_lbdDocxOvScale', '_lbdDocxOv'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
+  const dextra = ['_lbdSpeakerCol', '_lbdDocxPt', '_lbdOvLabel', '_lbdDocxLines', '_lbdDocxOvCols', '_lbdDocxOvScale', '_lbdDocxOv', '_lbdDocxKeeps'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
   const D = new Function(dextra.concat(dsrc).join('\n') + '\nreturn {' + docxNames.join(',') + '};')();
   const sty = D._lbdDocxStyles();
   const szOf = id => { const m = new RegExp('w:styleId="' + id + '">[\\s\\S]*?<w:sz w:val="(\\d+)"').exec(sty); return m ? +m[1] : null; };
@@ -1041,10 +1104,10 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
     JSON.stringify(dsz) === JSON.stringify({ body: 27, kicker: 21, title: 52, sub: 28, h1: 34, h2: 29, label: 24, note: 25, foot: 20 }) && kindSz === 19 && metaSz === 24,
     JSON.stringify(dsz) + ' kind ' + kindSz + ' meta ' + metaSz);
   // "Congregation:" in Georgia Bold at 13.5pt is about 99pt; with the gap, 107pt.
-  const cong = /<w:pStyle w:val="LbdLine"\/><w:tabs><w:tab w:val="clear" w:pos="680"\/><w:tab w:val="left" w:pos="(\d+)"\/><\/w:tabs>(?:<w:spacing[^>]*\/>)?<w:ind w:left="(\d+)" w:hanging="(\d+)"\/><\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">Congregation:<\/w:t>/.exec(dxml);
+  const cong = /<w:pStyle w:val="LbdLine"\/>(?:<w:keepNext\/>)?<w:tabs><w:tab w:val="clear" w:pos="680"\/><w:tab w:val="left" w:pos="(\d+)"\/><\/w:tabs>(?:<w:spacing[^>]*\/>)?<w:ind w:left="(\d+)" w:hanging="(\d+)"\/><\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">Congregation:<\/w:t>/.exec(dxml);
   check('the .docx\'s speakers\' tab is wide enough for "Congregation:", its hanging indent with it, and a part of L: and C: keeps the style\'s',
     !!cong && +cong[1] >= 2120 && cong[1] === cong[2] && cong[2] === cong[3] && /<w:ind w:left="680" w:hanging="680"\/>/.test(sty) &&
-    /<w:pStyle w:val="LbdLine"\/><\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">L:<\/w:t><\/w:r><w:r><w:tab\/><\/w:r><w:r><w:t xml:space="preserve">In the Name/.test(dxml),
+    /<w:pStyle w:val="LbdLine"\/>(?:<w:keepNext\/>)?<\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">L:<\/w:t><\/w:r><w:r><w:tab\/><\/w:r><w:r><w:t xml:space="preserve">In the Name/.test(dxml),
     cong ? cong.slice(1).join(',') : 'no wide tab before Congregation:');
   check('...a name too wide for any column is followed by a line break, not a tab, so its words start under it',
     /TheWholeCongregationOfTheFaithfulGathered:<\/w:t><\/w:r><w:r><w:br\/><\/w:r><w:r><w:rPr><w:b\/><\/w:rPr><w:t xml:space="preserve">Thanks be to God\./.test(dxml));
@@ -1082,6 +1145,44 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
     bigM.sections.every(sec => ovTbl(bigX).indexOf('>' + sec.title + '<') > 0),
     'sizes ' + [ovSz(dxml), ovSz(medX), ovSz(bigX), ovSz(hugeX)].join(', '));
   check('...and the Readings page\'s Word export has none', !ovTbl(D._lbdDocxXml(Object.assign({}, bigM, { overview: false }))) && !/<w:tbl>/.test(D._lbdDocxXml(Object.assign({}, bigM, { overview: false }))));
+  // Word keeps a part's paragraphs together by the PDF's rules, as far as
+  // keep-with-next can: 3 lines at least before a break, half the part (or
+  // 6 lines) after it; a part too short for both is kept whole.
+  const KS = (() => { const f = extractFn('_lbdDocxKeeps', true); return f ? new Function(f + '\nreturn _lbdDocxKeeps;')() : null; })();
+  const ks = a => KS ? KS(a).map(b => b ? 'K' : '-').join('') : '';
+  check('Word keeps a part\'s paragraphs with the next where a break would leave fewer than 3 lines before it or fewer than half the part (or 6) after it',
+    !!KS && ks([1, 1, 1, 1, 1, 1, 1, 1, 1]) === 'KK--KKKK-' && ks([4, 1]) === 'K-' && ks([1, 1]) === 'K-' && ks([1]) === '-' &&
+    ks(Array.from({ length: 20 }, () => 1)) === 'KK' + '-'.repeat(12) + 'KKKKK-' && ks([2, 2, 2, 2]) === 'K-K-',
+    [ks([1, 1, 1, 1, 1, 1, 1, 1, 1]), ks([4, 1]), ks(Array.from({ length: 20 }, () => 1)), ks([2, 2, 2, 2])].join(' '));
+  const beneX = D._lbdDocxXml({ service: 'S', date: '', occasion: '', notes: '', overview: false, sections: [{ num: 1, title: 'Benediction', notes: '',
+    parts: [P('Liturgy', 'Benediction', ['P: The Lord bless you\nThe Lord make His face\nand be gracious\n\nP: The Lord look upon you\nand grant you peace\n\nP: In the name of the Father\nand of the Son\nand of the Holy Spirit\n\nA: Amen, Amen, A-men.'])] }] });
+  const bk = (beneX.match(/<w:p><w:pPr><w:pStyle w:val="Lbd(?:Line|Body)"\/>(<w:keepNext\/>)?/g) || []).map(t => /keepNext/.test(t) ? 'K' : '-').join('');
+  // A paragraph is counted by the lines it takes in Word: a prayer of about
+  // 8 lines before six short ones keeps only the six with each other.
+  const longX = D._lbdDocxXml({ service: 'S', date: '', occasion: '', notes: '', overview: false, sections: [{ num: 1, title: 'Prayer', notes: '',
+    parts: [P('Liturgy', 'Prayer', ['L: ' + 'O God of mercy and of grace, '.repeat(14) + '\n\nC: Amen.\n\nL: One\n\nC: Two\n\nL: Three\n\nC: Four\n\nL: Five'])] }] });
+  const lk = (longX.match(/<w:p><w:pPr><w:pStyle w:val="Lbd(?:Line|Body)"\/>(<w:keepNext\/>)?/g) || []).map(t => /keepNext/.test(t) ? 'K' : '-').join('');
+  check('...so the Benediction\'s "Amen" and the lines before it go over the page together, a long paragraph counts by its lines, and every paragraph has Word\'s widow control',
+    bk === 'KK--KKKK-' && lk === '-KKKKK-' && /<w:pPrDefault><w:pPr><w:widowControl\/>/.test(sty), bk + ' ' + lk);
+  check('...and the overview\'s line after every section is plain to see (968C76, 0.75pt)',
+    /<w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="968C76"\/><\/w:tcBorders>/.test(tbl) && tbl.indexOf('E5E1D6') < 0);
+  // The export's title is the order's name, changed by Rename on the
+  // Orders list. When that order is open in the editor, the open copy
+  // takes the new name too -- its next autosave wrote the old one back.
+  const renameSrc = extractFn('editOrderTitle', true);
+  const renameRun = (openId) => {
+    const env = { saved: [{ id: 'o1', title: 'Service - 24 Dec 2026' }], open: { id: openId, title: 'Old', orderName: 'Old' } };
+    const now = v => ({ then(cb) { cb(v); return { catch() {} }; } });   // a promise that has already answered
+    const f = new Function('window', 'SBQ', 'localStorage', 'renderSavedOrders', 'showToast', 'env',
+      'var savedOrders = env.saved, currentOrderData = env.open;\n' + renameSrc + '\nreturn editOrderTitle;');
+    f({ customPrompt: () => now('Christmas Eve Candlelight Service') }, { renameOrder: () => now({ success: true }) }, { setItem() {} }, () => {}, () => {}, env)(0);
+    return env;
+  };
+  const rOpen = renameSrc ? renameRun('o1') : null, rOther = renameSrc ? renameRun('o2') : null;
+  check('renaming an order on the Orders list renames the copy open in the editor too (so the export\'s title follows, and no save puts the old name back), and no other order',
+    !!rOpen && rOpen.open.title === 'Christmas Eve Candlelight Service' && rOpen.open.orderName === 'Christmas Eve Candlelight Service' &&
+    rOpen.saved[0].title === 'Christmas Eve Candlelight Service' && rOther.open.title === 'Old' && rOther.open.orderName === 'Old',
+    rOpen ? JSON.stringify([rOpen.open, rOther.open]) : 'no editOrderTitle');
 })();
 
 // ---------------------------------------------------------------------------

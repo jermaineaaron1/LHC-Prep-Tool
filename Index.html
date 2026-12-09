@@ -37606,6 +37606,13 @@ var WO = (function() {
           });
         }
 
+        // The order open in the editor takes the name too, or its next
+        // autosave writes the old one back (2026-12-09).
+        if (currentOrderData && order.id && currentOrderData.id === order.id) {
+          currentOrderData.title = trimmedTitle;
+          currentOrderData.orderName = trimmedTitle;
+        }
+
         // Update local cache
         savedOrders[idx].title = trimmedTitle;
         localStorage.setItem('lhc_worship_orders', JSON.stringify(savedOrders));
@@ -88009,8 +88016,8 @@ var WO = (function() {
     m.sections.forEach(function(sec) { numW = Math.max(numW, doc.getTextWidth(_lbdPdfText(sec.num + '.'))); });
     var HX = Math.max(26, Math.ceil(numW + GAP));
     // The speakers' column a part needs, by its own names.
-    var colFor = function(p) {
-      font({ b: true });
+    var colFor = function(p, fs) {
+      font({ b: true, s: fs || BODY });
       var ws = [];
       p.paras.forEach(function(pa) { pa.lines.forEach(function(ln) { if (ln.who) ws.push(doc.getTextWidth(_lbdPdfText(ln.who + ':'))); }); });
       return _lbdSpeakerCol(ws, COL, COLMAX, GAP);
@@ -88066,17 +88073,136 @@ var WO = (function() {
         r.name.forEach(function(ln, k) { draw(ln, ov.nx, base + k * ov.lead); });
         r.parts.forEach(function(ln, k) { draw(ln, OVX, base + k * ov.lead); });
         y += r.h + 2;
-        doc.setDrawColor(229, 225, 214); doc.setLineWidth(0.5); doc.line(L, y, R, y);
+        doc.setDrawColor(150, 140, 118); doc.setLineWidth(0.6); doc.line(L, y, R, y);
         y += OVGAP - 2;
       });
       doc.addPage(); y = TOP;
     }
     if (m.notes) note(m.notes, 'Service notes:');
+    // A part is laid out as rows before any is drawn, so where it breaks
+    // across pages can be chosen (the operator, 2026-12-09, on a Benediction
+    // whose last two lines and a prayer whose "Amen." went over the page:
+    // "Try not to separate these sections as much as possible because it
+    // looks quite disconnected and readers can easily overlook it. Either
+    // make the font smaller so it all fits in one page or separate half of
+    // the section to both pages (and not just one or two words)"). A row is
+    // { h, gap after it, line (a line of words), stick (no break after it),
+    // end (the last of a speaker's lines), paint(top, first on its page) }.
+    // sc sizes the words and labels (not the part's heading): 1, or less to
+    // keep a part whole on its page.
+    var noteRows = function(text, label) {
+      var lead = 17, lns = wrap([{ t: label + ' ', b: true, i: true, s: SZ.note, c: NOTE }, { t: text, i: true, s: SZ.note, c: NOTE }], R - L - 12);
+      return lns.map(function(ln, k) {
+        return { h: lead, gap: k === lns.length - 1 ? 8 : 0, line: false, stick: true, end: false, paint: function(top, first) {
+          draw(ln, L + 12, top + lead * 0.74);
+          doc.setDrawColor.apply(doc, GOLD); doc.setLineWidth(2);
+          doc.line(L + 3, top + (k && !first ? 0 : 2), L + 3, top + lead - (k === lns.length - 1 ? 2 : 0));
+        } };
+      });
+    };
+    var partRows = function(p, sc) {
+      var rows = [], fs = Math.round(BODY * sc * 100) / 100, lead = Math.round(LEAD * sc * 100) / 100;
+      var add = function(h, gap, paint, o) { rows.push({ h: h, gap: gap, line: !!o.line, stick: !!o.stick, end: false, paint: paint }); };
+      if (p.kind !== 'Text' || p.title) {
+        var head = [{ t: String(p.kind || '').toUpperCase() + '   ', f: 'helvetica', b: true, s: SZ.kind, c: GREY, pre: true }];
+        if (p.title) head.push({ t: p.title, b: true, s: SZ.part });
+        if (p.meta) head.push({ t: '   ' + p.meta, i: true, s: SZ.meta, c: GREY, pre: true });
+        var hls = wrap(head, R - L);
+        hls.forEach(function(ln, k) { add(20, k === hls.length - 1 ? 3 : 0, function(top) { draw(ln, L, top + 20 * 0.74); }, { stick: true }); });
+      }
+      if (p.notes) rows = rows.concat(noteRows(p.notes, 'Note:'));
+      var partCol = _lbdExportCol(p), col = colFor(p, fs);
+      p.paras.forEach(function(para) {
+        if (para.label) {
+          var ll = Math.round(16 * sc * 100) / 100, lls = wrap([{ t: para.label, i: true, s: Math.round(SZ.label * sc * 100) / 100, c: GREY }], R - L);
+          lls.forEach(function(ln, k) { add(ll, k === lls.length - 1 ? 1 : 0, function(top) { draw(ln, L, top + ll * 0.74); }, { stick: true }); });
+        }
+        var hasCol = partCol || para.lines.some(function(ln) { return ln.indent; });
+        para.lines.forEach(function(ln) {
+          var runs = p.verses ? _lbdVerseRuns(ln.text) : [{ t: ln.text }];
+          runs.forEach(function(r) { r.b = ln.people; r.s = fs; });
+          var x = L + (hasCol ? col : 0), lines = wrap(runs, R - x);
+          if (!lines.length) lines = [[]];
+          var who = ln.who ? _lbdPdfText(ln.who + ':') : '';
+          font({ b: true, s: fs });
+          // A name too wide for the column goes on a line of its own, at
+          // the margin, and its words start under it at the column.
+          if (who && (!hasCol || doc.getTextWidth(who) + GAP > col)) {
+            var own = who;
+            add(lead, 0, function(top) { font({ b: true, s: fs }); doc.setTextColor.apply(doc, GREEN); doc.text(own, L, top + lead * 0.74); }, { line: true, stick: true });
+            who = '';
+          }
+          lines.forEach(function(frags, k) {
+            add(lead, 0, function(top) {
+              var base = top + lead * 0.74;
+              if (!k && who) { font({ b: true, s: fs }); doc.setTextColor.apply(doc, GREEN); doc.text(who, L, base); }
+              draw(frags, x, base);
+            }, { line: true });
+          });
+        });
+        if (rows.length) { rows[rows.length - 1].gap = 6; rows[rows.length - 1].end = true; }
+      });
+      return rows;
+    };
+    var rowsH = function(rs, a, b) { var h = 0; for (var j = a; j <= b; j++) h += rs[j].h + (j < b ? rs[j].gap : 0); return h; };
+    var linesIn = function(rs, a, b) { var n = 0; for (var j = a; j <= b; j++) if (rs[j].line) n++; return n; };
+    // The part's rows for a page with avail points left: as they are when
+    // the part fits; else the words smaller, 5% a step to 85% (11.5pt),
+    // when that fits it whole; else as they are, to be split.
+    var layPart = function(p, avail) {
+      var rs = partRows(p, 1);
+      if (!rs.length || rowsH(rs, 0, rs.length - 1) <= avail) return rs;
+      for (var s2 = 0.95; s2 > 0.85 - 1e-9; s2 = Math.round((s2 - 0.05) * 100) / 100) {
+        var r2 = partRows(p, s2);
+        if (rowsH(r2, 0, r2.length - 1) <= avail) return r2;
+      }
+      return rs;
+    };
+    // The last of the rows from a that go on a page with avail points left
+    // (-1: none, the part starts on the next page). A break leaves 3 lines
+    // of the part at least before it, with its heading, and after it half
+    // the part's lines or 6, whichever is fewer -- never after a heading, a
+    // label or a name on its own line; at the end of a speaker's lines when
+    // one is within 3 lines of the latest break allowed. A fresh page takes
+    // what fits whatever the rules say, or nothing would ever be drawn.
+    var cutAt = function(rs, a, avail, fresh) {
+      var last = rs.length - 1, n = 0, h = 0;
+      for (var j = a; j <= last; j++) { h += (j > a ? rs[j - 1].gap : 0) + rs[j].h; if (h > avail) break; n++; }
+      if (a + n > last) return last;
+      var total = linesIn(rs, 0, last), next = Math.min(Math.ceil(total / 2), 6), left = linesIn(rs, a, last), best = -1, para = -1;
+      for (var c = a; c < a + n; c++) {
+        if (rs[c].stick) continue;
+        var here = linesIn(rs, a, c);
+        if (here < (a ? 1 : 3) || left - here < next) continue;
+        best = c;
+        if (rs[c].end) para = c;
+      }
+      if (para >= 0 && linesIn(rs, para + 1, best) <= 3) best = para;
+      if (best < 0 && fresh) { for (c = a + n - 1; c > a && rs[c].stick; c--); best = Math.max(a, c); }
+      return best;
+    };
+    var paintPart = function(p) {
+      var rs = layPart(p, BOT - y), a = 0;
+      while (a < rs.length) {
+        var c = cutAt(rs, a, BOT - y, y <= TOP + 0.01);
+        if (c < 0) { doc.addPage(); y = TOP; continue; }
+        for (var j = a; j <= c; j++) { rs[j].paint(y, j === a); y += rs[j].h + (j < c || c === rs.length - 1 ? rs[j].gap : 0); }
+        if (c === rs.length - 1) break;
+        doc.addPage(); y = TOP; a = c + 1;
+      }
+    };
     m.sections.forEach(function(sec) {
-      // A heading keeps its first part with it.
-      if (!room(34 + 20 + LEAD * 2) && y > TOP) y += 12;
       var hl = wrap([{ t: sec.title, b: true, s: SZ.head, c: GREEN }], R - L - HX);
       if (!hl.length) hl = [[]];
+      // A heading goes where its first part can start: with the 3 lines of
+      // it a break must leave, or the whole of it.
+      if (y > TOP) {
+        var hh = 12 + hl.length * 21 + 12, p0 = sec.parts[0];
+        if (sec.notes) hh += rowsH(noteRows(sec.notes, 'Note:'), 0, noteRows(sec.notes, 'Note:').length - 1) + 8;
+        var room0 = BOT - y - hh, ok = room0 >= 0;
+        if (ok && p0) { var r0 = layPart(p0, room0); ok = !r0.length || cutAt(r0, 0, room0, false) >= 0; }
+        if (!ok) { doc.addPage(); y = TOP; } else y += 12;
+      }
       hl.forEach(function(ln, k) {
         room(21);
         var base = y + 21 * 0.74;
@@ -88090,45 +88216,8 @@ var WO = (function() {
       if (sec.notes) note(sec.notes, 'Note:');
       if (!sec.parts.length) { y += 4; return; }
       sec.parts.forEach(function(p, pi) {
-        room(20 + LEAD * 2);
         if (pi) y += 4;
-        if (p.kind !== 'Text' || p.title) {
-          var head = [{ t: String(p.kind || '').toUpperCase() + '   ', f: 'helvetica', b: true, s: SZ.kind, c: GREY, pre: true }];
-          if (p.title) head.push({ t: p.title, b: true, s: SZ.part });
-          if (p.meta) head.push({ t: '   ' + p.meta, i: true, s: SZ.meta, c: GREY, pre: true });
-          block(head, L, R - L, 20, 3);
-        }
-        if (p.notes) note(p.notes, 'Note:');
-        var partCol = _lbdExportCol(p), col = colFor(p);
-        p.paras.forEach(function(para) {
-          if (para.label) { room(LEAD + 16); block([{ t: para.label, i: true, s: SZ.label, c: GREY }], L, R - L, 16, 1); }
-          var hasCol = partCol || para.lines.some(function(ln) { return ln.indent; });
-          para.lines.forEach(function(ln) {
-            var runs = p.verses ? _lbdVerseRuns(ln.text) : [{ t: ln.text }];
-            runs.forEach(function(r) { r.b = ln.people; });
-            var x = L + (hasCol ? col : 0), lines = wrap(runs, R - x);
-            if (!lines.length) lines = [[]];
-            var who = ln.who ? _lbdPdfText(ln.who + ':') : '';
-            font({ b: true });
-            // A name too wide for the column goes on a line of its own, at
-            // the margin, and its words start under it at the column.
-            if (who && (!hasCol || doc.getTextWidth(who) + GAP > col)) {
-              room(LEAD * 2);
-              doc.setTextColor.apply(doc, GREEN);
-              doc.text(who, L, y + LEAD * 0.74);
-              y += LEAD;
-              who = '';
-            }
-            lines.forEach(function(frags, k) {
-              room(LEAD);
-              var base = y + LEAD * 0.74;
-              if (!k && who) { font({ b: true }); doc.setTextColor.apply(doc, GREEN); doc.text(who, L, base); }
-              draw(frags, x, base);
-              y += LEAD;
-            });
-          });
-          y += 6;
-        });
+        paintPart(p);
       });
       y += 6;
     });
@@ -88218,7 +88307,7 @@ var WO = (function() {
   }
   function _lbdDocxOv(m) {
     var P = _lbdDocxP, Rn = _lbdDocxRun, sc = _lbdDocxOvScale(m), sz = Math.round(27 * sc), C = _lbdDocxOvCols(m, 13.5 * sc);
-    var bd = '<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="E5E1D6"/></w:tcBorders>';
+    var bd = '<w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="968C76"/></w:tcBorders>';
     var cell = function(w, paras) { return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + bd + '</w:tcPr>' + paras + '</w:tc>'; };
     var rows = m.sections.map(function(sec) {
       var parts = sec.parts.map(_lbdOvLabel).filter(Boolean);
@@ -88239,6 +88328,19 @@ var WO = (function() {
   // rule too: the style's tab is at 680 twips (34pt), and a part whose names
   // need more clears it and sets its own, with a hanging indent to match;
   // a name too wide for any column goes on a line of its own.
+  // Which of a part's paragraphs Word keeps with the next, by how many
+  // lines each is (estimated): the PDF's rules, as far as Word can take
+  // them -- 3 lines of a part at least before a break, after it half its
+  // lines or 6, whichever is fewer. A part too short for both is kept whole,
+  // and Word moves it to the next page; it has no smaller size to fall back
+  // on, as the PDF has.
+  function _lbdDocxKeeps(counts) {
+    var total = counts.reduce(function(a, b) { return a + b; }, 0), next = Math.min(Math.ceil(total / 2), 6), head = 0, tail = total;
+    return counts.map(function(k, i) {
+      head += k; tail -= k;
+      return i < counts.length - 1 && (head < 3 || tail < next);
+    });
+  }
   function _lbdDocxXml(m) {
     var P = _lbdDocxP, Rn = _lbdDocxRun, body = '', BODY = 13.5;
     // A section's name starts at a tab past the widest number of them all.
@@ -88267,21 +88369,26 @@ var WO = (function() {
         var col = _lbdSpeakerCol(ws, 34, 141, 8), tw = Math.ceil(col * 20), wide = tw > 680;
         var tabX = wide ? '<w:tabs><w:tab w:val="clear" w:pos="680"/><w:tab w:val="left" w:pos="' + tw + '"/></w:tabs>' : '';
         var indX = wide ? '<w:ind w:left="' + tw + '" w:hanging="' + tw + '"/>' : '';
+        var ps = [];   // [style, runs, its pPr after the style, lines]
         p.paras.forEach(function(para) {
-          if (para.label) body += P('LbdLabel', Rn(para.label));
+          if (para.label) ps.push(['LbdLabel', Rn(para.label), '', 1]);
           var hasCol = partCol || para.lines.some(function(ln) { return ln.indent; });
           para.lines.forEach(function(ln, k) {
             var sp = k === para.lines.length - 1 ? '<w:spacing w:after="140"/>' : '';
             var runs = (p.verses ? _lbdVerseRuns(ln.text) : [{ t: ln.text }]).map(function(r) {
               return Rn(r.t, { b: ln.people, sup: !!r.sup });
             }).join('');
+            var own = false;
             if (hasCol) {
-              var own = !!ln.who && _lbdDocxPt(ln.who + ':', BODY) + 8 > col;
+              own = !!ln.who && _lbdDocxPt(ln.who + ':', BODY) + 8 > col;
               runs = (ln.who ? Rn(ln.who + ':', { b: true, color: '14532D' }) : '') + (own ? '<w:r><w:br/></w:r>' : Rn('', { tab: true })) + runs;
             }
-            body += P(hasCol ? 'LbdLine' : 'LbdBody', runs, hasCol ? tabX + sp + indX : sp);
+            ps.push([hasCol ? 'LbdLine' : 'LbdBody', runs, hasCol ? tabX + sp + indX : sp,
+              _lbdDocxLines(ln.text, BODY, 9412 - (hasCol ? Math.max(tw, 680) : 0)) + (own ? 1 : 0)]);
           });
         });
+        var keeps = _lbdDocxKeeps(ps.map(function(x) { return x[3]; }));
+        ps.forEach(function(x, i) { body += P(x[0], x[1], (keeps[i] ? '<w:keepNext/>' : '') + x[2]); });
       });
     });
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -88302,7 +88409,7 @@ var WO = (function() {
       '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
       '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:eastAsia="Georgia" w:cs="Georgia"/>' +
         '<w:color w:val="1F2933"/><w:sz w:val="27"/><w:szCs w:val="27"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>' +
-        '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+        '<w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
       st('Normal', 'Normal') +
       st('LbdKicker', 'Order kicker', '<w:spacing w:after="40"/>', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/><w:caps/><w:color w:val="B88E2F"/><w:spacing w:val="40"/><w:sz w:val="21"/>') +
       st('Title', 'Title', '<w:keepNext/><w:spacing w:after="60"/>', '<w:b/><w:sz w:val="52"/><w:szCs w:val="52"/>') +
