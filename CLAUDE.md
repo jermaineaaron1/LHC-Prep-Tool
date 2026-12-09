@@ -8152,8 +8152,84 @@ the anon key -- verify as `postgres`, not as the app.
       file: it reached the download step, so `getSlidesAccessToken` works).
     `tools/deck-filename-harness.js` checks it (58 checks), running
     `_lhcShortName`, `_lcdDocFileName`, `_lcdExpandDocIntoSection`,
-    `addSlidesFromFiles` under both names and `_convertAndRenderPptx`, with 16
+    `addSlidesFromFiles` under both names and `_convertAndRenderPptx`, with 17
     mutation cases.
+
+140. **A subsection comes out whole, a background knows where it is going,
+    and a slide can carry a projected title.** From the operator
+    (2026-12-09), on three marked-up screenshots of the LCD console.
+    - **Every subsection heading on the rail has a bin**
+      (`_lcdBuildItemGroupRow` -> `lcdRemoveItemGroup`). A reading had one
+      since the rail was chunked (`lcd-rail-scr-group-del`); a song and a
+      liturgy did not, and the per-slide trash removes the ITEM only when its
+      LAST slide goes (`_lcdDeleteSlideBox`), so a liturgy of eight slides
+      took eight presses and left eight undo steps. It asks first
+      (`lhcAskToast`, naming the count), then one `_lcdPushUndo`, the
+      backgrounds re-pinned, `_lcdRailHoldScroll()` BEFORE the rail is drawn
+      again (gotcha 73), one save. It goes through `_lcdRemoveWholeGroup`,
+      which is what notes the kind as user-cleared -- **without that note the
+      save keeps the stored row and the subsection is back on the next
+      refresh** (gotcha 122), and it shows only when the LAST item of a kind
+      goes. A heading with no item id gets no bin: the handler would address
+      nothing and remove the first thing it found.
+    - **ALL on a media tile chooses the subsection or the section, never the
+      whole order** (`lcdApplyMediaScope` -> `_lcdFloatMenuAt` ->
+      `lcdApplyMediaScopeTo`). The operator crossed out "Apply to All" and
+      wrote the two scopes beside it; `lcdApplyMediaToAllSlides` is gone.
+      `_lcdScopeOf(box)` says what each means: a song or liturgy by its id, a
+      reading by its whole `.wo-scripture-slides-group`, and a slide that
+      heads nothing is a subsection of ITSELF -- falling back to the section
+      would put a background on its neighbours from a menu that said one
+      slide. `_setBgForBoxes` writes by each box's PLACE in the section,
+      because that is how `sectionBackgrounds` is keyed and how
+      `_lcdCaptureSectionBgs` re-pins it (gotcha 94). **Clearing every slide
+      stays** (`lcdClearMediaFromAllSlides`): it is the way back from the
+      whole-service backgrounds applied while the old ALL existed.
+      `_lcdFloatMenuAt` is `lcdOpenSectionMenu`'s own positioning and
+      dismissal, lifted out so the two menus cannot drift apart.
+    - **A slide's title is an ORDINARY LINE of its words**, written
+      `≡ Title ≡` (`_slideTitleOf` / `_slideTitleLine` /
+      `_SLIDE_TITLE_RE`). It has to be: every save collector reads
+      `.wo-slide-line` elements' `textContent` and nothing else, so **drawing
+      the title without its markers looks tidier and silently strips it on
+      the next save**. The three projection renderers already turned such a
+      line into the Cinzel heading with a rule under it -- that is where a
+      reading's "Gospel Response" came from -- so nothing new reaches the
+      wall. **Title** in the Slide Editor's toolbar (`lcdSlideTitle`) sets,
+      changes or takes one off by writing into the PAD, so the words still
+      move on Apply like any other edit and nothing reaches the wall until
+      the operator says so (gotcha 60); **Add title slide** in the section
+      menu (`addTitleSlideToSection`) makes a slide whose only words are the
+      title, offered with the section's own name. A reading's title is a
+      different thing and is unchanged: a `.wo-slide-scripture-title` ELEMENT
+      the scripture builder makes, which `_lcdSlideText` prepends, and which
+      is not part of the slide's words.
+    - **The gap under a title was TWO empty lines, not one.** `_lcdSlideText`
+      sent the title with `\n\n`, and the renderers then joined a
+      `display:block` title to the next line with a `<br>` -- each worth a
+      full line box, about 200px at the projected size. The newline is single
+      now and `_joinSlideLines` drops the separator on either side of a block
+      piece (a title or a footnote); the spacing is the title's own margin,
+      in **em** so it holds at 125px on a wall and at 14px in the Program
+      box. Measured in the browser at 1728px / 124.8px: **495px before, 95px
+      after**, and the slide 199px shorter, so fewer are shrunk by the
+      height fit (gotcha 75). `_joinSlideLines` is ONE function with three
+      call sites -- `_projectionHtmlRich`, `_projectionHtml` and
+      `_litProjectionHtml`, all module-level.
+    - **The console marks a title line in one sweep**
+      (`_lcdMarkTitleLines`, at the end of every `_lcdRenderCompactRail`).
+      `_slideLineHtml` marks one when it builds a line from TEXT, but the
+      paths that rebuild a slide from rich HTML -- Apply, the inline editor,
+      a split -- write their own `<div class="wo-slide-line">`, and there are
+      thirty-odd of them.
+    - Noticed in passing and NOT fixed, being older and cosmetic:
+      `updateSlideBgIndicators` counts a section's slides only among those
+      that HAVE a background button, and a reading's slides have none, so in
+      any section holding a reading every later slide's indicator reads the
+      wrong index.
+    `tools/lcd-subsection-titles-harness.js` checks it (97 checks), running
+    the title helpers, the join, the row builder, the removal against a
+    stand-in order, and the scope and background writer; 20 mutation cases.
 
 ## Quick Commands for Claude Code
 
