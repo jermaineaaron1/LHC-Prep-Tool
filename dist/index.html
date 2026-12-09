@@ -142721,14 +142721,35 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
         var rows = [];
         var seenGroup = {};
         var filledCount = 0, totalCount = 0;
+        // A duty this service's team does not use is left off the card --
+        // but only while it is EMPTY. Christmas Day is a Traditional
+        // service and the band still plays it, so a name typed into
+        // Guitarist or Drummer belongs on the card. Hiding it is how
+        // somebody asked to play goes missing from the service they were
+        // asked to play at, with nothing on the screen to say why -- and
+        // the roster table and the 2-week view both showed them.
+        var _cardHasName = function(rid) {
+          var v = STATE.rosterEdits.get(rid + '__' + dateKeySuffix);
+          return !!v && v !== '__BLANK__' && typeof v !== 'object';
+        };
+        var _cardShows = function(rid) {
+          return !team || _autoFillRoleApplies(rid, team) || _cardHasName(rid);
+        };
         roleDefs.forEach(function(role) {
-          if (team && !_autoFillRoleApplies(role.id, team)) return;
           var groupKey = groups[role.id];
           if (groupKey) {
             if (seenGroup[groupKey]) return;
             seenGroup[groupKey] = true;
             var memberIds = Object.keys(groups).filter(function(rid) { return groups[rid] === groupKey; });
-            var slots = memberIds.map(function(rid, i) {
+            // One row carries the whole group, so it belongs on the card
+            // when ANY of its slots does -- otherwise a Contemporary
+            // service with a communion assistant typed in loses the whole
+            // row rather than one slot. The empty off-team slots are left
+            // out of the row AND of the tally: this service does not owe a
+            // third singer, so the card must not report itself one short.
+            var shownIds = memberIds.filter(_cardShows);
+            if (!shownIds.length) return;
+            var slots = shownIds.map(function(rid, i) {
               var ck = rid + '__' + dateKeySuffix;
               var v = STATE.rosterEdits.get(ck);
               var hasVal = v && v !== '__BLANK__' && typeof v !== 'object';
@@ -142739,6 +142760,7 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
             rows.push({ kind: 'group', label: groupLabels[groupKey], slots: slots });
             return;
           }
+          if (!_cardShows(role.id)) return;
           if (readerPassage[role.id]) {
             var rck = role.id + '__' + dateKeySuffix;
             var rv = STATE.rosterEdits.get(rck);
