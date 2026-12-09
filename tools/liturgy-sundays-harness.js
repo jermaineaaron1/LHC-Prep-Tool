@@ -164,7 +164,7 @@ try {
   check('This year\'s liturgy: the coming Sunday with its lectionary year, the ready liturgies for it with Use, and how to make one (Show me how in its heading; the paragraphs went, 2026-12-05)',
     /_spForNext\(\(d && d\.rows\) \|\| \[\], sun && sun\.occ === occ \? sun\.key : ''\)/.test(mk) && /\[kind, cyc\]/.test(mk) &&
     /data-key="' \+ _lfE\(next\.key\) \+ '" onclick="LiturgyModule\.spUse\(this\.dataset\.id, this\.dataset\.key\)"><i class="fa-solid fa-download" aria-hidden="true"><\/i><span>Use<\/span>/.test(mk) &&
-    !/sp-how|sp-tourbtn|How to make this year/.test(mk) && /No Liturgy App File for this Sunday yet\./.test(mk) &&
+    !/sp-how|sp-tourbtn|How to make this year/.test(mk) && /No Liturgy App File for this ' \+ _spDayWord\(next\.key\) \+ ' yet\./.test(mk) &&
     /class="svp-act__help" onclick="LiturgyModule\.spTour\(\)" aria-label="Show me how"/.test(fn('_spActHd')));
   const ready = fn('_spAppRow') + fn('spDocAct') + fn('spConvAct');
   // Since 2026-11-17 a file is a row (its document's, or its own): its year
@@ -815,7 +815,7 @@ try {
   } catch (e) { check('the part\'s save runs', false, e.stack); }
   const mk16 = fn('_spMakeHtml'), use16 = fn('_spInUseHtml');
   check('This year\'s liturgy: with its order made, the Active Liturgy; else the files to use, as before',
-    /if \(d && d\.order && next\) return _spInUseHtml\(d, next, cyc, kind, list\);/.test(mk16) && /No Liturgy App File for this Sunday yet/.test(mk16) &&
+    /if \(d && d\.order && next\) return _spInUseHtml\(d, next, cyc, kind, list\);/.test(mk16) && /No Liturgy App File for this ' \+ _spDayWord\(next\.key\) \+ ' yet/.test(mk16) &&
     /_spActHd\(d\.past \? 'Past service' : used \? 'Ready for Church Use' : 'Written in the Builder', d\.past \? 'is-past' : used \? '' : 'is-plain'\)/.test(use16) &&
     /'<div class="svp-act__day">' \+ _spDateTile\(next\.key\)/.test(use16) && /<h3>Active Liturgy<\/h3>/.test(fn('_spActHd')));
   check('...read from the Builder\'s own copy when it holds the order here, else from the stored order (kept by _spLoad)',

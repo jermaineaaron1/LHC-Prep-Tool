@@ -201,6 +201,30 @@ console.log('\nthe grid is told to use it');
 }
 
 // ---------------------------------------------------------------------------
+console.log('\nAuto-Suggest keeps a Special service Special');
+{
+  // The Liturgy Library's Use makes a date Special (gotcha 104). Auto-Suggest
+  // counted only Traditional and Contemporary as set, so opening it in
+  // December 2026 would have put 6, 13 and 20 Dec back to the Sunday
+  // pattern, and the Watchnight back to Traditional, and autosaved it.
+  const src = extractMethod('hasServiceType');
+  check('the rule is found', !!src, true);
+  const has = src ? new Function('return {' + src + '};')().hasServiceType : () => null;
+  check('Traditional is set', has('Traditional'), true);
+  check('Contemporary is set', has('Contemporary'), true);
+  check('Special is set', has('Special'), true);
+  check('nothing is not', has(undefined), false);
+  check('a blank is not', has(''), false);
+  check('the deliberate blank is not', has('__BLANK__'), false);
+  const at = raw.indexOf('var sundayOrdinal = 0;');
+  const block = at >= 0 ? raw.slice(at, at + 2600) : '';
+  check('the applier asks the rule before it fills a type',
+    /var hasType = self\.hasServiceType\(existingVal\);/.test(block), true);
+  check('the list asks the same rule before it says No Service Type set',
+    /var hasType = self\.hasServiceType\(val\);/.test(block), true);
+}
+
+// ---------------------------------------------------------------------------
 const failed = results.filter(ok => !ok).length;
 console.log('\n' + (results.length - failed) + '/' + results.length + ' checks passed');
 if (EXPECT_BROKEN) {
