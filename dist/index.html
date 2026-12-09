@@ -48307,53 +48307,65 @@ var WO = (function() {
 
   // Update BG indicator buttons on all slide boxes
   function updateSlideBgIndicators() {
-    // Group slide boxes by section to compute local indices
-    var sectionCounters = {};
-    var allBoxes = document.querySelectorAll('.wo-slide-box');
-    allBoxes.forEach(function(box) {
-      var btn = box.querySelector('.wo-slide-bg-btn');
-      if (!btn) return;
-      var boxSectionId = box.getAttribute('data-section');
-      // Compute local index within section
-      if (!sectionCounters[boxSectionId]) sectionCounters[boxSectionId] = 0;
-      var localIdx = sectionCounters[boxSectionId]++;
-
-      var isExplicit = hasExplicitBackground(boxSectionId, localIdx);
-      var effectiveBg = getBackgroundForSlideInSection(boxSectionId, localIdx);
-      btn.classList.remove('has-bg', 'inherited');
-      if (isExplicit) {
-        btn.classList.add('has-bg');
-        btn.title = 'Custom background set (click to change)';
-      } else if (effectiveBg) {
-        btn.classList.add('has-bg', 'inherited');
-        btn.title = 'Inheriting background from earlier slide (click to set custom)';
-      } else {
-        btn.title = 'Set background for this slide';
-      }
-      // Show a tiny color preview on the button
-      if (effectiveBg && (effectiveBg.type === 'solid' || effectiveBg.type === 'gradient')) {
-        btn.style.background = effectiveBg.value;
-        btn.style.color = 'white';
-        btn.style.borderColor = 'rgba(255,255,255,0.5)';
-      } else if (effectiveBg && effectiveBg.type === 'image') {
-        var bgImg = savedBackgrounds.find(function(b) { return b.id === effectiveBg.value; });
-        if (bgImg) {
-          btn.style.background = 'url(' + bgImg.data + ') center/cover';
+    // A slide's background is keyed by its PLACE among its section's slide
+    // boxes -- ALL of them -- which is what _lcdCaptureSectionBgs,
+    // _lcdRestoreSectionBgs and _setBgForBoxes all use. This counted only the
+    // boxes that HAVE a background button, and grouped them by the
+    // data-section attribute, and both were wrong:
+    //   * a reading's slides carry no button (_woScriptureGroupHtml builds
+    //     none), so they took up no index and every LATER slide in the
+    //     section showed a neighbour's background. Measured on the 24 Dec
+    //     order: a background put on the reading's FIRST slide lit the button
+    //     of the slide after the reading, which had none of its own;
+    //   * insertScriptureIntoBox stamps no data-section at all, so on an
+    //     order whose readings came in that way every such box was filed
+    //     under one undefined key.
+    // Walking each section's own container settles both: the index is the
+    // position in it, and the button is only what gets painted.
+    var containers = document.querySelectorAll('#woWorshipOrder [id$="-boxes"]');
+    Array.prototype.forEach.call(containers, function(container) {
+      var sectionId = container.id.replace(/-boxes$/, '');
+      if (!sectionId) return;
+      Array.prototype.forEach.call(container.querySelectorAll('.wo-slide-box'), function(box, localIdx) {
+        var btn = box.querySelector('.wo-slide-bg-btn');
+        if (!btn) return;
+        var isExplicit = hasExplicitBackground(sectionId, localIdx);
+        var effectiveBg = getBackgroundForSlideInSection(sectionId, localIdx);
+        btn.classList.remove('has-bg', 'inherited');
+        if (isExplicit) {
+          btn.classList.add('has-bg');
+          btn.title = 'Custom background set (click to change)';
+        } else if (effectiveBg) {
+          btn.classList.add('has-bg', 'inherited');
+          btn.title = 'Inheriting background from earlier slide (click to set custom)';
+        } else {
+          btn.title = 'Set background for this slide';
+        }
+        // Show a tiny color preview on the button
+        if (effectiveBg && (effectiveBg.type === 'solid' || effectiveBg.type === 'gradient')) {
+          btn.style.background = effectiveBg.value;
           btn.style.color = 'white';
           btn.style.borderColor = 'rgba(255,255,255,0.5)';
-          btn.innerHTML = '<i class="fa-solid fa-image" style="text-shadow:0 1px 2px rgba(0,0,0,0.5);"></i>';
+        } else if (effectiveBg && effectiveBg.type === 'image') {
+          var bgImg = savedBackgrounds.find(function(b) { return b.id === effectiveBg.value; });
+          if (bgImg) {
+            btn.style.background = 'url(' + bgImg.data + ') center/cover';
+            btn.style.color = 'white';
+            btn.style.borderColor = 'rgba(255,255,255,0.5)';
+            btn.innerHTML = '<i class="fa-solid fa-image" style="text-shadow:0 1px 2px rgba(0,0,0,0.5);"></i>';
+          }
+        } else if (effectiveBg && effectiveBg.type === 'audio') {
+          btn.style.background = '#1a1a1a';
+          btn.style.color = '#f59e0b';
+          btn.style.borderColor = 'rgba(245,158,11,0.6)';
+          btn.innerHTML = '<i class="fa-solid fa-music"></i>';
+        } else {
+          btn.style.background = '';
+          btn.style.color = '';
+          btn.style.borderColor = '';
+          btn.innerHTML = '<i class="fa-solid fa-image"></i>';
         }
-      } else if (effectiveBg && effectiveBg.type === 'audio') {
-        btn.style.background = '#1a1a1a';
-        btn.style.color = '#f59e0b';
-        btn.style.borderColor = 'rgba(245,158,11,0.6)';
-        btn.innerHTML = '<i class="fa-solid fa-music"></i>';
-      } else {
-        btn.style.background = '';
-        btn.style.color = '';
-        btn.style.borderColor = '';
-        btn.innerHTML = '<i class="fa-solid fa-image"></i>';
-      }
+      });
     });
   }
 
