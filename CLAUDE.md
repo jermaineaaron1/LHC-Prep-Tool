@@ -67,7 +67,7 @@ The ones worth knowing; there are around 29 in all.
 | `drawer_prefs` | The parts of the band a drawer plays or sings (Drawings > For a group), kept with their NAME: `owner` (folded, as `song_marks.owner`), `owner_name`, `parts` text[]. `migrations/2026-11-07_drawer_prefs.sql`. See gotcha 50 |
 | `liturgy_collections` | Services the church adds to the Liturgy Library's list (Services > Create Service Collection): `id` ('col-<slug>-<time>'), `label`, `description`, `colour`, `icon`. Read at boot into the same `OCCASIONS` list the built-in services are in, so filing, year folders, sharing and saved liturgies treat one exactly as a built-in one. `migrations/2026-11-14_liturgy_collections.sql`. See gotcha 98 |
 | `service_plan_items` | A service's plan, one row per entry: `kind` note / special / task / ref, keyed by `occasion_id` and `service_key` (the date), with `category`, `title`, `body`, `status`, `who`, `due`, `done`, `note_id` (a task made from a note), `links` and `files` (jsonb). One row each so two people planning one service never write over each other. `migrations/2026-11-14_service_plan_items.sql`. See gotcha 102 |
-| `order_logs` | The change log of a service's liturgy, one row a FILE: `order_id` (no foreign key), `name` (editable), `kind` ('auto' a person's sitting, saved over; 'manual' Save a copy now; 'before' the order before the log began), `saved_by`, `device`, `saved_at` (the database's clock, moved only when `data` changes), `data` (the order as stored: its template's liturgy keys and its items). `migrations/2026-12-09_order_logs.sql`. See gotcha 142 |
+| `order_logs` | The change log of a service's liturgy, one row a FILE: `order_id` (no foreign key), `name` (editable), `kind` ('auto' a person's sitting, saved over; 'manual' Save a copy now; 'before' the order before the log began), `saved_by`, `device`, `saved_at` (the database's clock, moved only when `data` changes), `data` (the order as stored: its template's liturgy keys and its items). `migrations/2026-12-09_order_logs.sql`. See gotcha 143 |
 | `service_memories` | What people add to a past service on the Memories page, one row per service (`service_key`, the Readings page's key): `title` (null = the day's name), `description`, `photos` [{ url, path, name, at }] (files in the `Liturgy Files` bucket under `memories/<key>/`), `order_id` (no foreign key). Every past service is a memory WITHOUT a row; this only adds to one. `migrations/2026-11-14_service_memories.sql`. See gotcha 99 |
 
 Run `npm run audit` to check the live data for duplicates, orphans, damaged
@@ -423,12 +423,12 @@ than a bash heredoc, which quietly eats a level of backslashes.
   read only until a 2-second hold (gotcha 111). Its contents rename a part
   (the pen, or a double tap on its name), change a reading -- an upcoming
   service's onto the Roster first -- and add the readings the order lacks
-  (1st Reading, Psalm, 2nd Reading, Gospel); gotcha 142.
+  (1st Reading, Psalm, 2nd Reading, Gospel); gotcha 143.
 - The **Change log** (the ribbon's **Log**, beside Export; More in the builder
   and the book): every saved version of the liturgy, a file per person's
   sitting kept by itself and saved over, Save a copy now, and each file
   opened read only with what restoring would change, restored (one Undo),
-  saved over, renamed or deleted (gotcha 142).
+  saved over, renamed or deleted (gotcha 143).
 - Notes: per section (`sectionLayout[i].notes`), per song (`liturgistNotes`)
   and for the whole service (`template.serviceNotes`). Never projected; shown
   in the builder, the Liturgy Book, the Songbook index and the LCD rail.
@@ -8273,7 +8273,68 @@ the anon key -- verify as `postgres`, not as the app.
     PLAIN run against pre-fix source: 21/26, with exactly these checks
     failing.
 
-142. **The Liturgy Book's contents change names and readings, and the
+142. **A projected title's colour is chosen once, in Text settings, and the
+    three renderers build their style in ONE place.** From the operator
+    (2026-12-09), having just started using slide titles (gotcha 140): "Make
+    it changeable to gold, light blue, light green, light red, purple, teal."
+    Asked first whether it should be one choice for the whole projection or
+    one per title, they took the projection-wide one.
+    - **Where it lives**: `textSettings.titleColor` in
+      `lhc_projection_text_settings`, per device like the rest of the Text
+      settings (gotcha 75), `''` meaning "the title takes the slide's text
+      colour", which is how a title looked before this and how you get back.
+      The row is **Slide Title Colour** under the body colour grid: the six
+      asked for -- gold `#d4af37`, light blue `#90caf9`, light green
+      `#a5d6a7`, light red `#ef9a9a`, purple `#b39ddb`, teal `#4db6ac`, all
+      Material 200/300 shades, bright on a dark wall and each plainly not
+      white -- and a seventh for "Same as the text".
+    - **`window.lhcTitleStyle()` is the one place the style is built.** The
+      three renderers that draw a title (`_projectionHtmlRich`,
+      `_projectionHtml`, `_litProjectionHtml`) are in a DIFFERENT `<script>`
+      block from the Text settings dialog that writes the value, so neither
+      can see the other's scope; it goes through a global beside
+      `lhcJsonSame`, with the colour cached (`window._lhcTitleColor`, null
+      until read) and `lhcSetTitleColor` keeping it in step. That also
+      settles what gotcha 140 left as three copies of one literal: the style
+      cannot drift between renderers any more, the same reason
+      `_joinSlideLines` was shared.
+    - **Only a plain hex is accepted**, on the way in AND on the way out of
+      localStorage (`/^#[0-9a-f]{3}([0-9a-f]{3})?$/i`): the value is written
+      into a `style` attribute and localStorage is editable by anyone at the
+      machine. Anything else means "as the text". A 3-digit hex is expanded
+      before the rule is computed, or the rule comes out
+      `rgba(NaN,NaN,NaN,0.45)` and the title loses its line.
+    - **The rule under the title follows the title** -- the colour at 0.45 --
+      or it reads as somebody else's underline. White at 0.3 when the title
+      is just the text colour, as before.
+    - **The title swatches wear `.wo-color-option` for their styling, so
+      every BODY-colour selector had to say which grid it meant.** Unscoped,
+      `selectTextColor` cleared `.selected` off the title row -- so choosing
+      a body colour silently reset the title colour to "same as the text" --
+      and `applyTextSettings`' `querySelector` could land on a title swatch
+      when the body colour was a custom one and paint the body text with it.
+      All four now read `#woColorOptions .wo-color-option`.
+    - **`loadTextSettings` MERGES over the defaults.** It used to assign
+      (`textSettings = JSON.parse(stored)`), so every device that had ever
+      pressed Apply was missing any key added later -- `titleColor` among
+      them. Anything new added to `textSettings` needs the merge to reach a
+      device that already has stored settings.
+    - **The dialog's preview writes the live colour as you browse the
+      swatches**, so `closeTextSettingsModal` puts the saved one back: closed
+      without Apply, the next slide sent would otherwise wear a colour nobody
+      chose. The preview draws its title with `lhcTitleStyle()` itself, so it
+      cannot say one thing and the wall another; `.wo-text-preview` gained
+      `flex-direction: column`, or its flex row put the title BESIDE the
+      sample line instead of over it.
+    - Apply re-sends the slide (`_lcdReproject`) and redraws the rail,
+      because the colour is baked into each slide's HTML by the renderers
+      rather than applied by the projector -- the wall would otherwise keep
+      the old colour until the next slide was selected.
+    `tools/lcd-subsection-titles-harness.js` checks it (section 8, 148 checks
+    in all), running `lhcTitleColor` / `lhcSetTitleColor` / `lhcTitleStyle`
+    over a stand-in store for every one of the six colours and for nine
+    stored values; 12 mutation cases.
+143. **The Liturgy Book's contents change names and readings, and the
     change log keeps every version.** From the operator (2026-12-09), on the
     book's contents page: "edit the title/descriptions names in the liturgy
     book itself. Including the scripture readings" -- reflected on the
