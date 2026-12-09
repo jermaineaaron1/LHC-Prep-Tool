@@ -51,6 +51,11 @@ if (!fs.existsSync(INDEX)) {
 
 const SRC = fs.readFileSync(INDEX, 'utf8');
 const has = re => re.test(SRC);
+// A helper written at column 0 -- a global, rather than one of an IIFE's own.
+const globalFn = name => {
+  const m = SRC.match(new RegExp('\\nfunction ' + name + '\\([^)]*\\) \\{[^]*?\\n\\}'));
+  return m ? m[0] : '';
+};
 const fn = name => {
   const m = SRC.match(new RegExp('\\n  function ' + name + '\\([^)]*\\) \\{[^]*?\\n  \\}'));
   return m ? m[0] : '';
@@ -155,6 +160,9 @@ if (rememberSrc) {
       'function saveBackgrounds() { S.saved++; }',
       'function _sbSaveBackgroundToSupabase(r) { S.shared.push(r); }',
       'function _lcdRenderMediaTray() {}',
+      // A record's name keeps its extension (gotcha 139); this is the
+      // shipped helper, not a stub of it.
+      globalFn('_lhcShortName'),
       rememberSrc,
       'return _woRememberInFolder;',
     ].join('\n'))(savedBackgrounds, S);

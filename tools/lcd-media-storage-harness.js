@@ -467,7 +467,9 @@ function uploadKit(sb, win) {
   {
     const toasts = [], ups = [];
     let saved = [];
-    const body = fn('_bgByPath') + '\n' + fn('_lcdIngestTrayFile');
+    // _lhcShortName is a GLOBAL helper the record-making code calls, so it has
+    // to be in scope here too (gotcha 139).
+    const body = top('_lhcShortName') + '\n' + fn('_bgByPath') + '\n' + fn('_lcdIngestTrayFile');
     let T = null;
     try {
       T = new Function('toasts', 'ups', `

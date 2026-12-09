@@ -32720,6 +32720,25 @@ function _lhcFileExt(name, type) {
   return t.slice(0, 8) || 'bin';
 }
 
+// A media record's name, shortened for its tile but KEEPING its extension
+// (pure). It was `name.substring(0, 40)`, and the name of a tray record is
+// not only a label: _lcdExpandDocIntoSection builds the File handed to
+// addSlidesFromFiles out of it, and every "is this a presentation" test in
+// that pipeline reads the extension. So "<38 chars>.pptx" was stored as
+// "....p": the deck listed in the folder and in the tray, and adding it to a
+// section did nothing at all -- no conversion was attempted, an empty deck
+// was rendered, and the file was uploaded AGAIN as c_<hash>.p under
+// orders/documents. Nothing is cut when the name fits.
+function _lhcShortName(name, max) {
+  var s = String(name == null ? '' : name);
+  var cap = max || 40;
+  if (s.length <= cap) return s;
+  var m = /\.[a-z0-9]{1,8}$/i.exec(s);
+  // No extension to protect, or one that would leave nothing of the name.
+  if (!m || m[0].length + 2 > cap) return s.slice(0, cap);
+  return s.slice(0, cap - m[0].length) + m[0];
+}
+
 // The name made from a file's content (pure). 32 hex characters of its
 // SHA-256 are 128 bits: two different files never share one.
 function _lhcOncePath(folder, hex, ext) {
@@ -48038,7 +48057,7 @@ var WO = (function() {
           var bg = {
             id: 'bg_' + Date.now(),
             type: mediaType,
-            name: file.name.substring(0, 20),
+            name: _lhcShortName(file.name, 20),
             data: result.url,
             cloudUrl: result.url,
             storagePath: result.path,
@@ -48071,7 +48090,7 @@ var WO = (function() {
       var bg = {
         id: 'bg_' + Date.now(),
         type: mediaType,
-        name: file.name.substring(0, 20),
+        name: _lhcShortName(file.name, 20),
         data: e.target.result
       };
       savedBackgrounds.push(bg);
@@ -48985,7 +49004,7 @@ var WO = (function() {
       id: 'bg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
       type: 'document',
       category: 'presentation',
-      name: String(fileName).substring(0, 40),
+      name: _lhcShortName(fileName, 40),
       url: result.url,
       path: result.path,
       data: ''
@@ -49122,6 +49141,12 @@ var WO = (function() {
         }
         processedCount++;
       } else {
+        // Not a picture, a PDF or a presentation, so there is nothing here to
+        // make slides from. This used to fall through to renderLocalSlides with
+        // an empty deck: it drew nothing and said nothing, which is the exact
+        // shape of "I added it and it is not loading".
+        showToast('\u201c' + file.name + '\u201d is not a presentation, a PDF or a picture \u2014 ' +
+                  'there is nothing in it to add as slides', 'warning');
         processedCount++;
         if (processedCount === totalFiles && nonPptxCount > 0) {
           renderLocalSlides(sectionId);
@@ -50089,7 +50114,16 @@ var WO = (function() {
     }
 
     function _onConverted(conv) {
-      if (!conv || conv.error) { _fallback('Conversion failed – showing in viewer.'); return; }
+      // An answer with no presentationId is a failure even when it carries no
+      // `error` key: without this the embed url was built as
+      // /presentation/d/undefined/embed, and the section drew a frame that can
+      // never load -- the same silent "it is not loading" the folder's own bug
+      // produced. Measured in the read-only preview, where a refused POST
+      // answers 403 {message}: _onConverted sailed straight past the old test.
+      if (!conv || conv.error || !conv.presentationId) {
+        _fallback('Conversion failed – showing in viewer.');
+        return;
+      }
 
       var presentationId = conv.presentationId;
 
@@ -94728,7 +94762,7 @@ var WO = (function() {
           var same = _bgByPath(result.path);
           if (same) { showToast('“' + (same.name || file.name) + '” is already in the folder', 'info'); return; }
           store({ id: 'bg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-                  type: 'document', category: category, name: file.name.substring(0, 40),
+                  type: 'document', category: category, name: _lhcShortName(file.name, 40),
                   url: result.url, path: result.path, data: '' });
         }).catch(function() { showToast('Could not upload ' + file.name, 'error'); });
       return;
@@ -94737,7 +94771,7 @@ var WO = (function() {
     var reader = new FileReader();
     reader.onload = function(ev) {
       store({ id: 'bg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-              type: mediaType, category: category, name: file.name.substring(0, 40),
+              type: mediaType, category: category, name: _lhcShortName(file.name, 40),
               data: ev.target.result });
     };
     reader.onerror = function() { showToast('Could not read ' + file.name, 'error'); };
@@ -95152,7 +95186,7 @@ var WO = (function() {
       var bg = {
         id: 'bg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
         type: mediaType,
-        name: file.name.substring(0, 20),
+        name: _lhcShortName(file.name, 20),
         data: ev.target.result
       };
       savedBackgrounds.push(bg);
@@ -95263,17 +95297,45 @@ var WO = (function() {
     return n ? kids.indexOf(n) : kids.length;
   }
 
+  // What this stored file is CALLED, for the File the expansion hands to
+  // addSlidesFromFiles (pure but for _bgShared). The record's name is a tile
+  // label and older records were shortened without regard for the extension
+  // (_lhcShortName now keeps it), while everything downstream -- which folder
+  // the file is uploaded to, whether a conversion is started at all, which
+  // local branch renders it -- decides from the extension alone. The stored
+  // path always carries the true one: gotcha 119 names every upload
+  // c_<hash>.<ext>. So a record whose name has lost it borrows it back from
+  // the path, which heals the rows already saved that way.
+  function _lcdDocFileName(bg) {
+    var name = String((bg && bg.name) || '') || 'document';
+    if (/\.(pptx?|pdf|docx?|key|odp)$/i.test(name)) return name;
+    var where = _bgShared(bg || {});
+    var m = /\.([a-z0-9]{1,8})(?:[?#]|$)/i.exec(where.path || where.url || '');
+    if (!m) return name;
+    var ext = m[1].toLowerCase();
+    // A truncation leaves a PREFIX of the real extension -- ".p" of "pptx".
+    // Anything else that looks like one is part of the name ("Advent v1.2")
+    // and is kept, or healing a name would quietly damage another.
+    var tail = /\.([a-z0-9]{0,8})$/i.exec(name);
+    if (tail && ext.indexOf(tail[1].toLowerCase()) === 0) {
+      name = name.slice(0, name.length - tail[0].length);
+    }
+    return name + '.' + ext;
+  }
+
   function _lcdExpandDocIntoSection(sectionId, bg, t) {
     if (!sectionId) { showToast("Drop it inside a section to add its pages", "warning"); return; }
-    if (!bg.url) { showToast("That file has no stored copy to expand", "error"); return; }
+    var where = _bgShared(bg || {});
+    if (!where.url) { showToast("That file has no stored copy to expand", "error"); return; }
     var idx = _lcdPptDropIndex(sectionId, t);
     _lcdPptDrop = (idx === null) ? null : { sectionId: sectionId, index: idx };
     if (typeof addSlidesFromFiles !== "function") { showToast("Presentation import is unavailable", "error"); return; }
-    showToast("Adding “" + bg.name + "” — one slide per page…", "info");
-    fetch(bg.url)
+    // The same name the File gets, so the operator is not told about a ".p".
+    showToast("Adding “" + _lcdDocFileName(bg) + "” — one slide per page…", "info");
+    fetch(where.url)
       .then(function(r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); })
       .then(function(blob) {
-        var file = new File([blob], bg.name || "document", { type: blob.type || "" });
+        var file = new File([blob], _lcdDocFileName(bg), { type: blob.type || "" });
         addSlidesFromFiles(sectionId, [file], { fromFolder: true });
       })
       .catch(function(err) {

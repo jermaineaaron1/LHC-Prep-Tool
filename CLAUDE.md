@@ -8096,6 +8096,65 @@ the anon key -- verify as `postgres`, not as the app.
       page; the Word keeps over counts and over a real part; the overview's
       lines; a rename of the open order. 14 mutation cases.
 
+139. **A media record's NAME is a file name, not just a tile label.** From the
+    operator (2026-12-09), on a screenshot of the Add Presentation window's
+    Folder tab with one row in it: "I'm trying to add this powerpoint file to
+    the sermon section but it's not loading". The file was in Storage (4.9 MB,
+    HTTP 200), the shared index had its row, the Media Tray showed its tile and
+    the window listed it. Tapping it did nothing at all.
+    - **One `substring(0, 40)`.** `_woRememberInFolder` and the tray's own
+      upload shortened a record's name blindly, and
+      "2026-12-13 Joy LHC Dr Chong Siaw Foong.pptx" is 43 characters, so the
+      stored name was "...Foong.p". That name is what
+      `_lcdExpandDocIntoSection` gives the `File` it hands to
+      `addSlidesFromFiles`, and EVERY decision after that reads the extension:
+      `/\.(pptx?|ppt)$/` was false, so the file went to `orders/documents`
+      instead of `orders/presentations`, `_convertAndRenderPptx` was never
+      called (no Google Slides, no PDF, no pages), `nonPptxCount` counted it
+      and `renderLocalSlides` drew an empty deck -- and not one word was said.
+      Verified on live: a second 4.9 MB object, `orders/documents/c_cd2658...p`,
+      referenced by nothing, left by the failed attempts.
+    - `_lhcShortName(name, max)` (pure, beside `_lhcFileExt`) shortens the stem
+      and keeps the extension; all three record-making sites use it. **The cap
+      is a display nicety and the extension is not** -- a name is also an
+      address.
+    - `_lcdDocFileName(bg)` heals the rows already saved that way: a name that
+      has no document extension borrows one from the stored path, which always
+      carries the true one (gotcha 119 names every upload `c_<hash>.<ext>`). A
+      name that already has a real extension WINS -- a stray from this very bug
+      is stored as `c_<hash>.p`, and the path must not undo a name that is
+      right. A truncation leaves a PREFIX of the real extension (".p" of
+      "pptx"); any other tail that looks like one ("Advent v1.2") is part of
+      the name and is kept, or healing one name would damage another. The
+      `(?:[?#]|$)` anchor matters: without it a dotted folder in the path
+      ("/v1.0/c_x.pptx") reads as the extension. The toast names the same file
+      the `File` gets, so nobody is told about a ".p". And where the file IS
+      is asked one way, `_bgShared`: the folder listing already filtered on it
+      while the expansion refused on `bg.url` alone, so a record held under
+      `cloudUrl` would have listed and then been turned away -- two tests of
+      one question, which is this whole gotcha in miniature.
+    - **A file `addSlidesFromFiles` can make no slides from now says so.** It
+      fell through to `renderLocalSlides` with an empty deck: nothing drawn,
+      nothing said, which is the exact shape of "I added it and it is not
+      loading". A silent branch is how this needed a screenshot to diagnose.
+    - **A conversion that answers no `presentationId` is a failure**, even with
+      no `error` key (`_onConverted`). Measured in the read-only preview, where
+      a refused POST answers 403 `{message}`: the old test let it through, the
+      embed url was built as `/presentation/d/undefined/embed`, and -- worse --
+      the success path ran `lhcDeleteUnlessShared(storagePath)`, so a
+      conversion that returned nothing could take the uploaded deck with it.
+    - What this did NOT turn out to be, each ruled out by measurement rather
+      than reading: the Storage file (HTTP 200), the shared index's row
+      (present, with `url` and `storage_path`), `WO.slidesFolderPick` (exported),
+      `currentSlidesSectionId` (captured before `closeSlidesModal` nulls it),
+      `<sectionId>-boxes` in the LCD console (present), and the Google Slides
+      credentials (`/api/convert-pptx-to-slides` probed with a non-existent
+      file: it reached the download step, so `getSlidesAccessToken` works).
+    `tools/deck-filename-harness.js` checks it (58 checks), running
+    `_lhcShortName`, `_lcdDocFileName`, `_lcdExpandDocIntoSection`,
+    `addSlidesFromFiles` under both names and `_convertAndRenderPptx`, with 16
+    mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
