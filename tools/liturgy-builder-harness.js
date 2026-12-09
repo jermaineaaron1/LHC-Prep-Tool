@@ -238,10 +238,14 @@ function scriptureModule(src) {
     return null;
   };
   const getVar = (name) => L.find(x => new RegExp('^  var ' + name + '\\s*=').test(x)) || '';
-  const parts = ['insertScriptureIntoBox', 'addScriptureToSection', '_buildSlideBoxHeader', '_slideLineHtml',
+  // _slideTitleOf travels with _slideLineHtml: a slide's own title is an
+  // ordinary line the builder draws as a title, so slicing the line builder
+  // without it is a ReferenceError the moment a reading is drawn.
+  const parts = ['insertScriptureIntoBox', 'addScriptureToSection', '_buildSlideBoxHeader',
+    '_slideTitleOf', '_slideTitleLine', '_slideLineHtml',
     '_woScriptureSlides', '_woScriptureSlideKind', '_woScriptureFromSaved', '_woScriptureGroupHtml', '_woScripturePlanHasBg']
     .map(get).filter(Boolean);
-  const vars = ['_BLANK_SLIDE_LINE', '_SCR_ALLELUIA', '_SCR_GOSPEL_RESPONSE', '_SCR_READING_RESPONSE'].map(getVar).join('\n');
+  const vars = ['_BLANK_SLIDE_LINE', '_SLIDE_TITLE_RE', '_SCR_ALLELUIA', '_SCR_GOSPEL_RESPONSE', '_SCR_READING_RESPONSE'].map(getVar).join('\n');
   const body =
     'var escapeHtml = ctx.escapeHtml; var document = ctx.document;' +
     'function updatePreview() {} function autoSaveOrder() {} function updateSlideBgIndicators() {}' +

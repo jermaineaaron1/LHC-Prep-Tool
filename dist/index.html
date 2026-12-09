@@ -8321,6 +8321,10 @@
                         <button class="lcd-fmt-btn" title="Bold selected text" onmousedown="event.preventDefault();WO.lcdFmtCmd('bold')"><b>B</b></button>
                         <button class="lcd-fmt-btn" title="Italic selected text" onmousedown="event.preventDefault();WO.lcdFmtCmd('italic')"><em style="font-family:Georgia,serif;">I</em></button>
                         <button class="lcd-fmt-btn" title="Underline selected text" onmousedown="event.preventDefault();WO.lcdFmtCmd('underline')"><u>U</u></button>
+                        <!-- The slide's own title line: set, changed or taken
+                             off here, written into the pad so it is applied
+                             like any other edit. -->
+                        <button class="lcd-fmt-btn" title="Give this slide a projected title" onmousedown="event.preventDefault();WO.lcdSlideTitle()"><i class="fa-solid fa-heading"></i></button>
                         <select class="lcd-fmt-select" title="Font of selected text" onmousedown="WO._lcdSaveSel()" onchange="WO.lcdFmtFont(this)">
                           <option value="">Font</option>
                           <option value="Georgia, serif">Georgia</option>
@@ -94095,6 +94099,62 @@ var WO = (function() {
 
   // Remove an entire group (banner + all its slides + add-slide row) when
   // its last slide is deleted.
+  // Every slide box of one subsection, in the order the section holds them.
+  function _lcdItemBoxes(kind, groupId, sectionId) {
+    var c = document.getElementById(sectionId + '-boxes');
+    if (!c || !groupId) return [];
+    var attr = (kind === 'liturgy') ? 'data-liturgy-id' : 'data-song-id';
+    return Array.prototype.slice.call(
+      c.querySelectorAll('.wo-slide-box[' + attr + '="' + groupId + '"]'));
+  }
+
+  // The subsection bin on the rail. Asked first: several slides go at once,
+  // and mid-service this is the one removal that can empty the screen.
+  function lcdRemoveItemGroup(kind, groupId, sectionId, title) {
+    var boxes = _lcdItemBoxes(kind, groupId, sectionId);
+    if (!boxes.length) { showToast('That item is no longer in this section.', 'warning'); return; }
+    var what = title || (kind === 'song' ? 'this song' : 'this item');
+    var n = boxes.length;
+    var ask = (typeof window.lhcAskToast === 'function')
+      ? window.lhcAskToast({
+          title: 'Remove ' + what + '?',
+          detail: n + ' slide' + (n === 1 ? '' : 's') + ' in this section',
+          message: 'The whole subsection goes, with every slide under it. You can undo it.',
+          okLabel: 'Remove'
+        })
+      : Promise.resolve(true);
+    Promise.resolve(ask).then(function(ok) {
+      if (ok) _lcdDoRemoveItemGroup(kind, groupId, sectionId, what, n);
+    });
+  }
+
+  function _lcdDoRemoveItemGroup(kind, groupId, sectionId, what, n) {
+    var boxes = _lcdItemBoxes(kind, groupId, sectionId);
+    if (!boxes.length) return;
+    // A slide of this item may be the one being typed on. Drop that draft
+    // rather than let it be applied to a box that has gone (gotcha 60); a
+    // draft on any OTHER slide is saved, as every other removal does.
+    var active = _lcdRelocateActiveSlideBox();
+    var killsActive = !!(active && boxes.indexOf(active) >= 0);
+    if (killsActive) _lcdCancelAutoApply(); else _lcdFlushAutoApply();
+    _lcdPushUndo();
+    // Removing a run renumbers every later slide in the section, so the
+    // per-slide background map is re-pinned exactly as a single delete does.
+    var bgs = sectionId ? _lcdCaptureSectionBgs(sectionId) : null;
+    // _lcdRemoveWholeGroup also notes the kind as user-cleared, which is what
+    // lets the save prune the last song or liturgy of an order (gotcha 122).
+    _lcdRemoveWholeGroup(boxes[0], sectionId, groupId, kind === 'liturgy', '');
+    if (sectionId) _lcdRestoreSectionBgs(sectionId, bgs);
+    // Hold the rail's scroll BEFORE it is rebuilt (gotcha 73), or it clamps
+    // to the top and the watcher reveals the projecting slide.
+    if (typeof _lcdRailHoldScroll === 'function') _lcdRailHoldScroll();
+    if (typeof updateSlideBgIndicators === 'function') updateSlideBgIndicators();
+    if (typeof autoSaveOrder === 'function') autoSaveOrder();
+    if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
+    if (killsActive) _lcdClearEditor();
+    showToast(what + ' removed, with its ' + n + ' slide' + (n === 1 ? '' : 's'), 'success');
+  }
+
   function _lcdRemoveWholeGroup(box, sectionId, groupId, isLiturgy, source) {
     var container = box.closest('.wo-content-boxes');
     // Deleting the last slide of an item removes the ITEM, so this is a
@@ -94810,7 +94870,7 @@ var WO = (function() {
     var hint = document.getElementById('lcdMediaHint');
     if (hint) {
       hint.innerHTML = tab === 'background'
-        ? 'Click to apply · drag onto a slide or section · <strong>ALL</strong> for the whole service · <strong>None</strong> clears'
+        ? 'Click to apply · drag onto a slide or section · <strong>ALL</strong> for this subsection or section · <strong>None</strong> clears'
         : (tab === 'presentation'
             ? 'Drag a presentation anywhere in a section — it becomes one slide per page.'
             : 'Drag a picture onto an empty slide to fill it, or between slides to insert one. Documents become one slide per page.');
@@ -94867,7 +94927,7 @@ var WO = (function() {
       // ALL only means something for a background; a deck cannot be every
       // slide's wallpaper.
       var allBtn = (tab === 'background' && !isOrphan)
-        ? '<button class="lcd-media-all" onclick="WO.lcdApplyMediaToAllSlides(event,\'' + bg.id + '\')" title="Use this background on every slide in the whole service">ALL</button>'
+        ? '<button class="lcd-media-all" onclick="WO.lcdApplyMediaScope(event,\'' + bg.id + '\')" title="Use this background on this subsection or this whole section">ALL</button>'
         : '';
       var clickAttr = (tab === 'background' && !isOrphan)
         ? ' onclick="WO.lcdApplyMediaToCurrent(\'' + bg.id + '\')"'
@@ -94960,44 +95020,152 @@ var WO = (function() {
     selectBackground(bg.type + ':' + bg.id, true);
   }
 
-  // Apply one background to EVERY slide in the whole service. Dragging onto a
-  // section header already did a whole section; this is the same thing across
-  // all of them, which is what a single wallpaper for the service needs.
-  // Reuses _lcdApplySectionBackground's per-section writer so the storage
-  // shape and the undo entry are identical to the drag path.
-  function lcdApplyMediaToAllSlides(event, bgId) {
-    if (event) event.stopPropagation();
-    var bg = savedBackgrounds.find(function(b) { return b.id === bgId; });
-    if (!bg) return;
-    var sectionIds = Array.from(document.querySelectorAll('#woWorshipOrder [id$="-boxes"]'))
-      .map(function(el) { return el.id.replace(/-boxes$/, ''); })
-      .filter(function(id) { return !!id; });
-    if (!sectionIds.length) { showToast('This service has no sections yet', 'warning'); return; }
-    var slideTotal = document.querySelectorAll('#woWorshipOrder .wo-slide-box').length;
-    // Whole-service change: worth a deliberate yes, and worth saying out loud
-    // that it replaces what is already there.
-    _sbShowConfirm(
-      'Use “' + (bg.name || 'this media') + '” on every slide?',
-      'This replaces the background on all ' + slideTotal + ' slides in this service, including slides that already have one. ' +
-      'You can undo it, or use ALL on the None tile to clear every slide.',
-      function() { _lcdDoApplyMediaToAllSlides(bg, sectionIds); },
-      'Apply to All'
-    );
+  // The slides of the SUBSECTION a box is in, and of its section. A
+  // subsection is what the rail heads with its own row: a song, a liturgy
+  // item, a reading (its whole scripture group) or a presentation. Anything
+  // that heads nothing is a subsection of one -- itself.
+  function _lcdScopeOf(box) {
+    if (!box) return null;
+    var sectionId = box.getAttribute('data-section') || '';
+    var container = box.closest('.wo-content-boxes');
+    if (!container && sectionId) container = document.getElementById(sectionId + '-boxes');
+    if (!container) return null;
+    if (!sectionId) {
+      var id = container.id || '';
+      sectionId = id.replace(/-boxes$/, '');
+    }
+    var sectionBoxes = Array.prototype.slice.call(container.querySelectorAll('.wo-slide-box'));
+    var itemBoxes = null;
+    var liturgyId = box.getAttribute('data-liturgy-id') || '';
+    var songId = box.getAttribute('data-song-id') || '';
+    if (liturgyId) itemBoxes = _lcdItemBoxes('liturgy', liturgyId, sectionId);
+    else if (songId) itemBoxes = _lcdItemBoxes('song', songId, sectionId);
+    else if (box.getAttribute('data-source') === 'scripture') {
+      var grp = box.closest('.wo-scripture-slides-group');
+      if (grp) itemBoxes = Array.prototype.slice.call(grp.querySelectorAll('.wo-slide-box'));
+    }
+    if (!itemBoxes || !itemBoxes.length) itemBoxes = [box];
+    var secTitleEl = document.querySelector('#' + sectionId + ' .wo-section-title');
+    return {
+      sectionId: sectionId,
+      sectionName: secTitleEl ? secTitleEl.textContent.trim() : 'this section',
+      sectionBoxes: sectionBoxes,
+      itemName: (typeof _lcdSlideItemTitle === 'function' ? _lcdSlideItemTitle(box) : '') || 'this slide',
+      itemBoxes: itemBoxes
+    };
   }
 
-  function _lcdDoApplyMediaToAllSlides(bg, sectionIds) {
-    if (typeof _lcdPushUndo === 'function') _lcdPushUndo();
-    clearActiveVideo();
-    var norm = { type: bg.type, value: bg.id };
-    var slides = 0;
-    // One persist for the whole service rather than one per slide.
+  // Write one background onto a named set of this section's slides.
+  // sectionBackgrounds is keyed by the slide's PLACE in its section, so the
+  // boxes are turned into indexes against the section's live list -- the same
+  // key _lcdCaptureSectionBgs re-pins after a redraw.
+  function _setBgForBoxes(sectionId, boxes, bg) {
+    if (!sectionId || !boxes || !boxes.length || !bg) return 0;
+    var container = document.getElementById(sectionId + '-boxes');
+    if (!container) return 0;
+    var all = Array.prototype.slice.call(container.querySelectorAll('.wo-slide-box'));
+    var n = 0;
     _withBulkBackgroundWrites(function() {
-      sectionIds.forEach(function(sid) {
-        var container = document.getElementById(sid + '-boxes');
-        slides += container ? container.querySelectorAll('.wo-slide-box').length : 0;
-        _setBgAllSlidesInSection(sid, norm);
+      boxes.forEach(function(b) {
+        var i = all.indexOf(b);
+        if (i < 0) return;
+        var copy = {};
+        for (var k in bg) { if (Object.prototype.hasOwnProperty.call(bg, k)) copy[k] = bg[k]; }
+        setBackgroundForSlideInSection(sectionId, i, copy);
+        n++;
       });
     });
+    return n;
+  }
+
+  // ALL on a media tile. It used to put the picture on every slide in the
+  // service; asked for it, the operator said the choice should be the section
+  // they are in or the subsection they are in, and never the whole order --
+  // one wallpaper across a service is not what a background is for here.
+  // Dragging a tile onto a section header still does a whole section, and the
+  // None tile still clears the lot, which is the way back from the old
+  // whole-service backgrounds.
+  function lcdApplyMediaScope(event, bgId) {
+    if (event) event.stopPropagation();
+    var bg = (savedBackgrounds || []).find(function(b) { return b.id === bgId; });
+    if (!bg) return;
+    var box = selectedSlideBox || document.querySelector('#woWorshipOrder .wo-slide-box.selected');
+    var scope = _lcdScopeOf(box);
+    if (!scope) {
+      showToast('Select a slide first, so the background knows where to go.', 'warning');
+      return;
+    }
+    var menu = document.getElementById('lcdBgScopeMenu');
+    if (!menu) {
+      menu = document.createElement('div');
+      menu.id = 'lcdBgScopeMenu';
+      menu.className = 'lcd-section-menu';
+      document.body.appendChild(menu);
+    }
+    _lcdBgScope = { bg: bg, scope: scope };
+    function row(which, icon, label, count) {
+      return '<button class="lcd-section-menu-item" onclick="WO.lcdApplyMediaScopeTo(\'' + which + '\')">' +
+        '<i class="fa-solid ' + icon + '"></i> ' + escapeHtml(label) +
+        ' <span style="opacity:.6;">(' + count + ' slide' + (count === 1 ? '' : 's') + ')</span></button>';
+    }
+    menu.innerHTML =
+      row('item', 'fa-layer-group', scope.itemName, scope.itemBoxes.length) +
+      row('section', 'fa-folder-open', scope.sectionName, scope.sectionBoxes.length);
+    _lcdFloatMenuAt(menu, event);
+  }
+
+  // Where a floating menu goes: under the button that opened it, pulled back
+  // inside the viewport, dismissed by the next click anywhere. Lifted out of
+  // lcdOpenSectionMenu so a second menu does not copy its twenty lines.
+  function _lcdFloatMenuAt(menu, event) {
+    menu.style.display = 'block';
+    menu.style.visibility = 'hidden';
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    var btn = event && event.currentTarget ? event.currentTarget : null;
+    var r = btn && btn.getBoundingClientRect ? btn.getBoundingClientRect() : { left: 20, top: 20, bottom: 20 };
+    var mw = menu.offsetWidth, mh = menu.offsetHeight;
+    var left = Math.min(r.left, window.innerWidth - mw - 8);
+    var top = r.bottom + 4;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 4);
+    menu.style.left = Math.max(8, left) + 'px';
+    menu.style.top = top + 'px';
+    menu.style.visibility = '';
+    // One-shot dismissal. Registered on the next tick so the click that opened
+    // the menu does not immediately close it. A mousedown INSIDE the menu is
+    // not a dismissal, or the press would close it before its own click ran.
+    setTimeout(function() {
+      function close(e) {
+        if (e && e.type === 'mousedown' && menu.contains(e.target)) return;
+        menu.style.display = 'none';
+        document.removeEventListener('mousedown', close, true);
+        document.removeEventListener('keydown', onKey, true);
+        window.removeEventListener('scroll', close, true);
+      }
+      function onKey(e) { if (e.key === 'Escape') close(); }
+      document.addEventListener('mousedown', close, true);
+      document.addEventListener('keydown', onKey, true);
+      window.addEventListener('scroll', close, true);
+    }, 0);
+  }
+
+  var _lcdBgScope = null;
+
+  function lcdApplyMediaScopeTo(which) {
+    var held = _lcdBgScope;
+    _lcdBgScope = null;
+    var menu = document.getElementById('lcdBgScopeMenu');
+    if (menu) menu.style.display = 'none';
+    if (!held) return;
+    var boxes = (which === 'section') ? held.scope.sectionBoxes : held.scope.itemBoxes;
+    var label = (which === 'section') ? held.scope.sectionName : held.scope.itemName;
+    // A box that has gone since the menu opened is skipped by _setBgForBoxes,
+    // which only writes the ones still in the section.
+    if (typeof _lcdPushUndo === 'function') _lcdPushUndo();
+    clearActiveVideo();
+    var norm = { type: held.bg.type, value: held.bg.id };
+    var n = _setBgForBoxes(held.scope.sectionId, boxes, norm);
+    if (!n) { showToast('Those slides are no longer in the section.', 'warning'); return; }
     updateSlideBgIndicators();
     currentBackground = norm;
     updateBackgroundSelection();
@@ -95007,7 +95175,7 @@ var WO = (function() {
     if (typeof _lcdRefreshEditorCanvas === 'function') _lcdRefreshEditorCanvas();
     if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
     if (typeof autoSaveOrder === 'function') autoSaveOrder();
-    showToast('Background applied to all ' + slides + ' slides in the service', 'success');
+    showToast('Background applied to ' + n + ' slide' + (n === 1 ? '' : 's') + ' in ' + label, 'success');
   }
 
   // The counterpart to ALL on a media thumbnail. Applying to every slide was
@@ -96227,6 +96395,23 @@ var WO = (function() {
   // have had one since they were added; songs and liturgy never did, which is
   // why their title had to be repeated on every slide row. Said once at the
   // top, the rows below can spend their width on the part and the words.
+  // Draw every title line in the schedule as the title it becomes on the
+  // wall. _slideLineHtml marks one when it builds a line from TEXT, but the
+  // paths that rebuild a slide from rich HTML -- Apply, the inline editor, a
+  // split -- write their own <div class="wo-slide-line">, and there are
+  // thirty-odd of them. One sweep after the rail is drawn catches them all,
+  // and the rail is redrawn after every change that rebuilds a slide.
+  function _lcdMarkTitleLines() {
+    var lines = document.querySelectorAll('#woWorshipOrder .wo-slide-content > .wo-slide-line');
+    Array.prototype.forEach.call(lines, function(el) {
+      var is = !!_slideTitleOf(el.textContent);
+      if (is === el.classList.contains('wo-slide-line--title')) return;
+      el.classList.toggle('wo-slide-line--title', is);
+      if (is) el.setAttribute('title', 'This line is projected as a title');
+      else if (el.getAttribute('title') === 'This line is projected as a title') el.removeAttribute('title');
+    });
+  }
+
   function _lcdBuildItemGroupRow(kind, title, count, groupId, sectionId) {
     var icon = (kind === 'song') ? 'fa-music' : 'fa-book-bible';
     // A section may hold several items -- Benediction holds two liturgies --
@@ -96241,6 +96426,15 @@ var WO = (function() {
     // scripture by slot before anything else), so a rail reorder would be
     // undone the next time anything drew the order -- the silent revert this
     // whole change exists to avoid.
+    // A subsection had no way out of its own: the per-slide trash removes
+    // the ITEM only when its LAST slide goes (_lcdDeleteSlideBox), so a
+    // liturgy of eight slides took eight presses and left eight undo steps.
+    // A reading has had its own bin since the rail was chunked
+    // (lcd-rail-scr-group-del); this is the same thing for a song and a
+    // liturgy, which head every other run of slides on the rail.
+    var delBtn = (groupId && sectionId)
+      ? '<button class="lcd-rail-item-del" onclick="event.stopPropagation(); WO.lcdRemoveItemGroup(\'' + escapeJsArg(kind) + '\',\'' + escapeJsArg(groupId) + '\',\'' + escapeJsArg(sectionId) + '\',\'' + escapeJsArg(title) + '\')" title="Remove ' + escapeHtml(title).replace(/"/g, '&quot;') + ' and all its slides"><i class="fa-solid fa-trash"></i></button>'
+      : '';
     var _drag = (kind === 'song' || kind === 'liturgy') && groupId && sectionId;
     return '<div class="lcd-rail-item-group ' + kind + '"' +
       (_drag ? ' draggable="true" data-item-kind="' + kind +
@@ -96251,6 +96445,7 @@ var WO = (function() {
       '<span class="lcd-rail-item-group-name">' + escapeHtml(title) + '</span>' +
       '<span class="lcd-rail-item-group-count" title="' + count + ' slide' + (count === 1 ? '' : 's') + '">' + count + '</span>' +
       allBtn +
+      delBtn +
     '</div>';
   }
 
@@ -97079,6 +97274,9 @@ var WO = (function() {
     }
     // Every row here is newly built, so any lock mark went with the old ones.
     if (typeof edRefreshLockUI === 'function') edRefreshLockUI();
+    // Title lines are marked after the schedule has settled, for the same
+    // reason the rail is drawn here: this runs after every change to it.
+    _lcdMarkTitleLines();
   }
 
   // Static "Service Schedule" header sitting above the compact rail.
@@ -97563,6 +97761,7 @@ var WO = (function() {
       { icon: 'fa-file-powerpoint',  label: 'Add presentation',  fn: 'addPowerPointSlides' },
       { icon: 'fa-align-left',       label: 'All Slides editor', fn: 'openSectionAllSlides' },
       { icon: 'fa-plus',             label: 'Add blank slide',   fn: 'addBlankSlideToSection' },
+      { icon: 'fa-heading',          label: 'Add title slide',   fn: 'addTitleSlideToSection' },
       { icon: 'fa-pen',              label: 'Rename section',    fn: 'lcdRenameSection' },
       { icon: 'fa-trash',            label: 'Delete section',    fn: 'lcdDeleteSection', danger: true }
     ];
@@ -97579,37 +97778,66 @@ var WO = (function() {
         '<i class="fa-solid ' + it.icon + '"></i> ' + it.label + '</button>';
     }).join('');
 
-    // Anchor to the button, then pull back inside the viewport if it would
-    // hang off the bottom or the right.
-    menu.style.display = 'block';
-    menu.style.visibility = 'hidden';
-    menu.style.left = '0px';
-    menu.style.top = '0px';
-    var btn = event && event.currentTarget ? event.currentTarget : null;
-    var r = btn ? btn.getBoundingClientRect() : { left: 20, bottom: 20, right: 20 };
-    var mw = menu.offsetWidth, mh = menu.offsetHeight;
-    var left = Math.min(r.left, window.innerWidth - mw - 8);
-    var top = r.bottom + 4;
-    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 4);
-    menu.style.left = Math.max(8, left) + 'px';
-    menu.style.top = top + 'px';
-    menu.style.visibility = '';
+    // Anchored, kept inside the viewport and dismissed by _lcdFloatMenuAt,
+    // which the background chooser uses too.
+    _lcdFloatMenuAt(menu, event);
+  }
 
-    // One-shot dismissal. Registered on the next tick so the click that opened
-    // the menu does not immediately close it.
-    setTimeout(function() {
-      function close(e) {
-        if (e && e.type === 'mousedown' && menu.contains(e.target)) return;
-        menu.style.display = 'none';
-        document.removeEventListener('mousedown', close, true);
-        document.removeEventListener('keydown', onKey, true);
-        window.removeEventListener('scroll', close, true);
-      }
-      function onKey(e) { if (e.key === 'Escape') close(); }
-      document.addEventListener('mousedown', close, true);
-      document.addEventListener('keydown', onKey, true);
-      window.addEventListener('scroll', close, true);
-    }, 0);
+  // Give the slide in the editor a projected title, or take one off. It
+  // writes the marker line into the PAD rather than into the slide, so the
+  // words still move on Apply like any other edit (gotcha 60) and nothing
+  // reaches the wall until the operator says so.
+  function lcdSlideTitle() {
+    if (!_lcdActiveSlide) { showToast('Select a slide first.', 'warning'); return; }
+    var ed = _lcdEditorEl();
+    if (!ed) return;
+    if (!_lcdEditorUnlocked) { lcdUnlockEditor(); if (!_lcdEditorUnlocked) return; }
+    var parts = String(ed.innerHTML || '').split(/<br\s*\/?>/i);
+    var probe = document.createElement('div');
+    probe.innerHTML = parts.length ? parts[0] : '';
+    var had = _slideTitleOf(probe.textContent);
+    window.customPrompt('Slide title',
+      'Shown large at the top of this slide, with a rule under it. Leave it empty to take the title off.',
+      had).then(function(v) {
+      var t = (v == null ? '' : String(v)).trim();
+      if (!t && !had) return;
+      if (had) parts.shift();
+      if (t) parts.unshift(escapeHtml(_slideTitleLine(t)));
+      ed.innerHTML = parts.join('<br>');
+      // Marks the pad held and claims the slide, exactly as typing does.
+      lcdOnLyricsTextareaInput();
+      showToast(t ? 'Title set. Press Apply to put it on the slide.'
+                  : 'Title removed. Press Apply to save it.', 'info');
+    });
+  }
+
+  // A slide with nothing on it but the name of the section -- what the
+  // congregation sees while the band moves on. Offered from the section menu,
+  // prefilled with the section's own name, which is what it is almost always
+  // for.
+  function addTitleSlideToSection(sectionId) {
+    if (!sectionId) return;
+    var titleEl = document.querySelector('#' + sectionId + ' .wo-section-title');
+    var guess = titleEl ? titleEl.textContent.trim() : '';
+    window.customPrompt('Add a title slide',
+      'One slide with nothing on it but this, set large with a rule under it.',
+      guess).then(function(v) {
+      var t = (v == null ? '' : String(v)).trim();
+      if (!t) return;
+      _lcdPushUndo();
+      var item = {
+        id: 'slide_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        title: t,
+        type: 'slide',
+        content: _slideTitleLine(t)
+      };
+      addLiturgyToSection(sectionId, item);
+      if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
+      var box = document.querySelector('.wo-slide-box[data-liturgy-id="' + item.id + '"]');
+      if (box) selectSlideBox(box);
+      if (typeof autoSaveOrder === 'function') autoSaveOrder();
+      showToast('Title slide added', 'success');
+    });
   }
 
   function lcdRunSectionAction(fnName, sectionId) {
@@ -99446,7 +99674,11 @@ var WO = (function() {
     var scriptureTitle = content.querySelector('.wo-slide-scripture-title');
     var scriptureFootnote = content.querySelector('.wo-slide-scripture-footnote');
     if (scriptureTitle) {
-      text = '≡ ' + scriptureTitle.textContent + ' ≡\n\n' + text;
+      // ONE newline. This used to be two, and the blank line between them was
+      // rendered as a real empty line at the projected size -- about 200px on
+      // a 1080p wall, the "huge gap" under the title. The space under a title
+      // is the title's own margin now, so it scales with the text.
+      text = '≡ ' + scriptureTitle.textContent + ' ≡\n' + text;
     } else if (scriptureFootnote) {
       text = text + '\n— ' + scriptureFootnote.textContent;
     }
@@ -100441,7 +100673,7 @@ var WO = (function() {
       // Scripture title / footnote markers (pass-through from _projectionHtml)
       if (t.indexOf('≡ ') === 0 && t.lastIndexOf(' ≡') === t.length - 2) {
         var titleText = escapeHtml(t.replace(/^≡ /, '').replace(/ ≡$/, ''));
-        result.push('<span style="font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;margin-bottom:8px;border-bottom:2px solid rgba(255,255,255,0.3);padding-bottom:6px;">' + titleText + '</span>');
+        result.push('<span style="font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;margin-bottom:0.38em;border-bottom:2px solid rgba(255,255,255,0.3);padding-bottom:0.14em;">' + titleText + '</span>');
         return;
       }
       if (t.indexOf('— ') === 0) {
@@ -100462,10 +100694,26 @@ var WO = (function() {
     while (result.length && result[0] === '') result.shift();
     while (result.length && result[result.length - 1] === '') result.pop();
 
-    return result.join('<br>');
+    return _joinSlideLines(result);
   }
 
   // Update projection preview from rich HTML (used during editing and on select)
+  // Join a slide's rendered lines. A title (and a footnote) is drawn as a
+  // display:block span, so a <br> beside it makes a whole EMPTY LINE of its
+  // own -- about 200px at the projected size, which with the blank line that
+  // used to be sent as well is the "huge gap" under a title. A block already
+  // breaks the line, so the separator is dropped on either side of one.
+  function _joinSlideLines(parts) {
+    var out = '';
+    for (var i = 0; i < parts.length; i++) {
+      var block = parts[i].indexOf('display:block') >= 0;
+      var prevBlock = i > 0 && parts[i - 1].indexOf('display:block') >= 0;
+      if (i > 0 && !block && !prevBlock) out += '<br>';
+      out += parts[i];
+    }
+    return out;
+  }
+
   function _updateProjectionFromEditor(richHtml) {
     var screen = $('woPreviewScreen');
     if (!screen) return;
@@ -101426,7 +101674,7 @@ var WO = (function() {
         // Scripture title marker (≡ Title ≡)
         if (t.indexOf('≡ ') === 0 && t.lastIndexOf(' ≡') === t.length - 2) {
           var titleText = escapeHtml(t.replace(/^≡ /, '').replace(/ ≡$/, ''));
-          return '<span style="font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;margin-bottom:8px;border-bottom:2px solid rgba(255,255,255,0.3);padding-bottom:6px;">' + titleText + '</span>';
+          return '<span style="font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;margin-bottom:0.38em;border-bottom:2px solid rgba(255,255,255,0.3);padding-bottom:0.14em;">' + titleText + '</span>';
         }
         // Scripture footnote marker (— Reference)
         if (t.indexOf('— ') === 0) {
@@ -101437,7 +101685,7 @@ var WO = (function() {
     // Trim leading/trailing blank lines (keep internal blank lines 1:1)
     while (_lines.length && _lines[0] === '') _lines.shift();
     while (_lines.length && _lines[_lines.length - 1] === '') _lines.pop();
-    return _lines.join('<br>');
+    return _joinSlideLines(_lines);
   }
 
   function updateProjectionPreview(text, skipBackgroundUpdate) {
@@ -102803,9 +103051,28 @@ var WO = (function() {
   // Build a wo-slide-line div, stripping parenthetical text for service order slide display.
   // Blank lines get an explicit inline min-height so they stay visible regardless of :empty CSS.
   var _BLANK_SLIDE_LINE = '<div class="wo-slide-line" style="min-height:1em;display:block;"></div>';
+  // A slide's OWN projected title: an ordinary line written "\u2261 Title \u2261".
+  // It stays a .wo-slide-line -- the save collectors read those and nothing
+  // else -- and the three projection renderers draw it as the Cinzel heading
+  // with a rule under it. A reading's title is a different thing: that one is
+  // a DOM element the scripture builder makes, which _lcdSlideText prepends,
+  // and it is not part of the slide's words at all.
+  var _SLIDE_TITLE_RE = /^\u2261 (.+) \u2261$/;
+  function _slideTitleOf(line) {
+    var m = _SLIDE_TITLE_RE.exec(String(line == null ? '' : line).trim());
+    return m ? m[1].trim() : '';
+  }
+  function _slideTitleLine(text) { return '\u2261 ' + String(text == null ? '' : text).trim() + ' \u2261'; }
+
   function _slideLineHtml(line) {
     var clean = line.replace(/\([^)]*\)/g, '').replace(/\s{2,}/g, ' ').trim();
     if (!clean) return _BLANK_SLIDE_LINE;
+    // The markers stay in the text, because what the console shows IS what
+    // the save collector reads (el.textContent). Drawing the title without
+    // them would quietly strip it the next time the order was saved.
+    if (_slideTitleOf(clean)) {
+      return '<div class="wo-slide-line wo-slide-line--title" title="This line is projected as a title">' + escapeHtml(clean) + '</div>';
+    }
     return '<div class="wo-slide-line">' + escapeHtml(clean) + '</div>';
   }
 
@@ -106001,7 +106268,8 @@ var WO = (function() {
     lcdToggleWorkspaceFullscreen: lcdToggleWorkspaceFullscreen,
     lcdOpenSectionMenu: lcdOpenSectionMenu,
     lcdRunSectionAction: lcdRunSectionAction,
-    lcdApplyMediaToAllSlides: lcdApplyMediaToAllSlides,
+    lcdApplyMediaScope: lcdApplyMediaScope,
+    lcdApplyMediaScopeTo: lcdApplyMediaScopeTo,
     lcdClearMediaFromAllSlides: lcdClearMediaFromAllSlides,
     lcdToggleMediaTray: lcdToggleMediaTray,
     lcdTraySetTab: lcdTraySetTab,
@@ -106266,6 +106534,9 @@ var WO = (function() {
     navigateSlideGlobal: navigateSlideGlobal,
     // PowerPoint/Google Slides
     addPowerPointSlides: addPowerPointSlides,
+    lcdRemoveItemGroup: lcdRemoveItemGroup,
+    lcdSlideTitle: lcdSlideTitle,
+    addTitleSlideToSection: addTitleSlideToSection,
     addBlankSlideToSection: addBlankSlideToSection,
     addScriptureReadingsTemplate: addScriptureReadingsTemplate,
     openSlidesModalTab: openSlidesModalTab,
@@ -121852,7 +122123,7 @@ var LiturgyModule = (function() {
         if (t === '') return '';
         if (t.indexOf('≡ ') === 0 && t.lastIndexOf(' ≡') === t.length - 2) {
           var titleText = escapeHtml(t.replace(/^≡ /, '').replace(/ ≡$/, ''));
-          return '<span style="font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;margin-bottom:8px;border-bottom:2px solid rgba(255,255,255,0.3);padding-bottom:6px;">' + titleText + '</span>';
+          return '<span style="font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;margin-bottom:0.38em;border-bottom:2px solid rgba(255,255,255,0.3);padding-bottom:0.14em;">' + titleText + '</span>';
         }
         if (t.indexOf('— ') === 0) {
           return '<span style="font-size:0.65em;opacity:0.6;font-style:italic;display:block;margin-top:8px;text-align:right;">' + escapeHtml(t) + '</span>';
@@ -121861,7 +122132,7 @@ var LiturgyModule = (function() {
       });
     while (_lines.length && _lines[0] === '') _lines.shift();
     while (_lines.length && _lines[_lines.length - 1] === '') _lines.pop();
-    return _lines.join('<br>');
+    return _joinSlideLines(_lines);
   }
 
   // Adapted from WO's _applyBgToDivEl, scoped down to the solid/gradient
@@ -127413,6 +127684,16 @@ function filterLiturgyItems() {
     margin-bottom: 6px; font-family: 'Cinzel', serif;
     border-bottom: 2px solid #dcf5e5; padding-bottom: 4px;
   }
+  /* A slide's own title line, drawn in the schedule as it reads on the wall.
+     The marker characters stay visible on purpose: the save collectors read
+     this element's textContent, so hiding them would strip the title on the
+     next save. They also show the operator how the line is written. */
+  .wo-slide-line--title {
+    font-size: 1.05rem; font-weight: 700; color: #14532d;
+    font-family: 'Cinzel', serif; letter-spacing: 0.01em;
+    border-bottom: 2px solid #dcf5e5; padding-bottom: 4px; margin-bottom: 6px;
+  }
+
   .wo-slide-scripture-footnote {
     font-size: 0.65rem; color: #94a3b8; text-align: right;
     margin-top: 4px; font-style: italic;
@@ -127813,12 +128094,14 @@ function filterLiturgyItems() {
     color: #f6f3ec;
   }
   #lcdCompactRail .lcd-rail-scr-group-del,
+  #lcdCompactRail .lcd-rail-item-del,
   #lcdCompactRail .lcd-rail-ppt-group-del {
     background: rgba(255,255,255,0.08);
     border-color: rgba(255,255,255,0.22);
     color: rgba(255,255,255,0.75);
   }
   #lcdCompactRail .lcd-rail-scr-group-del:hover,
+  #lcdCompactRail .lcd-rail-item-del:hover,
   #lcdCompactRail .lcd-rail-ppt-group-del:hover {
     background: #7f1d1d; border-color: #b91c1c; color: #fff;
   }
@@ -127842,6 +128125,19 @@ function filterLiturgyItems() {
     flex: 0 0 auto; padding: 1px 7px; border-radius: 999px;
     background: rgba(15,87,41,0.18); font-size: 0.62rem;
   }
+  /* The subsection bin, beside All Slides on a song or liturgy heading.
+     Same size and behaviour as the reading's, so the rail reads as one row
+     of controls whatever kind of item heads it. */
+  .lcd-rail-item-del {
+    flex: 0 0 auto; width: 22px; height: 22px; border-radius: 6px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    margin-left: 2px;
+    background: transparent; border: 1px solid transparent;
+    color: #7a1d1d; font-size: 0.62rem;
+  }
+  .lcd-rail-item-del:hover { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
+  .lcd-rail-item-del:focus-visible { outline: 2px solid #0284c7; outline-offset: 1px; }
+
   .lcd-rail-scr-group-del {
     flex: 0 0 auto; width: 24px; height: 24px; border-radius: 6px; cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center;
