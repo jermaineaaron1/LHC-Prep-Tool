@@ -244,6 +244,127 @@ console.log('\nScenario 5 - section with no backgrounds stays absent from the ma
   check('_lcdPushUndo still called', env.undoPushes, 1);
 }
 
+// ---------------------------------------------------------------------------
+// The INDICATOR reads the same positional key, and got it wrong
+// ---------------------------------------------------------------------------
+// Same subject as everything above: sectionBackgrounds is keyed by a slide's
+// place in its section. updateSlideBgIndicators computed that place by
+// counting only the boxes that HAVE a background button, and grouped them by
+// the data-section attribute rather than by the section's own container.
+//
+// A reading's slides carry no button (_woScriptureGroupHtml builds none), so
+// they took up no index and every LATER slide in that section painted a
+// neighbour's background. Measured in the browser on the 24 Dec order before
+// the fix: a background on the reading's FIRST slide lit the button of the
+// slide AFTER the reading, which had none of its own.
+//
+// NOTE on the negative control: this file's --expect-broken flag is pinned to
+// the much older re-pin fix above (it throws early if the remove paths already
+// have PushUndo/Capture/Restore), so it cannot be used for this one. The
+// control for this section is a PLAIN run against pre-fix source, which exits
+// 1 with exactly these checks failing.
+console.log('\nThe indicator reads a slide\'s own place, not the n-th button');
+
+{
+  const ind = extractFn('updateSlideBgIndicators');
+  const doc = makeDocument();
+  // minidom parses ".class" and "tag[attr=val]"; the function asks for
+  // '#woWorshipOrder [id$="-boxes"]', so that one selector is answered here.
+  const containers = [];
+  doc.querySelectorAll = sel => {
+    if (/\[id\$="-boxes"\]/.test(sel)) return containers;
+    return doc.root.querySelectorAll(sel);
+  };
+  const env = {
+    document: doc,
+    Array, Object, JSON, console,
+    sectionBackgrounds: {},
+    savedBackgrounds: [],
+    hasExplicitBackground: (sid, i) => !!(env.sectionBackgrounds[sid] && env.sectionBackgrounds[sid][i]),
+    getBackgroundForSlideInSection: (sid, i) => {
+      const m = env.sectionBackgrounds[sid];
+      return m && m[i] ? m[i] : null;
+    }
+  };
+  const keys = Object.keys(env);
+  const paint = new Function(...keys, ind.text + '\n; return updateSlideBgIndicators;')(...keys.map(k => env[k]));
+
+  // A section as the 24 Dec order has it: a seven-slide reading with no
+  // background buttons, then one ordinary slide that has one.
+  function section(id, pattern) {
+    const c = new El('div', 'wo-content-boxes', { id: id + '-boxes' });
+    doc.root.appendChild(c);
+    containers.push(c);
+    const btns = pattern.split('').map(ch => {
+      const box = new El('div', 'wo-slide-box', { 'data-section': id });
+      let btn = null;
+      if (ch === 'B') { btn = new El('button', 'wo-slide-bg-btn', {}); box.appendChild(btn); }
+      c.appendChild(box);
+      return btn;
+    });
+    return btns;
+  }
+
+  const SEC = 'wo-section-reading';
+  const btns = section(SEC, '-------B');
+  const last = btns[7];
+
+  env.sectionBackgrounds[SEC] = { 0: { type: 'solid', value: '#000000' } };
+  paint();
+  check('a background on the reading does NOT light the slide after it',
+    last.classList.contains('has-bg'), false);
+  check('...and that button says it has none', last.title, 'Set background for this slide');
+
+  env.sectionBackgrounds[SEC] = { 7: { type: 'solid', value: '#123456' } };
+  paint();
+  check('a background on that slide DOES light it', last.classList.contains('has-bg'), true);
+  check('...and it paints its own colour', last.style.background, '#123456');
+
+  env.sectionBackgrounds[SEC] = {};
+  paint();
+  check('cleared, it goes dark again', last.classList.contains('has-bg'), false);
+
+  // A section with no reading in it is unchanged by all this.
+  const plain = section('wo-section-plain', 'BBB');
+  env.sectionBackgrounds['wo-section-plain'] = { 1: { type: 'solid', value: '#abcdef' } };
+  paint();
+  check('in an ordinary section only the slide that has one lights up',
+    plain.map(b => b.classList.contains('has-bg')), [false, true, false]);
+
+  // Two sections are counted apart, which the data-section grouping did get
+  // right -- it is kept right by walking each container.
+  check('and the reading section is still correct beside it',
+    btns[7].classList.contains('has-bg'), false);
+
+  // A box with no data-section attribute at all: insertScriptureIntoBox
+  // stamps none, and those used to be filed under one undefined key.
+  const noAttr = new El('div', 'wo-content-boxes', { id: 'wo-section-noattr-boxes' });
+  doc.root.appendChild(noAttr); containers.push(noAttr);
+  const nb = [];
+  for (let i = 0; i < 3; i++) {
+    const box = new El('div', 'wo-slide-box', {});     // no data-section
+    const btn = new El('button', 'wo-slide-bg-btn', {});
+    box.appendChild(btn); noAttr.appendChild(box); nb.push(btn);
+  }
+  env.sectionBackgrounds['wo-section-noattr'] = { 2: { type: 'solid', value: '#ff0000' } };
+  paint();
+  check('a slide with no data-section is still placed by its container',
+    nb.map(b => b.classList.contains('has-bg')), [false, false, true]);
+
+  // A container whose id is only "-boxes" names no section. It is skipped
+  // rather than keyed on the empty string, which would let one stray node
+  // pick up whatever sectionBackgrounds[''] happened to hold.
+  const nameless = new El('div', 'wo-content-boxes', { id: '-boxes' });
+  doc.root.appendChild(nameless); containers.push(nameless);
+  const strayBox = new El('div', 'wo-slide-box', {});
+  const strayBtn = new El('button', 'wo-slide-bg-btn', {});
+  strayBox.appendChild(strayBtn); nameless.appendChild(strayBox);
+  env.sectionBackgrounds[''] = { 0: { type: 'solid', value: '#00ff00' } };
+  paint();
+  check('a container that names no section is left alone',
+    strayBtn.classList.contains('has-bg'), false);
+}
+
 console.log('\n================================');
 const passed = results.filter(Boolean).length;
 console.log(passed + '/' + results.length + ' checks passed');

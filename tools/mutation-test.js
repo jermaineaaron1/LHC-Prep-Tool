@@ -3962,6 +3962,14 @@ const CASES = [
     s => s.replace('    _lcdMarkTitleLines();\r\n  }', '  }')],
   ['lcd-subsection-titles-harness.js', 'a line that stopped being a title keeps the mark',
     s => s.replace("    if (is === el.classList.contains('wo-slide-line--title')) return;", '    if (!is) return;')],
+  ['bg-repin-harness.js', 'the indicator counts only button-bearing slides again',
+    s => s.replace("      Array.prototype.forEach.call(container.querySelectorAll('.wo-slide-box'), function(box, localIdx) {", "      var _n = 0; Array.prototype.forEach.call(container.querySelectorAll('.wo-slide-box'), function(box) { var localIdx = _n; if (box.querySelector('.wo-slide-bg-btn')) _n++;")],
+  ['bg-repin-harness.js', 'the indicator groups by data-section instead of the container',
+    s => s.replace("      var sectionId = container.id.replace(/-boxes$/, '');", "      var sectionId = (container.querySelector('.wo-slide-box') || {}).getAttribute ? container.querySelector('.wo-slide-box').getAttribute('data-section') : '';")],
+  ['bg-repin-harness.js', 'the indicator stops skipping a slide with no background button',
+    s => s.replace('        var btn = box.querySelector(\'.wo-slide-bg-btn\');\r\n        if (!btn) return;', '        var btn = box.querySelector(\'.wo-slide-bg-btn\');')],
+  ['bg-repin-harness.js', 'a container whose id is only "-boxes" is treated as a section',
+    s => s.replace('      if (!sectionId) return;', '')],
 ];
 
 let caught = 0, missed = 0, stale = 0;

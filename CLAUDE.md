@@ -8222,14 +8222,47 @@ the anon key -- verify as `postgres`, not as the app.
       paths that rebuild a slide from rich HTML -- Apply, the inline editor,
       a split -- write their own `<div class="wo-slide-line">`, and there are
       thirty-odd of them.
-    - Noticed in passing and NOT fixed, being older and cosmetic:
-      `updateSlideBgIndicators` counts a section's slides only among those
-      that HAVE a background button, and a reading's slides have none, so in
-      any section holding a reading every later slide's indicator reads the
-      wrong index.
+    - **The indicator read the wrong slide, and now does not** (fixed
+      separately, below): `updateSlideBgIndicators` counted a section's
+      slides only among those that HAVE a background button.
     `tools/lcd-subsection-titles-harness.js` checks it (97 checks), running
     the title helpers, the join, the row builder, the removal against a
     stand-in order, and the scope and background writer; 20 mutation cases.
+
+141. **A slide's background is keyed by its PLACE in its section, counting
+    every slide box.** That is what `_lcdCaptureSectionBgs`,
+    `_lcdRestoreSectionBgs` and `_setBgForBoxes` all use: the index of the box
+    among `#<sectionId>-boxes`'s `.wo-slide-box` children, nothing else.
+    `updateSlideBgIndicators` -- the little picture button on each slide in
+    the schedule -- computed that place two other ways and got both wrong:
+    - it counted only the boxes that HAVE a background button, and **a
+      reading's slides have none** (`_woScriptureGroupHtml` builds no
+      `.wo-slide-bg-btn`), so they took up no index and every LATER slide in
+      the section showed a neighbour's background. Measured in the browser on
+      the 24 Dec order: a background put on the reading's FIRST slide lit the
+      button of the slide AFTER the reading, which had none of its own, and
+      that button said "Custom background set";
+    - it grouped by the `data-section` ATTRIBUTE, and `insertScriptureIntoBox`
+      calls `_woScriptureGroupHtml(plan, title, '')`, so a reading added that
+      way carries none -- every such box across the order was filed under one
+      `undefined` key.
+    It walks each section's own container now (`#woWorshipOrder
+    [id$="-boxes"]`, the same enumeration `lcdClearMediaFromAllSlides` uses),
+    takes the index from the position, and paints only the boxes that have a
+    button. Measured: no `.wo-slide-box` in the schedule lives outside such a
+    container, so nothing stopped being painted.
+    Two things this did NOT change, deliberately: a reading's slides still
+    have no background button of their own (that is a feature, not this bug --
+    a background reaches them by drag, by the Slide Editor's BG, or by ALL's
+    subsection scope, gotcha 140); and the indicator's "inherited" branch is
+    dead code, since `getBackgroundForSlideInSection` is strictly per-slide
+    with no cascade -- left alone as out of scope.
+    `tools/bg-repin-harness.js` checks it (27 checks, the last eight this),
+    running the real `updateSlideBgIndicators` over a section built as the
+    24 Dec order has it; 4 mutation cases. Its `--expect-broken` flag is
+    pinned to the much older re-pin fix, so the control for this part is a
+    PLAIN run against pre-fix source: 21/26, with exactly these checks
+    failing.
 
 ## Quick Commands for Claude Code
 
