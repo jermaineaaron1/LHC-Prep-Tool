@@ -8321,10 +8321,25 @@ the anon key -- verify as `postgres`, not as the app.
       because the colour is baked into each slide's HTML by the renderers
       rather than applied by the projector -- the wall would otherwise keep
       the old colour until the next slide was selected.
-    `tools/lcd-subsection-titles-harness.js` checks it (section 8, 148 checks
-    in all), running `lhcTitleColor` / `lhcSetTitleColor` / `lhcTitleStyle`
-    over a stand-in store for every one of the six colours and for nine
-    stored values; 12 mutation cases.
+    - **Two swatches in the BODY colour grid showed green under a purple
+      name** (found while picking the title palette, fixed 2026-12-09). The
+      row is commented `<!-- Purples & Pinks -->` and its two pinks are
+      pink, but "Light Purple" was `#d9eee4` and "Purple" `#46bc85`, both
+      green -- so the palette offered FIVE greens and no purple at all, and
+      anyone wanting purple had to go to the custom picker. The names were
+      right and the hexes had been replaced, so the hexes were put back:
+      Material Purple 100 (`#e1bee7`) and 300 (`#ba68c8`), the shades the
+      rest of the row uses (Light Blue is Blue 50, Blue is Blue 300, Green
+      is Green 300, Pink is Pink 200). A device that had SAVED one of the
+      old greens keeps it -- `applyTextSettings` falls back to the custom
+      picker's value when no swatch is selected -- so nothing on a wall
+      changes; that device simply shows no swatch as chosen.
+      Section 8c checks every swatch by HUE rather than against a list of
+      hexes, so it still means something after a re-shade.
+    `tools/lcd-subsection-titles-harness.js` checks it (sections 8, 8b and
+    8c, 158 checks in all), running `lhcTitleColor` / `lhcSetTitleColor` /
+    `lhcTitleStyle` over a stand-in store for every one of the six colours
+    and for nine stored values; 18 mutation cases.
 
 ## Quick Commands for Claude Code
 
