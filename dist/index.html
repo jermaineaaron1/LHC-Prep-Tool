@@ -113438,6 +113438,12 @@ var LiturgyModule = (function() {
     }).filter(function(x) { return x.trim(); });
     return out.length ? out : [''];
   }
+  // What to call a service's date (pure): "Sunday" on a Sunday, else
+  // "service" -- the Watchnight is a Thursday in 2026, Christmas Eve too.
+  function _spDayWord(key) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(key || ''));
+    return m && new Date(+m[1], +m[2] - 1, +m[3]).getDay() === 0 ? 'Sunday' : 'service';
+  }
   function _spMakeHtml(d, orderId) {
     var next = d && d.next, occ = _sp.occ;
     var sun = next ? _llSundayOf(next.day) : null;
@@ -113450,7 +113456,7 @@ var LiturgyModule = (function() {
           '<button type="button" class="lf-btn pl-btn-green sp-btn-sm" data-id="' + _lfE(r.id) + '" data-key="' + _lfE(next.key) + '" onclick="LiturgyModule.spUse(this.dataset.id, this.dataset.key)"><i class="fa-solid fa-download" aria-hidden="true"></i><span>Use</span></button>' +
           '</span></li>';
       }).join('') + '</ul>'
-      : '<p class="sp-make__none">No Liturgy App File for this Sunday yet.</p>';
+      : '<p class="sp-make__none">No Liturgy App File for this ' + _spDayWord(next.key) + ' yet.</p>';
     var kind = next && next.type ? _spTypeName(next.type) + ' service' : '';
     // Its order made: the Active Liturgy (2026-11-16, the in-use card; 2026-11-17,
     // drawn as the operator's mockup has it).
@@ -141897,6 +141903,15 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
       return specialDays;
     },
 
+    // A date's service type is set (pure): Traditional, Contemporary, or
+    // Special -- what the Liturgy Library's Use makes a date (gotcha 104).
+    // Auto-Suggest counted only the first two, so opening it in December
+    // put 6, 13 and 20 Dec 2026, Special after Use, back to the Sunday
+    // pattern and autosaved it (2026-12-09).
+    hasServiceType: function(v) {
+      return v === 'Traditional' || v === 'Contemporary' || v === 'Special';
+    },
+
     calculateEaster: function(year) {
       var a = year % 19;
       var b = Math.floor(year / 100);
@@ -148205,13 +148220,13 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
       // = Contemporary. A 5th Sunday, or any non-Sunday "special"/extra
       // service day, is deliberately left unset -- the PIC decides those
       // manually (shown below as "No Service Type set"). Never overwrites
-      // an existing Traditional/Contemporary choice.
+      // an existing Traditional, Contemporary or Special choice.
       var sundayOrdinal = 0;
       serviceDays.forEach(function(day) {
         if (day.type === 'sunday') sundayOrdinal++;
         var key = 'service_type__' + day.dateStr.replace(/\s/g, '_');
         var existingVal = STATE.rosterEdits.get(key);
-        var hasType = existingVal === 'Traditional' || existingVal === 'Contemporary';
+        var hasType = self.hasServiceType(existingVal);
         if (hasType) return;
         // A service whose type is not a choice says so itself, and is filled
         // in here alongside the Sunday pattern rather than by a PIC saying
@@ -148231,7 +148246,7 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
       var rowsHtml = serviceDays.map(function(day, idx) {
         var key = 'service_type__' + day.dateStr.replace(/\s/g, '_');
         var val = STATE.rosterEdits.get(key);
-        var hasType = val === 'Traditional' || val === 'Contemporary';
+        var hasType = self.hasServiceType(val);
         var warn = hasType ? '' : '<span style="margin-left:auto;font-size:0.7rem;color:#b45309;font-weight:600;white-space:nowrap;">No Service Type set</span>';
         return '<label style="display:flex;align-items:center;gap:8px;padding:7px 6px;border-bottom:1px solid #f1f5f9;cursor:pointer;">' +
           '<input type="checkbox" class="roster-as-date-cb" data-date="' + self.escapeHtml(day.dateStr) + '" checked style="width:16px;height:16px;flex-shrink:0;">' +

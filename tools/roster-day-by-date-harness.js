@@ -23,6 +23,7 @@
 //   3. End to end (run): the service page's _spUpcomingFor / _spNextFor and
 //      the Christmas tile's _llSeasonNext now find 24 Dec and 31 Dec PM.
 //   4. The first-visit walk through does not start over the Use window.
+//   5. A service that is not on a Sunday is not called "this Sunday".
 //
 // USAGE
 //   node tools/roster-day-by-date-harness.js
@@ -179,6 +180,16 @@ const LIVE = [
   check('the timed start is found once', auto.length === 1, auto.length);
   check('...and does not start over Use, Convert, Remove, the chooser or the blend',
     auto.length === 1 && /!document\.querySelector\('\.sp-usewin, #cvModal, #spCmp'\)/.test(auto[0]), auto[0]);
+
+  console.log('\n5. A service that is not on a Sunday is not called one');
+  const dw = fn('_spDayWord');
+  check('the date word is found', !!dw);
+  const word = dw ? new Function(dw + '\nreturn _spDayWord;')() : () => null;
+  check('the Watchnight (Thu 31 Dec PM) is a service', word('2026-12-31|pm') === 'service', word('2026-12-31|pm'));
+  check('Christmas Day (Fri 25 Dec) is a service', word('2026-12-25') === 'service', word('2026-12-25'));
+  check('the 4th of Advent (20 Dec) is a Sunday', word('2026-12-20') === 'Sunday', word('2026-12-20'));
+  check('no date is a service', word('') === 'service', word(''));
+  check('the empty card asks it', /No Liturgy App File for this ' \+ _spDayWord\(next\.key\) \+ ' yet/.test(SRC));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   if (EXPECT_BROKEN) {

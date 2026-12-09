@@ -3765,6 +3765,14 @@ const CASES = [
     s => s.replace('      try { list = RE.getSpecialDays(k.year, k.month) || []; } catch (e) { return null; }', '      list = RE.getSpecialDays(k.year, k.month) || [];')],
   ['roster-day-by-date-harness.js', 'the walk through starts over the Use window',
     s => s.replace("!document.querySelector('.sp-usewin, #cvModal, #spCmp') && ", '')],
+  ['roster-day-by-date-harness.js', 'every service is called a Sunday',
+    s => s.replace(".getDay() === 0 ? 'Sunday' : 'service';", ".getDay() === 0 ? 'Sunday' : 'Sunday';")],
+  ['watchnight-service-harness.js', 'Auto-Suggest overwrites a Special service',
+    s => s.replace("      return v === 'Traditional' || v === 'Contemporary' || v === 'Special';", "      return v === 'Traditional' || v === 'Contemporary';")],
+  ['watchnight-service-harness.js', 'Auto-Suggest fills a type without asking the rule',
+    s => s.replace('        var hasType = self.hasServiceType(existingVal);', "        var hasType = existingVal === 'Traditional' || existingVal === 'Contemporary';")],
+  ['watchnight-service-harness.js', 'Auto-Suggest\'s list calls a Special date unset',
+    s => s.replace('        var hasType = self.hasServiceType(val);', "        var hasType = val === 'Traditional' || val === 'Contemporary';")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

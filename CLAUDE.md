@@ -7907,12 +7907,28 @@ the anon key -- verify as `postgres`, not as the app.
       first opens on a device) no longer starts over a window opened in that
       time -- Use, Convert, Remove, the chooser, the blend, the comparison
       (`.sp-usewin, #cvModal, #spCmp`); it had come up over the Use window.
+    - **Auto-Suggest keeps a Special date Special** (found the same day,
+      tracing the Watchnight): opening the Roster's Auto-Suggest fills in a
+      service type wherever none is set (`confirmAutoSuggestPrompt`: the
+      1st/3rd Sunday Traditional, the 2nd/4th Contemporary, the Watchnight
+      its `fixedServiceType`) and autosaves, and it counted only
+      Traditional and Contemporary as set -- so it would have put 6, 13 and
+      20 Dec 2026, Special after Use, back to the Sunday pattern, and its
+      list said "No Service Type set" beside them. Both now ask
+      `RosterEngine.hasServiceType(v)` (Traditional, Contemporary or
+      Special). The day view's music-team filter (`hasSvcType`) still
+      treats Special as no one team, on purpose: every role shows.
+    - A service's page says "No Liturgy App File for this service yet" on a
+      date that is not a Sunday (`_spDayWord`), where it said "this Sunday"
+      for the Watchnight, a Thursday in 2026.
     - Not done: the Builder's `sbGetLiturgicalDay` (an order's day, for
       Save This Liturgy's guess of its occasion) still reads only the typed
       cell. Using a Liturgy App File names the occasion itself.
     `tools/roster-day-by-date-harness.js` checks it, running the Roster's
     own special days, `rosterDayName` and `getServiceMeta` over the live
-    December 2026 rows, then `_spUpcomingFor` / `_spNextFor` / `_llSeasonNext`.
+    December 2026 rows, then `_spUpcomingFor` / `_spNextFor` / `_llSeasonNext`
+    and `_spDayWord`; `tools/watchnight-service-harness.js` runs
+    `hasServiceType` and checks Auto-Suggest asks it.
 
 ## Quick Commands for Claude Code
 
