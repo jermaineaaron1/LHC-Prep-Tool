@@ -3773,6 +3773,44 @@ const CASES = [
     s => s.replace('        var hasType = self.hasServiceType(existingVal);', "        var hasType = existingVal === 'Traditional' || existingVal === 'Contemporary';")],
   ['watchnight-service-harness.js', 'Auto-Suggest\'s list calls a Special date unset',
     s => s.replace('        var hasType = self.hasServiceType(val);', "        var hasType = val === 'Traditional' || val === 'Contemporary';")],
+  // The Builder's Export (2026-12-09): "Pastor:" and "Congregation:" were
+  // printed over their words, the speakers' column a fixed 30pt. Each case
+  // puts one fixed offset or one old size back.
+  //
+  // The column fixed again, whatever the part's names.
+  ['liturgy-builder-harness.js', 'the PDF\'s speakers\' column is a fixed width again',
+    s => s.replace('var partCol = _lbdExportCol(p), col = colFor(p);', 'var partCol = _lbdExportCol(p), col = COL;')],
+  ['liturgy-builder-harness.js', 'the speakers\' column ignores the names it is given',
+    s => s.replace('if (w + gap <= max && w + gap > col) col = w + gap;', 'if (false) col = w + gap;')],
+  ['liturgy-builder-harness.js', 'a name too wide for any column is printed beside its words anyway',
+    s => s.replace('if (who && (!hasCol || doc.getTextWidth(who) + GAP > col)) {', 'if (false) {')],
+  ['liturgy-builder-harness.js', 'the footer\'s service name runs into the page number',
+    s => s.replace('      if (doc.getTextWidth(s) <= width) return s;\r\n', '      return s;\r\n')],
+  ['liturgy-builder-harness.js', 'a word wider than the line runs past the margin',
+    s => s.replace('while (!sp && tw > width - w && tok.length > 1) {', 'while (false) {')],
+  ['liturgy-builder-harness.js', 'a section\'s name starts at a fixed 24pt, into a three-figure number',
+    s => s.replace('var HX = Math.max(26, Math.ceil(numW + GAP));', 'var HX = 24;')],
+  ['liturgy-builder-harness.js', 'a part\'s kind runs into its title again, its spaces folded to one',
+    s => s.replace("f: 'helvetica', b: true, s: SZ.kind, c: GREY, pre: true }];", "f: 'helvetica', b: true, s: SZ.kind, c: GREY }];")],
+  ['liturgy-builder-harness.js', 'the PDF\'s words are back at 11.5pt',
+    s => s.replace('var BODY = 13.5, LEAD = 19, GAP = 8,', 'var BODY = 11.5, LEAD = 16, GAP = 8,')],
+  ['liturgy-builder-harness.js', 'the PDF\'s headings, notes and footer are back at their old sizes',
+    s => s.replace('var SZ = { kicker: 10.5, title: 26, sub: 14, note: 12.5, head: 17, kind: 9.5, part: 14.5, meta: 12, label: 12, foot: 10.5 };',
+                   'var SZ = { kicker: 8.5, title: 24, sub: 12, note: 10.5, head: 15, kind: 7.5, part: 12.5, meta: 10, label: 10, foot: 8.5 };')],
+  ['liturgy-builder-harness.js', 'the Word document\'s words are back at 11.5pt',
+    s => s.replace('<w:sz w:val="27"/><w:szCs w:val="27"/>', '<w:sz w:val="23"/><w:szCs w:val="23"/>')],
+  ['liturgy-builder-harness.js', 'the Word document\'s section headings are back at 15pt',
+    s => s.replace('<w:sz w:val="34"/><w:szCs w:val="34"/>', '<w:sz w:val="30"/><w:szCs w:val="30"/>')],
+  ['liturgy-builder-harness.js', 'a .docx part with "Congregation:" keeps the style\'s narrow tab',
+    s => s.replace("body += P(hasCol ? 'LbdLine' : 'LbdBody', runs, hasCol ? tabX + sp + indX : sp);", "body += P(hasCol ? 'LbdLine' : 'LbdBody', runs, sp);")],
+  ['liturgy-builder-harness.js', 'a .docx part\'s wide tab leaves the style\'s narrow one in place before it',
+    s => s.replace('\'<w:tabs><w:tab w:val="clear" w:pos="680"/><w:tab w:val="left" w:pos="\' + tw', '\'<w:tabs><w:tab w:val="left" w:pos="\' + tw')],
+  ['liturgy-builder-harness.js', 'the .docx measures every name as nothing',
+    s => s.replace('    return em / 1000 * size;', '    return 0;')],
+  ['liturgy-builder-harness.js', 'a .docx name too wide for any column is followed by a tab, not a line break',
+    s => s.replace("(own ? '<w:r><w:br/></w:r>' : Rn('', { tab: true }))", "Rn('', { tab: true })")],
+  ['liturgy-builder-harness.js', 'the .docx headings keep the old 480 tab, short of "19."',
+    s => s.replace("    m.sections.forEach(function(sec) { hTab = Math.max(hTab, Math.ceil((_lbdDocxPt(sec.num + '.', 17) + 8) * 20)); });\r\n", '')],
 ];
 
 let caught = 0, missed = 0, stale = 0;

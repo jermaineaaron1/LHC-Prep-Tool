@@ -267,8 +267,10 @@ than a bash heredoc, which quietly eats a level of backslashes.
      the rest. The .docx is built with JSZip (`_lbdExportDocx`) on Word's own
      Heading 1 / Heading 2, A4, with a numbered footer; Word rejects a
      formatting block whose settings are out of the schema's order, and the
-     harness checks every one. Edits the order's data directly; see gotchas 34-37,
-     39-41 and 45.
+     harness checks every one. Nothing in either is placed by a fixed offset
+     a word could be wider than: the speakers' column is as wide as the
+     part's widest name (gotcha 136). Edits the order's data directly; see
+     gotchas 34-37, 39-41 and 45.
   2. **Songbook** (music team) -- every song as the service runs: key, words
      and chords, markings, recordings, links. It opens over whichever step
      is showing and closes back to it. On a desk or a tablet its song list
@@ -7929,6 +7931,60 @@ the anon key -- verify as `postgres`, not as the app.
     December 2026 rows, then `_spUpcomingFor` / `_spNextFor` / `_llSeasonNext`
     and `_spDayWord`; `tools/watchnight-service-harness.js` runs
     `hasServiceType` and checks Auto-Suggest asks it.
+
+136. **The export measures every column it sets; nothing is placed by a
+    fixed offset a word could be wider than.** From the operator
+    (2026-12-09), the PDF of "Service - 24 Dec 2026": "Pastor:" printed over
+    "So let us put aside...", "Congregation:" over "Lord, have mercy" --
+    "Can you ensure that no texts get clashed at all and also increase the
+    font size by 2px overall". The speakers' column was a fixed 30pt; at
+    11.5pt Times Bold "Pastor:" is about 36pt and "Congregation:" about 71.
+    - **The column is the part's own** (`_lbdSpeakerCol(widths, min, max,
+      gap)`, pure, shared by both documents): the widest name in the part
+      plus an 8pt gap, never under 34pt, never over 30% of the text width.
+      Per part, as before, so a part's lines line up and a part of L: and
+      C: keeps a narrow column. A name too wide even for the maximum does
+      not set the column: it goes on a line of its own at the margin, its
+      words under it at the column (the PDF), or after a line break in the
+      paragraph (the .docx). `_LBD_SPK` limits the names today, so that
+      path is a guard, not a case anybody has hit.
+    - **The PDF measures with jsPDF** (`getTextWidth`, at the bold body size
+      the name is drawn in). A section's name starts past the widest section
+      NUMBER of the document (`HX`), not 24pt along. A word wider than its
+      line -- an address, a row of dashes -- is broken by letters rather than
+      run past the margin. The footer's service name is cut with an
+      ellipsis before it reaches "Page n of m". A note's gold bar is drawn a
+      line at a time, so it follows a note across a page break. `wrap`
+      folds a run of spaces into one, except in a run marked `pre`: a
+      part's kind ("LITURGY   ") and its meta keep their three spaces, or
+      "PRAYER" sat 2pt from "Prayer of Confession".
+    - **The .docx cannot measure: Word does not move a tab stop to fit the
+      words before it.** So the names are measured from `_LBD_GEORGIA_B`,
+      Georgia Bold's own advance widths (read from `georgiab.ttf`'s `hmtx`
+      and `cmap`, thousandths of an em; anything not in it counts as W, the
+      widest). The style `LbdLine` keeps a 680-twip (34pt) tab and hanging
+      indent; a part that needs more writes its own on each paragraph --
+      `<w:tab w:val="clear" w:pos="680"/>` first, or Word stops a short
+      name's words at the style's 680 and the part's lines no longer line
+      up -- then its tab and a matching `<w:ind>`. Inside `w:pPr` that is
+      tabs, then spacing, then ind: the schema's order, which the harness
+      checks.
+      Heading 1's tab is the paragraph's too (the style has none), past the
+      widest number: "19." at 17pt Georgia Bold is wider than the old 480.
+    - **Every size is 2pt larger** ("2px" taken as 2pt -- the PDF's unit is
+      the point, and Word's sizes are points): the PDF's words and names
+      13.5 (lead 19), title 26, date line 14, section headings 17, a part's
+      title 14.5 and kind 9.5, notes 12.5, song labels and meta 12, kicker
+      and footer 10.5; the .docx the same in half-points, +4 each (body 27,
+      title 52, headings 34 and 29, notes 25, labels 24, footer 20, the
+      part's kind run 19 and meta 24). Change one, change them all: the
+      harness pins every one.
+    `tools/liturgy-builder-harness.js` checks it, running the real
+    `_lbdExportPdf` against a jsPDF stand-in that records every piece of
+    text drawn -- where, how big, how wide by the measure the layout was
+    given -- and finding no two that overlap on any page, nothing past a
+    margin and nothing in the footer; then the .docx's tabs, break and
+    sizes. 16 mutation cases.
 
 ## Quick Commands for Claude Code
 
