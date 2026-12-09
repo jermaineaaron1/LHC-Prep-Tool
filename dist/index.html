@@ -11034,6 +11034,113 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
 }
 .lb2-idx-add:hover { background: #fbf3dc; }
 .lb2-locked .lb2-idx-grip, .lb2-locked .lb2-idx-ren, .lb2-locked .lb2-idx-addrow { display: none; }
+/* The contents' parts renamed in place, a reading changed, readings added (2026-12-09) */
+.lb2-idx-item { display: flex; align-items: center; flex-wrap: wrap; gap: 0 2px; }
+.lb2-idx-item-lbl { min-width: 0; overflow-wrap: anywhere; }
+.lb2-idx-item-lbl.is-editing { padding: 0 3px; border-radius: 3px; outline: 2px solid #c9a227; outline-offset: 2px; background: #fffbea; color: #111; cursor: text; }
+.lb2-idx-item-lbl.is-busy { color: #8a6d1c; font-style: italic; }
+.lb2-idx-item-lbl.is-busy::after { content: ' · looking it up…'; font-size: 0.72rem; }
+.lb2-idx-role {
+  margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #f6efd9; color: #6b5414;
+  font: 700 0.62rem 'Poppins', sans-serif; letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap;
+}
+.lb2-idx-iren {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-left: 4px; padding: 0;
+  border: 0; border-radius: 5px; background: none; color: #b4a57a; font-size: 0.68rem; cursor: pointer; opacity: 0;
+}
+.lb2-idx-item:hover .lb2-idx-iren, .lb2-idx-iren:focus-visible { opacity: 1; }
+.lb2-idx-iren:hover { background: #f3efe4; color: #8a6d1c; }
+@media (hover: none) { .lb2-idx-iren { opacity: 0.85; } }
+.lb2-idx-addread {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 11px;
+  border: 1.5px dashed #d9c89a; border-radius: 999px; background: #fffdf6; color: #6b5414; font: 700 0.74rem 'Poppins', sans-serif; cursor: pointer;
+}
+.lb2-idx-addread:hover { background: #fbf3dc; }
+.lb2-locked .lb2-idx-iren, .lb2-locked .lb2-idx-addread { display: none; }
+
+/* The change log (2026-12-09): every saved version of a liturgy */
+.olog-bd { position: fixed; inset: 0; z-index: 3600; display: none; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(10, 18, 14, 0.5); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+.olog-bd.show { display: flex; }
+.olog { width: 100%; max-width: 600px; max-height: min(86vh, 860px); display: flex; flex-direction: column; overflow: hidden;
+  border-radius: 18px; background: #fff; box-shadow: 0 24px 60px rgba(2, 8, 23, 0.35); font-family: 'Poppins', sans-serif; color: #111; }
+.olog-head { display: flex; align-items: center; gap: 12px; padding: 16px 16px 14px 18px; border-bottom: 1px solid #ece7da; background: #faf8f3; }
+.olog-ico { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+  background: #1f2329; color: #e9c46a; font-size: 1.05rem; }
+.olog-ttl { flex: 1 1 auto; min-width: 0; }
+.olog-t { font-weight: 800; font-size: 1.05rem; }
+.olog-sub { font-size: 0.8rem; color: #6b6b6b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.olog-x { flex: 0 0 auto; width: 38px; height: 38px; border: 0; border-radius: 10px; background: none; color: #555; font-size: 1.1rem; cursor: pointer; }
+.olog-x:hover { background: #efebe0; color: #111; }
+.olog-body { flex: 1 1 auto; overflow-y: auto; padding: 14px 18px 18px; -webkit-overflow-scrolling: touch; }
+.olog-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.olog-me { display: flex; align-items: center; gap: 7px; font-size: 0.84rem; color: #333; min-width: 0; }
+.olog-me i { color: #8a6d1c; }
+.olog-link { border: 0; background: none; padding: 2px 4px; color: #0d6e5f; font: 700 0.82rem 'Poppins', sans-serif; text-decoration: underline; cursor: pointer; }
+.olog-save, .olog-primary, .olog-secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 14px;
+  border-radius: 10px; font: 700 0.84rem 'Poppins', sans-serif; cursor: pointer;
+}
+.olog-save { border: 2px solid #111; background: #111; color: #fff; }
+.olog-save:hover { background: #2a2f36; }
+.olog-list { display: flex; flex-direction: column; gap: 8px; }
+.olog-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border: 2px solid #2b2419; border-radius: 12px; background: #fff; }
+.olog-ri { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; }
+.olog-ri--auto { background: #e6f4ef; color: #0d6e5f; }
+.olog-ri--manual { background: #fdf3d6; color: #8a6d1c; }
+.olog-ri--before { background: #eef0f4; color: #4b5563; }
+.olog-rt { flex: 1 1 auto; min-width: 0; }
+.olog-open { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 2px 0; border: 0; background: none; text-align: left; cursor: pointer; font-family: inherit; color: inherit; }
+.olog-rn { font-weight: 700; font-size: 0.92rem; overflow-wrap: anywhere; }
+.olog-rm { font-size: 0.74rem; color: #6b6b6b; line-height: 1.35; }
+.olog-rm b { color: #0d6e5f; font-weight: 700; }
+.olog-open:hover .olog-rn { text-decoration: underline; }
+.olog-ib { flex: 0 0 auto; width: 36px; height: 36px; border: 0; border-radius: 9px; background: #f4f1e8; color: #5b5240; cursor: pointer; }
+.olog-ib:hover { background: #ebe5d3; color: #111; }
+.olog-ib--del { color: #b42318; background: #fdecea; }
+.olog-ib--del:hover { background: #fbd5d0; color: #8f1c12; }
+.olog-rnbox { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.olog-in { flex: 1 1 180px; min-width: 0; padding: 7px 10px; border: 3px solid #111; border-radius: 8px; font: 600 0.9rem 'Poppins', sans-serif; color: #111; }
+.olog-mini { padding: 7px 11px; border: 2px solid #d6cfbd; border-radius: 8px; background: #fff; font: 700 0.78rem 'Poppins', sans-serif; cursor: pointer; }
+.olog-mini--ok { border-color: #111; background: #111; color: #fff; }
+.olog-note { margin: 14px 2px 0; font-size: 0.75rem; color: #6b6b6b; line-height: 1.45; }
+.olog-empty { padding: 26px 12px; text-align: center; color: #444; font-size: 0.88rem; line-height: 1.5; }
+.olog-empty i { display: block; margin-bottom: 8px; font-size: 1.5rem; color: #b4a57a; }
+.olog-wait { padding: 24px 6px; text-align: center; color: #6b6b6b; font-size: 0.85rem; }
+.olog-back { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px 6px 4px; border: 0; background: none; color: #0d6e5f; font: 700 0.82rem 'Poppins', sans-serif; cursor: pointer; }
+.olog-fname { margin-top: 6px; font-weight: 800; font-size: 1.1rem; overflow-wrap: anywhere; }
+.olog-fmeta { font-size: 0.78rem; color: #6b6b6b; margin-top: 2px; }
+.olog-facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 12px; }
+.olog-primary { border: 2px solid #0d6e5f; background: #0d6e5f; color: #fff; }
+.olog-primary:hover { background: #0a5a4e; }
+.olog-primary:disabled { opacity: 0.45; cursor: default; }
+.olog-secondary { border: 2px solid #d6cfbd; background: #fff; color: #222; }
+.olog-secondary:hover { background: #f7f4ec; }
+.olog-secondary--del { color: #b42318; border-color: #f2c4bd; }
+.olog-h { margin: 14px 0 6px; font-weight: 800; font-size: 0.8rem; letter-spacing: 0.04em; text-transform: uppercase; color: #6b5414; }
+.olog-diff { padding: 10px 14px 12px; border: 2px solid #2b2419; border-radius: 12px; background: #fffdf6; }
+.olog-diff .olog-h { margin-top: 0; }
+.olog-diff ul { margin: 0; padding-left: 18px; }
+.olog-d { font-size: 0.85rem; line-height: 1.5; }
+.olog-d--back { color: #0d6e5f; }
+.olog-d--go { color: #b42318; }
+.olog-dnote { margin: 8px 0 0; font-size: 0.76rem; color: #6b6b6b; }
+.olog-same { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: #e6f4ef; color: #0d6e5f; font-weight: 700; font-size: 0.85rem; }
+.olog-outline { margin: 0; padding-left: 22px; }
+.olog-outline > li { margin: 0 0 8px; font-size: 0.86rem; }
+.olog-osec { font-weight: 700; }
+.olog-outline ul { margin: 3px 0 0; padding: 0; list-style: none; }
+.olog-outline ul li { display: flex; align-items: baseline; gap: 7px; padding: 1px 0; color: #333; font-size: 0.82rem; }
+.olog-outline ul li i { width: 14px; color: #b4a57a; font-size: 0.72rem; }
+.olog-oempty { color: #9ca3af; font-style: italic; font-size: 0.8rem; }
+@media (max-width: 640px) {
+  .olog-bd { align-items: flex-end; padding: 0; }
+  .olog { max-width: none; max-height: 92vh; max-height: 92dvh; border-radius: 18px 18px 0 0; }
+  .olog-body { padding: 12px 14px 22px; }
+  .olog-bar { flex-direction: column; align-items: stretch; }
+  .olog-save { width: 100%; }
+  .olog-facts > button { flex: 1 1 100%; }
+}
 .lb2-locked .lb2-slide-edit, .lb2-locked .lb2-song-slide-edit {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: default; background: #fff; border-color: transparent;
 }
@@ -37825,6 +37932,7 @@ var WO = (function() {
           if (result && result.order) {
             _tplLoadedForOrder = result.order.id;   // this template IS the stored one
             SBQ._tplNote(result.order.id, result.order.template);   // what the save compares with
+            _ologNoteLoaded(result.order, result.items || []);        // the change log's first file, if it needs one
             setTimeout(function() { _sbProjHydrate(result.order.id); }, 0);
             // Build complete order from Supabase data
             var completeOrder = {
@@ -40360,6 +40468,8 @@ var WO = (function() {
           }
           currentOrderData.id = result.id;
           currentOrderData.lastEdited = result.lastEdited;
+          // The change log keeps what this save stored (2026-12-09).
+          _ologAfterSave(result.id, orderPayload);
           // What another device changed and this one had not: taken in, so
           // the screen and the next save have it (review, 2026-11-12).
           if (result.tplTaken && result.tplTaken.length) _woTplAdopt(result.template, result.tplTaken);
@@ -82972,9 +83082,12 @@ var WO = (function() {
     return (n && typeof n === 'object') ? n : {};
   }
   // The readings to put in by themselves (pure): on the roster, not in the
-  // order, and not noted with the same reference.
+  // order, and not noted with the same reference -- the same PASSAGE, as
+  // _woRefKey reads one: a note may be the Roster's words tidied
+  // (_woRosterRawOf: "John 1:1-5,9-14" for "John 1:1-5, 9-14"), and read
+  // as another passage the reading taken out came back by itself.
   function _woReadingsTodo(wanted, byRole, have, noted) {
-    var norm = function(s) { return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
+    var norm = function(s) { return String(s || '').toLowerCase().replace(/[\u2013\u2014]/g, '-').trim().replace(/^psalms\b/, 'psalm').replace(/\s+/g, ''); };
     return (wanted || []).filter(function(w) {
       if (!byRole[w.role] || (have && have[w.role])) return false;
       return !(noted && noted[w.role] && norm(noted[w.role]) === norm(byRole[w.role]));
@@ -83177,6 +83290,18 @@ var WO = (function() {
   }
   // The builder: one change on the order's data. Not offered as Undo: the
   // Roster says what is read, and an Undo would be followed again.
+  // A reading's words replaced by another passage's: its slot label and its
+  // Alleluia kept, each slide's background by place -- the follow, and a
+  // reading changed in the Liturgy Book (2026-12-09).
+  function _woReadingReplace(x, title, text) {
+    var old = Array.isArray(x.slides) ? x.slides : [];
+    var sub = (x.content && x.content.subLabel) || '';
+    var alleluia = old.some(function(sl) { return _woScriptureSlideKind(sl && sl.content).kind === 'pre'; });
+    var plan = _woScriptureSlides(sub, title, text, alleluia);
+    x.title = title;
+    x.content = Object.assign({}, x.content || {}, { reference: title, subLabel: sub });
+    x.slides = plan.map(function(sl, k) { return { index: k, content: sl.text, background: (old[k] && old[k].background) || '' }; });
+  }
   function _woFollowIntoData(order, acts, got) {
     var done = [];
     var ok = _lbdChange(function() {
@@ -83188,13 +83313,7 @@ var WO = (function() {
           hit = true;
           if (a.act === 'remove' || !first) return false;
           first = false;
-          var g = got[a.role], old = Array.isArray(x.slides) ? x.slides : [];
-          var sub = (x.content && x.content.subLabel) || '';
-          var alleluia = old.some(function(sl) { return _woScriptureSlideKind(sl && sl.content).kind === 'pre'; });
-          var plan = _woScriptureSlides(sub, g.title, g.text, alleluia);
-          x.title = g.title;
-          x.content = Object.assign({}, x.content || {}, { reference: g.title, subLabel: sub });
-          x.slides = plan.map(function(sl, k) { return { index: k, content: sl.text, background: (old[k] && old[k].background) || '' }; });
+          _woReadingReplace(x, got[a.role].title, got[a.role].text);
           return true;
         });
         if (!hit) return;
@@ -84440,7 +84559,7 @@ var WO = (function() {
       // the liturgy starts (the operator, 2026-11-20). At the ribbon's end it
       // was scrolled out of sight on a tablet.
       '<button type="button" class="lbw-rb lbw-rb--book" data-act="open-book" title="The Liturgy Book: the whole liturgy as one document, to read, change and print">' +
-        '<i="fa-solid fa-book-bookmark" aria-hidden="true"></i><span>Liturgy Book</span></button>' +
+        '<i class="fa-solid fa-book-bookmark" aria-hidden="true"></i><span>Liturgy Book</span></button>' +
       '<div class="lbw-rgroup" role="group" aria-label="Bring in">' +
         b('menu-import', 'fa-solid fa-file-import', 'Import' + dd, 'Bring in a Word document, pasted text, or this date’s readings', ' aria-haspopup="menu"') +
       '</div>' +
@@ -84454,6 +84573,7 @@ var WO = (function() {
       '<div class="lbw-rgroup" role="group" aria-label="Share">' +
         b('share-wa', 'fa-brands fa-whatsapp', 'WhatsApp' + dd, 'Share this liturgy on WhatsApp: a link to the order of service, or every word of it', ' aria-haspopup="menu"') +
         b('menu-export', 'fa-solid fa-file-arrow-down', 'Export' + dd, 'Download the whole liturgy as a PDF or a Word document', ' aria-haspopup="menu"') +
+        b('log', 'fa-solid fa-clock-rotate-left', 'Log', 'Change log: every saved version of this liturgy, who made it and when, to open, restore, rename or delete') +
       '</div>' +
       '<div class="lbw-rgroup lbw-rgroup--end" role="group" aria-label="Panes">' +
         b('nav-toggle', 'fa-solid fa-list-ol', 'Outline', 'Show or hide the order outline', ' aria-pressed="false" aria-label="Order outline"') +
@@ -87795,6 +87915,7 @@ var WO = (function() {
       { label: 'WhatsApp: every word of the liturgy', icon: 'fa-brands fa-whatsapp', run: function() { lbdShareWhatsApp(true); } },
       { label: 'Export: a PDF document', icon: 'fa-regular fa-file-pdf', run: function() { lbdExport('pdf'); } },
       { label: 'Export: a Word document', icon: 'fa-regular fa-file-word', run: function() { lbdExport('docx'); } },
+      { label: 'Change log: past versions', icon: 'fa-solid fa-clock-rotate-left', run: lbdLog },
       '-',
       { label: allFolded ? 'Expand all sections' : 'Collapse all sections', icon: allFolded ? 'fa-solid fa-angles-down' : 'fa-solid fa-angles-up',
         run: function() { _lbdFoldAll(); } },
@@ -89402,6 +89523,7 @@ var WO = (function() {
       case 'menu-load': _lbdOpenLoadMenu(btn); break;
       case 'share-wa': _lbdShareMenu(btn); break;
       case 'menu-export': _lbdExportMenu(btn); break;
+      case 'log': lbdLog(); break;
       case 'menu-liturgies': _lbdOpenLitMenu(btn); break;
       case 'more-menu': _lbdOpenMoreMenu(btn); break;
       case 'sec-insert':
@@ -91311,11 +91433,908 @@ var WO = (function() {
     renderLiturgyBookLive();
     if (body) body.scrollTop = top;
   }
+  // ── Names and readings changed in the Liturgy Book's contents (2026-12-09)
+  //
+  // From the operator, on the contents page: the parts' names edited there,
+  // and the readings -- a reading changed there is changed on the Roster, so
+  // the Liturgy Library, LCD Projection and the bulletin follow -- with 1st
+  // Reading, Psalm, 2nd Reading and Gospel added as a standard order has
+  // them, while an order with one reading keeps one. An upcoming service's
+  // reading goes onto the Roster FIRST, read back, and the order follows it;
+  // a past service's changes only its order, a record of what was read
+  // (asked). A song's name is the song library's and is not changed here.
+  var _WO_ROLE_LABEL = { reading1: '1st Reading', psalm: 'Psalm', reading2: '2nd Reading', gospel: 'Gospel' };
+  function _woRoleOf(it) { return _roleForSlotLabel((it && it.content && it.content.subLabel) || ''); }
+  // Where a reading of a role goes among a section's items (pure): after the
+  // last reading whose role comes before it, else before the first whose
+  // role comes after it, else at the end. -> { after } | { before } | {}
+  function _woReadingSpot(items, role) {
+    var k = _WO_READ_ROLES.indexOf(role), after = '', before = '';
+    (items || []).forEach(function(it) {
+      if (!it || it.itemType !== 'scripture') return;
+      var j = _WO_READ_ROLES.indexOf(_woRoleOf(it));
+      if (j < 0) return;
+      if (j < k) after = it.id;
+      else if (j > k && !before) before = it.id;
+    });
+    return after ? { after: after } : before ? { before: before } : {};
+  }
+  // The roles the order has no reading for, anywhere in it.
+  function _woReadingRolesMissing() {
+    var have = _woFollowHave('liturgy');
+    return _WO_READ_ROLES.filter(function(r) { return !(have[r] && have[r].length); });
+  }
+  function _woSayErr(say) { var e = new Error(say); e.say = say; return e; }
+  // A reference looked up: { ref, title, text }, or an Error saying why not.
+  function _woPassageFor(raw) {
+    var ref = _woRefTidy(raw);
+    if (!ref) return Promise.reject(_woSayErr('Type the reference first.'));
+    if (typeof LiturgyModule === 'undefined' || !LiturgyModule.fetchPassage) return Promise.reject(_woSayErr('The passage service is not available right now.'));
+    return Promise.resolve(LiturgyModule.fetchPassage(ref, 'esv')).then(function(p) {
+      if (!p || p.error || !p.text) throw _woSayErr('Could not find ' + ref + '. Check the reference.');
+      var canonical = String(p.reference || '').trim();
+      return { ref: ref, title: (canonical && canonical.indexOf(';') === -1) ? canonical : ref, text: p.text };
+    }, function() { throw _woSayErr('Could not look up ' + ref + ' just now. Try again in a moment.'); });
+  }
+  // An upcoming service's reading onto the Roster, read back. Answers
+  // whether the Roster was written: a past service, or a reading that is
+  // none of the four, writes nothing.
+  function _woRosterPut(order, role, ref) {
+    if (!role || !order || !_woOrderIsUpcoming(order)) return Promise.resolve(false);
+    var iso = _woOrderIso(order);
+    if (!iso || typeof LiturgyModule === 'undefined' || !LiturgyModule.setReading) return Promise.resolve(false);
+    return LiturgyModule.setReading(iso, role, ref).then(function() { return true; }, function(e) {
+      throw _woSayErr('Could not change the Roster (' + ((e && e.message) || 'no answer') + '), so nothing was changed.');
+    });
+  }
+  // What the toast says once a reading is in (pure).
+  function _woReadingSaid(role, title, onRoster, upcoming, added) {
+    var lab = _WO_ROLE_LABEL[role] || 'The reading';
+    var head = added ? 'Added ' + lab + ': ' + title : lab + ' is ' + title;
+    if (onRoster) return head + ', on the Roster too. The Liturgy Library, LCD Projection and the bulletin follow.';
+    if (role && !upcoming) return head + ' in this order. The service is past, so the Roster keeps what it had.';
+    return head + ' in this order.';
+  }
+  var _lbdReadingBusy = false;
+  // A reading in the order changed to another passage.
+  function lbdSetReading(itemId, raw) {
+    var it = _lbdItem(itemId), order = currentOrderData;
+    if (!it || it.itemType !== 'scripture' || !order) return Promise.resolve(false);
+    if (_woRefKey(_woRefTidy(raw)) === _woRefKey(_woReadingRef(it))) return Promise.resolve(false);
+    if (_lbdReadingBusy) { showToast('One reading at a time: the last one is still being looked up', 'info'); return Promise.resolve(false); }
+    _lbdReadingBusy = true;
+    var role = _woRoleOf(it), got = null, onRoster = false;
+    return _woPassageFor(raw).then(function(p) {
+      got = p;
+      return _woRosterPut(order, role, p.ref);
+    }).then(function(r) {
+      onRoster = r;
+      var x = currentOrderData === order ? _lbdItem(itemId) : null;
+      if (!x || _woLcdInPage()) throw _woSayErr(onRoster ? 'The Roster has ' + got.ref + ' now; the order takes it the next time it is open.' : 'The order changed meanwhile, so nothing was changed.');
+      var ok = _lbdChange(function() {
+        _woReadingReplace(x, got.title, got.text);
+        if (role) _woNoteFollow(currentOrderData, [{ role: role, act: 'replace', ref: got.ref, title: got.title }]);
+      });
+      if (ok) showToast(_woReadingSaid(role, got.title, onRoster, _woOrderIsUpcoming(order), false), 'success', { duration: 7000 });
+      return ok;
+    }).catch(function(e) {
+      showToast((e && e.say) || 'Could not change the reading.', 'error', { duration: 7000 });
+      return false;
+    }).then(function(v) { _lbdReadingBusy = false; return v; });
+  }
+  // A reading of a role the order does not have yet, into a section -- the
+  // section named for that reading when the order has one (_woReadingSecs).
+  function lbdAddReading(secId, role, raw) {
+    var order = currentOrderData;
+    if (!order || _WO_READ_ROLES.indexOf(role) < 0) return Promise.resolve(false);
+    if (_lbdReadingBusy) { showToast('One reading at a time: the last one is still being looked up', 'info'); return Promise.resolve(false); }
+    _lbdReadingBusy = true;
+    var got = null, onRoster = false;
+    return _woPassageFor(raw).then(function(p) {
+      got = p;
+      return _woRosterPut(order, role, p.ref);
+    }).then(function(r) {
+      onRoster = r;
+      if (currentOrderData !== order || _woLcdInPage()) throw _woSayErr(onRoster ? 'The Roster has ' + got.ref + ' now; the order takes it the next time it is open.' : 'The order changed meanwhile, so nothing was added.');
+      var list = _woSectionList(), has = function(id) { return list.some(function(s) { return s.id === id; }); };
+      var at = _woReadingSecs(list)[role] || secId;
+      if (!has(at)) at = secId;
+      if (!has(at)) throw _woSayErr('That section is no longer in the order.');
+      if (_lbdReadingTaken(at, got.title)) throw _woSayErr(got.title + ' is already in ' + _lbdSecTitle(at) + '.');
+      var item = _lbdReadingItem(at, { title: got.title, subLabel: _lbdSlotForRole(at, role), text: got.text,
+        singAlleluia: role === 'gospel' && getOrderType() === 'traditional' });
+      var ok = _lbdChange(function() {
+        var spot = _woReadingSpot(_woSectionItems(at), role), all = currentOrderData.allItems, bi = -1;
+        for (var i = 0; spot.before && i < all.length; i++) { if (all[i] && all[i].id === spot.before) { bi = i; break; } }
+        if (spot.after) _lbdInsertItem(item, spot.after);
+        else if (bi >= 0) all.splice(bi, 0, item);
+        else all.push(item);
+        _lbdClearClearedFor(at);
+        _woNoteFollow(currentOrderData, [{ role: role, act: 'replace', ref: got.ref, title: got.title }]);
+      });
+      if (ok) showToast(_woReadingSaid(role, got.title, onRoster, _woOrderIsUpcoming(order), true), 'success', { duration: 7000 });
+      return ok;
+    }).catch(function(e) {
+      showToast((e && e.say) || 'Could not add the reading.', 'error', { duration: 7000 });
+      return false;
+    }).then(function(v) { _lbdReadingBusy = false; return v; });
+  }
+
+  // The book's contents: a part renamed in place -- the pen, or a double tap
+  // or double-click on its name; Enter keeps it, Escape puts it back. A
+  // reading takes a reference, looked up and put onto the Roster.
+  function _lb2StartItemRename(itemId) {
+    var body = $('lb2Body');
+    var row = body && body.querySelector('.lb2-idx-item[data-item="' + _lbdCssId(itemId) + '"]');
+    var lbl = row && row.querySelector('.lb2-idx-item-lbl');
+    var it = _lbdItem(itemId);
+    if (!lbl || !it || _lb2Locked || lbl.isContentEditable) return;
+    var was = lbl.textContent, isRead = it.itemType === 'scripture';
+    lbl.setAttribute('contenteditable', 'true');
+    try { lbl.contentEditable = 'plaintext-only'; } catch (e) {}
+    lbl.classList.add('is-editing');
+    try { lbl.focus({ preventScroll: true }); } catch (e) { lbl.focus(); }
+    try { var rg = document.createRange(); rg.selectNodeContents(lbl); var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(rg); } catch (e) {}
+    var done = false;
+    function finish(keep) {
+      if (done) return;
+      done = true;
+      lbl.removeEventListener('keydown', key);
+      lbl.removeEventListener('blur', blur);
+      lbl.removeAttribute('contenteditable');
+      lbl.classList.remove('is-editing');
+      var t = String(lbl.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!keep || !t || t === was) { lbl.textContent = was; return; }
+      if (isRead) {
+        lbl.textContent = t;
+        lbl.classList.add('is-busy');
+        lbdSetReading(itemId, t).then(function(ok) {
+          if (ok || !lbl.isConnected) return;
+          lbl.textContent = was;
+          lbl.classList.remove('is-busy');
+        });
+        return;
+      }
+      _lbdChange(function() {
+        var x = _lbdItem(itemId);
+        if (!x || x.title === t) return false;
+        x.title = t;
+      });
+    }
+    function key(e) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); lbl.blur(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); lbl.blur(); }
+    }
+    function blur() { finish(true); }
+    lbl.addEventListener('keydown', key);
+    lbl.addEventListener('blur', blur);
+  }
+  // + Add a reading, in a section of readings: the four the order lacks.
+  function lb2AddReading(btn) {
+    var secId = btn && btn.getAttribute('data-sec');
+    var miss = _woReadingRolesMissing();
+    if (!secId || !miss.length) return;
+    _lbdOpenMenu(btn, 'Add a reading', miss.map(function(role) {
+      return { label: _WO_ROLE_LABEL[role], icon: role === 'psalm' ? 'fa-solid fa-music' : 'fa-solid fa-bible',
+        run: function() { _lb2AskReading(secId, role); } };
+    }));
+  }
+  // Its reference asked for, the Roster's offered when it has one.
+  function _lb2AskReading(secId, role) {
+    var order = currentOrderData;
+    if (!order || typeof window.customPrompt !== 'function') return;
+    var lab = _WO_ROLE_LABEL[role], up = _woOrderIsUpcoming(order);
+    var dateStr = String(order.serviceDate || '').trim();
+    var pre = (up && dateStr && _monthFromDateStr(dateStr) >= 0)
+      ? _woRosterRawFor(dateStr, _yearForOrder(order)).catch(function() { return {}; }) : Promise.resolve({});
+    pre.then(function(raw) {
+      var had = (raw && raw[role] && raw[role] !== 'none') ? raw[role] : '';
+      var eg = role === 'psalm' ? 'Psalm 23' : role === 'gospel' ? 'John 1:1-14' : 'Isaiah 61:1-4, 8-11';
+      return window.customPrompt('Add the ' + lab, 'Its reference, e.g. ' + eg + '. ' +
+        (up ? 'It goes onto the Roster for this date too.' : 'The service is past, so only this order changes.'), had);
+    }).then(function(v) {
+      if (v == null || !String(v).trim()) return;
+      lbdAddReading(secId, role, v);
+    });
+  }
+  function _lb2GoPage(id) {
+    var p = id && document.getElementById(id);
+    if (p) { try { p.scrollIntoView({ behavior: 'smooth' }); } catch (e) { p.scrollIntoView(); } }
+  }
+
+  // ── The change log (2026-12-09) ─────────────────────────────────────────
+  //
+  // From the operator: several people edit one liturgy, so each must be able
+  // to get back what it was before. A file for each sitting is kept by
+  // itself -- the order as this device's saves stored it, named after
+  // whoever edits ("Edits by Jermaine", the name the device was given for
+  // drawings) and saved over, the same name with the time moved on, while
+  // they keep going. A new file starts when someone else has edited since,
+  // or after a 30-minute break (asked: "Automatic + Save now"). An order's
+  // first file is the order as it was before the log began. Save a copy now
+  // keeps a named file. A file is renamed, opened -- read only, with what
+  // restoring would change (asked) -- and restored: the liturgy as it is now
+  // logged first, then one Builder step with Undo, the songs back in their
+  // places but with the music team's key and words (asked), an upcoming
+  // service's readings back onto the Roster. Or saved over with the liturgy
+  // as it is now, or deleted. One row a file in order_logs
+  // (migrations/2026-12-09_order_logs.sql); until it is run the window says
+  // so and nothing is kept. Its saved_at is the database's clock, moved only
+  // when what a file holds changes (a rename keeps its time).
+  var _OLOG_GAP = 30 * 60 * 1000, _OLOG_WAIT = 20000;
+  var _OLOG_TPL = ['sectionLayout', 'clearedSections', 'serviceNotes', 'serviceNotesFrom', 'medleys', 'serviceLiturgy', 'rosterReadings', 'rosterReadingTitles'];
+  var _ologOk = null;      // the table: null not asked yet, true, false (the migration is not run)
+  var _ologBase = {};      // order id -> the order as this device loaded it
+  var _ologLast = {};      // order id -> the order as this device last saved it
+  var _ologTimer = {};     // order id -> a write waiting
+  var _ologNextName = {};  // order id -> the next sitting's name (after a restore)
+  var _ologQ = {};         // order id -> the write in hand
+  var _ologUI = null;      // the window: { orderId, view, rows, open, data, renaming, err, missing }
+
+  // An order as the log keeps it (pure): its kind, title and date, the
+  // template keys that are the liturgy, and its items as stored.
+  function _ologData(o, items) {
+    o = o || {};
+    var tpl = o.template || {}, keep = {};
+    _OLOG_TPL.forEach(function(k) { if (tpl[k] !== undefined && tpl[k] !== null) keep[k] = tpl[k]; });
+    return JSON.parse(JSON.stringify({ v: 1, title: o.title || '', type: o.type || '', serviceDate: o.serviceDate || '',
+      template: keep, items: Array.isArray(items) ? items : (o.items || []) }));
+  }
+  // Save over this device's file, or start a new one (pure). sit: the file
+  // this device is keeping, { id, at }; latest: the order's newest file that
+  // was not saved by hand. Someone else's file since, mine deleted, or a
+  // break longer than gap: a new file.
+  function _ologPlan(sit, latest, now, gap) {
+    if (!sit || !sit.id || !(now - (sit.at || 0) <= gap)) return 'new';
+    if (!latest || latest.id !== sit.id) return 'new';
+    return 'over';
+  }
+  function _ologSits() {
+    try { var s = JSON.parse(localStorage.getItem('lhc_olog_sit') || '{}'); return (s && typeof s === 'object') ? s : {}; } catch (e) { return {}; }
+  }
+  function _ologSitSet(orderId, v) {
+    var s = _ologSits();
+    if (v) s[orderId] = v; else delete s[orderId];
+    var ids = Object.keys(s);
+    if (ids.length > 30) {
+      ids.sort(function(a, b) { return ((s[a] && s[a].at) || 0) - ((s[b] && s[b].at) || 0); });
+      ids.slice(0, ids.length - 30).forEach(function(k) { delete s[k]; });
+    }
+    try { localStorage.setItem('lhc_olog_sit', JSON.stringify(s)); } catch (e) {}
+  }
+  function _ologDev() {
+    var d = '';
+    try { d = localStorage.getItem('lhc_device_id') || ''; } catch (e) {}
+    if (!d) {
+      d = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      try { localStorage.setItem('lhc_device_id', d); } catch (e) {}
+    }
+    return d;
+  }
+  function _ologWho() { var me = _sbmMe(); return me ? me.name : ''; }
+  function _ologAutoName(who) { return who ? 'Edits by ' + who : 'Edits on an unnamed device'; }
+  function _ologSb() { return (typeof SBQ !== 'undefined' && SBQ._sb) ? SBQ._sb() : null; }
+  function _ologMissing(err) {
+    var m = err ? String((err.code || '') + ' ' + (err.message || '')) : '';
+    return /42P01|PGRST205|does not exist|could not find the table/i.test(m);
+  }
+  function _ologProbe() {
+    if (_ologOk !== null) return Promise.resolve(_ologOk);
+    var sb = _ologSb();
+    if (!sb) return Promise.resolve(false);
+    return Promise.resolve(sb.from('order_logs').select('id').limit(1)).then(function(r) {
+      if (r && r.error) { if (_ologMissing(r.error)) _ologOk = false; return false; }
+      _ologOk = true;
+      return true;
+    }, function() { return false; });
+  }
+  // The order as it was loaded: the first file, when none is kept yet.
+  function _ologNoteLoaded(order, items) {
+    if (!order || !order.id || String(order.id).indexOf('standalone_') === 0) return;
+    _ologBase[order.id] = _ologData(order, items || []);
+  }
+  // After each save this device makes: kept, written 20 seconds after the
+  // last save of a run, at once when the page is hidden.
+  function _ologAfterSave(id, payload) {
+    if (!id || String(id).indexOf('standalone_') === 0 || !payload) return;
+    if (!(payload.items && payload.items.length) && !payload.allowEmptyItems) return;
+    _ologLast[id] = _ologData(payload, payload.items);
+    clearTimeout(_ologTimer[id]);
+    _ologTimer[id] = setTimeout(function() { _ologWrite(id); }, _OLOG_WAIT);
+  }
+  function _ologFlushAll() {
+    Object.keys(_ologTimer).forEach(function(id) {
+      if (!_ologTimer[id]) return;
+      clearTimeout(_ologTimer[id]);
+      _ologTimer[id] = null;
+      _ologWrite(id);
+    });
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'hidden') _ologFlushAll(); });
+  }
+  // One write at a time for an order; each waits for the one before.
+  function _ologWrite(id) {
+    var run = function() { return _ologWriteNow(id); };
+    _ologQ[id] = (_ologQ[id] || Promise.resolve()).then(run, run);
+    return _ologQ[id];
+  }
+  function _ologWriteNow(id) {
+    clearTimeout(_ologTimer[id]);
+    _ologTimer[id] = null;
+    var data = _ologLast[id];
+    if (!data) return Promise.resolve(null);
+    return _ologProbe().then(function(ok) {
+      var sb = ok ? _ologSb() : null;
+      if (!sb) return null;
+      return Promise.resolve(sb.from('order_logs').select('id').eq('order_id', id).neq('kind', 'manual')
+        .order('saved_at', { ascending: false }).limit(1)).then(function(r) {
+        if (r.error) throw new Error(r.error.message);
+        var latest = (r.data || [])[0] || null, sit = _ologSits()[id] || null, who = _ologWho();
+        var first = (!latest && _ologBase[id] && !lhcJsonSame(_ologBase[id], data))
+          ? _ologInsert(sb, id, 'As it was before the log began', 'before', _ologBase[id], '') : Promise.resolve(null);
+        return first.then(function() {
+          if (_ologPlan(sit, latest, Date.now(), _OLOG_GAP) !== 'over') return _ologNew(sb, id, data, who);
+          return Promise.resolve(sb.from('order_logs').update({ data: data, saved_by: who }).eq('id', sit.id).select('id')).then(function(u) {
+            if (u.error) throw new Error(u.error.message);
+            if (!u.data || !u.data.length) return _ologNew(sb, id, data, who);
+            _ologSitSet(id, { id: sit.id, at: Date.now() });
+            _ologRedraw(id);
+            return sit.id;
+          });
+        });
+      });
+    }).catch(function(e) { console.warn('[ChangeLog] not kept:', e && e.message); return null; });
+  }
+  function _ologInsert(sb, id, name, kind, data, who) {
+    var row = { id: 'olog-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7), order_id: id,
+      name: name, kind: kind, saved_by: who || '', device: _ologDev(), data: data };
+    return Promise.resolve(sb.from('order_logs').insert(row).select('id')).then(function(r) {
+      if (r.error) throw new Error(r.error.message);
+      if (!r.data || !r.data.length) throw new Error('the log did not keep it');
+      return row.id;
+    });
+  }
+  function _ologNew(sb, id, data, who) {
+    return _ologInsert(sb, id, _ologNextName[id] || _ologAutoName(who), 'auto', data, who).then(function(fid) {
+      delete _ologNextName[id];
+      _ologSitSet(id, { id: fid, at: Date.now() });
+      _ologRedraw(id);
+      return fid;
+    });
+  }
+  function _ologList(id) {
+    return _ologProbe().then(function(ok) {
+      if (!ok) return _ologOk === false ? null : Promise.reject(new Error('the log could not be reached'));
+      return Promise.resolve(_ologSb().from('order_logs').select('id,name,kind,saved_by,device,saved_at')
+        .eq('order_id', id).order('saved_at', { ascending: false }).limit(200)).then(function(r) {
+        if (r.error) throw new Error(r.error.message);
+        return r.data || [];
+      });
+    });
+  }
+
+  // The order as it is now, in the log's shape: the Builder's sections and
+  // parts, and the songs where they are.
+  function _ologNowData() {
+    var o = currentOrderData || {};
+    var tpl = Object.assign({}, o.template || {}, { sectionLayout: o.sectionLayout || [], clearedSections: o.clearedSections || [] });
+    var items = (o.allItems || []).filter(function(x) { return x && x.itemType !== 'song' && x.itemType !== 'blank'; });
+    songOrderSections.forEach(function(s) {
+      if (!s) return;
+      items.push({ id: s.id, itemType: s.itemType === 'blank' ? 'blank' : 'song', title: s.title || '', sectionId: s.sectionId || '',
+        customizations: { serviceSections: Array.isArray(s.serviceSections) ? s.serviceSections.slice() : [] } });
+    });
+    return _ologData({ title: o.title, type: o.type, serviceDate: o.serviceDate, template: tpl }, items);
+  }
+  function _ologIsSong(it) { return !!it && it.itemType === 'song'; }
+  function _ologSongSecs(it) {
+    var ss = (it.customizations && it.customizations.serviceSections) || [];
+    ss = Array.isArray(ss) ? ss.slice() : [];
+    if (!ss.length && it.sectionId) ss = [it.sectionId];
+    return ss;
+  }
+  function _ologPartTitle(it) {
+    if (it.itemType === 'content') {
+      var t = (it.content && it.content.text) || (it.slides && it.slides[0] && it.slides[0].content) || '';
+      return String(t).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Text';
+    }
+    return it.title || (it.itemType === 'scripture' ? 'Reading' : 'Part');
+  }
+  function _ologWords(it) {
+    return (it.slides || []).map(function(s) { return String((s && s.content) || '').replace(/\s+/g, ' ').trim(); }).join('|');
+  }
+  // A logged version as its sections and their parts (pure but for the
+  // order type's own sections): [{ id, title, parts: [{ kind, title }] }],
+  // songs first in a section as the LCD draws one, and the songs in no
+  // section last.
+  function _ologOutline(data) {
+    data = data || {};
+    var by = {}, out = _woSectionsOf({ type: data.type, template: data.template || {} }).map(function(s) {
+      var x = { id: s.id, title: s.title, parts: [] };
+      by[s.id] = x;
+      return x;
+    });
+    var loose = { id: '', title: 'Songs in no section', parts: [] };
+    (data.items || []).forEach(function(it) {
+      if (!_ologIsSong(it)) return;
+      var hit = false;
+      _ologSongSecs(it).forEach(function(sid) { if (by[sid]) { by[sid].parts.push({ kind: 'song', title: it.title || 'Song' }); hit = true; } });
+      if (!hit) loose.parts.push({ kind: 'song', title: it.title || 'Song' });
+    });
+    (data.items || []).forEach(function(it) {
+      if (!it || it.itemType === 'song' || it.itemType === 'blank' || !by[it.sectionId]) return;
+      by[it.sectionId].parts.push({ kind: it.itemType, title: _ologPartTitle(it) });
+    });
+    if (loose.parts.length) out.push(loose);
+    return out;
+  }
+  // What restoring a version would change (pure but for the order type's
+  // sections): lines to read, from now (cur) to the version (ver), both as
+  // the log keeps an order. -> [{ k: 'back'|'go'|'name'|'words'|'move', t }]
+  function _ologDiff(cur, ver) {
+    cur = cur || {}; ver = ver || {};
+    var out = [];
+    var q = function(s) { return '“' + s + '”'; };
+    var cs = _woSectionsOf({ type: cur.type, template: cur.template || {} }), vs = _woSectionsOf({ type: ver.type, template: ver.template || {} });
+    var cS = {}, vS = {};
+    cs.forEach(function(s) { cS[s.id] = s; });
+    vs.forEach(function(s) { vS[s.id] = s; });
+    vs.forEach(function(s) {
+      if (!cS[s.id]) out.push({ k: 'back', t: 'The section ' + q(s.title) + ' comes back' });
+      else if (cS[s.id].title !== s.title) out.push({ k: 'name', t: 'The section ' + q(cS[s.id].title) + ' is called ' + q(s.title) + ' again' });
+    });
+    cs.forEach(function(s) { if (!vS[s.id]) out.push({ k: 'go', t: 'The section ' + q(s.title) + ' goes' }); });
+    var cOrd = cs.filter(function(s) { return vS[s.id]; }).map(function(s) { return s.id; }).join('|');
+    var vOrd = vs.filter(function(s) { return cS[s.id]; }).map(function(s) { return s.id; }).join('|');
+    if (cOrd !== vOrd) out.push({ k: 'move', t: 'The sections go back to the order they were in' });
+    var parts = function(d) { var m = {}; (d.items || []).forEach(function(it) { if (it && it.id && it.itemType !== 'song' && it.itemType !== 'blank') m[it.id] = it; }); return m; };
+    var songs = function(d) { var m = {}; (d.items || []).forEach(function(it) { if (_ologIsSong(it) && it.id) m[it.id] = it; }); return m; };
+    var cP = parts(cur), vP = parts(ver), cG = songs(cur), vG = songs(ver);
+    Object.keys(vP).forEach(function(id) {
+      var v = vP[id], c = cP[id], vt = _ologPartTitle(v);
+      if (!c) { out.push({ k: 'back', t: q(vt) + ' comes back' }); return; }
+      var ct = _ologPartTitle(c);
+      if (ct !== vt) out.push({ k: 'name', t: q(ct) + ' is ' + q(vt) + ' again' });
+      else if (_ologWords(c) !== _ologWords(v)) out.push({ k: 'words', t: 'The words of ' + q(vt) + ' go back' });
+      if ((c.sectionId || '') !== (v.sectionId || '') && vS[v.sectionId]) out.push({ k: 'move', t: q(vt) + ' goes back to ' + q(vS[v.sectionId].title) });
+    });
+    Object.keys(cP).forEach(function(id) { if (!vP[id]) out.push({ k: 'go', t: q(_ologPartTitle(cP[id])) + ' goes' }); });
+    Object.keys(vG).forEach(function(id) {
+      var v = vG[id], c = cG[id];
+      if (!c) out.push({ k: 'back', t: 'The song ' + q(v.title || 'Song') + ' comes back' });
+      else if (_ologSongSecs(c).join('|') !== _ologSongSecs(v).join('|')) out.push({ k: 'move', t: 'The song ' + q(v.title || 'Song') + ' goes back to its place' });
+    });
+    Object.keys(cG).forEach(function(id) { if (!vG[id]) out.push({ k: 'go', t: 'The song ' + q(cG[id].title || 'Song') + ' goes' }); });
+    return out;
+  }
+  // A version's reading for each role (pure): the Roster's own wording when
+  // the version noted taking it, else the reading's reference.
+  function _ologVerReadings(data) {
+    var out = {}, tpl = (data && data.template) || {}, n = tpl.rosterReadings || {}, t = tpl.rosterReadingTitles || {};
+    ((data && data.items) || []).forEach(function(it) {
+      if (!it || it.itemType !== 'scripture') return;
+      var role = _woRoleOf(it), ref = _woReadingRef(it);
+      if (!role || out[role]) return;
+      var noted = n[role] && n[role] !== 'none' && (_woRefKey(n[role]) === _woRefKey(ref) || (t[role] && _woRefKey(t[role]) === _woRefKey(ref)));
+      out[role] = noted ? n[role] : ref;
+    });
+    return out;
+  }
+  // What a restore does to the Roster, in words (pure): a reading the
+  // version has, and the order now does not have the same, goes onto the
+  // Roster; a reading the version lacks stays on the Roster and only this
+  // order leaves it out (_ologRosterPlan's note).
+  function _ologReadsNote(ver, now) {
+    var put = [], keep = [];
+    _WO_READ_ROLES.forEach(function(r) {
+      var v = ver && ver[r], n = now && now[r];
+      if (v) { if (_woRefKey(v) !== _woRefKey(n)) put.push(v); }
+      else if (n) keep.push(_WO_ROLE_LABEL[r] || 'reading');
+    });
+    var out = [];
+    if (put.length) out.push((put.length === 1 ? put[0] + ' goes' : put.join(', ') + ' go') + ' onto the Roster too.');
+    if (keep.length) out.push('The Roster keeps its ' + (keep.length === 1 ? keep[0] : keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1]) + '; this order leaves ' + (keep.length === 1 ? 'it' : 'them') + ' out.');
+    return out.join(' ');
+  }
+  // The Roster after a restore (pure): the version's readings onto it where
+  // they differ (put), and the readings the Roster has that the version did
+  // not noted as had, so the fill leaves them out as a reading taken out.
+  function _ologRosterPlan(ver, raw) {
+    var put = [], note = {};
+    _WO_READ_ROLES.forEach(function(role) {
+      var v = ver && ver[role], r = raw && raw[role];
+      if (v) { if (_woRefKey(v) !== _woRefKey(r)) put.push({ role: role, ref: v }); }
+      else if (r && r !== 'none') note[role] = r;
+    });
+    return { put: put, note: note };
+  }
+  function _ologRosterBack(order, data) {
+    var res = { note: {}, put: [], failed: [] };
+    var dateStr = String((order && order.serviceDate) || '').trim(), iso = order ? _woOrderIso(order) : '';
+    if (!order || !_woOrderIsUpcoming(order) || !dateStr || _monthFromDateStr(dateStr) < 0 || !iso ||
+        typeof LiturgyModule === 'undefined' || !LiturgyModule.setReading) return Promise.resolve(res);
+    return _woRosterRawFor(dateStr, _yearForOrder(order)).then(function(raw) {
+      var plan = _ologRosterPlan(_ologVerReadings(data), raw);
+      res.note = plan.note;
+      var step = function(i) {
+        if (i >= plan.put.length) return Promise.resolve(res);
+        var p = plan.put[i];
+        return LiturgyModule.setReading(iso, p.role, p.ref).then(function() { res.put.push(p); }, function() { res.failed.push(p.role); })
+          .then(function() { return step(i + 1); });
+      };
+      return step(0);
+    }).catch(function() { return res; });
+  }
+  // A logged version put back into the Builder: one step, one Undo. Its
+  // sections, parts, notes and medleys as they were; a song still in the
+  // order goes back to its place with the music team's key and words, one
+  // taken out since comes back as it was logged, one added since goes.
+  function _ologApply(data, rost) {
+    var o = currentOrderData;
+    if (!o || !data) return false;
+    rost = rost || { note: {}, put: [] };
+    var clone = function(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); };
+    var tpl = data.template || {}, items = data.items || [];
+    var vItems = items.filter(function(x) { return x && x.itemType !== 'song' && x.itemType !== 'blank'; });
+    var vSongs = items.filter(function(x) { return x && (x.itemType === 'song' || x.itemType === 'blank'); });
+    var kindsNow = {}, kindsVer = {};
+    (o.allItems || []).forEach(function(x) { if (x && x.itemType !== 'song' && x.itemType !== 'blank') kindsNow[x.itemType] = true; });
+    if (songOrderSections.some(function(s) { return s && s.itemType !== 'blank'; })) kindsNow.song = true;
+    vItems.forEach(function(x) { kindsVer[x.itemType] = true; });
+    if (vSongs.some(_ologIsSong)) kindsVer.song = true;
+    var titleOf = {};
+    vItems.forEach(function(x) { if (x.itemType === 'scripture') { var r = _woRoleOf(x); if (r && !titleOf[r]) titleOf[r] = x.title || ''; } });
+    return _lbdChange(function() {
+      var cur = {};
+      songOrderSections.forEach(function(s) { if (s && s.id) cur[s.id] = s; });
+      o.sectionLayout = clone(tpl.sectionLayout || []);
+      o.clearedSections = clone(tpl.clearedSections || []);
+      o.allItems = clone(vItems);
+      if (!o.template) o.template = {};
+      _OLOG_TPL.forEach(function(k) {
+        if (k === 'sectionLayout' || k === 'clearedSections') return;
+        if (tpl[k] !== undefined) o.template[k] = clone(tpl[k]); else delete o.template[k];
+      });
+      if (data.type) { o.type = data.type; currentOrderType = data.type; }
+      songOrderSections = vSongs.map(function(it) {
+        var c = cur[it.id];
+        if (c) {
+          if (c.itemType !== 'blank') {
+            var cust = it.customizations || {};
+            c.serviceSections = Array.isArray(cust.serviceSections) ? cust.serviceSections.slice() : [];
+            c.sectionId = it.sectionId || '';
+            c.liturgistNotes = cust.liturgistNotes || '';
+          }
+          return c;
+        }
+        var scratch = { songs: [], serviceSectionSongs: {}, serviceSectionItems: {} };
+        _absorbOrderItem(clone(it), scratch);
+        return scratch.songs[0] || null;
+      }).filter(Boolean);
+      songOrderSections.forEach(function(s) {
+        if (s.itemType === 'blank') return;
+        if (!(s.serviceSections || []).length && !s.sectionId) _woSongsTakenOutOfSections[s.id] = true;
+        else delete _woSongsTakenOutOfSections[s.id];
+      });
+      Object.keys(kindsNow).forEach(function(k) { if (!kindsVer[k]) _woUserClearedTypes[k] = true; });
+      var rn = Object.assign({}, o.template.rosterReadings || {}), rt = Object.assign({}, o.template.rosterReadingTitles || {});
+      Object.keys(rost.note || {}).forEach(function(role) { rn[role] = rost.note[role]; delete rt[role]; });
+      (rost.put || []).forEach(function(p) { rn[p.role] = p.ref; if (titleOf[p.role]) rt[p.role] = titleOf[p.role]; });
+      o.template.rosterReadings = rn;
+      o.template.rosterReadingTitles = rt;
+    });
+  }
+
+  // ── The change log's window ─────────────────────────────────────────────
+  function lbdLog() {
+    var o = currentOrderData;
+    if (!o || !o.id || String(o.id).indexOf('standalone_') === 0) { showToast('The change log is kept for a saved service: save the order first', 'info'); return; }
+    _ologUI = { orderId: o.id, view: 'list', rows: null, open: null, data: null, renaming: null, err: '', missing: false };
+    var el = _ologEl();
+    el.classList.add('show');
+    _ologDraw();
+    setTimeout(function() { var x = el.querySelector('.olog-x'); if (x) x.focus(); }, 40);
+    // A sitting's latest edits are kept before the list is read.
+    var U = _ologUI;
+    var first = _ologTimer[o.id] ? _ologWrite(o.id) : Promise.resolve();
+    first.then(function() { if (_ologUI === U) _ologRefresh(); });
+  }
+  function lbdLogClose() {
+    var el = $('ologWin');
+    if (el) { el.classList.remove('show'); el.innerHTML = ''; }
+    _ologUI = null;
+  }
+  function _ologEl() {
+    var el = $('ologWin');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'ologWin';
+      el.className = 'olog-bd';
+      el.addEventListener('click', _ologClick);
+      el.addEventListener('keydown', _ologKey);
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+  function _ologRefresh() {
+    var U = _ologUI;
+    if (!U) return;
+    _ologList(U.orderId).then(function(rows) {
+      if (_ologUI !== U) return;
+      U.err = '';
+      U.missing = rows === null;
+      U.rows = rows || [];
+      _ologDraw();
+    }, function(e) {
+      if (_ologUI !== U) return;
+      U.err = (e && e.message) || 'no answer';
+      _ologDraw();
+    });
+  }
+  function _ologRedraw(id) { if (_ologUI && _ologUI.orderId === id && _ologUI.view === 'list' && !_ologUI.renaming) _ologRefresh(); }
+  function _ologWhen(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    try { return d.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); }
+    catch (e) { return d.toString(); }
+  }
+  function _ologKindOf(r) {
+    return r.kind === 'manual' ? { label: 'Saved by hand', icon: 'fa-floppy-disk', cls: 'manual' }
+      : r.kind === 'before' ? { label: 'Before the log', icon: 'fa-flag', cls: 'before' }
+      : { label: 'Kept by itself', icon: 'fa-clock-rotate-left', cls: 'auto' };
+  }
+  function _ologDraw() {
+    var U = _ologUI, el = $('ologWin');
+    if (!U || !el) return;
+    var o = currentOrderData || {};
+    var head = '<div class="olog-head"><div class="olog-ico" aria-hidden="true"><i class="fa-solid fa-clock-rotate-left"></i></div>' +
+      '<div class="olog-ttl"><div class="olog-t">Change log</div><div class="olog-sub">' + _lbdEsc(o.title || '') + '</div></div>' +
+      '<button type="button" class="olog-x" data-olog="close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>';
+    el.innerHTML = '<div class="olog" role="dialog" aria-modal="true" aria-label="Change log">' + head +
+      '<div class="olog-body">' + (U.view === 'file' ? _ologFileHtml(U) : _ologListHtml(U)) + '</div></div>';
+    if (U.renaming) {
+      var inp = el.querySelector('.olog-in');
+      if (inp) { inp.focus(); inp.select(); }
+    }
+  }
+  function _ologListHtml(U) {
+    if (U.missing) {
+      return '<div class="olog-empty"><i class="fa-solid fa-database" aria-hidden="true"></i><p>The change log needs one step in Supabase first: run ' +
+        '<b>migrations/2026-12-09_order_logs.sql</b> in the SQL editor. Until then nothing is kept.</p></div>';
+    }
+    if (U.err) {
+      return '<div class="olog-empty"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><p>Could not read the log (' + _lbdEsc(U.err) + ').</p>' +
+        '<button type="button" class="olog-secondary" data-olog="retry">Try again</button></div>';
+    }
+    var who = _ologWho();
+    var top = '<div class="olog-bar"><div class="olog-me"><i class="fa-solid fa-user" aria-hidden="true"></i><span>' +
+      (who ? 'You are <b>' + _lbdEsc(who) + '</b>' : 'No name on this device') + '</span>' +
+      '<button type="button" class="olog-link" data-olog="me">' + (who ? 'Change' : 'Give your name') + '</button></div>' +
+      '<button type="button" class="olog-save" data-olog="save-now"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><span>Save a copy now</span></button></div>';
+    if (!U.rows) return top + '<div class="olog-wait">Reading the log…</div>';
+    if (!U.rows.length) return top + '<div class="olog-empty"><p>Nothing is logged yet. A file is kept by itself as soon as someone edits this liturgy.</p></div>';
+    var mine = (_ologSits()[U.orderId] || {}).id;
+    var list = U.rows.map(function(r) {
+      var k = _ologKindOf(r), when = _ologWhen(r.saved_at), name = r.name || 'Untitled';
+      var meta = _lbdEsc(when) + (r.saved_by ? ' · ' + _lbdEsc(r.saved_by) : '') + ' · ' + k.label + (r.id === mine ? ' · <b>being saved over now</b>' : '');
+      var nameHtml = U.renaming === r.id
+        ? '<span class="olog-rnbox"><input class="olog-in" type="text" maxlength="80" value="' + _lbdEsc(name) + '" aria-label="New name">' +
+          '<button type="button" class="olog-mini olog-mini--ok" data-olog="rn-save">Save</button><button type="button" class="olog-mini" data-olog="rn-cancel">Cancel</button></span>'
+        : '<button type="button" class="olog-open" data-olog="open" title="Open it"><span class="olog-rn">' + _lbdEsc(name) + '</span><span class="olog-rm">' + meta + '</span></button>';
+      return '<div class="olog-row" data-id="' + _lbdEsc(r.id) + '">' +
+        '<span class="olog-ri olog-ri--' + k.cls + '" aria-hidden="true"><i class="fa-solid ' + k.icon + '"></i></span>' +
+        '<span class="olog-rt">' + nameHtml + '</span>' +
+        (U.renaming === r.id ? '' :
+          '<button type="button" class="olog-ib" data-olog="rename" title="Rename" aria-label="' + _lbdEsc('Rename ' + name) + '"><i class="fa-solid fa-pen"></i></button>' +
+          '<button type="button" class="olog-ib olog-ib--del" data-olog="delete" title="Delete" aria-label="' + _lbdEsc('Delete ' + name) + '"><i class="fa-solid fa-trash-can"></i></button>') +
+        '</div>';
+    }).join('');
+    return top + '<div class="olog-list">' + list + '</div>' +
+      '<p class="olog-note">A file is kept by itself while someone edits, and saved over while they carry on. A new one starts when someone else edits, or after a 30-minute break.</p>';
+  }
+  function _ologFileHtml(U) {
+    var r = U.open || {};
+    var top = '<button type="button" class="olog-back" data-olog="back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> All files</button>' +
+      '<div class="olog-fname">' + _lbdEsc(r.name || 'Untitled') + '</div>' +
+      '<div class="olog-fmeta">' + _lbdEsc(_ologWhen(r.saved_at)) + (r.saved_by ? ' · ' + _lbdEsc(r.saved_by) : '') + ' · ' + _ologKindOf(r).label + '</div>';
+    if (U.err) return top + '<div class="olog-empty"><p>Could not open it (' + _lbdEsc(U.err) + ').</p></div>';
+    if (!U.data) return top + '<div class="olog-wait">Opening…</div>';
+    var diff = _ologDiff(_ologNowData(), U.data), same = !diff.length;
+    var o = currentOrderData;
+    var readsNote = (!same && o && _woOrderIsUpcoming(o)) ? _ologReadsNote(_ologVerReadings(U.data), _ologVerReadings(_ologNowData())) : '';
+    var acts = '<div class="olog-facts">' +
+      '<button type="button" class="olog-primary" data-olog="restore"' + (same ? ' disabled' : '') + '><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Restore this version</button>' +
+      '<button type="button" class="olog-secondary" data-olog="over"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save the liturgy as it is now over this file</button>' +
+      '<button type="button" class="olog-secondary olog-secondary--del" data-olog="delete"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> Delete</button></div>';
+    var dh = same ? '<div class="olog-same"><i class="fa-solid fa-check" aria-hidden="true"></i> The same as the liturgy now.</div>'
+      : '<div class="olog-diff"><div class="olog-h">Restoring it changes</div><ul>' +
+        diff.slice(0, 12).map(function(d) { return '<li class="olog-d olog-d--' + d.k + '">' + _lbdEsc(d.t) + '</li>'; }).join('') +
+        (diff.length > 12 ? '<li class="olog-d">and ' + (diff.length - 12) + ' more</li>' : '') + '</ul>' +
+        (readsNote ? '<p class="olog-dnote">' + _lbdEsc(readsNote) + '</p>' : '') +
+        '<p class="olog-dnote">Songs keep the music team’s key and words; the liturgy as it is now is kept in the log first.</p></div>';
+    var icon = { song: 'fa-music', liturgy: 'fa-hands-praying', scripture: 'fa-bible', slides: 'fa-display', video: 'fa-video', content: 'fa-file-lines' };
+    var oh = '<div class="olog-h">This version</div><ol class="olog-outline">' + _ologOutline(U.data).map(function(s) {
+      return '<li><div class="olog-osec">' + _lbdEsc(s.title) + '</div>' + (s.parts.length ? '<ul>' + s.parts.map(function(p) {
+        return '<li><i class="fa-solid ' + (icon[p.kind] || 'fa-file-lines') + '" aria-hidden="true"></i>' + _lbdEsc(p.title) + '</li>';
+      }).join('') + '</ul>' : '<div class="olog-oempty">Empty</div>') + '</li>';
+    }).join('') + '</ol>';
+    return top + acts + dh + oh;
+  }
+  function _ologRow(id) { return ((_ologUI && _ologUI.rows) || []).filter(function(r) { return r.id === id; })[0] || (_ologUI && _ologUI.open && _ologUI.open.id === id ? _ologUI.open : null); }
+  function _ologClick(e) {
+    var U = _ologUI;
+    if (e.target === e.currentTarget) { lbdLogClose(); return; }
+    var b = e.target.closest && e.target.closest('[data-olog]');
+    if (!b || !U || b.disabled) return;
+    var act = b.getAttribute('data-olog'), rowEl = b.closest('.olog-row'), id = rowEl ? rowEl.getAttribute('data-id') : (U.open && U.open.id);
+    if (act === 'close') lbdLogClose();
+    else if (act === 'retry') { U.err = ''; U.rows = null; _ologDraw(); _ologRefresh(); }
+    else if (act === 'me') _ologMe();
+    else if (act === 'save-now') _ologSaveNow();
+    else if (act === 'open') _ologOpen(id);
+    else if (act === 'rename') { U.renaming = id; _ologDraw(); }
+    else if (act === 'rn-cancel') { U.renaming = null; _ologDraw(); }
+    else if (act === 'rn-save') { var inp = rowEl && rowEl.querySelector('.olog-in'); _ologRename(id, inp ? inp.value : ''); }
+    else if (act === 'delete') _ologDelete(id);
+    else if (act === 'back') { U.view = 'list'; U.open = null; U.data = null; U.err = ''; _ologDraw(); _ologRefresh(); }
+    else if (act === 'restore') _ologRestore();
+    else if (act === 'over') _ologSaveOver();
+  }
+  function _ologKey(e) {
+    var U = _ologUI;
+    if (!U) return;
+    if (e.key === 'Enter' && e.target && e.target.classList && e.target.classList.contains('olog-in')) {
+      e.preventDefault();
+      var rowEl = e.target.closest('.olog-row');
+      _ologRename(rowEl && rowEl.getAttribute('data-id'), e.target.value);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (U.renaming) { U.renaming = null; _ologDraw(); }
+      else if (U.view === 'file') { U.view = 'list'; U.open = null; U.data = null; _ologDraw(); _ologRefresh(); }
+      else lbdLogClose();
+    }
+  }
+  function _ologOpen(id) {
+    var U = _ologUI, row = _ologRow(id), sb = _ologSb();
+    if (!U || !row || !sb) return;
+    U.view = 'file'; U.open = row; U.data = null; U.err = '';
+    _ologDraw();
+    Promise.resolve(sb.from('order_logs').select('data').eq('id', id).maybeSingle()).then(function(r) {
+      if (_ologUI !== U || U.open !== row) return;
+      if (r.error || !r.data || !r.data.data) U.err = (r.error && r.error.message) || 'it is no longer in the log';
+      else U.data = r.data.data;
+      _ologDraw();
+    }, function(e) {
+      if (_ologUI !== U || U.open !== row) return;
+      U.err = (e && e.message) || 'no answer';
+      _ologDraw();
+    });
+  }
+  function _ologRename(id, raw) {
+    var U = _ologUI, row = _ologRow(id), sb = _ologSb(), name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!U || !row || !sb) return;
+    if (!name || name === row.name) { U.renaming = null; _ologDraw(); return; }
+    Promise.resolve(sb.from('order_logs').update({ name: name }).eq('id', id).select('id,name')).then(function(r) {
+      if (r.error) throw new Error(r.error.message);
+      if (!r.data || !r.data.length || r.data[0].name !== name) throw new Error('the log did not keep it');
+      row.name = name;
+      if (_ologUI === U) { U.renaming = null; _ologDraw(); }
+      showToast('Renamed “' + name + '”', 'success');
+    }).catch(function(e) { showToast('Could not rename it (' + ((e && e.message) || 'no answer') + ')', 'error'); });
+  }
+  function _ologDelete(id) {
+    var U = _ologUI, row = _ologRow(id), sb = _ologSb();
+    if (!U || !row || !sb || typeof window.lhcAskDelete !== 'function') return;
+    window.lhcAskDelete({ title: 'Delete this log file?', detail: (row.name || 'Untitled') + ' · ' + _ologWhen(row.saved_at), detailIcon: 'fa-clock-rotate-left',
+      message: 'It is gone for everyone and cannot be brought back. The liturgy itself does not change.', okLabel: 'Delete file' }).then(function(yes) {
+      if (!yes) return;
+      return Promise.resolve(sb.from('order_logs').delete().eq('id', id).select('id')).then(function(r) {
+        if (r.error) throw new Error(r.error.message);
+        if (!r.data || !r.data.length) throw new Error('it was not deleted');
+        var s = _ologSits()[U.orderId];
+        if (s && s.id === id) _ologSitSet(U.orderId, null);
+        if (_ologUI === U) {
+          U.rows = (U.rows || []).filter(function(x) { return x.id !== id; });
+          if (U.view === 'file') { U.view = 'list'; U.open = null; U.data = null; }
+          _ologDraw();
+        }
+        showToast('Deleted “' + (row.name || 'Untitled') + '”', 'info');
+      });
+    }).catch(function(e) { showToast('Could not delete it (' + ((e && e.message) || 'no answer') + ')', 'error'); });
+  }
+  function _ologMe() {
+    if (typeof window.customPrompt !== 'function') return;
+    var was = _sbmMe();
+    window.customPrompt('Your name', 'It goes on the change log’s files of your edits, and on your drawings in the Songbook. The same name on another device is the same person.', was ? was.name : '').then(function(v) {
+      var name = String(v || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      if (!name || (was && was.key === _sbmMeKey(name))) return;
+      try { localStorage.setItem('lhc_sbm_me', JSON.stringify({ name: name })); } catch (e) {}
+      try { _sbmPrefsNamed(was, _sbmMe()); } catch (e) {}
+      showToast('You are ' + name + ' on this device', 'success');
+      _ologDraw();
+    });
+  }
+  // The liturgy saved now, and answered with what the save stored.
+  function _ologSavedNow() {
+    var o = currentOrderData;
+    return _soSaveSettled(12000).then(function(saved) {
+      if (!saved || currentOrderData !== o) throw _woSayErr('Could not save the liturgy just now. Check the connection and try again.');
+      return _ologLast[o.id] || _ologNowData();
+    });
+  }
+  function _ologSaveNow() {
+    var U = _ologUI, o = currentOrderData;
+    if (!U || !o || typeof window.customPrompt !== 'function') return;
+    var who = _ologWho();
+    window.customPrompt('Save a copy now', 'A name for this file. It stays as it is until you save over it or delete it.',
+      (who ? who + ', ' : '') + _ologWhen(new Date().toISOString())).then(function(v) {
+      var name = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (!name) return;
+      return _ologSavedNow().then(function(data) {
+        return _ologInsert(_ologSb(), o.id, name, 'manual', data, who);
+      }).then(function() {
+        showToast('Saved “' + name + '” in the change log', 'success');
+        if (_ologUI === U) _ologRefresh();
+      });
+    }).catch(function(e) { showToast((e && e.say) || ('Could not save a copy (' + ((e && e.message) || 'no answer') + ')'), 'error'); });
+  }
+  function _ologSaveOver() {
+    var U = _ologUI, row = U && U.open, sb = _ologSb();
+    if (!U || !row || !sb || typeof window.lhcAskToast !== 'function') return;
+    window.lhcAskToast({ title: 'Save over “' + (row.name || 'Untitled') + '”?', detail: _ologWhen(row.saved_at),
+      message: 'What it holds now is replaced by the liturgy as it is. Its name stays; its time moves to now.',
+      okLabel: 'Save over', okIcon: 'fa-floppy-disk', icon: 'fa-floppy-disk', danger: false }).then(function(yes) {
+      if (!yes) return;
+      return _ologSavedNow().then(function(data) {
+        return Promise.resolve(sb.from('order_logs').update({ data: data, saved_by: _ologWho() }).eq('id', row.id).select('id,name,saved_at,saved_by')).then(function(r) {
+          if (r.error) throw new Error(r.error.message);
+          if (!r.data || !r.data.length) throw new Error('it is no longer in the log');
+          Object.assign(row, r.data[0]);
+          if (_ologUI === U && U.open === row) { U.data = data; _ologDraw(); }
+          showToast('“' + (row.name || 'Untitled') + '” now holds the liturgy as it is', 'success');
+        });
+      });
+    }).catch(function(e) { showToast((e && e.say) || ('Could not save over it (' + ((e && e.message) || 'no answer') + ')'), 'error'); });
+  }
+  function _ologRestore() {
+    var U = _ologUI, row = U && U.open, data = U && U.data, o = currentOrderData;
+    if (!U || !row || !data || typeof window.lhcAskToast !== 'function') return;
+    if (!o || o.id !== U.orderId) { showToast('Open this service in the Liturgy Builder to restore it', 'info'); return; }
+    if (_woLcdInPage()) { showToast('Close LCD Projection first: a version is put back in the Liturgy Builder', 'info'); return; }
+    var name = row.name || 'that version', when = _ologWhen(row.saved_at);
+    window.lhcAskToast({ title: 'Restore “' + name + '”?', detail: when,
+      message: 'The liturgy as it is now is kept in the log first, and Undo takes the restore back.',
+      okLabel: 'Restore', okIcon: 'fa-clock-rotate-left', icon: 'fa-clock-rotate-left', danger: false }).then(function(yes) {
+      if (!yes) return;
+      lbdLogClose();
+      showToast('Keeping the liturgy as it is now in the log…', 'info');
+      return _ologSavedNow().then(function() {
+        return _ologWrite(o.id);
+      }).then(function(kept) {
+        if (currentOrderData !== o) return;
+        if (!kept) throw _woSayErr('Could not keep the liturgy as it is now in the log, so nothing was restored.');
+        _ologSitSet(o.id, null);
+        _ologNextName[o.id] = 'Restored “' + name + '”';
+        return _ologRosterBack(o, data).then(function(rost) {
+          if (currentOrderData !== o || _woLcdInPage()) return;
+          if (!_ologApply(data, rost)) { showToast('Nothing to restore: it is the same as the liturgy now', 'info'); return; }
+          var msg = 'Restored “' + name + '” (' + when + ').';
+          if (rost.put.length) msg += ' Its readings are on the Roster again.';
+          if (rost.failed.length) msg += ' The Roster could not take ' + rost.failed.map(function(r) { return _WO_ROLE_LABEL[r]; }).join(' and ') + ', so the Roster’s stays.';
+          showToast(msg, 'success', { action: 'Undo', duration: 9000, onAction: lbdUndo });
+        });
+      });
+    }).catch(function(e) { showToast((e && e.say) || ('Could not restore it (' + ((e && e.message) || 'no answer') + ')'), 'error', { duration: 8000 }); });
+  }
+
   function lb2More(btn) {
     _lbdOpenMenu(btn, 'Liturgy Book', [
       { label: 'Back to the Liturgy Builder', icon: 'fa-solid fa-arrow-left', run: lb2GoToOrder },
       '-',
       { label: 'Download as a Word document', icon: 'fa-regular fa-file-word', run: function() { lbdExport('docx'); } },
+      { label: 'Change log: past versions', icon: 'fa-solid fa-clock-rotate-left', run: lbdLog },
       '-',
       { label: _lb2ShowChords ? 'Lyrics on every song' : 'Chords on every song', icon: 'fa-solid fa-guitar', run: lb2ToggleChords },
       { label: _lb2TwoCol ? 'Two columns: on (tap for off)' : 'Two columns: off (tap for on)', icon: 'fa-solid fa-table-columns', run: lb2ToggleTwoCol },
@@ -91458,6 +92477,12 @@ var WO = (function() {
       } else _lb2SongTap = { el: sw, at: now, x: e.clientX, y: e.clientY };
       return;
     }
+    var ipen = t.closest && t.closest('.lb2-idx-iren');
+    if (ipen) { var ir = ipen.closest('.lb2-idx-item[data-item]'); if (ir && !_lb2Locked) _lb2StartItemRename(ir.getAttribute('data-item')); return; }
+    var addr = t.closest && t.closest('.lb2-idx-addread');
+    if (addr) { if (!_lb2Locked) lb2AddReading(addr); return; }
+    var irow = t.closest && t.closest('.lb2-idx-item');
+    if (irow) { _lb2ItemClick(irow, t); return; }
     var pen = t.closest && t.closest('.lb2-idx-ren');
     if (pen) { var r0 = pen.closest('tr[data-sec]'); if (r0) _lb2StartRename(r0.getAttribute('data-sec')); return; }
     var lbl = t.closest && t.closest('.lb2-idx-section-label');
@@ -91467,6 +92492,23 @@ var WO = (function() {
     var id = row.getAttribute('data-sec'), now = Date.now();
     if (_lb2Tap && _lb2Tap.id === id && now - _lb2Tap.at < 400) { _lb2Tap = null; _lb2StartRename(id); return; }
     _lb2Tap = { id: id, at: now };
+  }
+  // A part's line in the contents: one tap goes to its page -- a moment
+  // later, so that a second tap on its name renames it instead.
+  var _lb2ITap = null;
+  function _lb2ItemClick(irow, t) {
+    var lbl = t.closest && t.closest('.lb2-idx-item-lbl');
+    if (lbl && lbl.isContentEditable) return;
+    var id = irow.getAttribute('data-item') || '', go = irow.getAttribute('data-go') || '', now = Date.now();
+    var ren = !!(id && lbl && !_lb2Locked);
+    if (ren && _lb2ITap && _lb2ITap.id === id && now - _lb2ITap.at < 400) {
+      clearTimeout(_lb2ITap.timer);
+      _lb2ITap = null;
+      _lb2StartItemRename(id);
+      return;
+    }
+    if (_lb2ITap) clearTimeout(_lb2ITap.timer);
+    _lb2ITap = { id: id, at: now, timer: setTimeout(function() { _lb2ITap = null; _lb2GoPage(go); }, ren ? 380 : 0) };
   }
   function lb2Rename(btn) {
     var row = btn && btn.closest && btn.closest('tr[data-sec]');
@@ -91703,7 +92745,7 @@ var WO = (function() {
     printWin.document.write('[contenteditable]{outline:none;}');
     // The screen's book reflows and zooms; paper is A4 at 100% (2026-11-20).
     printWin.document.write('#lb2ZoomWrap{zoom:1!important;}.lb2-page{width:210mm!important;max-width:none!important;padding:24mm 20mm 20mm!important;box-shadow:none!important;border-radius:0!important;}');
-    printWin.document.write('.lb2-idx-grip,.lb2-idx-ren,.lb2-idx-addrow,.lb2-fsbar,.lb2-hold-ring,.lb2-song-bar,.lb2-song-hint{display:none!important;}.lb2-slide-edit,.lb2-song-slide-edit{border-color:transparent!important;background:transparent!important;}');
+    printWin.document.write('.lb2-idx-grip,.lb2-idx-ren,.lb2-idx-iren,.lb2-idx-addread,.lb2-idx-addrow,.lb2-fsbar,.lb2-hold-ring,.lb2-song-bar,.lb2-song-hint{display:none!important;}.lb2-slide-edit,.lb2-song-slide-edit{border-color:transparent!important;background:transparent!important;}');
     printWin.document.write('</style></head><body>');
     printWin.document.write(body.innerHTML);
     printWin.document.write('</body></html>');
@@ -91855,6 +92897,7 @@ var WO = (function() {
     html += '<table class="lb2-index-table"><tbody>';
 
     var idxCounter = 0;
+    var _lb2Miss = _woReadingRolesMissing(), _lb2ScrSec = _lbdScriptureSection(false);
     sectionList.forEach(function(sec) {
       var liturgyItems = itemsBySection[sec.id] || [];
       var songItems    = _lb2SongsForSection(sec);
@@ -91877,7 +92920,7 @@ var WO = (function() {
           ? _idxContentItems[0].content.text.replace(/<[^>]*>/g, '').trim().substring(0, 50)
           : sec.title;
         var _cSecKey = _safeId(sec.id);
-        rightHtml += '<div class="lb2-idx-item" onclick="(function(){var p=document.getElementById(\'lb2Page-content-' + _cSecKey + '\');if(p)p.scrollIntoView({behavior:\'smooth\'});})();">';
+        rightHtml += '<div class="lb2-idx-item" data-go="lb2Page-content-' + escapeHtml(_cSecKey) + '">';
         rightHtml += '<span class="lb2-idx-item-num">' + idxCounter + '</span>';
         rightHtml += '<i class="fa-solid fa-file-lines lb2-idx-item-icon"></i>';
         rightHtml += escapeHtml(_cLabel);
@@ -91895,10 +92938,16 @@ var WO = (function() {
                    item.itemType === 'video'     ? 'fa-video'         : 'fa-file-lines';
         var label = item.title || (item.content && item.content.text ? item.content.text.replace(/<[^>]*>/g, '').substring(0, 50).trim() : 'Item');
         var sid = _safeId(item.id);
-        rightHtml += '<div class="lb2-idx-item" onclick="(function(){var p=document.getElementById(\'lb2Page-' + sid + '\');if(p)p.scrollIntoView({behavior:\'smooth\'});})();">';
+        // A part's name, and a reading's passage, are changed here: the pen,
+        // or a double tap on the name (2026-12-09). A song's is the library's.
+        var _ren = item.itemType === 'liturgy' || item.itemType === 'scripture' || item.itemType === 'slides' || item.itemType === 'video';
+        var _isRd = item.itemType === 'scripture', _role = _isRd ? _woRoleOf(item) : '';
+        rightHtml += '<div class="lb2-idx-item' + (_ren ? ' lb2-idx-item--ren' : '') + '" data-go="lb2Page-' + escapeHtml(sid) + '"' + (_ren ? ' data-item="' + escapeHtml(item.id) + '"' : '') + '>';
         rightHtml += '<span class="lb2-idx-item-num">' + idxCounter + '</span>';
         rightHtml += '<i class="fa-solid ' + icon + ' lb2-idx-item-icon"></i>';
-        rightHtml += escapeHtml(label);
+        rightHtml += '<span class="lb2-idx-item-lbl"' + (_ren ? ' title="' + (_isRd ? 'Double-tap to change the reading' : 'Double-tap to rename') + '"' : '') + '>' + escapeHtml(label) + '</span>';
+        if (_role) rightHtml += '<span class="lb2-idx-role">' + escapeHtml(_WO_ROLE_LABEL[_role]) + '</span>';
+        if (_ren) rightHtml += '<button type="button" class="lb2-idx-iren" title="' + (_isRd ? 'Change the reading' : 'Rename') + '" aria-label="' + escapeHtml((_isRd ? 'Change the reading ' : 'Rename ') + label) + '"><i class="fa-solid fa-pen"></i></button>';
         rightHtml += '</div>';
       });
 
@@ -91907,7 +92956,11 @@ var WO = (function() {
         '<span class="lb2-idx-section-label" title="Double-tap to rename">' + escapeHtml(sec.title) + '</span>' +
         '<button type="button" class="lb2-idx-ren" title="Rename" aria-label="' + escapeHtml('Rename ' + sec.title) + '"><i class="fa-solid fa-pen"></i></button>' +
         (sec.notes && String(sec.notes).trim() ? '<div class="lb2-idx-sec-note">' + escapeHtml(sec.notes) + '</div>' : '') + '</td>';
-      html += '<td class="lb2-idx-right">' + (rightHtml || '<span style="color:#9ca3af;font-size:0.8rem;font-style:italic;">Empty</span>') + '</td>';
+      // A section of readings offers the readings the order lacks.
+      var _addRd = (_lb2Miss.length && (sec.serviceSectionId === 'scripture' || sec.id === _lb2ScrSec ||
+          liturgyItems.some(function(i) { return i.itemType === 'scripture'; })))
+        ? '<button type="button" class="lb2-idx-addread" data-sec="' + escapeHtml(sec.id) + '" aria-haspopup="menu"><i class="fa-solid fa-plus"></i> Add a reading</button>' : '';
+      html += '<td class="lb2-idx-right">' + (rightHtml || '<span style="color:#9ca3af;font-size:0.8rem;font-style:italic;">Empty</span>') + _addRd + '</td>';
       html += '</tr>';
     });
 
@@ -106538,6 +107591,8 @@ var WO = (function() {
     openLiturgyBook: openLiturgyBook,
     // Where to start designing: the intro again, on any screen.
     lbdBookIntro: function() { _lbdBookIntro(); },
+    // The change log; a reading changed or added from the Liturgy Book.
+    lbdLog: lbdLog, lbdLogClose: lbdLogClose, lbdSetReading: lbdSetReading, lbdAddReading: lbdAddReading,
     closeLiturgyBook: closeLiturgyBook,
     lb2ZoomIn: lb2ZoomIn,
     lb2ZoomOut: lb2ZoomOut,
@@ -125544,6 +126599,23 @@ var LiturgyModule = (function() {
     // readings straight off the roster, where references are written by hand
     // ("Isaiah 5: 1 - 7"), so it needs the same cleaning the browser gets.
     fetchPassage: _fetchBiblePassagePromise,
+    // One reading of a service onto the Roster, by its role, read back: the
+    // Liturgy Book's reading changed or added (2026-12-09).
+    setReading: function(iso, role, ref) {
+      var idx = -1;
+      SBQ_READINGS.SLOTS.forEach(function(sl, i) { if (sl.role === role) idx = i; });
+      if (idx < 0) return Promise.reject(new Error('not a reading: ' + role));
+      var want = String(ref == null ? '' : ref).trim();
+      return SBQ_READINGS.setReference(iso, idx, want).then(function() {
+        var k = SBQ_READINGS.isoToRoster(iso), sb = SBQ_READINGS._sb();
+        return Promise.resolve(sb.from('roster').select('value').eq('month', k.month).eq('year', k.year)
+          .eq('role_id', role).eq('service_date', k.serviceDate).maybeSingle());
+      }).then(function(r) {
+        if (r && r.error) throw new Error(r.error.message);
+        if (String((r && r.data && r.data.value) || '').trim() !== want) throw new Error('the Roster did not keep it');
+        return want;
+      });
+    },
     closeBibleBrowser: closeBibleBrowser,
     onBBBookChange: onBBBookChange,
     onBBChapterChange: onBBChapterChange,
