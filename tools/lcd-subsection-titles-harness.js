@@ -643,6 +643,71 @@ if (row) {
     (row.match(/wo-title-color-option/g) || []).length);
 }
 
+// Every swatch shows the colour its name claims. Two of them did not: the
+// row commented "Purples & Pinks" carried #d9eee4 and #46bc85, both GREEN,
+// under the names "Light Purple" and "Purple" -- so the palette offered five
+// greens and no purple at all, and an operator looking for purple had to go
+// to the custom picker. The names were right; the hexes had been replaced.
+//
+// Checked by HUE rather than by a list of expected hexes, so the check still
+// means something after somebody re-shades the palette.
+section('8c. A swatch shows the colour its name claims');
+
+function hueOf(hex) {
+  const n = hex.replace('#', '');
+  const r = parseInt(n.slice(0, 2), 16) / 255;
+  const g = parseInt(n.slice(2, 4), 16) / 255;
+  const b = parseInt(n.slice(4, 6), 16) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  const l = (mx + mn) / 2;
+  if (!d) return { deg: 0, sat: 0, l: l };
+  let deg;
+  if (mx === r) deg = 60 * (((g - b) / d) % 6);
+  else if (mx === g) deg = 60 * ((b - r) / d + 2);
+  else deg = 60 * ((r - g) / d + 4);
+  if (deg < 0) deg += 360;
+  return { deg: deg, sat: d / (1 - Math.abs(2 * l - 1)), l: l };
+}
+
+// Where each NAME may sit on the wheel. Generous, because these are tints:
+// the check is meant to catch a green called purple, not to police a shade.
+const NAMED = {
+  red: [[340, 360], [0, 20]], orange: [[15, 45]], amber: [[35, 60]],
+  gold: [[38, 60]], yellow: [[45, 70]], green: [[70, 170]],
+  cyan: [[165, 200]], teal: [[160, 200]], blue: [[185, 260]],
+  sky: [[185, 230]], purple: [[260, 310]], pink: [[300, 355]]
+};
+
+const bodyRow = (SRC.match(/id="woColorOptions"[^]*?id="woCustomColor"/) || [''])[0];
+fixPresent('the body colour grid is there to check', bodyRow);
+if (bodyRow) {
+  const swatches = [];
+  const re = /data-color="(#[0-9a-fA-F]{6})"[^>]*title="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(bodyRow))) swatches.push([m[1], m[2]]);
+  check('the grid has its full set of swatches', swatches.length >= 20, swatches.length);
+
+  let wrong = [];
+  swatches.forEach(sw => {
+    const hex = sw[0], label = sw[1].toLowerCase();
+    const word = Object.keys(NAMED).find(k => label.indexOf(k) > -1);
+    if (!word) return;                       // White, Off White, Cream
+    const H2 = hueOf(hex);
+    if (H2.sat < 0.12) return;               // a near-grey has no hue to judge
+    const ok = NAMED[word].some(r => H2.deg >= r[0] && H2.deg <= r[1]);
+    if (!ok) wrong.push(sw[1] + ' (' + hex + ') sits at ' + Math.round(H2.deg) + ' deg');
+  });
+  check('no swatch shows a colour its name does not claim', wrong.length === 0, wrong.join('; '));
+
+  // The row the comment calls "Purples & Pinks" really has a purple in it.
+  const purples = swatches.filter(sw => /purple/i.test(sw[1]));
+  check('the palette offers a purple at all', purples.length >= 1);
+  purples.forEach(p => {
+    const d = hueOf(p[0]).deg;
+    check(p[1] + ' is purple, not green', d >= 260 && d <= 310, p[0] + ' at ' + Math.round(d) + ' deg');
+  });
+}
+
 // The title swatches wear .wo-color-option for their styling, so the BODY
 // colour code has to say which grid it means. Unscoped, choosing a body
 // colour wiped the title's selection, and a custom body colour could be read
