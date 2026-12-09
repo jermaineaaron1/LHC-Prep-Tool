@@ -197,10 +197,13 @@ check('_lcdSlideText sends the title with a single newline',
 check('...and not the blank line that made the gap',
   !/≡\\n\\n' \+ text/.test(slideTextSrc));
 
-// The spacing scales with the words, in all three renderers.
-const emSpaced = (SRC.match(/margin-bottom:0\.38em;border-bottom:2px solid rgba\(255,255,255,0\.3\);padding-bottom:0\.14em;/g) || []).length;
-check('all three title renderers space in em, so it holds at 125px and at 14px',
-  emSpaced === 3, emSpaced + ' of 3');
+// The spacing scales with the words. Since the colour went in it is built
+// in ONE place -- window.lhcTitleStyle -- so this reads it there rather than
+// counting three copies of a literal; the three renderers are held to using
+// that helper in section 8.
+const emStyle = (SRC.match(/\nwindow\.lhcTitleStyle = function\(\) \{[^]*?\n\};/) || [''])[0];
+fixPresent('the title spaces in em, so it holds at 125px and at 14px',
+  emStyle && /margin-bottom:0\.38em;/.test(emStyle) && /padding-bottom:0\.14em;/.test(emStyle));
 check('...and none is left on the old fixed 8px',
   !has(/font-size:1\.4em;font-weight:700;display:block;margin-bottom:8px/));
 
@@ -511,6 +514,175 @@ async function runRemoval(answer, aimAt) {
     has(/\.lcd-rail-item-del \{/) && has(/#lcdCompactRail \.lcd-rail-item-del,/));
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
+// ---------------------------------------------------------------------------
+// 8. The title's COLOUR
+// ---------------------------------------------------------------------------
+// Asked for on 2026-12-09: gold, light blue, light green, light red, purple,
+// teal, chosen once in Text settings for the whole projection.
+//
+// The three renderers that draw a title are in a different <script> block
+// from the dialog that writes the setting, so the colour travels through one
+// global helper -- which is also what keeps the three from drifting apart,
+// the way they did before _joinSlideLines was shared.
+section('8. The title takes a colour, and only a real colour');
+
+const winFn = name => {
+  const m = SRC.match(new RegExp('\\nwindow\\.' + name + ' = function\\([^)]*\\) \\{[^]*?\\n\\};'));
+  return m ? m[0] : '';
+};
+const styleSrc = winFn('lhcTitleStyle');
+const colourSrc = winFn('lhcTitleColor');
+const setSrc = winFn('lhcSetTitleColor');
+fixPresent('window.lhcTitleStyle exists', styleSrc);
+fixPresent('window.lhcTitleColor exists', colourSrc);
+fixPresent('window.lhcSetTitleColor exists', setSrc);
+
+let TC = null;
+if (styleSrc && colourSrc && setSrc) {
+  const win = { _lhcTitleColor: null };
+  win.window = win;
+  // A real store, so the READ path is exercised: the value lhcTitleColor
+  // pulls out of localStorage is checked there, separately from the setter,
+  // and a sandbox with no store sends every read into the catch and proves
+  // nothing about it.
+  const store = { v: null };
+  const ls = { getItem: () => store.v };
+  const build = () => {
+    const w = { _lhcTitleColor: null };
+    w.window = w;
+    const body = [colourSrc, setSrc, styleSrc].join('\n').replace(/\bwindow\./g, 'w.') +
+      '\n; return { style: w.lhcTitleStyle, set: w.lhcSetTitleColor, get: w.lhcTitleColor, w: w };';
+    // eslint-disable-next-line no-new-func
+    return new Function('w', 'localStorage', 'JSON', 'parseInt', body)(w, ls, JSON, parseInt);
+  };
+  try { TC = build(); TC.build = build; TC.store = store; }
+  catch (e) { check('the colour helpers run', false, e.message); }
+}
+
+if (TC) {
+  check('with no colour it throws nothing and means "as the text"', TC.get() === '');
+  const plain = TC.style();
+  check('...and the style carries no colour of its own', !/(^|;)color:/.test(plain), plain);
+  check('...and keeps the white rule', plain.indexOf('rgba(255,255,255,0.3)') > -1, plain);
+  check('...and is otherwise the style it always was',
+    plain.indexOf('font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;') === 0 &&
+    plain.indexOf('margin-bottom:0.38em;') > -1 && plain.indexOf('padding-bottom:0.14em;') > -1, plain);
+
+  // The six the operator asked for.
+  const WANT = {
+    '#d4af37': 'rgba(212,175,55,0.45)',    // gold
+    '#90caf9': 'rgba(144,202,249,0.45)',   // light blue
+    '#a5d6a7': 'rgba(165,214,167,0.45)',   // light green
+    '#ef9a9a': 'rgba(239,154,154,0.45)',   // light red
+    '#b39ddb': 'rgba(179,157,219,0.45)',   // purple
+    '#4db6ac': 'rgba(77,182,172,0.45)'     // teal
+  };
+  Object.keys(WANT).forEach(hex => {
+    TC.set(hex);
+    const st = TC.style();
+    check('a title set to ' + hex + ' is drawn in it', st.indexOf('color:' + hex + ';') > -1, st);
+    check('...and its rule follows it, not the old white', st.indexOf('border-bottom:2px solid ' + WANT[hex]) > -1, st);
+  });
+
+  // A short hex still has to produce a rule, or the title is drawn with
+  // "border-bottom:2px solid rgba(NaN,NaN,NaN,0.45)" and loses its line.
+  TC.set('#fc0');
+  check('a 3-digit hex expands rather than giving NaN',
+    TC.style().indexOf('rgba(255,204,0,0.45)') > -1, TC.style());
+
+  // This value lands in a style attribute and localStorage is not a trusted
+  // input, so anything that is not a plain hex colour means "as the text".
+  ['javascript:alert(1)', 'red;background:url(x)', '</span><img src=x>', '#ggg', 42, null].forEach(bad => {
+    TC.set(bad);
+    check('refused as a colour: ' + JSON.stringify(bad), TC.get() === '', TC.style());
+  });
+}
+
+if (TC && TC.build) {
+  // What is READ from the device is checked too, not only what is set. This
+  // lands in a style attribute, and localStorage is editable by anyone at
+  // the machine.
+  const reads = [
+    ['{"titleColor":"#d4af37"}', '#d4af37', 'a stored gold is used'],
+    ['{"titleColor":"#4db6ac"}', '#4db6ac', 'a stored teal is used'],
+    ['{"titleColor":""}', '', 'a stored blank means "as the text"'],
+    ['{"titleColor":"red;background:url(x)"}', '', 'a stored style fragment is refused'],
+    ['{"titleColor":"javascript:alert(1)"}', '', 'a stored script URL is refused'],
+    ['{"titleColor":123}', '', 'a stored number is refused'],
+    ['{"fontSize":6.5}', '', 'settings with no titleColor mean "as the text"'],
+    ['not json at all', '', 'unreadable settings do not throw'],
+    [null, '', 'no settings at all do not throw']
+  ];
+  reads.forEach(r => {
+    TC.store.v = r[0];
+    let got = null;
+    try { got = TC.build().get(); } catch (e) { got = 'THREW: ' + e.message; }
+    check(r[2], got === r[1], JSON.stringify(got));
+  });
+  TC.store.v = null;
+}
+
+// All three renderers ask the helper; none keeps a colour of its own.
+const litStyle = SRC.match(/window\.lhcTitleStyle\(\)/g) || [];
+fixPresent('every renderer builds its title style from the helper', litStyle.length >= 3);
+check('no renderer still hard-codes the old title style',
+  !/font-family:Cinzel,serif;font-size:1\.4em;font-weight:700;display:block;margin-bottom:0\.38em;border-bottom:2px solid rgba\(255,255,255,0\.3\)/.test(SRC));
+
+// The swatch row: the six asked for, plus the way back.
+section('8b. The Text settings row');
+// Non-greedy to the first </div> would stop at the first SWATCH, so the
+// slice runs to the hint that closes the row.
+const row = (SRC.match(/id="woTitleColorOptions"[^]*?wo-title-color-hint/) || [''])[0];
+fixPresent('the dialog has a Slide Title Colour row', row);
+if (row) {
+  ['#d4af37', '#90caf9', '#a5d6a7', '#ef9a9a', '#b39ddb', '#4db6ac'].forEach(c => {
+    check('the row offers ' + c, row.indexOf('data-color="' + c + '"') > -1);
+  });
+  check('...and a way back to the text colour', row.indexOf('data-color=""') > -1);
+  check('every swatch is a title swatch', (row.match(/wo-title-color-option/g) || []).length === 7,
+    (row.match(/wo-title-color-option/g) || []).length);
+}
+
+// The title swatches wear .wo-color-option for their styling, so the BODY
+// colour code has to say which grid it means. Unscoped, choosing a body
+// colour wiped the title's selection, and a custom body colour could be read
+// off a title swatch.
+check('the body colour code is scoped to its own grid',
+  (SRC.match(/#woColorOptions \.wo-color-option/g) || []).length >= 4,
+  (SRC.match(/#woColorOptions \.wo-color-option/g) || []).length);
+check('...and no body-colour selector is left unscoped',
+  !/[^#\w]querySelector(All)?\('\.wo-color-option/.test(SRC));
+
+// Stored settings are MERGED over the defaults. Assigned, as it used to be,
+// every device that had ever pressed Apply would be missing titleColor.
+const loadSrc = fn('loadTextSettings');
+fixPresent('loadTextSettings merges instead of replacing',
+  loadSrc && /Object\.keys\(was\)\.forEach/.test(loadSrc) && !/textSettings = JSON\.parse\(stored\)/.test(loadSrc));
+
+// Apply has to SEND the slide again. The colour is baked into each slide's
+// HTML by the renderers rather than applied by the projector, so without
+// this the wall keeps the old colour until the operator happens to select
+// another slide. Found by testing: the first attempt called _lcdReproject,
+// which gives up when nothing is on air AND when the words are unchanged --
+// and a colour change never changes the words -- so it did nothing at all,
+// silently.
+const applySrc = fn('applyTextSettings');
+fixPresent('Apply sends the slide again, past the unchanged-words shortcut',
+  applySrc && /_lcdProjected = null;/.test(applySrc) && /selectSlideBox\(_selBox\)/.test(applySrc));
+check('...and does not lean on _lcdReproject, which no-ops for a colour',
+  // The CALL, not the word: the comment above it names _lcdReproject to say
+  // why it is not used, and a check that matched the word read its own
+  // documentation and failed (gotcha 82).
+  !!applySrc && !/_lcdReproject\(/.test(applySrc), applySrc ? 'calls _lcdReproject()' : 'no slice');
+check('...and does not redraw the rail without holding its scroll first',
+  !!applySrc && !/_lcdRenderCompactRail/.test(applySrc));
+
+// Browsing the swatches writes the live colour, so closing without Apply has
+// to put the saved one back.
+const closeSrc = fn('closeTextSettingsModal');
+fixPresent('closing without Apply restores the saved colour',
+  closeSrc && /lhcSetTitleColor\(textSettings\.titleColor/.test(closeSrc));
+
   if (EXPECT_BROKEN) {
     if (failed > 0) { console.log('(--expect-broken: failures were expected, and there were some)'); process.exit(0); }
     console.log('(--expect-broken: expected failures, found none)'); process.exit(1);

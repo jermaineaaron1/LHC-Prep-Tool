@@ -8877,7 +8877,7 @@
               <div class="wo-text-preview-section">
                 <label class="wo-text-label">Preview:</label>
                 <div class="wo-text-preview" id="woTextPreview">
-                  Amazing Grace, how sweet the sound
+                  <span id="woTextPreviewTitle">Call to Worship</span>Amazing Grace, how sweet the sound
                 </div>
               </div>
 
@@ -8944,6 +8944,21 @@
                   <!-- Custom -->
                   <input type="color" id="woCustomColor" value="#ffffff" onchange="WO.selectTextColor(this.value)" title="Custom color">
                 </div>
+              </div>
+
+              <!-- Title colour: the "= Title =" line at the top of a slide -->
+              <div class="wo-text-setting">
+                <label class="wo-text-label">Slide Title Colour:</label>
+                <div class="wo-color-options" id="woTitleColorOptions">
+                  <div class="wo-color-option wo-title-color-option selected" data-color="" onclick="WO.selectTitleColor('')" style="background:linear-gradient(135deg,#ffffff 0 50%,#b0bec5 50% 100%)" title="Same as the text"></div>
+                  <div class="wo-color-option wo-title-color-option" data-color="#d4af37" onclick="WO.selectTitleColor('#d4af37')" style="background:#d4af37" title="Gold"></div>
+                  <div class="wo-color-option wo-title-color-option" data-color="#90caf9" onclick="WO.selectTitleColor('#90caf9')" style="background:#90caf9" title="Light Blue"></div>
+                  <div class="wo-color-option wo-title-color-option" data-color="#a5d6a7" onclick="WO.selectTitleColor('#a5d6a7')" style="background:#a5d6a7" title="Light Green"></div>
+                  <div class="wo-color-option wo-title-color-option" data-color="#ef9a9a" onclick="WO.selectTitleColor('#ef9a9a')" style="background:#ef9a9a" title="Light Red"></div>
+                  <div class="wo-color-option wo-title-color-option" data-color="#b39ddb" onclick="WO.selectTitleColor('#b39ddb')" style="background:#b39ddb" title="Purple"></div>
+                  <div class="wo-color-option wo-title-color-option" data-color="#4db6ac" onclick="WO.selectTitleColor('#4db6ac')" style="background:#4db6ac" title="Teal"></div>
+                </div>
+                <div class="wo-title-color-hint">Titles only. The body text keeps the colour above.</div>
               </div>
 
               <!-- Font Style -->
@@ -13264,6 +13279,46 @@ window.lhcJsonSame = function(a, b) { return window.lhcJsonCanon(a) === window.l
 // character with the box scrolled to its top. One-line fields (a name, a
 // search, one choir line) keep the cursor at the end, as any field does.
 // CLAUDE.md gotcha 63.
+// --- The projected slide title (the "= Title =" line) ----------------------
+// Its colour sits with the other projection text settings, per device. The
+// three renderers that draw a title (_projectionHtmlRich, _projectionHtml,
+// _litProjectionHtml) are in a DIFFERENT <script> block from the Text
+// settings dialog that writes it, so they read it through here rather than
+// reaching across modules -- and they all build the style here, so the three
+// cannot drift apart the way they did before _joinSlideLines was shared.
+window._lhcTitleColor = null;             // null = not read from storage yet
+window.lhcTitleColor = function() {
+  if (window._lhcTitleColor === null) {
+    var v = '';
+    try {
+      var raw = localStorage.getItem('lhc_projection_text_settings');
+      if (raw) v = (JSON.parse(raw) || {}).titleColor || '';
+    } catch (e) { v = ''; }
+    // Only a plain hex colour, because this goes into a style attribute and
+    // localStorage is not a trusted input. Anything else means "as the text".
+    window._lhcTitleColor = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(v)) ? String(v) : '';
+  }
+  return window._lhcTitleColor;
+};
+window.lhcSetTitleColor = function(c) {
+  window._lhcTitleColor = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(c || '')) ? String(c) : '';
+};
+window.lhcTitleStyle = function() {
+  var c = window.lhcTitleColor();
+  // The rule under the title follows the title, or it reads as somebody
+  // else's underline. White at 0.3 when the title is just the text colour.
+  var rule = 'rgba(255,255,255,0.3)';
+  if (c) {
+    var h = c.slice(1);
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    rule = 'rgba(' + parseInt(h.slice(0, 2), 16) + ',' + parseInt(h.slice(2, 4), 16) +
+           ',' + parseInt(h.slice(4, 6), 16) + ',0.45)';
+  }
+  return 'font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;' +
+         'margin-bottom:0.38em;border-bottom:2px solid ' + rule + ';padding-bottom:0.14em;' +
+         (c ? 'color:' + c + ';' : '');
+};
+
 window.lhcCaretToStart = function(el) {
   if (!el) return;
   try {
@@ -48684,15 +48739,22 @@ var WO = (function() {
     fontSize: 6.5,
     color: '#ffffff',
     bold: false,
-    italic: false
+    italic: false,
+    // '' = the title takes the slide's text colour, as it always did.
+    titleColor: ''
   };
 
   function loadTextSettings() {
     try {
       var stored = localStorage.getItem(TEXT_SETTINGS_KEY);
       if (stored) {
-        textSettings = JSON.parse(stored);
+        // MERGED over the defaults, not assigned: this used to replace the
+        // whole object, so every device that had ever pressed Apply was
+        // missing any key added later -- titleColor among them.
+        var was = JSON.parse(stored) || {};
+        Object.keys(was).forEach(function(k) { textSettings[k] = was[k]; });
       }
+      window.lhcSetTitleColor(textSettings.titleColor);
     } catch(e) {
       console.warn('Failed to load text settings:', e);
     }
@@ -48714,13 +48776,18 @@ var WO = (function() {
     $('woFontSizeValue').textContent = textSettings.fontSize;
 
     // Set color selection
-    document.querySelectorAll('.wo-color-option').forEach(function(opt) {
+    document.querySelectorAll('#woColorOptions .wo-color-option').forEach(function(opt) {
       opt.classList.remove('selected');
       if (opt.dataset.color === textSettings.color) {
         opt.classList.add('selected');
       }
     });
     $('woCustomColor').value = textSettings.color;
+
+    // Title colour
+    document.querySelectorAll('.wo-title-color-option').forEach(function(opt) {
+      opt.classList.toggle('selected', (opt.dataset.color || '') === (textSettings.titleColor || ''));
+    });
 
     // Set style buttons
     $('woBoldBtn').classList.toggle('active', textSettings.bold);
@@ -48733,6 +48800,10 @@ var WO = (function() {
   }
 
   function closeTextSettingsModal() {
+    // updateTextPreview writes the live title colour as the operator
+    // browses the swatches. Closing without Apply must put back the saved
+    // one, or the next slide sent would wear a colour nobody chose.
+    window.lhcSetTitleColor(textSettings.titleColor || '');
     $('woTextModal').classList.remove('show');
   }
 
@@ -48747,12 +48818,22 @@ var WO = (function() {
     var color = $('woCustomColor').value;
 
     // Find selected color option
-    var selectedColor = document.querySelector('.wo-color-option.selected');
+    var selectedColor = document.querySelector('#woColorOptions .wo-color-option.selected');
     if (selectedColor && selectedColor.dataset.color) {
       color = selectedColor.dataset.color;
     }
 
     $('woFontSizeValue').textContent = fontSize;
+
+    // Show the title in the colour chosen, drawn by the same helper the
+    // projection uses, so the preview cannot say one thing and the wall
+    // another.
+    var selTitle = document.querySelector('.wo-title-color-option.selected');
+    var ttl = $('woTextPreviewTitle');
+    if (ttl) {
+      window.lhcSetTitleColor((selTitle && selTitle.dataset.color) || '');
+      ttl.setAttribute('style', window.lhcTitleStyle() + 'font-size:1.15em;margin-bottom:0.25em;');
+    }
 
     preview.style.fontFamily = fontFamily;
     preview.style.fontSize = (fontSize * 0.4) + 'rem'; // Scale down for preview
@@ -48762,7 +48843,7 @@ var WO = (function() {
   }
 
   function selectTextColor(color) {
-    document.querySelectorAll('.wo-color-option').forEach(function(opt) {
+    document.querySelectorAll('#woColorOptions .wo-color-option').forEach(function(opt) {
       opt.classList.remove('selected');
       if (opt.dataset.color === color) {
         opt.classList.add('selected');
@@ -48777,6 +48858,16 @@ var WO = (function() {
     updateTextPreview();
   }
 
+  // The swatch row for the title. '' is "same as the text", which is how a
+  // title looked before this and is how you get back to it.
+  function selectTitleColor(color) {
+    var want = String(color || '');
+    document.querySelectorAll('.wo-title-color-option').forEach(function(opt) {
+      opt.classList.toggle('selected', (opt.dataset.color || '') === want);
+    });
+    updateTextPreview();
+  }
+
   function toggleItalic() {
     $('woItalicBtn').classList.toggle('active');
     updateTextPreview();
@@ -48788,8 +48879,10 @@ var WO = (function() {
       fontSize: 6.5,
       color: '#ffffff',
       bold: false,
-      italic: false
+      italic: false,
+      titleColor: ''
     };
+    selectTitleColor('');
     $('woFontFamily').value = textSettings.fontFamily;
     $('woFontSize').value = textSettings.fontSize;
     $('woFontSizeValue').textContent = textSettings.fontSize;
@@ -48807,16 +48900,37 @@ var WO = (function() {
     textSettings.italic = $('woItalicBtn').classList.contains('active');
 
     // Get selected color
-    var selectedColor = document.querySelector('.wo-color-option.selected');
+    var selectedColor = document.querySelector('#woColorOptions .wo-color-option.selected');
     if (selectedColor && selectedColor.dataset.color) {
       textSettings.color = selectedColor.dataset.color;
     } else {
       textSettings.color = $('woCustomColor').value;
     }
 
+    var selTitle = document.querySelector('.wo-title-color-option.selected');
+    textSettings.titleColor = (selTitle && selTitle.dataset.color) || '';
+    window.lhcSetTitleColor(textSettings.titleColor);
+
     saveTextSettings();
     applyTextSettingsToPreview();
     sendTextSettingsToProjection();
+    // The colour is baked into each slide's HTML by the renderers rather
+    // than applied by the projector, so the wall and the Program preview
+    // keep the old colour until the slide is SENT again.
+    //
+    // _lcdReproject is no good for this, and silently: it gives up when
+    // nothing is on air, and again when the WORDS are unchanged
+    // (gotcha 82) -- and a colour change never changes the words. Clearing
+    // _lcdProjected and re-selecting goes through the one path that
+    // projects a slide, which also redraws the Program preview.
+    //
+    // The rail is NOT redrawn: it shows the title as text, not in its
+    // projected colour, and a redraw without _lcdRailHoldScroll first would
+    // throw the operator's place away (gotcha 73).
+    try {
+      var _selBox = document.querySelector('.wo-slide-box.selected');
+      if (_selBox) { _lcdProjected = null; selectSlideBox(_selBox); }
+    } catch (e) {}
     closeTextSettingsModal();
     showToast('Text settings applied!', 'success');
   }
@@ -100685,7 +100799,7 @@ var WO = (function() {
       // Scripture title / footnote markers (pass-through from _projectionHtml)
       if (t.indexOf('≡ ') === 0 && t.lastIndexOf(' ≡') === t.length - 2) {
         var titleText = escapeHtml(t.replace(/^≡ /, '').replace(/ ≡$/, ''));
-        result.push('<span style="font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;margin-bottom:0.38em;border-bottom:2px solid rgba(255,255,255,0.3);padding-bottom:0.14em;">' + titleText + '</span>');
+        result.push('<span style="' + window.lhcTitleStyle() + '">' + titleText + '</span>');
         return;
       }
       if (t.indexOf('— ') === 0) {
@@ -101686,7 +101800,7 @@ var WO = (function() {
         // Scripture title marker (≡ Title ≡)
         if (t.indexOf('≡ ') === 0 && t.lastIndexOf(' ≡') === t.length - 2) {
           var titleText = escapeHtml(t.replace(/^≡ /, '').replace(/ ≡$/, ''));
-          return '<span style="font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;margin-bottom:0.38em;border-bottom:2px solid rgba(255,255,255,0.3);padding-bottom:0.14em;">' + titleText + '</span>';
+          return '<span style="' + window.lhcTitleStyle() + '">' + titleText + '</span>';
         }
         // Scripture footnote marker (— Reference)
         if (t.indexOf('— ') === 0) {
@@ -106628,6 +106742,7 @@ var WO = (function() {
     closeTextSettingsModal: closeTextSettingsModal,
     updateTextPreview: updateTextPreview,
     selectTextColor: selectTextColor,
+    selectTitleColor: selectTitleColor,
     toggleBold: toggleBold,
     toggleItalic: toggleItalic,
     resetTextSettings: resetTextSettings,
@@ -122135,7 +122250,7 @@ var LiturgyModule = (function() {
         if (t === '') return '';
         if (t.indexOf('≡ ') === 0 && t.lastIndexOf(' ≡') === t.length - 2) {
           var titleText = escapeHtml(t.replace(/^≡ /, '').replace(/ ≡$/, ''));
-          return '<span style="font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;margin-bottom:0.38em;border-bottom:2px solid rgba(255,255,255,0.3);padding-bottom:0.14em;">' + titleText + '</span>';
+          return '<span style="' + window.lhcTitleStyle() + '">' + titleText + '</span>';
         }
         if (t.indexOf('— ') === 0) {
           return '<span style="font-size:0.65em;opacity:0.6;font-style:italic;display:block;margin-top:8px;text-align:right;">' + escapeHtml(t) + '</span>';
@@ -127428,7 +127543,7 @@ function filterLiturgyItems() {
   .wo-text-modal-body { padding: 24px; overflow-y: auto; flex: 1; }
   .wo-text-label { display: block; font-weight: 600; color: #374151; margin-bottom: 8px; font-size: 0.9rem; }
   .wo-text-preview-section { margin-bottom: 20px; }
-  .wo-text-preview { background: #000; color: white; padding: 30px 20px; border-radius: 12px; text-align: center; font-size: 1.5rem; line-height: 1.4; min-height: 100px; display: flex; align-items: center; justify-content: center; }
+  .wo-text-preview { background: #000; color: white; padding: 30px 20px; border-radius: 12px; text-align: center; font-size: 1.5rem; line-height: 1.4; min-height: 100px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .wo-text-setting { margin-bottom: 20px; }
   .wo-text-setting select { width: 100%; padding: 10px 12px; border: 2px solid #e5e7eb; border-radius: 8px; font-size: 0.95rem; background: white; cursor: pointer; }
   .wo-text-setting select:focus { outline: none; border-color: #ec4899; }
@@ -127438,6 +127553,7 @@ function filterLiturgyItems() {
   .wo-color-options { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .wo-color-option { width: 36px; height: 36px; border-radius: 8px; cursor: pointer; border: 3px solid transparent; transition: all 0.2s; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.1); }
   .wo-color-option:hover { transform: scale(1.1); }
+  .wo-title-color-hint { font-size: 0.72rem; color: #64748b; margin-top: 6px; }
   .wo-color-option.selected { border-color: #ec4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.3), inset 0 0 0 1px rgba(0,0,0,0.1); }
   .wo-color-options input[type="color"] { width: 36px; height: 36px; border: none; border-radius: 8px; cursor: pointer; padding: 0; }
   .wo-style-options { display: flex; gap: 10px; }
