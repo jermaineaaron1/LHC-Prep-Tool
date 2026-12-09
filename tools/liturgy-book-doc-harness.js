@@ -90,7 +90,7 @@ check('the page is the screen\'s width, at most 860px -- no A4 width left on the
   /width: 100%; max-width: 860px; min-height: 50mm; background: white;/.test(BLOCK) && !/width: 210mm/.test(BLOCK));
 check('print and the PDF stay A4 at 100%, without the editing furniture',
   /#lb2ZoomWrap\{zoom:1!important;\}\.lb2-page\{width:210mm!important;max-width:none!important;/.test(fn('lb2PrintPDF')) &&
-  /\.lb2-idx-grip,\.lb2-idx-ren,\.lb2-idx-addrow,\.lb2-fsbar,\.lb2-hold-ring,\.lb2-song-bar,\.lb2-song-hint\{display:none!important;\}/.test(fn('lb2PrintPDF')));
+  /\.lb2-idx-grip,\.lb2-idx-ren,\.lb2-idx-iren,\.lb2-idx-addread,\.lb2-idx-addrow,\.lb2-fsbar,\.lb2-hold-ring,\.lb2-song-bar,\.lb2-song-hint\{display:none!important;\}/.test(fn('lb2PrintPDF')));
 check('opening fits it (or uses the size chosen), and a resize refits unless a size was chosen; the % fits again',
   /_lb2Zoom = _lb2ZoomChosen\(\) \|\| _lb2FitZoom\(window\.innerWidth\);/.test(fn('openLiturgyBook')) &&
   /if \(_lb2ZoomChosen\(\)\) return;/.test(fn('openLiturgyBook')) && /localStorage\.removeItem\(_LB2_ZOOM_KEY\)/.test(fn('lb2ZoomFit')) &&

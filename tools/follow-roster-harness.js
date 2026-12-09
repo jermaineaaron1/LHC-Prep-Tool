@@ -109,7 +109,7 @@ try {
     'function _lbdChange(f) { return f() !== false; }' +
     'function _woScriptureSlideKind() { return { kind: "" }; }' +
     'function _woScriptureSlides(sub, title, text) { return text.split("|").map(function(t) { return { text: t }; }); }' +
-    fn('_woReadingsNoted') + fn('_woReadingTitles') + fn('_woNoteFollow') + fn('_woFollowIntoData') + '\nreturn _woFollowIntoData;')(order, cleared);
+    fn('_woReadingsNoted') + fn('_woReadingTitles') + fn('_woNoteFollow') + fn('_woReadingReplace') + fn('_woFollowIntoData') + '\nreturn _woFollowIntoData;')(order, cleared);
   const done = A(order, [{ role: 'reading1', act: 'replace', ids: ['r1'], ref: 'Isaiah 40:3-5' }, { role: 'psalm', act: 'remove', ids: ['p'], ref: '' }],
     { reading1: { title: 'Isaiah 40:3–5', text: 'new one|new two|new three' } });
   const r1 = order.allItems.filter(x => x.id === 'r1')[0];

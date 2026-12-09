@@ -516,6 +516,8 @@ console.log('\n[readings put in by themselves]');
     roles(R._woReadingsTodo(W, roster, { reading1: 1, psalm: 1, gospel: 1 }, { reading2: ' 1 john  3:1-3 ' })) === '');
   check('but a different passage on the roster is a new reading, and goes in',
     roles(R._woReadingsTodo(W, roster, { reading1: 1, psalm: 1, gospel: 1 }, { reading2: '1 John 4:7-12' })) === 'reading2');
+  check('a note in the Roster\'s words tidied, or with an en dash or "Psalms", is the same passage and stays out',
+    roles(R._woReadingsTodo(W, { reading2: '1 John 3:1-3', psalm: 'Psalm 96', gospel: 'John 1:1-5, 9-14' }, {}, { reading2: '1 John 3:1\u20133', psalm: 'Psalms 96', gospel: 'John 1:1-5,9-14' })) === '');
   const o = { template: { rosterReadings: { psalm: 'Psalm 1' } } };
   R._woNoteReadings(o, [{ role: 'reading1' }, { role: 'gospel' }], roster);
   check('what an order had is noted on it, by role, with the roster\'s reference, keeping what was noted before',

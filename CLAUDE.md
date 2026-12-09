@@ -67,6 +67,7 @@ The ones worth knowing; there are around 29 in all.
 | `drawer_prefs` | The parts of the band a drawer plays or sings (Drawings > For a group), kept with their NAME: `owner` (folded, as `song_marks.owner`), `owner_name`, `parts` text[]. `migrations/2026-11-07_drawer_prefs.sql`. See gotcha 50 |
 | `liturgy_collections` | Services the church adds to the Liturgy Library's list (Services > Create Service Collection): `id` ('col-<slug>-<time>'), `label`, `description`, `colour`, `icon`. Read at boot into the same `OCCASIONS` list the built-in services are in, so filing, year folders, sharing and saved liturgies treat one exactly as a built-in one. `migrations/2026-11-14_liturgy_collections.sql`. See gotcha 98 |
 | `service_plan_items` | A service's plan, one row per entry: `kind` note / special / task / ref, keyed by `occasion_id` and `service_key` (the date), with `category`, `title`, `body`, `status`, `who`, `due`, `done`, `note_id` (a task made from a note), `links` and `files` (jsonb). One row each so two people planning one service never write over each other. `migrations/2026-11-14_service_plan_items.sql`. See gotcha 102 |
+| `order_logs` | The change log of a service's liturgy, one row a FILE: `order_id` (no foreign key), `name` (editable), `kind` ('auto' a person's sitting, saved over; 'manual' Save a copy now; 'before' the order before the log began), `saved_by`, `device`, `saved_at` (the database's clock, moved only when `data` changes), `data` (the order as stored: its template's liturgy keys and its items). `migrations/2026-12-09_order_logs.sql`. See gotcha 142 |
 | `service_memories` | What people add to a past service on the Memories page, one row per service (`service_key`, the Readings page's key): `title` (null = the day's name), `description`, `photos` [{ url, path, name, at }] (files in the `Liturgy Files` bucket under `memories/<key>/`), `order_id` (no foreign key). Every past service is a memory WITHOUT a row; this only adds to one. `migrations/2026-11-14_service_memories.sql`. See gotcha 99 |
 
 Run `npm run audit` to check the live data for duplicates, orphans, damaged
@@ -419,7 +420,15 @@ than a bash heredoc, which quietly eats a level of backslashes.
   a new slide at the cursor, each song as the Songbook's Lyrics, Chords or
   Choir -- its words edited in place on a double-tap, saved for the Songbook,
   the slides and every device -- with Open in Songbook beside it, full screen
-  read only until a 2-second hold (gotcha 111).
+  read only until a 2-second hold (gotcha 111). Its contents rename a part
+  (the pen, or a double tap on its name), change a reading -- an upcoming
+  service's onto the Roster first -- and add the readings the order lacks
+  (1st Reading, Psalm, 2nd Reading, Gospel); gotcha 142.
+- The **Change log** (the ribbon's **Log**, beside Export; More in the builder
+  and the book): every saved version of the liturgy, a file per person's
+  sitting kept by itself and saved over, Save a copy now, and each file
+  opened read only with what restoring would change, restored (one Undo),
+  saved over, renamed or deleted (gotcha 142).
 - Notes: per section (`sectionLayout[i].notes`), per song (`liturgistNotes`)
   and for the whole service (`template.serviceNotes`). Never projected; shown
   in the builder, the Liturgy Book, the Songbook index and the LCD rail.
@@ -8263,6 +8272,97 @@ the anon key -- verify as `postgres`, not as the app.
     pinned to the much older re-pin fix, so the control for this part is a
     PLAIN run against pre-fix source: 21/26, with exactly these checks
     failing.
+
+142. **The Liturgy Book's contents change names and readings, and the
+    change log keeps every version.** From the operator (2026-12-09), on the
+    book's contents page: "edit the title/descriptions names in the liturgy
+    book itself. Including the scripture readings" -- reflected on the
+    Roster, the Liturgy Library and the LCD -- readings added "1st, psalm,
+    2nd and gospel just like the standard order", one reading left as one;
+    and beside Export, a change log, "each file with a time/date stamp",
+    renamed, opened, saved over keeping its name, deleted. Asked: a file a
+    sitting kept by itself plus Save a copy now; a file opens read only with
+    Restore; a restore keeps the music team's song words; a past service's
+    reading changes only its order.
+    - **The contents' lines are the book's own handler now**, not an inline
+      `onclick`: a line carries `data-go` (its page) and, for a liturgy,
+      reading, deck or video, `data-item` and a pen (`.lb2-idx-iren`). One
+      tap goes to the page 380ms later (`_lb2ItemClick`), so a second tap on
+      the NAME renames instead (`_lb2StartItemRename`, the section rename's
+      shape). A song's name is the song library's: no pen.
+    - **A reading's new name is a reference** (`lbdSetReading`): looked up
+      (`_woPassageFor`, the follow's canonical-title rule), then -- for an
+      upcoming service and a reading that is one of the four -- written to
+      the Roster and READ BACK (`LiturgyModule.setReading(iso, role, ref)`,
+      over `SBQ_READINGS.setReference`), and only then the order's reading
+      replaced (`_woReadingReplace`, now shared with the follow: slot label,
+      Alleluia and backgrounds by place kept) and noted with
+      `_woNoteFollow`, so the follow finds it in step (gotcha 112). The
+      Roster refusing it changes nothing; the other screens follow the Roster
+      within 30 seconds. **No Undo**: the Roster would put it back.
+    - **Add a reading** shows on a section of readings (`serviceSectionId`
+      'scripture', `_lbdScriptureSection`, or one holding a reading) while
+      the order lacks one of the four (`_woReadingRolesMissing`, over
+      `_woFollowHave('liturgy')`). The reference is asked, the Roster's
+      offered (`_lb2AskReading`); it goes onto the Roster, into the section
+      named for it when there is one (`_woReadingSecs`), else the one asked
+      from, at its place among the readings (`_woReadingSpot`, pure).
+    - **The ribbon's Liturgy Book icon** was `<i="fa-solid ...">` -- no class
+      -- so it never drew; mended.
+    - **The change log** (`order_logs`): every successful save this device
+      makes hands its payload to `_ologAfterSave` (in `saveCurrentOrder`'s
+      success, beside `lastEdited`), which keeps it as log data (`_ologData`:
+      the template's liturgy keys in `_OLOG_TPL` and the items -- never
+      `projectionVersions` or Use's `useBefore`) and writes 20 seconds after
+      the last save of a run, at once when the page is hidden. The write
+      (`_ologWriteNow`, one at a time an order) reads the order's newest file
+      not saved by hand and asks `_ologPlan` (pure): this device's file
+      (`lhc_olog_sit`), the newest, written within 30 minutes -> saved over
+      (same name; the trigger moves `saved_at`); otherwise a new file, "Edits
+      by <name>" -- the Songbook's drawer name, `_sbmMe` -- so someone else
+      editing, a break, or the file deleted starts a new one. When an order
+      has no file yet, the order as this device LOADED it (`_ologNoteLoaded`,
+      in `loadOrder`) is kept first, "As it was before the log began".
+      Another device's change applied here does not save, so a file holds
+      only its device's saves.
+    - **The window** (`lbdLog`, `#ologWin`, z-index 3600: over the book,
+      under customPrompt and the app's questions; a sheet on a phone) lists
+      the files newest first, says who you are with Change (it writes
+      `lhc_sbm_me` and runs `_sbmPrefsNamed`, as the Songbook's name does),
+      and offers Save a copy now (a 'manual' file, named). A file opens read
+      only (`_ologOpen`): what restoring would change (`_ologDiff`, pure:
+      sections back, gone, renamed, reordered; parts' words, names and places;
+      songs back, gone, moved) over `_ologNowData()`, and its outline
+      (`_ologOutline`). **Restore** (`_ologRestore`) asks, saves, writes the
+      liturgy as it is now into the log -- refusing if that write did not
+      land -- ends the sitting, names the next file "Restored “<name>”", puts
+      an upcoming service's readings back onto the Roster where they differ
+      (`_ologRosterPlan`, pure; the Roster's others noted as had, so the fill
+      leaves them out -- the file's preview says which, `_ologReadsNote`),
+      then `_ologApply`: one `_lbdChange`, one Undo. Songs
+      still in the order keep their object -- key, words, chords -- and go
+      back to their sections; songs taken out since come back as logged
+      (`_absorbOrderItem`); songs added since go; a kind the version had none
+      of is cleared for the save (`_woUserClearedTypes`). Use's `useBefore`
+      stays. Never with LCD Projection in the page. **Save over** writes the
+      liturgy as it is now into that file, its name kept. A rename writes the
+      name alone and reads it back; a delete asks (`lhcAskDelete`) and reads
+      back what went.
+    - **Until the migration is run** `_ologProbe` finds no table, nothing is
+      written, and the window names the file to run.
+    - **The fill compares a noted reading by PASSAGE** (`_woReadingsTodo`,
+      the same folding as `_woRefKey`: case, spaces, dashes, "Psalms"). A
+      restore notes the Roster's reading as `_woRosterRawOf` gives it --
+      TIDIED, "John 1:1-5,9-14" for the Roster's "John 1:1-5, 9-14" -- and
+      the fill used to fold only spaces and case, read it as another passage,
+      and put the Gospel a restore had taken out back within 30 seconds;
+      the first Undo then took back that fill, not the restore. Found in the
+      preview.
+    `tools/liturgy-book-log-harness.js` checks it (70 checks: the pure
+    helpers, the reading change and add against stand-ins, the contents' tap,
+    the log's writes against a stand-in table, the diff, a restore, the
+    wiring), with 14 mutation cases; the fill's comparison is in
+    `tools/liturgy-builder-harness.js`, with one more.
 
 ## Quick Commands for Claude Code
 
