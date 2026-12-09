@@ -273,7 +273,10 @@ than a bash heredoc, which quietly eats a level of backslashes.
      wherever the PDF is: a service's page's ⋯ and the Liturgy Book's More.
      Both open with a numbered **Overview** of the order of worship -- every
      section by the number the pages after give it, what is in it beside
-     it -- on the first page, two at most, nothing cut (gotcha 137).
+     it -- on the first page, two at most, nothing cut (gotcha 137). A part
+     is never split leaving a line or two over the page: it is drawn a
+     little smaller to stay whole, or split nearer half and half (gotcha
+     138). Its title is the order's name: Rename on the Orders list.
      Edits the order's data directly; see gotchas 34-37, 39-41 and 45.
   2. **Songbook** (music team) -- every song as the service runs: key, words
      and chords, markings, recordings, links. It opens over whichever step
@@ -8041,6 +8044,57 @@ the anon key -- verify as `postgres`, not as the app.
       pages, one too long running on at 9.45pt; no clashes in any; the
       Word table's rows, numbers, schema order, a paragraph in every cell,
       its sizes; none in the Readings page's. 16 mutation cases.
+    - Every row of it ends in a line the page's width, darker than the
+      table's old faint one (the operator, 2026-12-09: "Please add
+      borderlines after each section"): `(150, 140, 118)` at 0.6pt in the
+      PDF, `968C76` at 0.75pt in Word.
+
+138. **A part is never left with a line or two over the page.** From the
+    operator (2026-12-09), on the 24 Dec PDF: the Benediction's last two
+    lines and the Opening Prayer's "Amen." alone at the top of the next page
+    -- "Try not to separate these sections as much as possible because it
+    looks quite disconnected and readers can easily overlook it. Either make
+    the font smaller so it all fits in one page or separate half of the
+    section to both pages (and not just one or two words)".
+    - **The PDF lays a part out as rows before it draws any**
+      (`partRows(p, sc)` inside `_lbdExportPdf`: its heading, notes, verse
+      labels and lines, each `{ h, gap, line, stick, end, paint }`), so where
+      it breaks is chosen, not where the next line happens to fall.
+    - **Whole first** (`layPart`): as it is when it fits; else its words and
+      labels smaller, 5% a step to 85% (11.47pt), when that fits it whole on
+      the page -- the part's heading keeps its size. The 24 Dec Opening
+      Prayer is drawn at 12.83pt and keeps its "Amen.".
+    - **Else split** (`cutAt`): 3 lines of the part at least before the
+      break, with its heading; after it half the part's lines or 6,
+      whichever is fewer; never after a heading, a label, a note or a name
+      on its own line (`stick`); at the end of a speaker's lines (`end`) when
+      one is within 3 lines of the latest break allowed. A part too short
+      for both (5 lines or fewer) starts on the next page, and its section's
+      heading with it when it is the first part (the heading asks the same
+      `cutAt` before it is drawn). A fresh page takes what fits whatever the
+      rules say -- without that a row taller than the page would loop. The
+      24 Dec Benediction (9 lines, about 5 lines' room) goes over after its
+      first "P:" block: 3 lines, then 6.
+    - **Word lays out its own pages**, so the same rules are keep-with-next
+      (`_lbdDocxKeeps`, pure, over each paragraph's estimated lines,
+      `_lbdDocxLines`): a paragraph is kept with the next where a break
+      after it would leave fewer than 3 of the part's lines before it or
+      fewer than half (or 6) after. A short part is kept whole, and Word
+      moves it; it has no smaller size to fall back on. Every paragraph also
+      has Word's widow control (`pPrDefault`).
+    - **The title** is the order's name -- `orderName || title`, the
+      Builder's `_lbdExportModel` and `_lbdExportName` both -- changed by
+      Rename on the order's card in the Orders list (`editOrderTitle`). It
+      used to leave the copy open in the editor with the old name, and that
+      copy's next autosave wrote the old name back; it now renames that copy
+      too. Another DEVICE with the order open still holds the old name until
+      it reopens it.
+    - `tools/liturgy-builder-harness.js`: sixty parts of 1-12 lines, each
+      line's words its own, so every drawn line is known to be whose; no part
+      split against the rules, at least one split and one drawn smaller, every
+      heading on its first line's page; a Benediction at forty heights on its
+      page; the Word keeps over counts and over a real part; the overview's
+      lines; a rename of the open order. 14 mutation cases.
 
 ## Quick Commands for Claude Code
 
