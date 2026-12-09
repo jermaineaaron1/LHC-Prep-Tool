@@ -788,7 +788,9 @@ console.log('\n[service liturgies]');
   const docxSrc = docxNames.map(n => extractFn(n, true));
   check('the Word document is written by its own functions', docxSrc.every(Boolean));
   if (docxSrc.every(Boolean)) {
-    const D = new Function(docxSrc.join('\n') + '\nreturn {' + docxNames.join(',') + '};')();
+    // The helpers the export gained on 2026-12-09, when the source has them.
+    const docxExtra = ['_lbdSpeakerCol', '_lbdDocxPt'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
+    const D = new Function(docxExtra.concat(docxSrc).join('\n') + '\nreturn {' + docxNames.join(',') + '};')();
     const model = { service: 'Nov 8 & "Test" <draft>', date: 'Sunday, 8 November 2026', occasion: 'Pentecost 24', notes: 'Banner',
       sections: [
         { num: 1, title: 'Invocation', notes: 'Stand', parts: [{ kind: 'Liturgy', title: 'Invocation', paras: [{ label: '', lines: [{ who: 'L', people: false, indent: true, text: 'In the Name' }, { who: 'C', people: true, indent: true, text: 'Amen.' }] }] }] },
@@ -807,7 +809,7 @@ console.log('\n[service liturgies]');
     check('every paragraph\'s and run\'s formatting lists its settings in the order Word\'s schema demands', bad.length === 0, bad.join(' | '));
     check('...the sections are Word\'s own Heading 1, the parts Heading 2, the speakers\' lines hang from a tab',
       (xml.match(/<w:pStyle w:val="Heading1"\/>/g) || []).length === 5 && (xml.match(/<w:pStyle w:val="Heading2"\/>/g) || []).length === 3 &&
-      /<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"\/>/.test(sty) && /<w:ind w:left="600" w:hanging="600"\/>/.test(sty) &&
+      /<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"\/>/.test(sty) && /<w:ind w:left="680" w:hanging="680"\/>/.test(sty) &&
       /<w:pStyle w:val="LbdLine"\/><\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">L:<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>/.test(xml));
     check('...a verse number is raised, a plain text slide has no heading of its own, and names are escaped',
       /<w:vertAlign w:val="superscript"\/><\/w:rPr><w:t xml:space="preserve">1<\/w:t>/.test(xml) && xml.indexOf('>Text<') === -1 &&
@@ -824,6 +826,179 @@ console.log('\n[service liturgies]');
   check('the migration makes the table, readable through the app\'s key',
     /create table if not exists public\.service_liturgies/.test(sql) && /occasion_id\s+text not null/.test(sql) && /data\s+jsonb not null/.test(sql) &&
     /create policy "anon_all_service_liturgies"/.test(sql));
+})();
+
+// ---------------------------------------------------------------------------
+// The export lays nothing over anything, 2pt larger (2026-12-09, the operator)
+// ---------------------------------------------------------------------------
+// "Service - 24 Dec 2026 · Order of Worship" came out of Export with
+// "Pastor:" printed over "So let us put aside..." and "Congregation:" over
+// "Lord, have mercy": the speakers' column was a fixed 30pt, and those names
+// are two and three times that. "Can you ensure that no texts get clashed at
+// all and also increase the font size by 2px overall."
+//
+// The real _lbdExportPdf is run against a jsPDF stand-in that records every
+// piece of text it is asked to draw -- where, at what size, and how wide by
+// the same measure the layout itself was given -- and every page is checked
+// for any two pieces that overlap. The stand-in's widths are rough Times
+// widths, not jsPDF's own; what matters is that the layout measures with
+// them rather than assuming.
+console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
+(function() {
+  const need = ['_lbdPdfText', '_lbdVerseRuns', '_lbdExportCol', '_lbdExportPdf'].map(n => extractFn(n, true));
+  const extra = ['_lbdSpeakerCol'].map(n => extractFn(n, true)).filter(Boolean);
+  const paraSrc = extractFn('_lbdExportParas', true), spkVar = extractVar('_LBD_SPK', true), pplVar = extractVar('_LBD_SPK_PEOPLE', true);
+  if (!need.every(Boolean) || !(paraSrc && spkVar && pplVar)) { check('the PDF is laid out by its own functions', false); return; }
+  const paras = new Function('isChordLineGlobal', spkVar + '\n' + pplVar + '\n' + paraSrc + '\nreturn _lbdExportParas;')(l => /^[A-G][#b]?m?(\s+[A-G][#b]?m?)*\s*$/.test(l.trim()));
+
+  // Rough Times widths, in ems; bold a little wider, Helvetica wider still.
+  const em = (ch, f, st) => {
+    let e = /[A-Z]/.test(ch) ? (ch === 'W' || ch === 'M' ? 0.9 : ch === 'I' ? 0.4 : 0.72)
+      : /[a-z]/.test(ch) ? ('iljt'.indexOf(ch) >= 0 ? 0.3 : 'mw'.indexOf(ch) >= 0 ? 0.75 : 0.5)
+      : /[0-9]/.test(ch) ? 0.5 : ch === ' ' ? 0.25 : 0.35;
+    if (/bold/.test(st)) e *= 1.07;
+    if (f === 'helvetica') e *= 1.12;
+    return e;
+  };
+  const W = 595.28, H = 841.89, L = 64, R = W - 64, FOOT = H - 46;
+  function runPdf(model) {
+    const draws = [];
+    function Doc() {
+      const d = this;
+      d.pages = 1; d.page = 1; d.f = 'times'; d.st = 'normal'; d.sz = 16;
+      d.internal = { pageSize: { getWidth: () => W, getHeight: () => H } };
+      d.setProperties = () => {}; d.setTextColor = () => {}; d.setDrawColor = () => {}; d.setLineWidth = () => {}; d.line = () => {};
+      d.setFont = (f, st) => { d.f = f; d.st = st || 'normal'; };
+      d.setFontSize = s => { d.sz = s; };
+      d.getTextWidth = t => String(t).split('').reduce((a, ch) => a + em(ch, d.f, d.st), 0) * d.sz;
+      d.text = (t, x, y, o) => {
+        t = String(t);
+        draws.push({ page: d.page, t, x, y, size: d.sz, f: d.f, st: d.st, w: d.getTextWidth(t) + (o && o.charSpace ? o.charSpace * t.length : 0) });
+      };
+      d.addPage = () => { d.pages++; d.page = d.pages; };
+      d.getNumberOfPages = () => d.pages;
+      d.setPage = n => { d.page = n; };
+      d.output = () => 'blob';
+    }
+    const fn = new Function('window', 'showToast', extra.concat(need).join('\n') + '\nreturn _lbdExportPdf;');
+    fn({ jspdf: { jsPDF: Doc } }, () => {})(model);
+    return draws;
+  }
+  const box = d => ({ page: d.page, t: d.t, x0: d.x, x1: d.x + d.w, top: d.y - 0.75 * d.size, bot: d.y + 0.25 * d.size, foot: Math.abs(d.y - (H - 32)) < 0.01 });
+  function clashes(draws) {
+    const out = [], bs = draws.filter(d => /\S/.test(d.t)).map(box), e = 0.01;
+    for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
+      const a = bs[i], b = bs[j];
+      if (a.page === b.page && a.x0 < b.x1 - e && b.x0 < a.x1 - e && a.top < b.bot - e && b.top < a.bot - e) out.push('p' + a.page + ' "' + a.t + '" / "' + b.t + '"');
+    }
+    return out;
+  }
+  const P = (kind, title, texts, more) => Object.assign({ kind, title, notes: '', paras: paras(texts, kind === 'Song' ? { song: true } : undefined) }, more || {});
+  const confession = P('Liturgy', 'CONFESSION OF SINS', ['Pastor: So let us put aside the deeds of darkness and put on the Armor of light. Brothers and Sisters in Christ, in obedience to God, we confess our sins now before Him. (moment of silence)']);
+  const prayer = P('Prayer', 'Prayer of Confession', ['L: O God, we live in darkness, ignoring the power of the light of the world\nCongregation: Lord, have mercy\n\nL: We live in ignorance, failing to acknowledge the wisdom of your word.\nCongregation: Christ, have mercy.\n\nL: We live in turmoil, shunning the peace that passes all understanding.\nCongregation: Christ, have mercy\nand grant us your peace\n\nL: May Christ come to enlighten our hearts and to grant us True Wisdom and Peace']);
+  const model = {
+    service: 'Service - 24 Dec 2026 - Christmas Eve Candlelight Service of Lessons and Carols with Holy Communion and the Lighting of the Christ Candle',
+    date: 'Thursday, 24 December 2026', occasion: 'Christmas Eve',
+    notes: 'Candles are handed out at the door. The ushers light the first candle from the Christ Candle during the last carol; the lights are dimmed for Silent Night and raised again for the blessing.',
+    sections: [
+      { num: 1, title: 'Confession of Sins', notes: 'Kneel, or sit, as you are able.', parts: [confession] },
+      { num: 2, title: 'Prayer of Confession', notes: '', parts: [prayer, prayer, prayer] },
+      { num: 3, title: 'Scripture Readings: the Prophecy, the Promise, and the Birth of the Christ Child in Bethlehem of Judea', notes: '', parts: [
+        P('Gospel', 'Luke 2:1-20', ['[1] In those days a decree went out from Caesar Augustus that all the world should be registered. [2] This was the first registration when Quirinius was governor of Syria. [18] And all who heard it wondered at what the shepherds told them.'], { verses: true })] },
+      { num: 4, title: 'Hymn', notes: '', parts: [P('Song', 'Silent Night', ['[Verse 1]\nC G C\nSilent night, holy night, all is calm, all is bright\n\n[Verse 2]\nShepherds quake at the sight'], { meta: 'Key C · Franz Gruber', notes: 'Candles lit from verse 3' })] },
+      { num: 5, title: 'Links', notes: '', parts: [P('Text', '', ['Find the carols at https://example.org/' + 'carols-and-lessons-'.repeat(14) + 'end'])] },
+      { num: 6, title: 'Absolution', notes: '', parts: [confession, prayer, confession, prayer] }
+    ]
+  };
+  const draws = runPdf(model);
+  const pages = Math.max.apply(null, draws.map(d => d.page));
+  const cl = clashes(draws);
+  check('the PDF draws no text over other text on any page -- "Pastor:" and "Congregation:" beside their words, the footer beside the page number',
+    pages >= 2 && cl.length === 0, pages + ' pages; ' + cl.length + ' clashes: ' + cl.slice(0, 4).join(' | '));
+  const out = draws.filter(d => /\S/.test(d.t)).map(box).filter(b => b.x0 < L - 0.01 || b.x1 > R + 0.01 || (!b.foot && b.bot > FOOT));
+  check('...nothing past either margin -- a word too long for a line is broken -- and nothing drawn into the footer',
+    out.length === 0, out.slice(0, 3).map(b => 'p' + b.page + ' "' + b.t.slice(0, 30) + '" x ' + b.x0.toFixed(1) + '-' + b.x1.toFixed(1) + ' bottom ' + b.bot.toFixed(1)).join(' | '));
+
+  // One part: its speakers' words start at one column, past its widest name.
+  const one = runPdf({ service: 'S', date: '', occasion: '', notes: '', sections: [{ num: 1, title: 'Prayer', notes: '', parts: [prayer] }] });
+  const lab = one.filter(d => /^(L|Congregation):$/.test(d.t));
+  const firstWord = l => one.filter(d => d.page === l.page && Math.abs(d.y - l.y) < 0.01 && d.x > l.x && /\S/.test(d.t)).sort((a, b) => a.x - b.x)[0];
+  const xs = lab.map(firstWord).map(d => d ? d.x : -1);
+  const cont = one.find(d => d.t === 'and');
+  const widest = Math.max.apply(null, lab.map(d => d.w));
+  check('a part\'s lines line up: every speaker\'s words start at one column, clear of its widest name ("Congregation:") by a gap',
+    lab.length === 7 && xs.every(x => x === xs[0]) && xs[0] >= L + widest + 6 && !!cont && cont.x === xs[0],
+    'labels ' + lab.length + ', word x ' + xs.map(x => x.toFixed(1)).join(',') + ', widest name ' + widest.toFixed(1) + ', continuation x ' + (cont ? cont.x.toFixed(1) : 'none'));
+
+  // A name too wide for any column: on a line of its own, its words under it.
+  const longWho = { kind: 'Liturgy', title: 'Response', notes: '', paras: [{ label: '', lines: [
+    { who: 'L', people: false, indent: true, text: 'The Lord be with you.' },
+    { who: 'TheWholeCongregationOfTheFaithfulGathered', people: true, indent: true, text: 'Thanks be to God.' }] }] };
+  const lw = runPdf({ service: 'S', date: '', occasion: '', notes: '', sections: [{ num: 1, title: 'Response', notes: '', parts: [longWho] }] });
+  const lName = lw.find(d => /^TheWhole/.test(d.t)), lWord = lw.find(d => d.t === 'Thanks'), lFirst = lw.find(d => d.t === 'The' && d.x > L);
+  check('a name too wide for any column goes on a line of its own, its words starting under it at the part\'s column',
+    !!lName && !!lWord && !!lFirst && lWord.y > lName.y && lWord.x === lFirst.x && lWord.x < L + 160 && clashes(lw).length === 0,
+    JSON.stringify({ name: lName && [lName.x, lName.y], words: lWord && [lWord.x, lWord.y], col: lFirst && lFirst.x }));
+
+  // A section's number never runs into its name, however many there are.
+  const many = runPdf({ service: 'S', date: '', occasion: '', notes: '', sections: Array.from({ length: 105 }, (_, i) => ({ num: i + 1, title: 'Hymn of Praise', notes: '', parts: [] })) });
+  const nums = many.filter(d => /^\d+\.$/.test(d.t));
+  const tight = nums.filter(n => { const t = many.find(d => d.page === n.page && Math.abs(d.y - n.y) < 1 && d.t === 'Hymn'); return !t || t.x < n.x + n.w + 6; });
+  check('a section\'s name starts clear of its number, at 105 sections as at 1', nums.length === 105 && tight.length === 0,
+    nums.length + ' numbers, ' + tight.length + ' too close: ' + tight.slice(0, 3).map(n => n.t).join(' '));
+
+  // A part's kind stands clear of its title: its three spaces are kept, not
+  // folded into one ("PRAYERPrayer of Confession" on the first real run).
+  const kinds = draws.filter(d => d.t === 'LITURGY' || d.t === 'PRAYER');
+  const kindGaps = kinds.map(k => { const t = draws.filter(d => d.page === k.page && Math.abs(d.y - k.y) < 0.01 && d.x > k.x && /\S/.test(d.t)).sort((a, b) => a.x - b.x)[0]; return t ? t.x - (k.x + k.w) : -1; });
+  const metaGap = (() => { const k = draws.find(d => d.t === 'Night' && d.size > 14); const t = k && draws.find(d => d.page === k.page && Math.abs(d.y - k.y) < 0.01 && d.t === 'Key'); return k && t ? t.x - (k.x + k.w) : -1; })();
+  check('a part\'s kind (LITURGY, PRAYER) stands a clear gap from its title, and its meta from the title too',
+    kinds.length >= 4 && kindGaps.every(g => g >= 6) && metaGap >= 6, 'gaps ' + kindGaps.map(g => g.toFixed(1)).join(',') + ', meta ' + metaGap.toFixed(1));
+
+  // Every size is 2pt larger.
+  const sizeOf = (pred) => { const d = draws.find(pred); return d ? Math.round(d.size * 100) / 100 : null; };
+  const got = {
+    kicker: sizeOf(d => d.t === 'ORDER OF WORSHIP'), title: sizeOf(d => d.page === 1 && d.t === 'Service' && d.y < 200),
+    sub: sizeOf(d => d.t === 'Thursday,'), head: sizeOf(d => d.t === '1.'), kind: sizeOf(d => d.t === 'LITURGY'),
+    part: sizeOf(d => d.t === 'CONFESSION'), meta: sizeOf(d => d.t === 'Gruber'), label: sizeOf(d => d.t === 'Verse'),
+    note: sizeOf(d => d.t === 'Kneel,'), body: sizeOf(d => d.t === 'mercy'), speaker: sizeOf(d => d.t === 'Congregation:'),
+    verse: sizeOf(d => d.t === '18'), foot: sizeOf(d => /^Page 1 of \d+$/.test(d.t))
+  };
+  const want = { kicker: 10.5, title: 26, sub: 14, head: 17, kind: 9.5, part: 14.5, meta: 12, label: 12, note: 12.5, body: 13.5, speaker: 13.5, verse: 8.37, foot: 10.5 };
+  check('every size in the PDF is 2pt larger: body and speakers 13.5, title 26, headings 17, parts 14.5, notes 12.5, labels 12, footer 10.5...',
+    JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+
+  // The Word document: the same sizes, 4 half-points up; a speakers' tab as
+  // wide as the part's widest name; a heading's tab past the widest number.
+  const docxNames = ['_lbdX', '_lbdDocxRun', '_lbdDocxP', '_lbdVerseRuns', '_lbdExportCol', '_lbdDocxXml', '_lbdDocxStyles'];
+  const dsrc = docxNames.map(n => extractFn(n, true));
+  if (!dsrc.every(Boolean)) { check('the Word document is written by its own functions', false); return; }
+  const dextra = ['_lbdSpeakerCol', '_lbdDocxPt'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
+  const D = new Function(dextra.concat(dsrc).join('\n') + '\nreturn {' + docxNames.join(',') + '};')();
+  const sty = D._lbdDocxStyles();
+  const szOf = id => { const m = new RegExp('w:styleId="' + id + '">[\\s\\S]*?<w:sz w:val="(\\d+)"').exec(sty); return m ? +m[1] : null; };
+  const dsz = { body: (/<w:rPrDefault><w:rPr>[\s\S]*?<w:sz w:val="(\d+)"/.exec(sty) || [])[1] | 0, kicker: szOf('LbdKicker'), title: szOf('Title'), sub: szOf('Subtitle'),
+    h1: szOf('Heading1'), h2: szOf('Heading2'), label: szOf('LbdLabel'), note: szOf('LbdNote'), foot: szOf('Footer') };
+  const dxml = D._lbdDocxXml({ service: 'S', date: '', occasion: '', notes: '', sections: Array.from({ length: 19 }, (_, i) => ({ num: i + 1, title: 'Part ' + (i + 1), notes: '',
+    parts: i === 0 ? [prayer] : i === 1 ? [longWho] : i === 2 ? [P('Song', 'Come', ['Come, now'], { meta: 'Key D' })] : i === 3 ? [P('Liturgy', 'Invocation', ['L: In the Name\nC: Amen.'])] : [] })) });
+  const kindSz = (/<w:caps\/><w:color w:val="6B7280"\/><w:spacing w:val="20"\/><w:sz w:val="(\d+)"\/>/.exec(dxml) || [])[1] | 0;
+  const metaSz = (/<w:i\/><w:color w:val="6B7280"\/><w:sz w:val="(\d+)"\/><w:szCs w:val="\d+"\/><\/w:rPr><w:t xml:space="preserve">   Key D/.exec(dxml) || [])[1] | 0;
+  check('every size in the Word document is 2pt (4 half-points) larger: body 27, title 52, headings 34 and 29, notes 25, labels 24, footer 20...',
+    JSON.stringify(dsz) === JSON.stringify({ body: 27, kicker: 21, title: 52, sub: 28, h1: 34, h2: 29, label: 24, note: 25, foot: 20 }) && kindSz === 19 && metaSz === 24,
+    JSON.stringify(dsz) + ' kind ' + kindSz + ' meta ' + metaSz);
+  // "Congregation:" in Georgia Bold at 13.5pt is about 99pt; with the gap, 107pt.
+  const cong = /<w:pStyle w:val="LbdLine"\/><w:tabs><w:tab w:val="clear" w:pos="680"\/><w:tab w:val="left" w:pos="(\d+)"\/><\/w:tabs>(?:<w:spacing[^>]*\/>)?<w:ind w:left="(\d+)" w:hanging="(\d+)"\/><\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">Congregation:<\/w:t>/.exec(dxml);
+  check('the .docx\'s speakers\' tab is wide enough for "Congregation:", its hanging indent with it, and a part of L: and C: keeps the style\'s',
+    !!cong && +cong[1] >= 2120 && cong[1] === cong[2] && cong[2] === cong[3] && /<w:ind w:left="680" w:hanging="680"\/>/.test(sty) &&
+    /<w:pStyle w:val="LbdLine"\/><\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">L:<\/w:t><\/w:r><w:r><w:tab\/><\/w:r><w:r><w:t xml:space="preserve">In the Name/.test(dxml),
+    cong ? cong.slice(1).join(',') : 'no wide tab before Congregation:');
+  check('...a name too wide for any column is followed by a line break, not a tab, so its words start under it',
+    /TheWholeCongregationOfTheFaithfulGathered:<\/w:t><\/w:r><w:r><w:br\/><\/w:r><w:r><w:rPr><w:b\/><\/w:rPr><w:t xml:space="preserve">Thanks be to God\./.test(dxml));
+  const ht = /<w:pStyle w:val="Heading1"\/><w:tabs><w:tab w:val="left" w:pos="(\d+)"\/><\/w:tabs><\/w:pPr>/.exec(dxml);
+  check('...and a section\'s name starts at a tab past the widest number ("19." is wider than the old 480)',
+    !!ht && +ht[1] >= 640 && (dxml.match(/<w:tab w:val="left" w:pos="\d+"\/><\/w:tabs><\/w:pPr><w:r><w:t xml:space="preserve">\d+\.<\/w:t>/g) || []).length === 19 &&
+    !/<w:tabs>/.test((/w:styleId="Heading1">([\s\S]*?)<\/w:style>/.exec(sty) || ['', '<w:tabs>'])[1]),
+    ht ? ht[1] : 'no tab on the heading');
 })();
 
 // ---------------------------------------------------------------------------
