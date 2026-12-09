@@ -932,7 +932,31 @@ try {
     /paras: _lbdExportParas\(\[words\], \{ song: true \}\)/.test(model17) && /var doc = _lbdExportPdf\(m\);/.test(pdf17));
   check('...Share hands the file to the phone\'s share sheet (WhatsApp, email), in the click; a desk downloads it', /navigator\.canShare\(\{ files: \[file\] \}\)/.test(pdf17) &&
     /navigator\.share\(\{ title: base, text: \(meta && meta\.text\) \|\| base, files: \[file\] \}\)/.test(pdf17) && /_lbdDownload\(blob, name\);/.test(pdf17) &&
-    /WO\.libPdf\(d\.order\.id, d\.orderFull, d\.orderItems, meta, !!share\)/.test(fn('spoPdf')));
+    /WO\.libPdf\(d\.order\.id, d\.orderFull, d\.orderItems, meta, !!share, word \? 'docx' : 'pdf'\)/.test(fn('spoPdf')));
+  // As a Word document too (the operator, 2026-12-09: "please allow to export
+  // it to word doc also"): the same export, its .docx, run against stand-ins.
+  try {
+    const runLib = async (kind, share, shareErr) => {
+      const got = { downloads: [], shared: [] };
+      const nav = { canShare: () => true, share: share ? (o => { got.shared.push(o.files[0]); return shareErr ? Promise.reject(Object.assign(new Error('no'), { name: shareErr })) : Promise.resolve(); }) : undefined };
+      function FileStub(parts, name, o) { this.blob = parts[0]; this.name = name; this.type = o.type; }
+      const L = new Function('navigator', 'File', '_woLibExportModel', '_lbdExportPdf', '_lbdExportDocx', '_lbdDownload', fn('_woLibPdf') + '\nreturn _woLibPdf;')(
+        nav, FileStub, () => ({ service: 'Service - 24 Dec 2026', sections: [] }), () => ({ output: () => 'PDF-BLOB' }),
+        () => Promise.resolve('DOCX-BLOB'), (b, n) => got.downloads.push(b + ' ' + n));
+      got.how = await L('o1', {}, [], { name: '24 December 2026 - Christmas Eve', text: 'The liturgy' }, share, kind);
+      return got;
+    };
+    const w1 = await runLib('docx', false), w2 = await runLib('docx', true), w3 = await runLib('docx', true, 'NotAllowedError'), p1 = await runLib('pdf', false);
+    check('the service page exports the liturgy as a Word document too: the Builder\'s own .docx, named for the service',
+      w1.how === 'downloaded' && w1.downloads.join() === 'DOCX-BLOB 24 December 2026 - Christmas Eve - Liturgy.docx' &&
+      p1.downloads.join() === 'PDF-BLOB 24 December 2026 - Christmas Eve - Liturgy.pdf',
+      JSON.stringify([w1, p1]));
+    check('...Share hands the .docx to the phone\'s share sheet as a Word file, and a sheet the browser refuses (it is zipped after the tap) is a download',
+      w2.how === 'shared' && w2.shared.length === 1 && w2.shared[0].name === '24 December 2026 - Christmas Eve - Liturgy.docx' &&
+      w2.shared[0].type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && w2.shared[0].blob === 'DOCX-BLOB' &&
+      w3.how === 'saved' && w3.downloads.join() === 'DOCX-BLOB 24 December 2026 - Christmas Eve - Liturgy.docx',
+      JSON.stringify([w2, w3]));
+  } catch (e) { check('the service page\'s Word export runs', false, e.stack); }
 
   // ------------------------------------------------------------ 18. changed from the original
   // From the operator (2026-11-16): "what if the user has modified the
@@ -1319,11 +1343,12 @@ try {
     const M = new Function('document', '_spData', '_spOrderOutline', '_spFloat', '_spFloatClose', '_lfE', 'var window = {};\n' + fn('_spTpl') + '\n' + fn('spoMore') + '\nreturn spoMore;');
     const mk = (tpl, hasOl) => { html = ''; M(doc, { order: { id: 'o' }, orderTpl: tpl }, () => hasOl ? { secs: [] } : null, (b, id, h) => { html = h; }, () => {}, t => t)({}); return html; };
     const a = mk({ serviceLiturgy: { id: 'f1', title: 'Advent' } }, true), b = mk({ serviceLiturgy: { fromOrder: 'x' } }, true), c = mk({}, false);
-    check('...its menu: the PDF and sharing it, the original file, another liturgy, and Remove (in red) -- each only where it applies',
-      /data-act="pdf"/.test(a) && /data-act="share"/.test(a) && /data-act="orig"/.test(a) && /Change or blend the liturgy/.test(a) && /class="is-danger" data-act="rm"/.test(a) &&
+    check('...its menu: the PDF and sharing it, the same as a Word document, the original file, another liturgy, and Remove (in red) -- each only where it applies',
+      /data-act="pdf"/.test(a) && /data-act="share"/.test(a) && /data-act="word"[^>]*><i class="fa-solid fa-file-word"[^>]*><\/i>Download as a Word document/.test(a) &&
+      /data-act="wshare"[^>]*><i class="fa-solid fa-paper-plane"[^>]*><\/i>Share the Word document/.test(a) && !/data-act="word"|data-act="wshare"/.test(c) && /data-act="orig"/.test(a) && /Change or blend the liturgy/.test(a) && /class="is-danger" data-act="rm"/.test(a) &&
       !/data-act="orig"/.test(b) && /data-act="rm"/.test(b) && !/data-act="pdf"|data-act="rm"/.test(c) && /Choose a Liturgy App File/.test(c));
     check('...and each does what the desk\'s button does',
-      /if \(act === 'pdf'\) spoPdf\(false\); else if \(act === 'share'\) spoPdf\(true\);\s*else if \(act === 'orig'\) spoGoOrig\(\); else if \(act === 'change'\) spoChange\(\); else if \(act === 'rm'\) spoRemove\(\);/.test(fn('spoMoreAct')) &&
+      /if \(act === 'pdf'\) spoPdf\(false\); else if \(act === 'share'\) spoPdf\(true\);\s*else if \(act === 'word'\) spoPdf\(false, true\); else if \(act === 'wshare'\) spoPdf\(true, true\);\s*else if \(act === 'orig'\) spoGoOrig\(\); else if \(act === 'change'\) spoChange\(\); else if \(act === 'rm'\) spoRemove\(\);/.test(fn('spoMoreAct')) &&
       /spoMore: spoMore, spoMoreAct: spoMoreAct/.test(SRC));
   } catch (e) { check('the menu draws', false, e.stack); }
   // Under the Uploaded documents section's own heading since 2026-11-17.

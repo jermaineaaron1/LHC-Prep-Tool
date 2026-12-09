@@ -3811,6 +3811,17 @@ const CASES = [
     s => s.replace("(own ? '<w:r><w:br/></w:r>' : Rn('', { tab: true }))", "Rn('', { tab: true })")],
   ['liturgy-builder-harness.js', 'the .docx headings keep the old 480 tab, short of "19."',
     s => s.replace("    m.sections.forEach(function(sec) { hTab = Math.max(hTab, Math.ceil((_lbdDocxPt(sec.num + '.', 17) + 8) * 20)); });\r\n", '')],
+  // ...and a Word document wherever the PDF is (2026-12-09).
+  ['liturgy-sundays-harness.js', 'the service page\'s Word export makes a PDF after all',
+    s => s.replace("    var word = kind === 'docx', m;\r\n    try { m = _woLibExportModel(", "    var word = false, m;\r\n    try { m = _woLibExportModel(")],
+  ['liturgy-sundays-harness.js', 'a Word file refused by the share sheet is lost instead of downloaded',
+    s => s.replace("              if (err && err.name === 'NotAllowedError') { _lbdDownload(blob, name); return 'saved'; }\r\n", '')],
+  ['liturgy-sundays-harness.js', 'the service page\'s menu offers no Word document',
+    s => s.replace(" +\r\n        item('word', 'fa-file-word', 'Download as a Word document') + item('wshare', 'fa-paper-plane', 'Share the Word document')", '')],
+  ['liturgy-sundays-harness.js', 'the menu\'s Word entries make a PDF',
+    s => s.replace("    else if (act === 'word') spoPdf(false, true); else if (act === 'wshare') spoPdf(true, true);", "    else if (act === 'word') spoPdf(false); else if (act === 'wshare') spoPdf(true);")],
+  ['liturgy-book-doc-harness.js', 'the Liturgy Book offers no Word document',
+    s => s.replace("      { label: 'Download as a Word document', icon: 'fa-regular fa-file-word', run: function() { lbdExport('docx'); } },\r\n      '-',\r\n", '')],
 ];
 
 let caught = 0, missed = 0, stale = 0;
