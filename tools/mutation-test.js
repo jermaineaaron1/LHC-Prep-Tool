@@ -3751,6 +3751,20 @@ const CASES = [
     s => s.replace('(st ? \'<i class="svp-sun__dot is-\' + st + \'" aria-hidden="true"></i>\' : \'\')', '\'\'')],
   ['liturgy-library-sundays-harness.js', 'the planning tabs stay on the date they had',
     s => s.replace('    if (_pl.occ === _sp.occ) _pl.key = \'\';', '')],
+  ['roster-day-by-date-harness.js', 'a date with no day typed is still no service',
+    s => s.replace('          var named = SBQ_READINGS.rosterDayName(iso);', '          var named = null;')],
+  ['roster-day-by-date-harness.js', 'the date\'s name is written over a day typed',
+    s => s.replace('          if (out[iso].day) return;\r\n          var named', '          var named')],
+  ['roster-day-by-date-harness.js', 'the Watchnight\'s name lands on the morning of 31 Dec',
+    s => s.replace('        if (/\\bpm\\b/i.test(sp.dateStr || \'\') !== pm) continue;\r\n', '')],
+  ['roster-day-by-date-harness.js', 'the date\'s colour is not taken',
+    s => s.replace('          if (!out[iso].color && named.color) out[iso].color = named.color;', '')],
+  ['roster-day-by-date-harness.js', 'the date\'s colour is written over a colour typed',
+    s => s.replace('if (!out[iso].color && named.color) out[iso].color', 'if (named.color) out[iso].color')],
+  ['roster-day-by-date-harness.js', 'a Roster that throws takes the read down',
+    s => s.replace('      try { list = RE.getSpecialDays(k.year, k.month) || []; } catch (e) { return null; }', '      list = RE.getSpecialDays(k.year, k.month) || [];')],
+  ['roster-day-by-date-harness.js', 'the walk through starts over the Use window',
+    s => s.replace("!document.querySelector('.sp-usewin, #cvModal, #spCmp') && ", '')],
 ];
 
 let caught = 0, missed = 0, stale = 0;
