@@ -83341,7 +83341,7 @@ var WO = (function() {
     var name = String(base || m.service || 'Export').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim() + (pdf ? '.pdf' : '.docx');
     var fail = function(e) { console.error(e); showToast('Could not make the ' + what + ': ' + ((e && e.message) || e || 'unknown error'), 'error'); };
     try {
-      var model = { service: m.service || '', date: m.date || '', occasion: m.occasion || '', notes: '',
+      var model = { service: m.service || '', date: m.date || '', occasion: m.occasion || '', notes: '', overview: false,
         sections: (m.sections || []).map(function(sec, i) {
           return { num: i + 1, title: sec.title || '', notes: '', parts: (sec.parts || []).map(function(p) {
             return { kind: p.kind || '', title: p.title || '', meta: p.meta || '', notes: '', verses: !!p.verses,
@@ -87902,6 +87902,13 @@ var WO = (function() {
     (widths || []).forEach(function(w) { if (w + gap <= max && w + gap > col) col = w + gap; });
     return col;
   }
+  // What the overview says for a part: its name; a reading's with what it is
+  // ("Gospel: Luke 2:1-20"); else what kind of part it is.
+  function _lbdOvLabel(p) {
+    var t = String((p && p.title) || '').replace(/\s+/g, ' ').trim(), k = String((p && p.kind) || '').replace(/\s+/g, ' ').trim();
+    if (p && p.verses && t && k && t.toLowerCase().indexOf(k.toLowerCase()) < 0) return k + ': ' + t;
+    return t || k;
+  }
   function _lbdExportPdf(m) {
     var J = window.jspdf && window.jspdf.jsPDF;
     if (!J) { showToast('The PDF maker has not loaded yet. Check the connection and try again.', 'error'); return null; }
@@ -87996,7 +88003,6 @@ var WO = (function() {
       });
       y += 8;
     };
-    if (m.notes) note(m.notes, 'Service notes:');
     // Where a section's name starts: past the widest number of them all.
     font({ b: true, s: SZ.head });
     var numW = 0;
@@ -88009,6 +88015,63 @@ var WO = (function() {
       p.paras.forEach(function(pa) { pa.lines.forEach(function(ln) { if (ln.who) ws.push(doc.getTextWidth(_lbdPdfText(ln.who + ':'))); }); });
       return _lbdSpeakerCol(ws, COL, COLMAX, GAP);
     };
+    // The overview (the operator, 2026-12-09: "add the overview worship of
+    // order in the first page. I want it numbered as well ... make sure all
+    // of it fits in one to two pages max, but make sure the text doesn't cut
+    // off"): every section from the first page on, numbered as the pages
+    // after it number them, what is in it beside it -- the Liturgy Book's
+    // contents. On the first page alone when it fits there at 80% of its
+    // size or more; else two pages at most, its size and lead coming down 5%
+    // a step, to 70% (9.45pt) at the least -- past that it runs on rather
+    // than lose a word. Nothing in it is cut short: a long name wraps in its
+    // column. The liturgy starts on the page after it.
+    if (m.overview !== false && m.sections.length) {
+      var OVX = L + Math.round((R - L) * 0.48), OVGAP = 5, OVHEAD = 21 + 2 + 10;
+      var ovLay = function(sc) {
+        var s = Math.round(BODY * sc * 100) / 100, lead = Math.round(LEAD * sc * 100) / 100;
+        font({ b: true, s: s });
+        var nw = 0;
+        m.sections.forEach(function(sec) { nw = Math.max(nw, doc.getTextWidth(_lbdPdfText(sec.num + '.'))); });
+        var nx = L + Math.ceil(nw + 6);
+        return { s: s, lead: lead, nx: nx, rows: m.sections.map(function(sec) {
+          var name = wrap([{ t: sec.title, b: true, s: s }], OVX - 12 - nx), parts = [];
+          sec.parts.forEach(function(p) { var lb = _lbdOvLabel(p); if (lb) parts = parts.concat(wrap([{ t: lb, s: s, c: NOTE }], R - OVX)); });
+          return { num: sec.num, name: name.length ? name : [[]], parts: parts, h: Math.max(name.length, parts.length, 1) * lead };
+        }) };
+      };
+      // How many pages it takes, laid out as below: a row never splits.
+      var ovPages = function(o) {
+        var yy = y + OVHEAD, pg = 1;
+        o.rows.forEach(function(r) { if (yy + r.h + OVGAP > BOT) { pg++; yy = TOP; } yy += r.h + OVGAP; });
+        return pg;
+      };
+      var ovSc = 1, ov = ovLay(1);
+      if (ovPages(ov) > 1) {
+        for (var s1 = 0.95; s1 > 0.8 - 1e-9; s1 = Math.round((s1 - 0.05) * 100) / 100) {
+          var o1 = ovLay(s1);
+          if (ovPages(o1) === 1) { ov = o1; ovSc = s1; break; }
+        }
+      }
+      while (ovPages(ov) > 2 && ovSc > 0.7 + 1e-9) { ovSc = Math.round((ovSc - 0.05) * 100) / 100; ov = ovLay(ovSc); }
+      font({ b: true, s: SZ.head }); doc.setTextColor.apply(doc, GREEN);
+      doc.text('Overview', L, y + 21 * 0.74);
+      y += 21 + 2;
+      doc.setDrawColor.apply(doc, GOLD); doc.setLineWidth(0.6); doc.line(L, y, R, y);
+      y += 10;
+      ov.rows.forEach(function(r) {
+        room(r.h + OVGAP);
+        var base = y + ov.lead * 0.74;
+        font({ b: true, s: ov.s }); doc.setTextColor.apply(doc, GREEN);
+        doc.text(_lbdPdfText(r.num + '.'), L, base);
+        r.name.forEach(function(ln, k) { draw(ln, ov.nx, base + k * ov.lead); });
+        r.parts.forEach(function(ln, k) { draw(ln, OVX, base + k * ov.lead); });
+        y += r.h + 2;
+        doc.setDrawColor(229, 225, 214); doc.setLineWidth(0.5); doc.line(L, y, R, y);
+        y += OVGAP - 2;
+      });
+      doc.addPage(); y = TOP;
+    }
+    if (m.notes) note(m.notes, 'Service notes:');
     m.sections.forEach(function(sec) {
       // A heading keeps its first part with it.
       if (!room(34 + 20 + LEAD * 2) && y > TOP) y += 12;
@@ -88111,6 +88174,66 @@ var WO = (function() {
     String(s == null ? '' : s).split('').forEach(function(ch) { var i = t.c.indexOf(ch); em += i < 0 ? 1126 : t.w[i]; });
     return em / 1000 * size;
   }
+  // The overview in Word: the PDF's, as a table -- the number, the section's
+  // name, what is in it -- after the title, then a page break. Word lays a
+  // table out itself, so its height is estimated: each name and part wrapped
+  // word by word in its column by Georgia Bold's widths (wider than the
+  // regular face, so the estimate errs long), each line 1.25em (Georgia's
+  // 1.136 at the style's 1.1 spacing), 5pt a row. As the PDF's: the first
+  // page alone when that is inside 90% of it at 80% of the size or more;
+  // else the size comes down 5% a step, to 70% at the least, until it is
+  // inside 90% of two pages less the title. A table never cuts a word: a
+  // name wraps in its cell, and a table too long runs on.
+  function _lbdDocxLines(text, pt, widthTw) {
+    var w = widthTw / 20, n = 1, cur = 0, sp = _lbdDocxPt(' ', pt);
+    String(text == null ? '' : text).split(/\s+/).filter(Boolean).forEach(function(word) {
+      var ww = _lbdDocxPt(word, pt);
+      if (cur && cur + sp + ww > w) { n++; cur = 0; }
+      cur += (cur ? sp : 0) + ww;
+      while (cur > w) { n++; cur -= w; }
+    });
+    return n;
+  }
+  function _lbdDocxOvCols(m, pt) {
+    var nw = 0;
+    m.sections.forEach(function(sec) { nw = Math.max(nw, _lbdDocxPt(sec.num + '.', pt)); });
+    var num = Math.max(480, Math.ceil((nw + 6) * 20) + 120), split = 4518;
+    return [num, split - num, 9412 - split];
+  }
+  function _lbdDocxOvScale(m) {
+    var one = 717 - 160, avail = 2 * 717 - 160, sc = 1;
+    var est = function(sc) {
+      var pt = 13.5 * sc, cols = _lbdDocxOvCols(m, pt), h = 0;
+      m.sections.forEach(function(sec) {
+        var n = _lbdDocxLines(sec.title, pt, cols[1] - 120), p = 0;
+        sec.parts.forEach(function(x) { var lb = _lbdOvLabel(x); if (lb) p += _lbdDocxLines(lb, pt, cols[2] - 120); });
+        h += Math.max(n, p, 1) * pt * 1.25 + 5;
+      });
+      return h;
+    };
+    if (est(1) <= one * 0.9) return 1;
+    for (var s1 = 0.95; s1 > 0.8 - 1e-9; s1 = Math.round((s1 - 0.05) * 100) / 100) if (est(s1) <= one * 0.9) return s1;
+    while (est(sc) > avail * 0.9 && sc > 0.7 + 1e-9) sc = Math.round((sc - 0.05) * 100) / 100;
+    return sc;
+  }
+  function _lbdDocxOv(m) {
+    var P = _lbdDocxP, Rn = _lbdDocxRun, sc = _lbdDocxOvScale(m), sz = Math.round(27 * sc), C = _lbdDocxOvCols(m, 13.5 * sc);
+    var bd = '<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="E5E1D6"/></w:tcBorders>';
+    var cell = function(w, paras) { return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + bd + '</w:tcPr>' + paras + '</w:tc>'; };
+    var rows = m.sections.map(function(sec) {
+      var parts = sec.parts.map(_lbdOvLabel).filter(Boolean);
+      return '<w:tr><w:trPr><w:cantSplit/></w:trPr>' +
+        cell(C[0], P('LbdOv', Rn(sec.num + '.', { b: true, color: '14532D', sz: sz }))) +
+        cell(C[1], P('LbdOv', Rn(sec.title, { b: true, sz: sz }))) +
+        cell(C[2], parts.length ? parts.map(function(t) { return P('LbdOv', Rn(t, { color: '4B5563', sz: sz })); }).join('') : P('LbdOv', '')) +
+        '</w:tr>';
+    }).join('');
+    return P('Heading1', Rn('Overview')) +
+      '<w:tbl><w:tblPr><w:tblW w:w="9412" w:type="dxa"/><w:tblLayout w:type="fixed"/>' +
+      '<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="60" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="' + C[0] + '"/><w:gridCol w:w="' + C[1] + '"/><w:gridCol w:w="' + C[2] + '"/></w:tblGrid>' + rows + '</w:tbl>' +
+      '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+  }
   // Every size is 2pt (4 half-points) larger than it was (the operator,
   // 2026-12-09), the same as the PDF's. The speakers' column is the PDF's
   // rule too: the style's tab is at 680 twips (34pt), and a part whose names
@@ -88126,6 +88249,7 @@ var WO = (function() {
     body += P('Title', Rn(m.service));
     var sub = [m.date, m.occasion].filter(Boolean).join('  ·  ');
     if (sub) body += P('Subtitle', Rn(sub));
+    body += m.overview !== false && m.sections.length ? _lbdDocxOv(m) : '';
     if (m.notes) body += P('LbdNote', Rn('Service notes: ', { b: true }) + Rn(m.notes));
     m.sections.forEach(function(sec) {
       body += P('Heading1', Rn(sec.num + '.', {}) + Rn('', { tab: true }) + Rn(sec.title), hX);
@@ -88188,6 +88312,7 @@ var WO = (function() {
       st('Heading2', 'heading 2', '<w:keepNext/><w:keepLines/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="1"/>', '<w:b/><w:sz w:val="29"/><w:szCs w:val="29"/>') +
       st('LbdLabel', 'Song section', '<w:keepNext/><w:spacing w:before="100" w:after="20"/>', '<w:i/><w:color w:val="6B7280"/><w:sz w:val="24"/>') +
       st('LbdBody', 'Liturgy words') +
+      st('LbdOv', 'Overview line', '<w:spacing w:after="0" w:line="264" w:lineRule="auto"/>') +
       st('LbdLine', 'Liturgy line', '<w:tabs><w:tab w:val="left" w:pos="680"/></w:tabs><w:ind w:left="680" w:hanging="680"/>') +
       st('LbdNote', 'Liturgist note', '<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="B88E2F"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="FBF7EC"/><w:spacing w:before="60" w:after="140"/><w:ind w:left="200"/>',
         '<w:i/><w:color w:val="4B5563"/><w:sz w:val="25"/>') +

@@ -271,6 +271,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
      a word could be wider than: the speakers' column is as wide as the
      part's widest name (gotcha 136). The same Word document is offered
      wherever the PDF is: a service's page's ⋯ and the Liturgy Book's More.
+     Both open with a numbered **Overview** of the order of worship -- every
+     section by the number the pages after give it, what is in it beside
+     it -- on the first page, two at most, nothing cut (gotcha 137).
      Edits the order's data directly; see gotchas 34-37, 39-41 and 45.
   2. **Songbook** (music team) -- every song as the service runs: key, words
      and chords, markings, recordings, links. It opens over whichever step
@@ -7998,6 +8001,46 @@ the anon key -- verify as `postgres`, not as the app.
     sizes. 16 mutation cases. `liturgy-sundays-harness.js` runs the service
     page's Word export and share, `liturgy-book-doc-harness.js` checks the
     book's More; 5 mutation cases more.
+
+137. **The export opens with a numbered overview, and only shrinks it.**
+    From the operator (2026-12-09), on the PDF of "Service - 24 Dec 2026"
+    and the Liturgy Book's contents with 1), 2), 3) written beside its
+    sections: "add the overview worship of order in the first page. I want
+    it numbered as well. Do this for the PDF and the word, make sure all of
+    it fits in one to two pages max, but make sure the text doesn't cut
+    off". Read as: the OVERVIEW fits in one to two pages -- every word of a
+    service cannot, and nothing may be cut.
+    - **What it lists**: every section, numbered as its heading is in the
+      pages after, its name whole (a long one wraps in its column), and
+      beside it each part by `_lbdOvLabel` -- its name; a reading with what
+      it is ("Gospel Reading: John 1:1-5,9-14", the kind and the reference);
+      a part with no name by its kind. An empty section has nothing beside
+      it. Parts are not numbered: the user numbered the sections.
+    - **Where it goes**: after the title block, under its own heading
+      ("Overview"), then the liturgy from the NEXT page, as before. The
+      Readings page's export (`overview: false` on its model) is no order of
+      worship and has none.
+    - **How it fits** (the PDF, `ovLay` / `ovPages` inside `_lbdExportPdf`):
+      at the export's own size when it fits; else on the FIRST PAGE alone
+      when it fits there at 80% or more (10.8pt), 5% a step; else in two
+      pages, down to 70% (9.45pt) at the least. A row never splits across
+      pages. Past 70% it runs on to a third page rather than lose a line --
+      "doesn't cut off" wins over "two pages max".
+    - **The Word file cannot be measured**, so `_lbdDocxOvScale` ESTIMATES:
+      each name and part wrapped word by word in its column by Georgia
+      Bold's widths (wider than the regular face, so long), lines of 1.25em,
+      5pt a row, against 90% of a page (or two) less the title. The same
+      steps as the PDF. The overview is a fixed-width table of three columns
+      (the number past the widest one, the name, the parts) whose rows do not
+      split (`cantSplit`), then a page break. Laid out by Word itself on
+      2026-12-09: the 24 Dec order's 19 sections end on page 1 at 90%, the
+      body starting on page 2.
+    - `tools/liturgy-builder-harness.js` runs the real `_lbdExportPdf` over
+      a stand-in jsPDF: the numbers 1-6, names whole, the liturgy on the page
+      after; a service a little long staying on page 1, a long one in two
+      pages, one too long running on at 9.45pt; no clashes in any; the
+      Word table's rows, numbers, schema order, a paragraph in every cell,
+      its sizes; none in the Readings page's. 16 mutation cases.
 
 ## Quick Commands for Claude Code
 

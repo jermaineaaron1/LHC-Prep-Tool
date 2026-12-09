@@ -789,7 +789,7 @@ console.log('\n[service liturgies]');
   check('the Word document is written by its own functions', docxSrc.every(Boolean));
   if (docxSrc.every(Boolean)) {
     // The helpers the export gained on 2026-12-09, when the source has them.
-    const docxExtra = ['_lbdSpeakerCol', '_lbdDocxPt'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
+    const docxExtra = ['_lbdSpeakerCol', '_lbdDocxPt', '_lbdOvLabel', '_lbdDocxLines', '_lbdDocxOvCols', '_lbdDocxOvScale', '_lbdDocxOv'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
     const D = new Function(docxExtra.concat(docxSrc).join('\n') + '\nreturn {' + docxNames.join(',') + '};')();
     const model = { service: 'Nov 8 & "Test" <draft>', date: 'Sunday, 8 November 2026', occasion: 'Pentecost 24', notes: 'Banner',
       sections: [
@@ -807,12 +807,12 @@ console.log('\n[service liturgies]');
     const badOrder = (text, tag, seq) => { const bad = []; const re = new RegExp('<w:' + tag + '>([\\s\\S]*?)</w:' + tag + '>', 'g'); let m; while ((m = re.exec(text))) { const k = kids(m[1]), at = k.map(x => seq.indexOf(x)); if (at.some(i => i < 0) || at.some((v, i) => i && v < at[i - 1])) bad.push(k.join(',')); } return bad; };
     const bad = badOrder(xml, 'pPr', PPR).concat(badOrder(sty, 'pPr', PPR), badOrder(xml, 'rPr', RPR), badOrder(sty, 'rPr', RPR));
     check('every paragraph\'s and run\'s formatting lists its settings in the order Word\'s schema demands', bad.length === 0, bad.join(' | '));
-    check('...the sections are Word\'s own Heading 1, the parts Heading 2, the speakers\' lines hang from a tab',
-      (xml.match(/<w:pStyle w:val="Heading1"\/>/g) || []).length === 5 && (xml.match(/<w:pStyle w:val="Heading2"\/>/g) || []).length === 3 &&
+    check('...the sections (and the overview) are Word\'s own Heading 1, the parts Heading 2, the speakers\' lines hang from a tab',
+      (xml.match(/<w:pStyle w:val="Heading1"\/>/g) || []).length === 6 && (xml.match(/<w:pStyle w:val="Heading2"\/>/g) || []).length === 3 &&
       /<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"\/>/.test(sty) && /<w:ind w:left="680" w:hanging="680"\/>/.test(sty) &&
       /<w:pStyle w:val="LbdLine"\/><\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">L:<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>/.test(xml));
     check('...a verse number is raised, a plain text slide has no heading of its own, and names are escaped',
-      /<w:vertAlign w:val="superscript"\/><\/w:rPr><w:t xml:space="preserve">1<\/w:t>/.test(xml) && xml.indexOf('>Text<') === -1 &&
+      /<w:vertAlign w:val="superscript"\/><\/w:rPr><w:t xml:space="preserve">1<\/w:t>/.test(xml) && xml.indexOf('>Text<', xml.indexOf('</w:tbl>')) === -1 &&
       xml.indexOf('Nov 8 &amp; &quot;Test&quot; &lt;draft&gt;') > 0 && xml.indexOf('<draft>') === -1);
     check('...on A4, with a footer that numbers the pages',
       /<w:sectPr><w:footerReference w:type="default" r:id="rId2"\/><w:pgSz w:w="11906" w:h="16838"\/>/.test(xml) &&
@@ -846,7 +846,7 @@ console.log('\n[service liturgies]');
 console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
 (function() {
   const need = ['_lbdPdfText', '_lbdVerseRuns', '_lbdExportCol', '_lbdExportPdf'].map(n => extractFn(n, true));
-  const extra = ['_lbdSpeakerCol'].map(n => extractFn(n, true)).filter(Boolean);
+  const extra = ['_lbdSpeakerCol', '_lbdOvLabel'].map(n => extractFn(n, true)).filter(Boolean);
   const paraSrc = extractFn('_lbdExportParas', true), spkVar = extractVar('_LBD_SPK', true), pplVar = extractVar('_LBD_SPK_PEOPLE', true);
   if (!need.every(Boolean) || !(paraSrc && spkVar && pplVar)) { check('the PDF is laid out by its own functions', false); return; }
   const paras = new Function('isChordLineGlobal', spkVar + '\n' + pplVar + '\n' + paraSrc + '\nreturn _lbdExportParas;')(l => /^[A-G][#b]?m?(\s+[A-G][#b]?m?)*\s*$/.test(l.trim()));
@@ -942,7 +942,7 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
 
   // A section's number never runs into its name, however many there are.
   const many = runPdf({ service: 'S', date: '', occasion: '', notes: '', sections: Array.from({ length: 105 }, (_, i) => ({ num: i + 1, title: 'Hymn of Praise', notes: '', parts: [] })) });
-  const nums = many.filter(d => /^\d+\.$/.test(d.t));
+  const nums = many.filter(d => /^\d+\.$/.test(d.t) && d.size === 17);
   const tight = nums.filter(n => { const t = many.find(d => d.page === n.page && Math.abs(d.y - n.y) < 1 && d.t === 'Hymn'); return !t || t.x < n.x + n.w + 6; });
   check('a section\'s name starts clear of its number, at 105 sections as at 1', nums.length === 105 && tight.length === 0,
     nums.length + ' numbers, ' + tight.length + ' too close: ' + tight.slice(0, 3).map(n => n.t).join(' '));
@@ -957,23 +957,77 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
 
   // Every size is 2pt larger.
   const sizeOf = (pred) => { const d = draws.find(pred); return d ? Math.round(d.size * 100) / 100 : null; };
+  // The body is the pages after the overview: from the first part's kind.
+  const bodyPage = (draws.find(d => d.t === 'LITURGY') || { page: 1 }).page, inBody = d => d.page >= bodyPage;
   const got = {
     kicker: sizeOf(d => d.t === 'ORDER OF WORSHIP'), title: sizeOf(d => d.page === 1 && d.t === 'Service' && d.y < 200),
-    sub: sizeOf(d => d.t === 'Thursday,'), head: sizeOf(d => d.t === '1.'), kind: sizeOf(d => d.t === 'LITURGY'),
-    part: sizeOf(d => d.t === 'CONFESSION'), meta: sizeOf(d => d.t === 'Gruber'), label: sizeOf(d => d.t === 'Verse'),
-    note: sizeOf(d => d.t === 'Kneel,'), body: sizeOf(d => d.t === 'mercy'), speaker: sizeOf(d => d.t === 'Congregation:'),
-    verse: sizeOf(d => d.t === '18'), foot: sizeOf(d => /^Page 1 of \d+$/.test(d.t))
+    sub: sizeOf(d => d.t === 'Thursday,'), head: sizeOf(d => inBody(d) && d.t === '1.'), kind: sizeOf(d => d.t === 'LITURGY'),
+    part: sizeOf(d => inBody(d) && d.t === 'CONFESSION'), meta: sizeOf(d => inBody(d) && d.t === 'Gruber'), label: sizeOf(d => inBody(d) && d.t === 'Verse'),
+    note: sizeOf(d => inBody(d) && d.t === 'Kneel,'), body: sizeOf(d => inBody(d) && d.t === 'mercy'), speaker: sizeOf(d => d.t === 'Congregation:'),
+    verse: sizeOf(d => inBody(d) && d.t === '18'), foot: sizeOf(d => /^Page 1 of \d+$/.test(d.t))
   };
   const want = { kicker: 10.5, title: 26, sub: 14, head: 17, kind: 9.5, part: 14.5, meta: 12, label: 12, note: 12.5, body: 13.5, speaker: 13.5, verse: 8.37, foot: 10.5 };
   check('every size in the PDF is 2pt larger: body and speakers 13.5, title 26, headings 17, parts 14.5, notes 12.5, labels 12, footer 10.5...',
     JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+
+  // The overview (the operator, 2026-12-09: "add the overview worship of
+  // order in the first page. I want it numbered as well ... make sure all of
+  // it fits in one to two pages max, but make sure the text doesn't cut
+  // off"): every section from the first page, numbered as the pages after it
+  // number them, what is in it beside it; two pages at most, nothing cut;
+  // the liturgy on the page after it.
+  const ovOf = ds => {
+    const head = ds.find(d => d.t === 'Overview' && d.size === 17);
+    const bp = (ds.find(d => d.t === '1.' && d.size === 17) || {}).page;
+    const list = head && bp ? ds.filter(d => Math.abs(d.y - (H - 32)) > 0.01 && /\S/.test(d.t) && ((d.page === head.page && d.y > head.y) || (d.page > head.page && d.page < bp))) : [];
+    return { head, bp, list, pages: list.length ? Math.max.apply(null, list.map(d => d.page)) : 0, nums: list.filter(d => /^\d+\.$/.test(d.t)) };
+  };
+  const hasWords = (list, text) => { const have = new Set(list.map(d => d.t)); return String(text).split(/\s+/).filter(Boolean).every(w => have.has(w)); };
+  const ov = ovOf(draws);
+  check('the first page has the overview: every section numbered 1-6 as the pages after it number them, each name whole -- a long one wrapped, never cut -- and what is in it beside it',
+    !!ov.head && ov.head.page === 1 && ov.nums.map(d => d.t).join(' ') === '1. 2. 3. 4. 5. 6.' &&
+    model.sections.every(sec => hasWords(ov.list, sec.title)) && !ov.list.some(d => /…/.test(d.t)) &&
+    ['CONFESSION', 'Silent', 'Night', 'Gospel:', 'Luke', 'Text'].every(w => ov.list.some(d => d.t === w)),
+    JSON.stringify({ head: ov.head && ov.head.page, nums: ov.nums.map(d => d.t), missing: model.sections.filter(sec => !hasWords(ov.list, sec.title)).map(s => s.num) }));
+  check('...and the liturgy starts on the page after it, its own numbers where they were',
+    !!ov.head && !!ov.bp && ov.bp === ov.pages + 1 && ov.pages <= 2 && draws.filter(d => d.t === '1.' && d.size === 17).length === 1,
+    'overview to page ' + ov.pages + ', the liturgy from page ' + ov.bp);
+  // A service a little too long for the first page comes down in size to
+  // stay on it (not below 80%, 10.8pt).
+  const medM = { service: 'S', date: '', occasion: '', notes: '', sections: Array.from({ length: 26 }, (_, i) => ({ num: i + 1, title: 'Prayer ' + (i + 1), notes: '',
+    parts: [P('Liturgy', 'Response', ['L: Amen'])] })) };
+  const med = runPdf(medM), mov = ovOf(med), msz = mov.nums.length ? mov.nums[0].size : 0;
+  check('...a service a little long for the first page stays on it: its overview comes down in size (not below 10.8pt)',
+    mov.pages === 1 && msz < 13.5 && msz >= 10.8 && mov.nums.length === 26 && mov.bp === 2 && clashes(med).length === 0,
+    JSON.stringify({ pages: mov.pages, size: msz, nums: mov.nums.length }));
+  // A long service: its overview comes down in size to stay in two pages.
+  const longTitle = i => 'Section ' + (i + 1) + ': the Prayers of the People and the Great Thanksgiving with the Lighting of the Candles';
+  const bigM = { service: 'S', date: '', occasion: '', notes: '', sections: Array.from({ length: 36 }, (_, i) => ({ num: i + 1, title: i === 5 ? longTitle(i) : 'Hymn of Praise ' + (i + 1), notes: '',
+    parts: [P('Song', 'O Come, All Ye Faithful', ['O come']), P('Gospel', 'Luke 2:1-20', ['[1] In those days'], { verses: true })] })) };
+  const big = runPdf(bigM), bov = ovOf(big), bsz = bov.nums.length ? bov.nums[0].size : 0;
+  const lastWords = bigM.sections.every(sec => hasWords(bov.list, sec.title)) && bov.list.some(d => d.t === 'Candles');
+  check('...a long service\'s overview stays in two pages: its size comes down (not below 9.45pt), and no section, name or word of one is dropped',
+    bov.pages === 2 && bsz < 13.5 && bsz >= 9.45 && bov.nums.length === 36 && bov.nums.every((d, i) => d.t === (i + 1) + '.') && lastWords && clashes(big).length === 0,
+    JSON.stringify({ pages: bov.pages, size: bsz, nums: bov.nums.length, words: lastWords, clashes: clashes(big).slice(0, 2) }));
+  // Too long even at 70%: it runs on rather than lose a line.
+  const hugeM = { service: 'S', date: '', occasion: '', notes: '', sections: Array.from({ length: 130 }, (_, i) => ({ num: i + 1, title: 'Hymn of Praise ' + (i + 1), notes: '',
+    parts: [P('Song', 'Joy to the World', ['Joy']), P('Liturgy', 'Response', ['L: Amen'])] })) };
+  const huge = runPdf(hugeM), hov = ovOf(huge);
+  check('...and one too long even at 70% (9.45pt) runs on to a third page rather than lose a line',
+    hov.pages >= 3 && hov.nums.length === 130 && hov.nums[0].size === 9.45 && hov.nums.every((d, i) => d.t === (i + 1) + '.') && clashes(huge).length === 0,
+    JSON.stringify({ pages: hov.pages, nums: hov.nums.length, size: hov.nums[0] && hov.nums[0].size }));
+  // The Readings page's export is no order of worship, and has none.
+  const rd = runPdf(Object.assign({}, bigM, { overview: false, sections: bigM.sections.slice(0, 2) }));
+  check('the Readings page\'s export has no overview (it is no order of worship)',
+    !rd.some(d => d.t === 'Overview') && (rd.find(d => d.t === '1.' && d.size === 17) || {}).page === 1 &&
+    /var model = \{ service: m\.service \|\| '', date: m\.date \|\| '', occasion: m\.occasion \|\| '', notes: '', overview: false,/.test(SRC));
 
   // The Word document: the same sizes, 4 half-points up; a speakers' tab as
   // wide as the part's widest name; a heading's tab past the widest number.
   const docxNames = ['_lbdX', '_lbdDocxRun', '_lbdDocxP', '_lbdVerseRuns', '_lbdExportCol', '_lbdDocxXml', '_lbdDocxStyles'];
   const dsrc = docxNames.map(n => extractFn(n, true));
   if (!dsrc.every(Boolean)) { check('the Word document is written by its own functions', false); return; }
-  const dextra = ['_lbdSpeakerCol', '_lbdDocxPt'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
+  const dextra = ['_lbdSpeakerCol', '_lbdDocxPt', '_lbdOvLabel', '_lbdDocxLines', '_lbdDocxOvCols', '_lbdDocxOvScale', '_lbdDocxOv'].map(n => extractFn(n, true)).filter(Boolean).concat([extractVar('_LBD_GEORGIA_B', true)].filter(Boolean));
   const D = new Function(dextra.concat(dsrc).join('\n') + '\nreturn {' + docxNames.join(',') + '};')();
   const sty = D._lbdDocxStyles();
   const szOf = id => { const m = new RegExp('w:styleId="' + id + '">[\\s\\S]*?<w:sz w:val="(\\d+)"').exec(sty); return m ? +m[1] : null; };
@@ -999,6 +1053,35 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
     !!ht && +ht[1] >= 640 && (dxml.match(/<w:tab w:val="left" w:pos="\d+"\/><\/w:tabs><\/w:pPr><w:r><w:t xml:space="preserve">\d+\.<\/w:t>/g) || []).length === 19 &&
     !/<w:tabs>/.test((/w:styleId="Heading1">([\s\S]*?)<\/w:style>/.exec(sty) || ['', '<w:tabs>'])[1]),
     ht ? ht[1] : 'no tab on the heading');
+  // The Word document's overview: the same, as a table, then a page break.
+  const ovTbl = x => (/<w:pStyle w:val="Heading1"\/><\/w:pPr><w:r><w:t xml:space="preserve">Overview<\/w:t><\/w:r><\/w:p>(<w:tbl>[\s\S]*?<\/w:tbl>)<w:p><w:r><w:br w:type="page"\/><\/w:r><\/w:p>/.exec(x) || [])[1] || '';
+  const tbl = ovTbl(dxml);
+  const tnums = (tbl.match(/<w:color w:val="14532D"\/><w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/><\/w:rPr><w:t xml:space="preserve">(\d+)\.<\/w:t>/g) || []).map(t => +/>(\d+)\.</.exec(t)[1]);
+  check('the Word document opens with the same overview: a table of every section, numbered as the pages after it, what is in it beside it, then a page break',
+    !!tbl && (tbl.match(/<w:tr>/g) || []).length === 19 && tnums.join() === Array.from({ length: 19 }, (_, i) => i + 1).join() &&
+    ['Prayer of Confession', 'Response', 'Come', 'Invocation', 'Part 19'].every(t => tbl.indexOf('>' + t + '<') > 0) &&
+    dxml.indexOf('</w:tbl><w:p><w:r><w:br w:type="page"/></w:r></w:p>') < dxml.indexOf('<w:t xml:space="preserve">Part 1</w:t></w:r></w:p>', dxml.indexOf('</w:tbl>')) &&
+    /w:styleId="LbdOv"><w:name w:val="Overview line"\/>/.test(sty),
+    'rows ' + (tbl.match(/<w:tr>/g) || []).length + ', numbers ' + tnums.join(','));
+  const dkids = body => { const out = []; let depth = 0; const re = /<(\/?)w:([A-Za-z]+)[^>]*?(\/?)>/g; let mm; while ((mm = re.exec(body))) { if (mm[1]) { depth--; continue; } if (!depth) out.push(mm[2]); if (!mm[3]) depth++; } return out; };
+  const dbad = (text, tag, seq) => { const bad = []; const re = new RegExp('<w:' + tag + '>([\\s\\S]*?)</w:' + tag + '>', 'g'); let mm; while ((mm = re.exec(text))) { const k = dkids(mm[1]), at = k.map(x => seq.indexOf(x)); if (at.some(i => i < 0) || at.some((v, i) => i && v < at[i - 1])) bad.push(tag + ':' + k.join(',')); } return bad; };
+  const TBLPR = ['tblStyle', 'tblpPr', 'tblOverlap', 'bidiVisual', 'tblStyleRowBandSize', 'tblStyleColBandSize', 'tblW', 'jc', 'tblCellSpacing', 'tblInd', 'tblBorders', 'shd', 'tblLayout', 'tblCellMar', 'tblLook', 'tblCaption', 'tblDescription'];
+  const TCPR = ['cnfStyle', 'tcW', 'gridSpan', 'hMerge', 'vMerge', 'tcBorders', 'shd', 'noWrap', 'tcMar', 'textDirection', 'tcFitText', 'vAlign', 'hideMark'];
+  const TRPR = ['cnfStyle', 'divId', 'gridBefore', 'gridAfter', 'wBefore', 'wAfter', 'cantSplit', 'trHeight', 'tblHeader', 'tblCellSpacing', 'jc', 'hidden'];
+  const SIDES = ['top', 'start', 'left', 'bottom', 'end', 'right', 'insideH', 'insideV', 'tl2br', 'tr2bl'];
+  const tbad = dbad(tbl, 'tblPr', TBLPR).concat(dbad(tbl, 'tcPr', TCPR), dbad(tbl, 'trPr', TRPR), dbad(tbl, 'tblCellMar', SIDES), dbad(tbl, 'tcBorders', SIDES));
+  check('...its table lists each setting in the order Word\'s schema demands, every cell holds a paragraph, and the grid is the page\'s width',
+    !!tbl && tbad.length === 0 && (tbl.match(/<w:tc>/g) || []).length === 57 && !/<w:tc><w:tcPr>[\s\S]*?<\/w:tcPr><\/w:tc>/.test(tbl) &&
+    (() => { const g = (/<w:tblGrid>([\s\S]*?)<\/w:tblGrid>/.exec(tbl) || ['', ''])[1].match(/w:w="(\d+)"/g) || []; return g.length === 3 && g.reduce((a, t) => a + +/\d+/.exec(t)[0], 0) === 9412; })(),
+    tbad.join(' | '));
+  const ovSz = x => +((/<w:tbl>[\s\S]*?<w:color w:val="14532D"\/><w:sz w:val="(\d+)"\/>/.exec(x) || [])[1] || 0);
+  const bigX = D._lbdDocxXml(bigM), hugeX = D._lbdDocxXml(hugeM), medX = D._lbdDocxXml(medM);
+  check('...on the first page when it fits there at 80% or more, else two pages at most: a long service\'s table comes down in size (not below 70%), one too long runs on at 70%, and no section is dropped',
+    ovSz(dxml) === 27 && ovSz(medX) < 27 && ovSz(medX) >= 22 && ovSz(bigX) < 22 && ovSz(bigX) >= 19 && ovSz(hugeX) === 19 &&
+    (ovTbl(bigX).match(/<w:tr>/g) || []).length === 36 && (ovTbl(hugeX).match(/<w:tr>/g) || []).length === 130 &&
+    bigM.sections.every(sec => ovTbl(bigX).indexOf('>' + sec.title + '<') > 0),
+    'sizes ' + [ovSz(dxml), ovSz(medX), ovSz(bigX), ovSz(hugeX)].join(', '));
+  check('...and the Readings page\'s Word export has none', !ovTbl(D._lbdDocxXml(Object.assign({}, bigM, { overview: false }))) && !/<w:tbl>/.test(D._lbdDocxXml(Object.assign({}, bigM, { overview: false }))));
 })();
 
 // ---------------------------------------------------------------------------
