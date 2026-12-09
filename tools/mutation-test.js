@@ -3998,6 +3998,12 @@ const CASES = [
     s => s.replace('      if (_selBox) { _lcdProjected = null; selectSlideBox(_selBox); }', '      if (_selBox) { _lcdReproject(); }')],
   ['lcd-subsection-titles-harness.js', 'the re-send keeps _lcdProjected, so the unchanged-words shortcut wins',
     s => s.replace('if (_selBox) { _lcdProjected = null; selectSlideBox(_selBox); }', 'if (_selBox) { selectSlideBox(_selBox); }')],
+  ['lcd-subsection-titles-harness.js', 'a swatch named Purple goes back to showing green',
+    s => s.replace('data-color="#ba68c8" onclick="WO.selectTextColor(\'#ba68c8\')" style="background:#ba68c8" title="Purple"', 'data-color="#46bc85" onclick="WO.selectTextColor(\'#46bc85\')" style="background:#46bc85" title="Purple"')],
+  ['lcd-subsection-titles-harness.js', 'a swatch named Light Purple goes back to showing pale green',
+    s => s.replace('data-color="#e1bee7" onclick="WO.selectTextColor(\'#e1bee7\')" style="background:#e1bee7" title="Light Purple"', 'data-color="#d9eee4" onclick="WO.selectTextColor(\'#d9eee4\')" style="background:#d9eee4" title="Light Purple"')],
+  ['lcd-subsection-titles-harness.js', 'a swatch named Blue is given an orange',
+    s => s.replace('data-color="#64b5f6" onclick="WO.selectTextColor(\'#64b5f6\')" style="background:#64b5f6" title="Blue"', 'data-color="#ff7043" onclick="WO.selectTextColor(\'#ff7043\')" style="background:#ff7043" title="Blue"')],
 ];
 
 let caught = 0, missed = 0, stale = 0;
