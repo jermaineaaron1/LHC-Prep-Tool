@@ -106480,6 +106480,29 @@ var LiturgyModule = (function() {
       return year + '-' + String(mi + 1).padStart(2, '0') + '-' + String(+m[2]).padStart(2, '0') + suffix;
     },
 
+    // The roster's own name for a date it names by itself (2026-12-09): the
+    // Roster's header calls 24 Dec "Christmas Eve", 31 Dec PM the
+    // Watchnight and Good Friday Good Friday from the date alone
+    // (RosterEngine.getSpecialDays), whether or not anybody has typed the
+    // liturgical day into its cell -- and for 24 and 31 Dec 2026 nobody had,
+    // so the Liturgy Library found no coming Christmas Eve and a liturgy
+    // converted for it could not be used. { day, color } or null; a PM key
+    // only matches a special that is its own evening service.
+    rosterDayName: function(key) {
+      var RE = (typeof window !== 'undefined') ? window.RosterEngine : null;
+      var k = SBQ_READINGS.isoToRoster(key);
+      if (!k) return null;
+      var date = +SBQ_READINGS.keyDate(key).slice(8, 10), pm = SBQ_READINGS.isPM(key), list;
+      try { list = RE.getSpecialDays(k.year, k.month) || []; } catch (e) { return null; }
+      for (var i = 0; i < list.length; i++) {
+        var sp = list[i];
+        if (!sp || !sp.name || !sp.date || sp.date.getDate() !== date) continue;
+        if (/\bpm\b/i.test(sp.dateStr || '') !== pm) continue;
+        return { day: sp.name, color: sp.color || '' };
+      }
+      return null;
+    },
+
     // Every row a query matches, not the first thousand.
     //
     // PostgREST caps a response at 1000 rows and says nothing about it: the
@@ -106621,6 +106644,17 @@ var LiturgyModule = (function() {
             if (v.day) out[iso].day = v.day;
             if (v.color) out[iso].color = v.color;
           }
+        });
+        // A service the roster has with no liturgical day typed is named as
+        // the Roster's header names it, when it names that date by itself
+        // (Christmas Eve, the Watchnight...). The cell, typed, always wins.
+        Object.keys(out).forEach(function(iso) {
+          if (out[iso].day) return;
+          var named = SBQ_READINGS.rosterDayName(iso);
+          if (!named) return;
+          out[iso].day = named.day;
+          out[iso].dayFromDate = true;
+          if (!out[iso].color && named.color) out[iso].color = named.color;
         });
         return out;
       });
@@ -111762,7 +111796,12 @@ var LiturgyModule = (function() {
     _spBindOpen(p);
     // The walk through starts by itself once on a device, the first time a
     // service's page is open with its liturgies read.
-    if (tab === 'order' && d && !_spTourDone()) { _spTourMark(); setTimeout(function() { if (_sp.occ && !_spPad && document.getElementById('liturgyServicePanel').style.display !== 'none') spTour(); }, 900); }
+    if (tab === 'order' && d && !_spTourDone()) { _spTourMark(); setTimeout(function() {
+      // Never over a window opened in that time: Use, Convert, Remove, the
+      // chooser, the blend or the comparison (2026-12-09, the walk through
+      // came up over the Use window).
+      if (_sp.occ && !_spPad && !document.querySelector('.sp-usewin, #cvModal, #spCmp') && document.getElementById('liturgyServicePanel').style.display !== 'none') spTour();
+    }, 900); }
     if (keepId) {
       var el = document.getElementById(keepId);
       if (el && el.focus) { el.focus(); try { if (keepAt != null) el.setSelectionRange(keepAt, keepAt); } catch (e) {} }

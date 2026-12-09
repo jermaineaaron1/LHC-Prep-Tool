@@ -7863,8 +7863,8 @@ the anon key -- verify as `postgres`, not as the app.
       service?" (`_llSeasonPick`, on `<body>`, z-index 10035, a sheet from
       below on a phone, Escape and the backdrop close it), a row each with
       its next date, soonest first (`_llSeasonNext`, pure, over
-      `_spNextFor`; the date needs the roster's LITURGICAL DAY -- 24 Dec and
-      31 Dec 2026 have a service type and none, so they say no date). A
+      `_spNextFor`; a date is the occasion's by its liturgical day, or by
+      the Roster's own name for the date when none is typed, gotcha 135). A
       season with no service of its own still opens Readings.
     - **Less wordy:** no line under the Liturgy Library and Files
       Repository headings; the double-tap tip is the list's `title`; the
@@ -7880,6 +7880,39 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/liturgy-library-sundays-harness.js` checks it, running the
     helpers, the row, `spAt`, `_spLoad`, `_spMakeHtml`, `spGoUse`,
     `llSeasonGo` and its window against stand-ins.
+
+135. **A date the Roster names by itself is that service, whether or not
+    its liturgical day was typed.** From the operator (2026-12-09), on a
+    screenshot of the Use window after converting "Candlelight service 2017
+    liturgy" for Christmas Eve: "No coming Christmas Eve is on the Roster
+    yet" -- "I can't seem to upload the liturgy for Christmas eve". The
+    Roster had 24 Dec 2026 (Contemporary) and 31 Dec PM (Traditional), and
+    its header calls them Christmas Eve and the Watchnight from the date
+    alone (`RosterEngine.getSpecialDays`), but nobody had typed a liturgical
+    day into either cell -- and the Liturgy Library finds a service's dates
+    by that day's NAME (`_svlOccasionFor` over `getServiceMeta`'s `day`). A
+    date with no name was no service at all.
+    - `SBQ_READINGS.rosterDayName(key)` asks the Roster's own list (Christmas
+      Eve, Christmas Day, the Watchnight on the `|pm` key only, Ash
+      Wednesday, Maundy Thursday, Good Friday and Easter from Easter's
+      date) and answers `{ day, color }` or null -- nothing for a Sunday, a
+      Roster not loaded yet, or one that throws.
+    - `getServiceMeta` uses it for a date that has a row but no day typed:
+      `day` and, when none was typed, `color`, with `dayFromDate: true`. A
+      typed cell always wins. It never makes up a date the Roster has no
+      row for. So every reader of the meta -- the service page and its Use
+      window, the Christmas tile's "Which service?", the Readings page's
+      date bar, the Memories' titles -- sees the name the Roster shows.
+    - The first-visit walk through (`spTour`, 0.9s after a service's page
+      first opens on a device) no longer starts over a window opened in that
+      time -- Use, Convert, Remove, the chooser, the blend, the comparison
+      (`.sp-usewin, #cvModal, #spCmp`); it had come up over the Use window.
+    - Not done: the Builder's `sbGetLiturgicalDay` (an order's day, for
+      Save This Liturgy's guess of its occasion) still reads only the typed
+      cell. Using a Liturgy App File names the occasion itself.
+    `tools/roster-day-by-date-harness.js` checks it, running the Roster's
+    own special days, `rosterDayName` and `getServiceMeta` over the live
+    December 2026 rows, then `_spUpcomingFor` / `_spNextFor` / `_llSeasonNext`.
 
 ## Quick Commands for Claude Code
 
