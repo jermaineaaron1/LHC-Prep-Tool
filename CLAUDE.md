@@ -8440,6 +8440,74 @@ the anon key -- verify as `postgres`, not as the app.
     wiring), with 14 mutation cases; the fill's comparison is in
     `tools/liturgy-builder-harness.js`, with one more.
 
+144. **An engraved score's PDF is read as a score, not as a chord sheet.**
+    From the operator (2026-12-10), adding a song from a publisher's
+    piano/vocal PDF: the Lyrics & Chords editor got "something that is not
+    really eye friendly ... it's all over the place". The PDF has a text
+    layer, so the exact reader (gotcha 127) set the page out character by
+    character: the copyright and "Authorized for use by" lines as words of the
+    song, bar numbers on lines of their own, the verses stacked under the staff
+    interleaved line by line, every word in syllables ("can - dle - light"), and
+    no sharp anywhere -- a score DRAWS its accidentals, so its text layer has a
+    3.9pt hole where each one was ("F m7", "D2( 4)").
+    - **`lhcScoreRead(pages, opts)`** (global, pure, beside `lhcSheetTidy`) is
+      asked first by `_asReadPdf` -- the pages' items kept on `_asMeta` and
+      read again in `_asExactRead` with the key the model read -- and by the
+      editor's Parse (`_lyrPdfLines`, with the form's key). It answers
+      `{ ok, why, lines, key, acc }`; not ok, the grid read goes on as before.
+      It refuses a file with no text sizes, fewer than two systems, and a
+      chord sheet: its words sit a line under their chords, where a score's
+      sit under a staff (chord row to first lyric over 2.5 lyric heights in two
+      systems at least).
+    - **A system** is a chord row (three in four tokens chords), what is
+      printed just above it (endings "1." / "2.", "To Coda", "D.S. al Coda",
+      "Coda") and the lyric rows under it at the lyric height (the commonest
+      height of lettered text, footers left out; within 0.45pt). Bar numbers,
+      expression marks, titles and footers fall out by size, and by
+      `_LHC_SC_FOOTER` / `_LHC_SC_EXPR`.
+    - **A chord is centred over its note, and a syllable under it.** A chord
+      is sung on a syllable when the two centres are within max(8pt, 0.4 of
+      the syllable's width) -- measured on the real file, every chord on a
+      syllable was within 6.5pt and the nearest chord between syllables over
+      16pt -- else it changes while the note before is held: it is set over
+      the gap, and the next word moves clear of it (`_lhcScLayout`). A busy
+      word's chords that do not fit over it are pushed right: on the real file
+      111 of 124 chords landed over their exact syllable, 12 a few letters on.
+    - **The holes** (`_lhcScChordToks`, `_lhcScSpell`): a gap of 0.8pt to
+      0.65 of the text height after a lone root, or after "(" before a number,
+      is a missing accidental. A root's takes # or b by the key that holds
+      most roots (a tie to the key the song ends in, then starts in; a spelling
+      as E#, B#, Fb or Cb counts against). Before 4 or 11 it is a sharp, before
+      5 in a minor seventh a flat. A slash bass is spelt as the chord tone it
+      is (D/F is D/F#, Dm2/F stays). All of it only for a file with holes and
+      no written #: one that writes its sharps means D/F. A 6 stacked over a 9
+      is written D6(9), because `isChordToken` reads the "/9" of D6/9 as a
+      bass.
+    - **Verses** stacked under one staff are rows of their own; "1." and
+      "(2.)" are labels, never words; a syllable set BETWEEN the rows is
+      everyone's, the pickup into the chorus; a row that starts "(2.)" borrows
+      the first row's pickup. The endings make the chorus's passes, the first
+      ending's pickup into the next verse cut out (`_lhcScCutPickup`); a D.S.
+      goes back to the chorus up to To Coda; then the Coda.
+    - **Written in the order it is sung**: [Intro] (systems with no words),
+      each verse, each followed by the chorus written out again (33 of the
+      library's 49 songs with a chorus do that; none writes "(Chorus)"), then
+      [Coda]. Lines break where the sentences do (`_lhcScBreak`, halved past
+      44 characters), more than three chords after a line's last word go to a
+      line of their own, and a section of more than four lines is two slides,
+      split at a sentence end.
+    - **The slides close up the room the chart opens.** A held chord pushes
+      the next word along, which on the wall would be a gap in mid-line, so
+      `parseLyricsIntoSlides` folds runs of spaces in a line straight under a
+      chord line (11 library songs already carried such padding). A line with
+      no chord line over it keeps its spacing.
+    - The scan banner says the words came "Straight out of the score"
+      (`__exactScore`).
+    `tools/score-read-harness.js` builds an INVENTED score in pdf.js's shape --
+    no copyrighted words; the real capture stays on the machine it was taken
+    on, where this was checked -- and checks the chart line for line and each
+    rule on its own, with 17 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
