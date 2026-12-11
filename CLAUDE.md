@@ -9047,6 +9047,51 @@ the anon key -- verify as `postgres`, not as the app.
     reader, the stack, the picking, the drawing, Word and the end of typing
     against stand-ins, with 26 mutation cases.
 
+151. **An object behind the words is always within reach, and nothing
+    covers it while the words are typed in.** From the operator
+    (2026-12-11), on a screenshot of the Liturgy Book with a bordered box, a
+    circle and a cream box behind a part's words: "I can't seem to change
+    and alter the existing shapes that are in the liturgy already. I want
+    to be able control them, either modify them or remove them". Gotcha
+    150's rule stands -- a press on a word goes to the words, so a liturgist
+    can still type over a box -- which left an object mostly covered by
+    words reachable only on the few pixels between them. Three ways in now:
+    - **A tap on words over one or more objects behind them** puts the
+      cursor there as before, and a card comes beside the tap
+      (`#ldocFlHint`, `_ldocFlHintShow`, on the host's mount): "Behind these
+      words", each object there by its name and icon, top first
+      (`_ldocFlUnder`: the objects behind the words whose box holds the
+      point, a line's only near its stroke), each with **Change it**, which
+      picks it (`_ldocFlPickGo`: the frame, the bar, scrolled to). The press
+      notes what is under it (`_ldocFlPend`, in `_ldocFlDown`) and the CLICK
+      shows the card (`_ldocFlEatClick`), only within 900ms and 12px of the
+      press -- a drag selecting the words, or a scroll, brings none. It goes
+      after six seconds (three after the pointer leaves it; never while the
+      pointer is on it), on a scroll, a key other than a modifier
+      (`_ldocFlKey`), the next press, and with the book (`closeLiturgyBook`);
+      pointing at a name outlines its object (`.ldoc-fl.is-hint`). Never
+      over an object already picked or a locked book.
+    - **Alt+click** (Ctrl, Cmd) on the words picks the object behind them at
+      once: `_ldocFlHitAt(h, t, x, y, deep)` skips the words when `deep`.
+    - **Elements lists every object on the page** after what can be added
+      (`_ldocFlMenuItems(where)`, both menus: the builder's ribbon and the
+      book's tool): "On the page: pick one to change or delete it", then
+      each by name, in front first then behind, top first (`_ldocFlLayers`),
+      those behind marked "(behind the words)". The one way that never
+      needs the object to be visible.
+    **The tints covered the objects.** The book drew words pointed at in a
+    70% cream and words being typed in a SOLID `#fbfdfb` (plus an 8px band
+    each side), so clicking into a part to reach a shape hid every shape
+    behind those words; the builder's text did the same on hover and focus.
+    Those tints are now faint see-through colours (`.ldoc--edit .ldoc-slide`
+    always, `.lbw-page.has-fl .lbw-text` on a builder page with objects).
+    Any new highlight on words that can have an object behind them must be
+    see-through too. Found in the read-only preview with real clicks; the
+    live 24 Dec order had no objects left by then (saved so from a device
+    at 15:06 UTC), and the change log keeps no design, so how they went is
+    not known. `tools/objects-canva-harness.js` section 10 checks it, with
+    22 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

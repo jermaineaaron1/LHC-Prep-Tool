@@ -85710,7 +85710,7 @@ var WO = (function() {
   // Elements: what can be added, where the cursor or the last part tapped is.
   function _lbdElementsMenu(anchor) {
     var where = _ldocFlHere();
-    _lbdOpenMenu(anchor, 'Add an element', _LDOC_FL_ADD.map(function(x) { return { label: x[1], icon: x[2], run: function() { _ldocFlAdd(x[0], where); } }; }));
+    _lbdOpenMenu(anchor, 'Elements', _ldocFlMenuItems(where));
   }
   function _lbdDocHeadHtml() {
     var o = currentOrderData;
@@ -92920,6 +92920,7 @@ var WO = (function() {
     var fmt = $('ldocFmt'); if (fmt) fmt.classList.remove('is-on');
     _ldocFlTypeEnd(true);
     _ldocPopClose();
+    _ldocFlHintHide();
     _ldocFlStop();
     _ldocFlSel = '';
     var flb = $('ldocFlBar'); if (flb) flb.classList.remove('is-on');
@@ -95416,7 +95417,7 @@ var WO = (function() {
     } else if (k === 'fl') {
       var fsec = b.getAttribute('data-sec') || '', fafter = b.getAttribute('data-after') || '';
       var where = { at: fafter ? 'p:' + fafter : 's:' + fsec, sec: fsec };
-      _lbdOpenMenu(b, 'Add an element', _LDOC_FL_ADD.map(function(x) { return { label: x[1], icon: x[2], run: function() { _ldocFlAdd(x[0], where); } }; }));
+      _lbdOpenMenu(b, 'Elements', _ldocFlMenuItems(where));
     } else if (k === 'brk' || k === 'unbrk') {
       var key = b.getAttribute('data-key') || '';
       _ldocCommit(function(d) {
@@ -95497,6 +95498,33 @@ var WO = (function() {
     (fs || []).some(function(x) { if (_ldocFlKind(x) === k) n++; return x.id === f.id; });
     return ((_LDOC_FL_ADD.filter(function(x) { return x[0] === k; })[0] || [0, 'Object'])[1]) + ' ' + Math.max(1, n);
   }
+  // Its icon (pure), as in Elements.
+  function _ldocFlIcon(f) { return (_LDOC_FL_ADD.filter(function(x) { return x[0] === _ldocFlKind(f); })[0] || _LDOC_FL_ADD[2])[2]; }
+  // Every object, top first (pure): in front of the words in their order
+  // from the top, then behind them -- the order the Layers list them in.
+  function _ldocFlLayers(fs) {
+    var lay = function(z) { return (fs || []).filter(function(x) { return x.z === z; }).reverse(); };
+    return lay('front').concat(lay('back'));
+  }
+  // Elements (gotcha 151): what can be added, then every object already on
+  // the page, to pick one -- behind the words or not -- and change it or
+  // delete it.
+  function _ldocFlMenuItems(where) {
+    var items = _LDOC_FL_ADD.map(function(x) { return { label: x[1], icon: x[2], run: function() { _ldocFlAdd(x[0], where); } }; });
+    var fs = currentOrderData ? _ldocFloatsOf(_ldocTpl()) : [], all = _ldocFlLayers(fs);
+    if (all.length) {
+      items.push('-', { label: 'On the page: pick one to change or delete it', icon: 'fa-solid fa-arrow-pointer', disabled: true });
+      all.forEach(function(f) {
+        items.push({ label: _ldocFlName(f, fs) + (f.z === 'back' ? ' (behind the words)' : ''), icon: _ldocFlIcon(f), run: function() { _ldocFlPickGo(f.id); } });
+      });
+    }
+    return items;
+  }
+  function _ldocFlPickGo(id) {
+    if (!_ldocFlFind(id)) return;
+    _ldocFlSelect(id);
+    _ldocFlScrollTo(id);
+  }
   function _ldocFlBlur(h) {
     if (h && h.kind === 'book') { _lb2Blur(); return; }
     var a = document.activeElement;
@@ -95527,6 +95555,8 @@ var WO = (function() {
   // Anywhere else the object picked is let go.
   function _ldocFlDown(e) {
     if (e.button > 0) return;
+    _ldocFlHintHide();
+    _ldocFlPend = null;
     var h = _ldocFlHost();
     if (!h || (e.currentTarget && e.currentTarget !== h.root)) return;
     var t = e.target;
@@ -95538,13 +95568,19 @@ var WO = (function() {
     if (el && h.kind === 'book' && !el.closest('.ldoc--edit')) el = null;
     if (el && el.classList.contains('is-typing')) return;
     var id = el ? el.getAttribute('data-fl') || el.getAttribute('data-flsel') : '';
-    if (!id && !h.locked) id = _ldocFlHitAt(h, t, e.clientX, e.clientY);
+    // Alt (or Ctrl, Cmd) and a press: the object under the words, on a word
+    // or not.
+    if (!id && !h.locked) id = _ldocFlHitAt(h, t, e.clientX, e.clientY, !!(e.altKey || e.ctrlKey || e.metaKey));
     if (!id) {
       // ...but not a press on the book's own scrollbar.
       var bd = h.root, br = bd && bd.getBoundingClientRect ? bd.getBoundingClientRect() : null;
       var onBar = !!br && t === bd && (e.clientX >= br.left + bd.clientLeft + bd.clientWidth || e.clientY >= br.top + bd.clientTop + bd.clientHeight);
       if (_ldocFlTy) _ldocFlTypeEnd(true);
       if (_ldocFlSel && !_ldocFlD && !onBar) _ldocFlSelect('');
+      // On words with an object behind them: once it is a tap (the click,
+      // _ldocFlEatClick), a card beside it offers the object.
+      var under = !h.locked && !onBar ? _ldocFlUnder(h, t, e.clientX, e.clientY) : [];
+      if (under.length) _ldocFlPend = { ids: under, x: e.clientX, y: e.clientY, at: Date.now() };
       return;
     }
     e.preventDefault();
@@ -95576,7 +95612,70 @@ var WO = (function() {
   // The click a press on an object ends in is the object's, not the part's
   // under it (the builder opens a part on a double tap; the book's songs).
   function _ldocFlEatClick(e) {
+    var p = _ldocFlPend;
+    if (p) {
+      _ldocFlPend = null;
+      if (Date.now() - p.at < 900 && Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y) < 12) {
+        var cx = e.clientX, cy = e.clientY;
+        setTimeout(function() { _ldocFlHintShow(p.ids, cx, cy); }, 0);
+      }
+    }
     if (_ldocFlEat && Date.now() - _ldocFlEat < 700) { _ldocFlEat = 0; e.stopPropagation(); e.preventDefault(); }
+  }
+  // The card beside a tap on words with an object behind them (gotcha 151):
+  // each object there by its name, top first, and Change it, which picks it.
+  // The tap still put the cursor in the words; the card goes by itself.
+  function _ldocFlHintHtml(fs, list) {
+    return '<div class="ldoc-flhint-h">Behind these words</div>' + list.map(function(f) {
+      return '<button type="button" data-flhint="' + _ldocEsc(f.id) + '"><i class="' + _ldocFlIcon(f) + '" aria-hidden="true"></i><span>' + _ldocEsc(_ldocFlName(f, fs)) + '</span><b>Change it</b></button>';
+    }).join('') + '<div class="ldoc-flhint-tip">Or Alt+click it to pick it at once</div>';
+  }
+  function _ldocFlHintMark(id) {
+    var h = _ldocFlHost();
+    if (!h) return;
+    Array.prototype.forEach.call(h.body.querySelectorAll('.ldoc-fl.is-hint'), function(x) { x.classList.remove('is-hint'); });
+    var el = id ? _ldocFlEl(id) : null;
+    if (el) el.classList.add('is-hint');
+  }
+  function _ldocFlHintHide() {
+    clearTimeout(_ldocFlHintT);
+    window.removeEventListener('scroll', _ldocFlHintHide, true);
+    if (!_ldocFlHintEl) return;
+    if (_ldocFlHintEl.parentNode) _ldocFlHintEl.parentNode.removeChild(_ldocFlHintEl);
+    _ldocFlHintEl = null;
+    _ldocFlHintMark('');
+  }
+  function _ldocFlHintShow(ids, x, y) {
+    _ldocFlHintHide();
+    var h = _ldocFlHost();
+    if (!h || h.locked || !currentOrderData || _ldocFlSel) return;
+    var fs = _ldocFloatsOf(_ldocTpl()), list = (ids || []).map(function(id) { return fs.filter(function(f) { return f.id === id; })[0]; }).filter(Boolean);
+    if (!list.length) return;
+    var el = document.createElement('div');
+    el.id = 'ldocFlHint';
+    el.className = 'ldoc-flhint';
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', 'Behind these words');
+    el.innerHTML = _ldocFlHintHtml(fs, list);
+    (h.mount || document.body).appendChild(el);
+    var vw = window.innerWidth || 800, vh = window.innerHeight || 600, w = el.offsetWidth || 220, ht = el.offsetHeight || 80;
+    el.style.left = Math.max(8, Math.min(vw - w - 8, x + 14)) + 'px';
+    el.style.top = (y + 18 + ht > vh - 8 ? Math.max(8, y - ht - 14) : y + 18) + 'px';
+    // It stays while the pointer is on it; the object a name is pointed at
+    // is outlined on the page.
+    el.addEventListener('mouseover', function(e) { clearTimeout(_ldocFlHintT); var b = e.target.closest && e.target.closest('[data-flhint]'); _ldocFlHintMark(b ? b.getAttribute('data-flhint') : ''); });
+    el.addEventListener('mouseleave', function() { _ldocFlHintMark(''); clearTimeout(_ldocFlHintT); _ldocFlHintT = setTimeout(_ldocFlHintHide, 3000); });
+    el.addEventListener('click', function(e) {
+      var b = e.target.closest && e.target.closest('[data-flhint]');
+      if (!b) return;
+      e.preventDefault();
+      var id = b.getAttribute('data-flhint');
+      _ldocFlHintHide();
+      _ldocFlPickGo(id);
+    });
+    _ldocFlHintEl = el;
+    _ldocFlHintT = setTimeout(_ldocFlHintHide, 6000);
+    window.addEventListener('scroll', _ldocFlHintHide, true);
   }
   function _ldocFlEatDbl(e) {
     var t = e.target;
@@ -95587,7 +95686,7 @@ var WO = (function() {
   // behind them only where no word is under the press. Never a press on a
   // button, a field or a grip.
   var _LDOC_FL_SKIP = 'button, a, input, select, textarea, label, [data-ldoc], [data-act], [data-grip], .ldoc-tools, .ldoc-pic-tools, .lb2-song-bar, .lb2-idx-grip';
-  function _ldocFlHitAt(h, t, x, y) {
+  function _ldocFlHitAt(h, t, x, y, deep) {
     if (!t || !t.closest || t.closest(_LDOC_FL_SKIP)) return '';
     var cands = Array.prototype.map.call(h.body.querySelectorAll('.ldoc-fl[data-fl]'), function(el) {
       var id = el.getAttribute('data-fl'), f = _ldocFlFind(id) || {};
@@ -95595,8 +95694,19 @@ var WO = (function() {
     });
     var front = _ldocFlPick(cands.filter(function(c) { return c.z > 0; }), x, y);
     if (front) return front;
-    if (_ldocOnText(t, x, y)) return '';
+    if (!deep && _ldocOnText(t, x, y)) return '';
     return _ldocFlPick(cands.filter(function(c) { return c.z <= 0; }), x, y);
+  }
+  // The objects behind the words under a press that went to the words, top
+  // first (gotcha 151): what the card beside the press offers to pick.
+  var _ldocFlPend = null, _ldocFlHintEl = null, _ldocFlHintT = 0;
+  function _ldocFlUnder(h, t, x, y) {
+    if (!t || !t.closest || t.closest(_LDOC_FL_SKIP)) return [];
+    var cands = Array.prototype.map.call(h.body.querySelectorAll('.ldoc-fl[data-fl]'), function(el) {
+      var id = el.getAttribute('data-fl'), f = _ldocFlFind(id) || {};
+      return { id: id, z: parseFloat(el.style.zIndex) || 0, r: el.getBoundingClientRect(), dir: f.k === 'line' ? f.dir : '', lw: f.lw || 0 };
+    });
+    return cands.filter(function(c) { return c.z <= 0 && _ldocFlPick([c], x, y); }).sort(function(a, b) { return b.z - a.z; }).map(function(c) { return c.id; });
   }
   function _ldocFlSegDist(px, py, a) {
     var dx = a[2] - a[0], dy = a[3] - a[1], L = dx * dx + dy * dy, u = L ? ((px - a[0]) * dx + (py - a[1]) * dy) / L : 0;
@@ -95980,6 +96090,7 @@ var WO = (function() {
     document.addEventListener('keydown', _ldocFlKey, true);
   }
   function _ldocFlKey(e) {
+    if (_ldocFlHintEl && !/^(Alt|Control|Meta|Shift)$/.test(e.key)) _ldocFlHintHide();
     var h = _ldocFlHost();
     if (!_ldocFlSel || !h || h.locked) return;
     var a = document.activeElement;
@@ -143146,8 +143257,10 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .ldoc--edit .ldoc-brk { position: relative; }
 .ldoc--edit .ldoc-part:hover .ldoc-brk::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dotted #d3ccba; }
 .ldoc--edit .ldoc-slide { border-radius: 2px; cursor: text; }
-.ldoc--edit .ldoc-slide:hover { background: rgba(250, 247, 238, 0.7); }
-.ldoc--edit .ldoc-slide:focus { background: #fbfdfb; box-shadow: -8px 0 0 #fbfdfb, 8px 0 0 #fbfdfb, inset 2px 0 0 #9ccfaa; }
+/* Words pointed at or typed in are tinted, never covered: an object behind
+   them must still show through (gotcha 151). */
+.ldoc--edit .ldoc-slide:hover { background: rgba(184, 142, 47, 0.06); }
+.ldoc--edit .ldoc-slide:focus { background: rgba(20, 83, 45, 0.04); box-shadow: -8px 0 0 rgba(20, 83, 45, 0.04), 8px 0 0 rgba(20, 83, 45, 0.04), inset 2px 0 0 #9ccfaa; }
 .ldoc--edit .ldoc-pic, .lbw-page .ldoc-pic { cursor: pointer; }
 .ldoc--edit .ldoc-pic.is-cur img, .lbw-page .ldoc-pic.is-cur img { outline: 2px solid #c9a227; outline-offset: 3px; }
 .ldoc--edit .ldoc-pic-tools, .lbw-page .ldoc-pic-tools { position: absolute; left: 50%; top: 6px; z-index: 3200; display: none; gap: 2px; padding: 3px; transform: translateX(-50%); border-radius: 9px; background: rgba(255,255,255,0.97); box-shadow: 0 2px 10px rgba(0,0,0,0.16); }
@@ -143221,6 +143334,17 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
   .ldoc-fmt.ldoc-flbar button > span:not(.ldoc-flsw) { display: block; font-size: 9.5px; }
 }
 /* A small window over the bar, as Canva opens one from its toolbar. */
+/* The card beside a tap on words with an object behind them (gotcha 151). */
+.ldoc-flhint { position: fixed; z-index: 10025; min-width: 200px; max-width: 290px; padding: 6px; border: 1.5px solid #7d2ae8; border-radius: 12px; background: #fff; box-shadow: 0 10px 28px rgba(31, 41, 51, 0.22); font: 500 13px/1.3 'Poppins', Helvetica, Arial, sans-serif; color: #1f2933; }
+.ldoc-flhint-h { padding: 2px 8px 4px; font-size: 11px; font-weight: 600; color: #6b21a8; }
+.ldoc-flhint button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ldoc-flhint button:hover, .ldoc-flhint button:focus-visible { background: #f3f0f9; }
+.ldoc-flhint button i { width: 18px; text-align: center; color: #7d2ae8; }
+.ldoc-flhint button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldoc-flhint button b { flex: none; padding: 3px 10px; border-radius: 999px; background: #7d2ae8; color: #fff; font-size: 12px; font-weight: 600; }
+.ldoc-flhint-tip { padding: 4px 8px 2px; font-size: 11px; color: #6b7280; }
+@media (hover: none) { .ldoc-flhint-tip { display: none; } }
+.ldoc-fl.is-hint { outline: 2px dashed #7d2ae8; outline-offset: 2px; }
 .ldoc-pop { position: fixed; z-index: 10030; display: flex; flex-direction: column; width: 296px; max-width: calc(100vw - 16px); max-height: min(72vh, 560px); border: 1px solid #e4e1d8; border-radius: 12px; background: #fff; box-shadow: 0 12px 40px rgba(15, 23, 42, 0.22); font: 13px/1.35 'Poppins', Helvetica, Arial, sans-serif; color: #1f2933; }
 .ldoc-pop-h { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 6px 14px; border-bottom: 1px solid #f0ede5; }
 .ldoc-pop-h b { font-size: 14px; }
@@ -143275,6 +143399,9 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .lbw-flh > .ldoc-fl.ldoc-fl--line { pointer-events: none; }
 .lbw-el > .lbw-flh { left: var(--lbw-flx, 9px); right: var(--lbw-flx, 9px); }
 .lbw-page.has-fl .lbw-el.is-current { background: transparent; }
+.lbw-page.has-fl .lbw-text:hover { background: rgba(184, 142, 47, 0.06); }
+.lbw-page.has-fl .lbw-text:focus { background: rgba(20, 83, 45, 0.04); }
+.lbw-page.has-fl .lbw-h-title:focus, .lbw-page.has-fl .lbw-el-title--edit:focus { background: rgba(20, 83, 45, 0.05); }
 .lbw-page.is-sorting .lbw-flh, .lbw-page.is-el-sorting .lbw-flh { display: none; }
 .lbw-page > .ldoc-bgl { z-index: -3000; bottom: auto; aspect-ratio: 210 / 297; }
 .lbw-page > .ldoc-frame { z-index: -2999; }
