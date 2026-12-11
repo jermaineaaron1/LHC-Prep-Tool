@@ -85,12 +85,33 @@ try {
     grab('var _LHC_SC_GAP =', NL + 'window.lhcScoreRead = lhcScoreRead;'),
   ].join('\n\n') +
     '\n;return { lhcScoreRead, _lhcScChordToks, _lhcScSpell, _lhcScSyllables, _lhcScAttach, _lhcScLayout,' +
-    ' _lhcScBreak, _lhcScWords, _lhcScRender, _lhcScPickupAt };')({});
+    ' _lhcScBreak, _lhcScWords, _lhcScRender, _lhcScPickupAt, _lhcScIsChord,' +
+    ' _lhcScLabel: typeof _lhcScLabel === \'function\' ? _lhcScLabel : () => ({ list: null }) };')({});
 } catch (e) {
   fail++; failures.push('the score reader could not be loaded: ' + e.message);
 }
 const { isChordLineGlobal, parseLyricsIntoSlides } = base;
 const lhcScoreRead = api ? api.lhcScoreRead : null;
+
+// The Songbook's transposer lives inside the WO module: cut out by its braces.
+function grabFn(start) {
+  const i = SRC.indexOf(start);
+  if (i < 0) throw new Error('anchor missing: ' + start);
+  let d = 0, j = SRC.indexOf('{', i);
+  for (; j < SRC.length; j++) { if (SRC[j] === '{') d++; else if (SRC[j] === '}' && --d === 0) break; }
+  return SRC.slice(i, j + 1);
+}
+let xp = null;
+try {
+  xp = new Function('window', [
+    grab('var CHORD_NOTES =', ';'),
+    grab('var FLAT_TO_SHARP =', ';'),
+    grab('function lhcChordAscii(', NL + 'window.lhcChordAscii = lhcChordAscii;'),
+    grab('function transposeChord(', NL + '}'),
+    grab('function transposeLine(', NL + '}'),
+    grabFn('  function sbTransposeToken('),
+  ].join('\n\n') + '\n;return { transposeLine, sbTransposeToken };')({});
+} catch (e) { fail++; failures.push('the transposers could not be loaded: ' + e.message); }
 
 // ---------------------------------------------------------------------------
 // The invented score, built the way pdf.js reports the real one.
@@ -462,6 +483,150 @@ check('nothing to read is not a score', lhcScoreRead([], {}).ok, false);
 const slides = parseLyricsIntoSlides('[Verse 1]\nE     A    E/G#\nLamps are lit      on Lantern\nA spaced   line   with no chords over it\n\nD6(9)\nold      and      cold.');
 check('a line under chords is closed up on the slide; spacing in a line with none over it stays',
   slides.map(s => s.lines), [['Lamps are lit on Lantern', 'A spaced   line   with no chords over it'], ['old and cold.']]);
+
+// ---------------------------------------------------------------------------
+// 6. A hymnal's engraving: the real text layer of a public-domain hymn
+// (words 1864, tune 1876), as pdf.js 3.11.174 read the church's copy.
+// ---------------------------------------------------------------------------
+// It prints a chord's sharp RAISED, in a symbol font whose text is "m" ("F",
+// then an "m" 5pt up and 2.4pt right of it); its refrain is a stack of two
+// rows labelled "1-3." and "4." -- the verses each is sung after; and it
+// writes "/G" for the chord before it over a G. Read as it first was: F and
+// C where the page has F# and C#, the key C, the refrain as "Verse 5" and
+// "Verse 6", a stray "13." and the /G gone.
+if (api) {
+  const hymn = require(path.join(__dirname, 'fixtures', 'hymn-score.pdfjs.json'));
+  const pages = hymn.pages.map(items => items.map(a => ({ str: a[0], transform: [a[4], 0, 0, a[4], a[1], a[2]], width: a[3], height: a[4], fontName: a[5] })));
+  const h = lhcScoreRead(pages, {});
+  check('the hymn is read as a score', [h.ok, h.why], [true, '']);
+  check('its key is D, now its sharps are read', [h.key, h.acc], [2, '#']);
+  const HW = [
+    '[Verse 1]',
+    '           D         A7             Bm',
+    'Thou didst leave Thy throne and Thy kingly',
+    'F#              A         D         A',
+    'crown when Thou camest to earth for me;',
+    '       D           C#',
+    'but in Bethlehem’s home was there',
+    'F#m      Esus         A      Esus A',
+    'found no room for Thy holy nativity:',
+    '',
+    '  D',
+    'O come to my heart,',
+    '     Asus7  /G       D/F#',
+    'Lord Jesus, there is room',
+    '      D/A   A   D',
+    'in my heart for Thee.',
+    '',
+    '[Verse 2]',
+    '         D      A7            Bm     F#',
+    'Heaven’s arches rang when the angels sang,',
+    '   A            D       A',
+    'proclaiming Thy royal degree;',
+    '       D     C#               F#m     Esus',
+    'but in lowly birth Thou didst come to earth,',
+    '       A       Esus A',
+    'and in great humility:',
+    '',
+    '  D',
+    'O come to my heart,',
+    '     Asus7  /G       D/F#',
+    'Lord Jesus, there is room',
+    '      D/A   A   D',
+    'in my heart for Thee.',
+    '',
+    '[Verse 3]',
+    '     D         A7',
+    'Thou camest, O Lord,',
+    '         Bm     F#',
+    'with the living Word that',
+    '       A       D      A',
+    'should set Thy people free;',
+    '',
+    '         D       C#',
+    'but with mocking scorn,',
+    '         F#m      Esus',
+    'and with crown of thorn,',
+    '     A            Esus A',
+    'they bore Thee to Calvary:',
+    '',
+    '  D',
+    'O come to my heart,',
+    '     Asus7  /G       D/F#',
+    'Lord Jesus, there is room',
+    '      D/A   A   D',
+    'in my heart for Thee.',
+    '',
+    '[Verse 4]',
+    '         D             A7',
+    'When the heavens shall ring,',
+    '        Bm     F#',
+    'and the angels sing,',
+    '       A         D    A',
+    'at Thy coming to victory,',
+    '',
+    '        D             C#',
+    'let Thy voice call me home,',
+    '        F#m           Esus',
+    'saying, “Yet there is room,',
+    '         A          Esus     A',
+    'there is room at My side for thee.”',
+    '',
+    '   D',
+    'My heart shall rejoice,',
+    '     Asus7  /G',
+    'Lord Jesus, when Thou',
+    'D/F#       D/A A       D',
+    'comest and callest for me!',
+  ];
+  check('the hymn\'s chart', h.lines, HW);
+  const ht = h.lines.join('\n');
+  check('four verses, the refrain inside each', h.lines.filter(l => /^\[/.test(l)), ['[Verse 1]', '[Verse 2]', '[Verse 3]', '[Verse 4]']);
+  check('verses 1 to 3 end in their refrain, verse 4 in its own',
+    [ht.split('O come to my heart').length - 1, ht.split('My heart shall rejoice').length - 1, ht.indexOf('My heart shall rejoice') > ht.indexOf('[Verse 4]')], [3, 1, true]);
+  check('no verse number is left as words ("1-3." once came out "13.")', /\b1\s*-?\s*3\.|\b13\.|\b4\. /.test(ht), false);
+  const chordsOf = h.lines.filter(l => l.trim() && !/^\[/.test(l) && isChordLineGlobal(l)).join(' ').split(/\s+/).filter(Boolean);
+  check('the raised sharps are read: F#, C#, F#m, D/F# -- never F or C alone',
+    [['F#', 'C#', 'F#m', 'D/F#'].every(c => chordsOf.includes(c)), chordsOf.includes('F'), chordsOf.includes('C')], [true, false, false]);
+  check('"/G" is kept as the page prints it', chordsOf.filter(c => c === '/G').length, 4);
+  check('every slide fits the wall: four lines at most',
+    parseLyricsIntoSlides(h.lines.join('\n')).map(sl => sl.lines.length).filter(n => n > 4), []);
+
+  // The rules on their own.
+  const crow = (toks, hh) => ({ h: hh || 13.2, toks: toks.map(t => ({ s: t[0], x: t[1], w: t[2], acc: !!t[3] })) });
+  check('a raised accidental goes onto the root before it, and the suffix after it joins on',
+    api._lhcScChordToks(crow([['F', 66.9, 7.0], ['\u0001', 76.3, 3.7, 1], ['m', 80.0, 10.4]])).map(t => t.s), ['F\u0001m']);
+  check('...and onto a bass',
+    api._lhcScChordToks(crow([['D/F', 311.8, 20.9], ['\u0001', 335.5, 3.7, 1], ['D/A', 374.7, 20]])).map(t => t.s), ['D/F\u0001', 'D/A']);
+  check('...but not onto a chord it is nowhere near',
+    api._lhcScChordToks(crow([['D', 142.6, 9.3], ['\u0001', 170, 3.7, 1]])).map(t => t.s), ['D']);
+  const sp = (names, hint) => { const cs = names.map(n => ({ name: n })); api._lhcScSpell(cs, hint); return cs.map(c => c.name); };
+  check('a bass with an accidental printed on it is the chord tone it is, never a flat by the number rule',
+    sp(['D', 'A7', 'Bm', 'F\u0001', 'D/F\u0001', 'C\u0001']), ['D', 'A7', 'Bm', 'F#', 'D/F#', 'C#']);
+  check('"/G" is a chord token; "/" alone or "/H" are not',
+    ['/G', '/F#', '/', '/H', 'G/'].map(api._lhcScIsChord), [true, true, false, false, false]);
+  check('"1-3." is verses 1 to 3, "1,2." verses 1 and 2, "4." verse 4',
+    [api._lhcScLabel('1', '-3', false).list, api._lhcScLabel('1', ',2', false).list, api._lhcScLabel('4', '', false).list], [[1, 2, 3], [1, 2], [4]]);
+}
+
+// Slide breaks at a hymn's clauses, and at a comma only when nothing better comes.
+if (api) {
+  const S2 = t => ({ t, on: [], after: [], join: false });
+  const slidesOf = text => { const out = api._lhcScRender({ syls: text.split(' ').map(S2), lead: [] }, false); return out.join('|'); };
+  check('a hymn\'s lines end at ; and : -- the slide breaks there',
+    slidesOf('Thou camest, O Lord, with the living Word that should set Thy people free; but with mocking scorn, and with crown of thorn, they bore Thee to Calvary:'),
+    'Thou camest, O Lord,|with the living Word that|should set Thy people free;||but with mocking scorn,|and with crown of thorn,|they bore Thee to Calvary:');
+  check('six lines with only commas are two slides, not one of six',
+    slidesOf('When the heavens shall ring, and the angels sing, at Thy coming to victory, let Thy voice call me home, saying, Yet there is room, there is room at My side for thee.').split('||').length, 2);
+}
+
+// "/G" moves with the key, in the song library's transposer and the Songbook's.
+if (xp) {
+  check('transposeLine moves a bass alone with the rest',
+    xp.transposeLine('D           Asus7       /G D/F#', 2), 'E           Bsus7       /A E/G#');
+  check('the Songbook\'s transposer does too, up and down',
+    [xp.sbTransposeToken('/G', 2), xp.sbTransposeToken('/G', -2), xp.sbTransposeToken('(/G)', 1), xp.sbTransposeToken('/', 2)], ['/A', '/F', '(/G#)', '/']);
+}
 
 // ---------------------------------------------------------------------------
 // 5. Wired in where PDFs are read.
