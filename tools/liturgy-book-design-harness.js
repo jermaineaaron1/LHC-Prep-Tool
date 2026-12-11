@@ -497,11 +497,12 @@ if (L) {
         { kind: 'Liturgy', title: 'Kyrie', id: 'k1', type: 'liturgy', paras: [], slides: [{ content: 'Lord, have mercy', richHtml: null }] }] },
       { num: 2, title: 'The Word', notes: '', id: 's2', parts: [] }] };
   const fh = L._ldocPrintHtml(fmodel).html, s2 = fh.indexOf('data-sec="s2"');
-  check('on paper: the head\'s in the head, a section\'s in its heading, a part\'s in the part -- none in the overview, none with handles',
+  check('on paper: the head\'s in the head, a section\'s in its heading, a part\'s in the part -- none in the overview, none with handles, a screen\'s place in the stack or a tip',
     fh.indexOf('data-fl="fh"') > fh.indexOf('<header') && fh.indexOf('data-fl="fh"') < fh.indexOf('</header>') &&
     fh.indexOf('data-fl="fs"') > fh.indexOf('<h2', s2) && fh.indexOf('data-fl="fs"') < fh.indexOf('</h2>', s2) &&
     fh.indexOf('data-fl="fp"') > fh.indexOf('data-part="i1"') && fh.indexOf('data-fl="fp"') < fh.indexOf('data-part="k1"') &&
-    fh.indexOf('ldoc-ov') < fh.indexOf('data-fl="fs"') && fh.slice(fh.indexOf('<div class="ldoc-ov">'), fh.indexOf('</table>')).indexOf('data-fl') < 0 && !/ldoc-flh/.test(fh), fh.slice(0, 400));
+    fh.indexOf('ldoc-ov') < fh.indexOf('data-fl="fs"') && fh.slice(fh.indexOf('<div class="ldoc-ov">'), fh.indexOf('</table>')).indexOf('data-fl') < 0 && !/ldoc-flh/.test(fh) &&
+    !/class="ldoc-fl [^"]*"[^>]*z-index/.test(fh) && !/title="[^"]*drag it/.test(fh), fh.slice(0, 400));
   check('the pages: every object measured where it lies, cut round as a block, taken out of the flow and drawn whole on the page its top falls on, behind the words or in front',
     /fls\.forEach\(function\(f\) \{\s*f\.pg = _ldocFloatPage\(cuts, f\.t\);/.test(fn('_ldocPages')) && /mine\(true\) \+\s*'<div class="ldoc-pg-clip"/.test(fn('_ldocPages')) &&
     /'<\/div><\/div>' \+ mine\(false\) \+/.test(fn('_ldocPages')) && /keep: false, force: false, fl: true/.test(fn('_ldocPages')) &&
