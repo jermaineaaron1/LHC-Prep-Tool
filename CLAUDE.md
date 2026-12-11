@@ -8892,6 +8892,57 @@ the anon key -- verify as `postgres`, not as the app.
       35 things in a copy of the five files, every one caught; its case 0
       checks that the harness reads the copy at all.
 
+149. **A copy follows its library song in what the service never made its
+    own; the builder's overview is edited where it stands; a double rule
+    ends it.** From the operator (2026-12-11), on the builder's overview:
+    "O Come Al Ye Faithfu" still read so after the song library had it as
+    "...Faithful" -- "Ensure all content receives the updates. Chords,
+    lyrics, titles, descriptions" -- with its rows marked "Drag drop
+    reorder", "Delete" and "Add section", and "Add a big double borderline
+    after overview before the first section ... Liturgy book and the PDF and
+    Word" too.
+    - **A copy kept the title it was added with** (`order_items.title`);
+      `_woSyncLibLinks` read the library's links again and nothing else, and
+      a copy with no words of its own showed `masterLyrics`, also a snapshot.
+      Now the same pass (as an order opens, the Songbook opens or redraws, and
+      the library reloads) asks `_woLibFollow(e, m, words)` (pure) what to
+      take: the title and artist always -- a spelling put right is put right
+      everywhere, a past service included -- and the words and chords while
+      the copy has none of its own and sings no version (`_svlOwnWords`;
+      words that are only its master, as a transposed copy stores them, are
+      not its own), and only in a service still to come or a songbook
+      (`_woLibFollowsWords`): a past service is a record of what was sung. A
+      library song with no words empties nothing. `_woLibTake` sets the master
+      and the words, lets go of the old words' own text and formatting
+      (`customLyrics`, `richLyrics`), splits the slides again
+      (`_woWordsFollow`) and, with LCD Projection in the page, marks the
+      slides that changed red (`_lcdRecordSongbookEdit`) -- the chords too,
+      which LCD Projection's own library check (words only) never followed.
+      Taken for the open order, it is saved (`autoSaveOrder`, a service to
+      come or a songbook only) and the builder and the book are drawn again
+      when the library reloads under them (`_woLibFollowed`). A song's lines
+      in another service stay that service's until it is opened.
+    - **The builder's overview rows** (`_lbdOvRowsHtml`) carry a grip and a
+      bin in the page's left margin (inside the row on a phone) and a + on the
+      line under each, and over the first: the + is the body's own Add a
+      section here (`sec-ins-at`, `_LBD_SEC_KINDS`), the bin the section's
+      own Remove (`lbdRemoveSection`: asked first when it holds anything, one
+      Undo). A row is dragged by its grip (`_lbdOvDown` / `_lbdOvMove` /
+      `_lbdOvEnd`, taken before a section's or a part's grip), renumbered as
+      it goes, and the drop is `_lbdMoveSectionTo` -- before the row after
+      it, else after the row before it; let go where it was, or cancelled, it
+      moves nothing. `lbdRender` waits while one is held.
+    - **The double rule** (9px, the design's gold, `--ld-gold`): the
+      builder's overview (`.lbw-ov-end`), the book's on the screen and its
+      printed pages (`.ldoc-ov-end`, its last row kept with it over a page's
+      end, `ldoc-keep`), Word (a double top border, 3pt, before the page
+      break, in the design's gold: `_lbdDocxOv(m, X)`) and the plain PDF made
+      when the designed one cannot be (two gold lines). It is the one change
+      to a Word document with no design (the fixture's check says so).
+    `tools/library-follow-harness.js` checks it, running the rule, the sync,
+    the overview's rows and their drag against stand-ins, with 16 mutation
+    cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

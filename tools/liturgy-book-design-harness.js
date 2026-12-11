@@ -44,6 +44,10 @@ if (!fs.existsSync(INDEX)) { console.error('No such file: ' + INDEX); process.ex
 const SRC = fs.readFileSync(INDEX, 'utf8');
 const lines = SRC.split('\n');
 const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'ldoc-docx-plain.json'), 'utf8'));
+// The fixture is what master wrote before the double rule after the overview
+// (gotcha 149), which is the one difference an order with no design has.
+const OV_RULE = '<w:p><w:pPr><w:pBdr><w:top w:val="double" w:sz="24" w:space="1" w:color="B88E2F"/></w:pBdr><w:spacing w:before="200" w:after="0"/></w:pPr></w:p>';
+FIX.xml = FIX.xml.replace('</w:tbl><w:p><w:r><w:br w:type="page"/></w:r></w:p>', '</w:tbl>' + OV_RULE + '<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
 
 function extractFn(name) {
   const startIdx = lines.findIndex(l => new RegExp('^  function ' + name + '\\s*\\(').test(l));
@@ -316,7 +320,7 @@ try {
     '\nreturn { xml: _lbdDocxXml, sty: _lbdDocxStyles, spec: _ldocDocxSpec, design: _ldocDesign };')();
 } catch (e) { check('the Word document\'s functions are in the page', false, String(e && e.message || e)); }
 if (W) {
-  check('with no design: the document, its styles and the one without the overview are byte for byte what master wrote',
+  check('with no design: the document, its styles and the one without the overview are byte for byte what master wrote (with the double rule after the overview)',
     W.xml(FIX.model) === FIX.xml && W.sty() === FIX.sty && W.xml(Object.assign({}, FIX.model, { overview: false })) === FIX.xmlNoOv);
   const m = Object.assign({}, FIX.model, {
     design: { st: { title: { f: 'playfair', c: '#7f1d1d', al: 'center' }, words: { f: 'lora', s: 12 }, spk: { c: '#1e3a8a' } }, sp: { mar: 'wide', line: 1.6 },
@@ -587,7 +591,7 @@ if (W) {
   check('...a line up to the right is turned over; a part with no heading carries its own in its first words; a rounded box\'s corners as on the page',
     !!a4 && /behindDoc="0"/.test(a4) && xf.indexOf(a4) > xf.indexOf('>Sending<', xf.indexOf('</w:tbl>')) && xf.indexOf(a4) < xf.indexOf('>Blessing<', xf.indexOf('</w:tbl>')) &&
     /<a:gd name="adj" fmla="val 30000"\/>/.test(a5), [a4.slice(0, 160), a5.slice(0, 160)].join(' || '));
-  check('...the plain document is still byte for byte what master wrote', W.xml(FIX.model) === FIX.xml);
+  check('...the plain document is still byte for byte what master wrote (with the double rule after the overview)', W.xml(FIX.model) === FIX.xml && FIX.xml.indexOf(OV_RULE) > 0);
 }
 
 // ---------------------------------------------------------------------------

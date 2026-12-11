@@ -121,8 +121,8 @@ run('the place and the numbers', () => {
 console.log('\n2. What picks a section up');
 run('pointer down', () => {
   const env = new Function('ctx', `
-    var _lbdPD = null, _lbdED = null, _LBD_HOLD_MS = 380;
-    function _lbdElDown() {}
+    var _lbdPD = null, _lbdED = null, _lbdOvD = null, _LBD_HOLD_MS = 380;
+    function _lbdElDown() {} function _lbdOvDown() {}
     var document = ctx.document;
     function setTimeout(f, ms) { ctx.timers.push(ms); return 1; }
     function _lbdHoldArm() {}
@@ -308,7 +308,7 @@ run('move to', () => {
 console.log('\n6. Wired in, and shown');
 const render = fn('lbdRender');
 check('a redraw waits while a section is dragged (the drop redraws)',
-  /if \(\(_lbdPD && _lbdPD\.on\) \|\| \(_lbdED && _lbdED\.on\)\) return;/.test(render));
+  /if \(\(_lbdPD && _lbdPD\.on\) \|\| \(_lbdED && _lbdED\.on\) \|\| _lbdOvD\) return;/.test(render));
 check('every heading is bound for a finger after each draw', /_lbdApplyShell\(\);\r?\n\s*_lbdBindHeads\(host\);/.test(render) &&
   /addEventListener\('touchmove', _lbdHeadTouchMove, \{ passive: false \}\)/.test(fn('_lbdBindHeads')) &&
   /addEventListener\('touchend', _lbdHeadTouchEnd, \{ passive: false \}\)/.test(fn('_lbdBindHeads')));
@@ -396,7 +396,7 @@ try {
     /: _lbdElItemAcross\(d\.id, toSec, at < 0 \? null : \(there\[at \+ 1\] \|\| null\)\);/.test(fn('_lbdElEnd')) &&
     /var out = _lbdElReorder\(all, ids0, ids1, _lbdItem\);/.test(fn('_lbdElMoveItems')));
   check('nothing redraws under a part being dragged; Escape lets it go; its click is not a click; a double-tap on the grip opens nothing',
-    /if \(\(_lbdPD && _lbdPD\.on\) \|\| \(_lbdED && _lbdED\.on\)\) return;/.test(fn('lbdRender')) &&
+    /if \(\(_lbdPD && _lbdPD\.on\) \|\| \(_lbdED && _lbdED\.on\) \|\| _lbdOvD\) return;/.test(fn('lbdRender')) &&
     /if \(e\.key === 'Escape' && _lbdED && _lbdED\.on\) \{ e\.preventDefault\(\); _lbdElEnd\(false\); return; \}/.test(fn('_lbdOnDocKey')) &&
     /t\.closest\('\.lbw-nav, \.lbw-h, \.lbw-sec-body'\)/.test(fn('_lbdOnClick')) &&
     /\.lbw-note, \.lbw-margin, \.lbw-grip'\)\) \{ _lbdTap = null; return false; \}/.test(fn('_lbdDoubleTap')));

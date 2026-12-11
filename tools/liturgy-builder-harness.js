@@ -1123,13 +1123,14 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
     !/<w:tabs>/.test((/w:styleId="Heading1">([\s\S]*?)<\/w:style>/.exec(sty) || ['', '<w:tabs>'])[1]),
     ht ? ht[1] : 'no tab on the heading');
   // The Word document's overview: the same, as a table, then a page break.
-  const ovTbl = x => (/<w:pStyle w:val="Heading1"\/><\/w:pPr><w:r><w:t xml:space="preserve">Overview<\/w:t><\/w:r><\/w:p>(<w:tbl>[\s\S]*?<\/w:tbl>)<w:p><w:r><w:br w:type="page"\/><\/w:r><\/w:p>/.exec(x) || [])[1] || '';
+  const ovTbl = x => (/<w:pStyle w:val="Heading1"\/><\/w:pPr><w:r><w:t xml:space="preserve">Overview<\/w:t><\/w:r><\/w:p>(<w:tbl>[\s\S]*?<\/w:tbl>)(?:<w:p><w:pPr><w:pBdr>[\s\S]*?<\/w:p>)?<w:p><w:r><w:br w:type="page"\/><\/w:r><\/w:p>/.exec(x) || [])[1] || '';
   const tbl = ovTbl(dxml);
   const tnums = (tbl.match(/<w:color w:val="14532D"\/><w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/><\/w:rPr><w:t xml:space="preserve">(\d+)\.<\/w:t>/g) || []).map(t => +/>(\d+)\.</.exec(t)[1]);
-  check('the Word document opens with the same overview: a table of every section, numbered as the pages after it, what is in it beside it, then a page break',
+  check('the Word document opens with the same overview: a table of every section, numbered as the pages after it, what is in it beside it, then a big double rule in gold (gotcha 149) and a page break',
     !!tbl && (tbl.match(/<w:tr>/g) || []).length === 19 && tnums.join() === Array.from({ length: 19 }, (_, i) => i + 1).join() &&
     ['Prayer of Confession', 'Response', 'Come', 'Invocation', 'Part 19'].every(t => tbl.indexOf('>' + t + '<') > 0) &&
-    dxml.indexOf('</w:tbl><w:p><w:r><w:br w:type="page"/></w:r></w:p>') < dxml.indexOf('<w:t xml:space="preserve">Part 1</w:t></w:r></w:p>', dxml.indexOf('</w:tbl>')) &&
+    dxml.indexOf('</w:tbl><w:p><w:pPr><w:pBdr><w:top w:val="double" w:sz="24" w:space="1" w:color="B88E2F"/></w:pBdr><w:spacing w:before="200" w:after="0"/></w:pPr></w:p><w:p><w:r><w:br w:type="page"/></w:r></w:p>') > 0 &&
+    dxml.indexOf('</w:tbl><w:p><w:pPr><w:pBdr>') < dxml.indexOf('<w:t xml:space="preserve">Part 1</w:t></w:r></w:p>', dxml.indexOf('</w:tbl>')) &&
     /w:styleId="LbdOv"><w:name w:val="Overview line"\/>/.test(sty),
     'rows ' + (tbl.match(/<w:tr>/g) || []).length + ', numbers ' + tnums.join(','));
   const dkids = body => { const out = []; let depth = 0; const re = /<(\/?)w:([A-Za-z]+)[^>]*?(\/?)>/g; let mm; while ((mm = re.exec(body))) { if (mm[1]) { depth--; continue; } if (!depth) out.push(mm[2]); if (!mm[3]) depth++; } return out; };

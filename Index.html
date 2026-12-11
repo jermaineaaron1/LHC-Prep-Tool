@@ -40088,7 +40088,8 @@ var WO = (function() {
     if (songOrderSections.some(function(s) { return s && Array.isArray(s.serviceSections) && s.serviceSections.length > 1; })) {
       _woSplitSharedSongs(songOrderSections, _woSectionList());
     }
-    // The library's links as the library has them now.
+    // The library's titles, words and links as the library has them now
+    // (gotcha 149).
     _woSyncLibLinks();
     serviceSectionSongs = order.serviceSectionSongs || {};
 
@@ -46099,11 +46100,14 @@ var WO = (function() {
   function _woSyncLibLinks(songs) {
     var lib = (window.LHC_STATE && Array.isArray(window.LHC_STATE.songs)) ? window.LHC_STATE.songs : [];
     if (!lib.length) return 0;
-    var byId = {}, changed = 0;
+    var byId = {}, changed = 0, took = 0, words = _woLibFollowsWords();
     lib.forEach(function(m) { if (m && m.id) byId[m.id] = m; });
     (songs || songOrderSections).forEach(function(e) {
       var m = (e && e.songId && e.itemType !== 'blank') ? byId[e.songId] : null;
       if (!m) return;
+      // Its title, and its words while they are the library's (gotcha 149).
+      var p = _woLibFollow(e, m, words);
+      if (p) { _woLibTake(e, p); changed++; took++; }
       var yt = _woLinkList(m.youtube), att = Array.isArray(m.attachments) ? m.attachments : [];
       var was = JSON.stringify([_woLinkList(e.youtube), Array.isArray(e.attachments) ? e.attachments : []]);
       if (was === JSON.stringify([yt, att])) return;
@@ -46111,7 +46115,58 @@ var WO = (function() {
       e.attachments = JSON.parse(JSON.stringify(att));
       changed++;
     });
+    // A title or words taken are kept with the order -- a service still to
+    // come, or a songbook -- and the builder and the book are told.
+    if (took && !songs) {
+      _woLibFollowed += took;
+      if (words) autoSaveOrder();
+    }
     return changed;
+  }
+
+  // A copy follows its library song in what the service never made its own
+  // (the operator, 2026-12-11: "O Come Al Ye Faithfu" put right in the song
+  // library still read "Faithfu" in the builder's overview -- a copy kept the
+  // title it was added with, and only its links were read again; gotcha
+  // 149). Its title and artist always: a spelling put right is put right
+  // everywhere. Its words and chords while it has none of its own and sings
+  // no version (_svlOwnWords), in a service still to come or a songbook: a
+  // past service is a record of what was sung. -> what to take, or null (pure).
+  var _woLibFollowed = 0;
+  function _woLibFollowsWords() {
+    if (!currentOrderData) return false;
+    if (_sbStandaloneId || String(currentOrderData.id || '').indexOf('standalone_') === 0) return true;
+    return _woOrderIsUpcoming(currentOrderData);
+  }
+  function _woLibFollow(e, m, words) {
+    if (!e || !m || e.itemType === 'blank') return null;
+    var p = {}, n = 0;
+    if (String(m.title || '').trim() && String(e.title || '') !== String(m.title)) { p.title = String(m.title); n++; }
+    if (m.artist != null && String(e.artist || '') !== String(m.artist)) { p.artist = String(m.artist); n++; }
+    if (words) {
+      var norm = function(t) { return String(t || '').replace(/\r\n?/g, '\n').split('\n').map(function(l) { return l.replace(/\s+$/, ''); }).join('\n').trim(); };
+      var lw = norm(m.lyrics), had = norm(e.masterLyrics) || norm(e.lyrics);
+      if (lw && lw !== had && !_svlOwnWords(e, m.lyrics)) { p.words = String(m.lyrics); n++; }
+    }
+    return n ? p : null;
+  }
+  // What a copy takes: the words as its master, its own words and their
+  // formatting (which were the old words') let go, its slides split again
+  // when the projected words changed, and LCD Projection's red cell marking
+  // the slides that did.
+  function _woLibTake(e, p) {
+    if (p.title != null) e.title = p.title;
+    if (p.artist != null) e.artist = p.artist;
+    if (p.words == null) return;
+    var before = e.lyrics;
+    e.masterLyrics = p.words;
+    e.lyrics = p.words;
+    e.customLyrics = '';
+    e.hasCustomLyrics = false;
+    e.richLyrics = null;
+    if (e.customRichLyrics) e.customRichLyrics = '';
+    _woWordsFollow(e, before);
+    if ($('lcdCompactRail')) { try { _lcdRecordSongbookEdit(e.id, before, p.words); } catch (x) {} }
   }
 
   // A second copy of a song the order already sings, for another section:
@@ -85266,7 +85321,7 @@ var WO = (function() {
     var host = $('woLiturgyBuilder');
     if (!host || !_lbdIsActive() || !currentOrderData) return;
     // A section or a part being dragged: the drop redraws (gotchas 85, 121).
-    if ((_lbdPD && _lbdPD.on) || (_lbdED && _lbdED.on)) return;
+    if ((_lbdPD && _lbdPD.on) || (_lbdED && _lbdED.on) || _lbdOvD) return;
     if (!_lbdPrefsRead) { _lbdPrefsRead = true; _lbdPrefs(); }
     _lbdBind(host);
     _lbdWatchLayout();
@@ -85606,11 +85661,21 @@ var WO = (function() {
     var m, list = _woSectionList();
     try { m = _lbdExportModel(); } catch (e) { return ''; }
     return m.sections.map(function(sec, i) {
-      var id = list[i] ? list[i].id : '', parts = sec.parts.map(_lbdOvLabel).filter(Boolean);
-      return '<li><button type="button" class="lbw-ov-row" data-act="ov-go" data-ov-sec="' + _lbdEsc(id) + '" title="Go to ' + _lbdEsc(sec.title) + '">' +
-        '<span class="lbw-ov-n">' + sec.num + '.</span><span class="lbw-ov-name">' + _lbdEsc(sec.title) + '</span>' +
+      var id = list[i] ? list[i].id : '', parts = sec.parts.map(_lbdOvLabel).filter(Boolean), nm = _lbdEsc(sec.title), sid = _lbdEsc(id);
+      // Its grip and bin in the page's margin, a + on the line under it
+      // (and over the first): gotcha 149.
+      var ins = function(at, top, where) {
+        return '<button type="button" class="lbw-ov-ins' + (top ? ' lbw-ov-ins--top' : '') + '" data-act="sec-ins-at" data-at="' + at + '" aria-haspopup="menu" title="Add a section here" aria-label="Add a section ' + where + ' ' + nm + '"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>';
+      };
+      return '<li class="lbw-ov-li"' + (id ? ' data-ov-li="' + sid + '"' : '') + '>' +
+        (id ? '<span class="lbw-ov-grip" data-grip="ov" title="Drag to move this section" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>' : '') +
+        '<button type="button" class="lbw-ov-row" data-act="ov-go" data-ov-sec="' + sid + '" title="Go to ' + nm + '">' +
+        '<span class="lbw-ov-n">' + sec.num + '.</span><span class="lbw-ov-name">' + nm + '</span>' +
         '<span class="lbw-ov-parts">' + parts.map(function(p) { return '<span>' + _lbdEsc(p) + '</span>'; }).join('') + '</span>' +
-      '</button></li>';
+      '</button>' +
+        (id ? '<button type="button" class="lbw-ov-del" data-act="ov-del" data-ov-sec="' + sid + '" title="Remove this section" aria-label="Remove ' + nm + '"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>' : '') +
+        (i ? '' : ins(0, true, 'before')) + ins(i + 1, false, 'after') +
+      '</li>';
     }).join('');
   }
   function _lbdOverviewHtml(list) {
@@ -85618,7 +85683,69 @@ var WO = (function() {
     return '<nav class="lbw-ov' + (_lbdOvOn ? '' : ' is-folded') + '" aria-label="Overview">' +
       '<button type="button" class="lbw-ov-t" data-act="ov-fold" aria-expanded="' + _lbdOvOn + '" title="' + (_lbdOvOn ? 'Fold the overview away' : 'Show the overview') + '">Overview <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>' +
       '<ol class="lbw-ov-rows">' + (_lbdOvOn ? _lbdOvRowsHtml() : '') + '</ol>' +
+      // A big double rule between the overview and the liturgy (gotcha 149).
+      '<div class="lbw-ov-end" aria-hidden="true"></div>' +
     '</nav>';
+  }
+  // The overview's rows moved by their grips (the operator, 2026-12-11, on
+  // the builder's overview: "Drag drop reorder", "Delete", "Add section";
+  // gotcha 149): the row follows the pointer among the others, numbered as
+  // it goes, and the drop is the section's own move (_lbdMoveSectionTo),
+  // one Undo. Nothing redraws the page while one is held (lbdRender).
+  var _lbdOvD = null;
+  function _lbdOvLis(ol) {
+    return Array.prototype.filter.call(ol.children, function(x) { return !!(x.getAttribute && x.getAttribute('data-ov-li')); });
+  }
+  function _lbdOvDown(e, grip) {
+    var li = grip.closest('li[data-ov-li]');
+    if (!li || !li.parentNode) return;
+    e.preventDefault();
+    var ol = li.parentNode;
+    _lbdOvD = { li: li, ol: ol, id: li.getAttribute('data-ov-li'), from: _lbdOvLis(ol).indexOf(li), y: e.clientY, timer: setInterval(_lbdOvEdge, 30) };
+    li.classList.add('is-lifted');
+    ol.classList.add('is-sorting');
+    document.addEventListener('pointermove', _lbdOvMove, true);
+    document.addEventListener('pointerup', _lbdOvUp, true);
+    document.addEventListener('pointercancel', _lbdOvCancel, true);
+  }
+  function _lbdOvMove(e) {
+    var d = _lbdOvD;
+    if (!d) return;
+    e.preventDefault();
+    d.y = e.clientY;
+    var under = document.elementFromPoint(e.clientX, e.clientY);
+    var li = under && under.closest && under.closest('li[data-ov-li]');
+    if (!li || li === d.li || li.parentNode !== d.ol) return;
+    var lis = _lbdOvLis(d.ol);
+    if (lis.indexOf(li) > lis.indexOf(d.li)) d.ol.insertBefore(d.li, li.nextSibling);
+    else d.ol.insertBefore(d.li, li);
+    _lbdOvLis(d.ol).forEach(function(x, k) { var n = x.querySelector('.lbw-ov-n'); if (n) n.textContent = (k + 1) + '.'; });
+  }
+  function _lbdOvEdge() {
+    var d = _lbdOvD, h = window.innerHeight || 0;
+    if (!d || !h) return;
+    if (d.y < 64) window.scrollBy(0, -14);
+    else if (d.y > h - 64) window.scrollBy(0, 14);
+  }
+  function _lbdOvUp() { _lbdOvEnd(true); }
+  function _lbdOvCancel() { _lbdOvEnd(false); }
+  function _lbdOvEnd(drop) {
+    var d = _lbdOvD;
+    _lbdOvD = null;
+    document.removeEventListener('pointermove', _lbdOvMove, true);
+    document.removeEventListener('pointerup', _lbdOvUp, true);
+    document.removeEventListener('pointercancel', _lbdOvCancel, true);
+    if (!d) return;
+    clearInterval(d.timer);
+    d.li.classList.remove('is-lifted');
+    d.ol.classList.remove('is-sorting');
+    var lis = _lbdOvLis(d.ol), i = lis.indexOf(d.li), moved = false;
+    if (drop && i >= 0 && i !== d.from) {
+      var next = lis[i + 1], prev = lis[i - 1];
+      moved = next ? _lbdMoveSectionTo(d.id, next.getAttribute('data-ov-li'), false)
+        : prev ? _lbdMoveSectionTo(d.id, prev.getAttribute('data-ov-li'), true) : false;
+    }
+    if (!moved) lbdRender();
   }
   // A part renamed: the overview again, a moment after the typing stops.
   function _lbdOvSoon() {
@@ -89457,6 +89584,9 @@ var WO = (function() {
         doc.setDrawColor(150, 140, 118); doc.setLineWidth(0.6); doc.line(L, y, R, y);
         y += OVGAP - 2;
       });
+      // A big double rule under it (gotcha 149).
+      y += 4; doc.setDrawColor.apply(doc, GOLD); doc.setLineWidth(2);
+      doc.line(L, y, R, y); doc.line(L, y + 5, R, y + 5);
       doc.addPage(); y = TOP;
     }
     if (m.notes) note(m.notes, 'Service notes:');
@@ -89686,7 +89816,7 @@ var WO = (function() {
     while (est(sc) > avail * 0.9 && sc > 0.7 + 1e-9) sc = Math.round((sc - 0.05) * 100) / 100;
     return sc;
   }
-  function _lbdDocxOv(m) {
+  function _lbdDocxOv(m, X) {
     var P = _lbdDocxP, Rn = _lbdDocxRun, sc = _lbdDocxOvScale(m), sz = Math.round(27 * sc), C = _lbdDocxOvCols(m, 13.5 * sc);
     var bd = '<w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="968C76"/></w:tcBorders>';
     var cell = function(w, paras) { return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + bd + '</w:tcPr>' + paras + '</w:tc>'; };
@@ -89702,6 +89832,8 @@ var WO = (function() {
       '<w:tbl><w:tblPr><w:tblW w:w="9412" w:type="dxa"/><w:tblLayout w:type="fixed"/>' +
       '<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="60" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
       '<w:tblGrid><w:gridCol w:w="' + C[0] + '"/><w:gridCol w:w="' + C[1] + '"/><w:gridCol w:w="' + C[2] + '"/></w:tblGrid>' + rows + '</w:tbl>' +
+      // A big double rule under it, in the design's gold (gotcha 149).
+      '<w:p><w:pPr><w:pBdr><w:top w:val="double" w:sz="24" w:space="1" w:color="' + ((X && X.gold) || 'B88E2F') + '"/></w:pBdr><w:spacing w:before="200" w:after="0"/></w:pPr></w:p>' +
       '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
   }
   // Every size is 2pt (4 half-points) larger than it was (the operator,
@@ -89736,7 +89868,7 @@ var WO = (function() {
     body += P('Title', Rn(m.service));
     var sub = [m.date, m.occasion].filter(Boolean).join('  ·  ');
     if (sub) body += P('Subtitle', Rn(sub));
-    body += m.overview !== false && m.sections.length ? _lbdDocxOv(m) : '';
+    body += m.overview !== false && m.sections.length ? _lbdDocxOv(m, X) : '';
     if (m.notes) body += P('LbdNote', Rn('Service notes: ', { b: true }) + Rn(m.notes));
     m.sections.forEach(function(sec) {
       if (brk('s:' + sec.id)) body += PB;
@@ -90780,6 +90912,7 @@ var WO = (function() {
         break;
       case 'fold-all': _lbdFoldAll(); break;
       case 'ov-go': _lbdGoTo(btn.getAttribute('data-ov-sec')); break;
+      case 'ov-del': lbdRemoveSection(btn.getAttribute('data-ov-sec')); break;
       case 'ov-fold':
         _lbdOvOn = !_lbdOvOn;
         _lbdPrefs(true);
@@ -91221,7 +91354,9 @@ var WO = (function() {
     // (a mouse is held off by _lbdOnMouseDown); the click still comes.
     if (e.pointerType !== 'mouse' && t.closest('.lbw-fb, .lbw-kb-b, .lbw-rb, .lbw-seg-b, .lbw-mb, .lbw-add')) e.preventDefault();
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (_lbdPD || _lbdED) return;    // a second finger
+    if (_lbdPD || _lbdED || _lbdOvD) return;    // a second finger
+    var og = t.closest('.lbw-ov [data-grip="ov"]');
+    if (og) { _lbdOvDown(e, og); return; }
     var eg = t.closest('.lbw-page [data-grip="el"]');
     if (eg) { _lbdElDown(e, eg); return; }
     var grip = t.closest('[data-grip], .lbw-page .lbw-h-num');
@@ -94523,12 +94658,15 @@ var WO = (function() {
   }
   // The overview, as the PDF's first page: every section numbered, what is in
   // it beside it. (The book draws its own, which also moves and renames.)
+  // It ends in a big double rule, which its last row keeps company with
+  // over a page's end (gotcha 149).
   function _ldocOvHtml(m) {
+    var last = m.sections.length - 1;
     return '<div class="ldoc-ov"><div class="ldoc-ov-h ldoc-b ldoc-keep">Overview</div><table class="ldoc-ovt"><tbody>' +
-      m.sections.map(function(sec) {
-        return '<tr class="ldoc-ov-row ldoc-b"><td class="ldoc-ov-l"><span class="ldoc-ov-n">' + sec.num + '.</span><span class="ldoc-ov-name">' + _ldocEsc(sec.title) + '</span></td>' +
+      m.sections.map(function(sec, i) {
+        return '<tr class="ldoc-ov-row ldoc-b' + (i === last ? ' ldoc-keep' : '') + '"><td class="ldoc-ov-l"><span class="ldoc-ov-n">' + sec.num + '.</span><span class="ldoc-ov-name">' + _ldocEsc(sec.title) + '</span></td>' +
           '<td class="ldoc-ov-r">' + sec.parts.map(function(p) { var l = _ldocOvLabel(p); return l ? '<div class="ldoc-ov-p">' + _ldocEsc(l) + '</div>' : ''; }).join('') + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
+      }).join('') + '</tbody></table><div class="ldoc-ov-end ldoc-b" aria-hidden="true"></div></div>';
   }
   function _ldocFrameHtml(D) {
     return D.bd.page.k === 'none' ? '' : '<div class="ldoc-frame ldoc-frame--' + D.bd.page.k + '" aria-hidden="true"></div>';
@@ -95792,7 +95930,8 @@ var WO = (function() {
     });
     html += '<tr class="lb2-idx-addrow"><td colspan="2"><button type="button" class="lb2-idx-add" onclick="WO.lb2AddSection(this)" aria-haspopup="menu">' +
       '<i class="fa-solid fa-plus"></i> Add section</button></td></tr>';
-    html += '</tbody></table></div>';
+    // A big double rule between the overview and the liturgy (gotcha 149).
+    html += '</tbody></table><div class="ldoc-ov-end" aria-hidden="true"></div></div>';
     if (D.ov === 'page') html += '<div class="ldoc-pbreak ldoc-pbreak--fixed"><span>The liturgy starts on a new page</span></div>';
     if (m.notes) html += '<div class="ldoc-note ldoc-b"><b>Service notes:</b> ' + escapeHtml(m.notes) + '</div>';
     html += _ldocBodyHtml(m, D, pics, { edit: true, live: true, fl: fl });
@@ -110119,6 +110258,13 @@ var WO = (function() {
       // The library reloaded (a song was saved, or it has just arrived):
       // the open order's copies take its links, and an open Songbook shows them.
       if (_woSyncLibLinks() && _sbmBookOpen()) renderSongbookLive();
+      // A title or words taken while the builder or the book is open: drawn
+      // again (gotcha 149).
+      if (_woLibFollowed) {
+        _woLibFollowed = 0;
+        if (_lbdIsActive()) lbdRender();
+        _lb2Rerender(false);
+      }
       _lcdResetLyricStatusCache();
       // A songbook edit just landed: apply it to this order's slides before
       // anything renders, so the rail draws the red cell and the operator is
@@ -141878,6 +142024,42 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .lbw--sm .lbw-ov-t { min-height: 44px; font-size: 20px; }
 .lbw--sm .lbw-ov-row { grid-template-columns: 1.8em minmax(0, 1fr); font-size: 16.5px; line-height: 23px; }
 .lbw--sm .lbw-ov-parts { grid-column: 2; font-size: 15px; line-height: 21px; }
+/* The overview's rows moved, removed and added to here (the operator,
+   2026-12-11; gotcha 149): a grip and a bin in the page's left margin, a +
+   on the line between two rows; on a phone, the grip and the bin inside. */
+.lbw-ov-li { position: relative; }
+.lbw .lbw-ov-grip, .lbw .lbw-ov-del {
+  position: absolute; top: 1px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: 0; padding: 0;
+  border: 0; border-radius: 5px; background: none; color: #b7c4bb; font-size: 12px; opacity: .5; transition: opacity .12s, color .12s, background .12s;
+}
+.lbw .lbw-ov-grip { left: -62px; cursor: grab; touch-action: none; }
+.lbw .lbw-ov-del { left: -33px; cursor: pointer; }
+.lbw-ov-li:hover > .lbw-ov-grip, .lbw-ov-li:hover > .lbw-ov-del, .lbw-ov-li:focus-within > .lbw-ov-del { opacity: 1; color: #6f8f78; }
+.lbw .lbw-ov-grip:hover { background: rgba(28,107,67,0.08); color: var(--lbw-green); }
+.lbw .lbw-ov-del:hover, .lbw .lbw-ov-del:focus-visible { background: #fdecea; color: #b91c1c; }
+.lbw .lbw-ov-ins {
+  position: absolute; left: 50%; bottom: -13px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 0 0 0 -12px; padding: 0;
+  border: 1.5px solid #9cc7ab; border-radius: 50%; background: #fff; color: var(--lbw-green); font-size: 11px; cursor: pointer; opacity: 0; transition: opacity .12s;
+}
+.lbw .lbw-ov-ins--top { top: -13px; bottom: auto; }
+.lbw-ov-li:hover > .lbw-ov-ins, .lbw .lbw-ov-ins:focus-visible { opacity: 1; }
+.lbw .lbw-ov-ins:hover { background: #e9f5ee; }
+@media (hover: none) {
+  .lbw .lbw-ov-grip, .lbw .lbw-ov-del { opacity: 1; color: #8aa694; }
+  .lbw .lbw-ov-ins { opacity: .85; }
+}
+.lbw--md .lbw-ov-grip { left: -58px; }
+.lbw--md .lbw-ov-del { left: -30px; }
+.lbw--sm .lbw-ov-li { padding-left: 28px; padding-right: 30px; }
+.lbw--sm .lbw .lbw-ov-grip, .lbw--sm .lbw-ov-grip { left: 0; }
+.lbw--sm .lbw-ov-del { left: auto; right: 0; }
+.lbw-ov-rows.is-sorting .lbw-ov-ins, .lbw-ov-rows.is-sorting .lbw-ov-del { visibility: hidden; }
+.lbw-ov-li.is-lifted { z-index: 3; background: #fff; box-shadow: 0 6px 18px rgba(20, 40, 28, 0.18); border-radius: 4px; }
+.lbw-ov-li.is-lifted > .lbw-ov-grip { opacity: 1; cursor: grabbing; color: var(--lbw-green); }
+/* A big double rule between the overview and the liturgy, in the design's
+   gold: the book, its pages and Word have it too (gotcha 149). */
+.lbw .lbw-ov-end { height: 0; margin: 16px 0 0; border-top: 9px double var(--ld-gold, var(--lbw-d-gold)); }
+.lbw-ov.is-folded .lbw-ov-end { margin-top: 12px; }
 
 /* A section: its number and name in green, a gold rule under them. */
 .lbw-page .lbw-sec { margin: 16px 0 8px; border-radius: 0; }
@@ -142037,6 +142219,7 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 
 /* The overview: the book's contents and the PDF's first page */
 .ldoc .ldoc-ov { margin: 0 0 22px; }
+.ldoc .ldoc-ov-end { height: 0; margin: 14px 0 0; border-top: 9px double var(--ld-gold, #b88e2f); }
 .ldoc .ldoc-ov-h { font-family: var(--ld-ovh-f); font-size: var(--ld-ovh-s); color: var(--ld-ovh-c); font-weight: var(--ld-ovh-w); font-style: var(--ld-ovh-i); text-decoration: var(--ld-ovh-u); text-transform: var(--ld-ovh-t); line-height: 1.25; padding: 0 0 3px; border-bottom: 1px solid var(--ld-hb, #b88e2f); }
 .ldoc .ldoc-ov-note { margin-left: 10px; font: 600 11px/1 Helvetica, Arial, sans-serif; color: #9a9384; letter-spacing: 0; text-transform: none; font-style: normal; vertical-align: middle; }
 .ldoc table.ldoc-ovt { width: 100%; margin: 8px 0 0; border-collapse: collapse; }
