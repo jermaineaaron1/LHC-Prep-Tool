@@ -93749,18 +93749,30 @@ var WO = (function() {
     if (t) t.textContent = occ;
   }
 
-  function _lbdLongDate(o) {
+  function _lbdServiceDay(o) {
     var d = String((o && o.serviceDate) || '').trim();
-    if (!d) return '';
+    if (!d) return null;
     var dt = null, iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
     if (iso) dt = new Date(+iso[1], +iso[2] - 1, +iso[3]);
     else {
       var m = _monthFromDateStr(d), day = /\b(\d{1,2})\b/.exec(d);
       if (m >= 0 && day) dt = new Date(_yearForOrder(o), m, +day[1]);
     }
-    if (!dt || isNaN(dt.getTime())) return d;
+    return dt && !isNaN(dt.getTime()) ? dt : null;
+  }
+  function _lbdLongDate(o) {
+    var d = String((o && o.serviceDate) || '').trim();
+    if (!d) return '';
+    var dt = _lbdServiceDay(o);
+    if (!dt) return d;
     try { return dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); }
     catch (e) { return d; }
+  }
+  // "24 Dec 2026", written out by hand: engines punctuate a date their own way.
+  var _LBD_MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function _lbdShortDate(o) {
+    var dt = _lbdServiceDay(o);
+    return dt ? dt.getDate() + ' ' + _LBD_MON3[dt.getMonth()] + ' ' + dt.getFullYear() : String((o && o.serviceDate) || '').trim();
   }
 
   // An icon for a section, from what it is called.
@@ -97661,16 +97673,35 @@ var WO = (function() {
       return { title: (i + 1) + '. ' + sec.title, lines: lines };
     });
   }
-  // The message, from those sections. Pure, for the harness.
+  // Whether a service's name already carries its date: "Service - 24 Dec
+  // 2026", "Service - Nov 8", "Carols 24/12".
+  function _lbdTitleHasDate(t) {
+    var mon = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+    t = String(t || '');
+    return new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+' + mon + '(?![a-z])', 'i').test(t) ||
+           new RegExp('\\b' + mon + '\\s+\\d{1,2}(?:st|nd|rd|th)?\\b', 'i').test(t) ||
+           /\b\d{4}-\d{2}-\d{2}\b/.test(t) || /\b\d{1,2}[\/.]\d{1,2}(?:[\/.]\d{2,4})?\b/.test(t);
+  }
+  // "Service - 24 Dec 2026 - Christmas Eve": the name, then the date and the
+  // day where the name does not already say them.
+  function _lbdShareHead(title, date, occasion) {
+    var t = String(title || '').replace(/\*/g, '').replace(/\s+/g, ' ').trim().replace(/[\s.]+$/, '') || 'Order of Worship';
+    var parts = [t], occ = String(occasion || '').replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+    if (date && !_lbdTitleHasDate(t)) parts.push(String(date).trim());
+    if (occ && t.toLowerCase().indexOf(occ.toLowerCase()) < 0) parts.push(occ);
+    return parts.join(' - ');
+  }
+  // The message, from those sections. Pure, for the harness. A link alone
+  // is one bold line and the link: WhatsApp draws the picture and the
+  // service's name and date under it from the link itself (gotcha 148).
   function _lbdShareMessage(o) {
+    if (!o.words) {
+      var lk = ['*The Liturgy for ' + _lbdShareHead(o.title, o.date, o.occasion) + '.*', 'Click link to open full'];
+      if (o.link) lk.push(o.link);
+      return lk.join('\n');
+    }
     var out = ['*' + (o.title || 'Order of Worship') + '*'];
     if (o.sub) out.push('_' + o.sub + '_');
-    if (!o.words) {
-      out.push('', 'The order of service, in the Liturgy Builder:');
-      if (o.link) out.push(o.link);
-      out.push('', '_LHC Worship Prep_');
-      return out.join('\n');
-    }
     (o.sections || []).forEach(function(sec) {
       out.push('', '*' + sec.title + '*');
       (sec.lines || []).forEach(function(l) {
@@ -97694,8 +97725,8 @@ var WO = (function() {
     // The link opens what is saved: a change still waiting goes now.
     if (_autoSaveTimer) { clearTimeout(_autoSaveTimer); _autoSaveTimer = null; try { saveCurrentOrder(true); } catch (e) {} }
     var o = currentOrderData;
-    var sub = [_lbdLongDate(o), _lbdOccasion()].filter(Boolean).join(' · ');
-    var text = _lbdShareMessage({ title: o.orderName || o.title || 'Order of Worship', sub: sub, words: !!words,
+    var occ = _lbdOccasion(), sub = [_lbdLongDate(o), occ].filter(Boolean).join(' · ');
+    var text = _lbdShareMessage({ title: o.orderName || o.title || 'Order of Worship', sub: sub, date: _lbdShortDate(o), occasion: occ, words: !!words,
                                   sections: words ? _lbdShareSections() : [], link: _lbdShareUrl(words ? 'liturgy' : 'builder') });
     _lbdSendWhatsApp(text);
   }
