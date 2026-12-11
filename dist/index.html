@@ -85322,6 +85322,8 @@ var WO = (function() {
     if (!host || !_lbdIsActive() || !currentOrderData) return;
     // A section or a part being dragged: the drop redraws (gotchas 85, 121).
     if ((_lbdPD && _lbdPD.on) || (_lbdED && _lbdED.on) || _lbdOvD) return;
+    // ...nor an object (gotcha 150).
+    if (_ldocFlD && _ldocFlD.g) return;
     if (!_lbdPrefsRead) { _lbdPrefsRead = true; _lbdPrefs(); }
     _lbdBind(host);
     _lbdWatchLayout();
@@ -85342,6 +85344,7 @@ var WO = (function() {
     var unplaced = songOrderSections.filter(function(s) {
       return s && s.itemType !== 'blank' && !_woSongSectionIds(s, list).length;
     });
+    var tyKeep = _ldocFlTyHold();
     host.innerHTML =
       '<div class="' + _lbdShellClass() + '">' +
         _lbdMbarHtml() +
@@ -85351,6 +85354,7 @@ var WO = (function() {
           '<div class="lbw-canvas">' +
             _lbdFmtHtml(list) +
             '<article class="lbw-page' + (_lbdHasNotes(list) ? ' lbw-page--notes' : '') + (list.length >= 10 ? ' lbw-page--n10' : '') + '" aria-label="Order of worship"' + _ldocBuilderAttr() + '>' +
+              _lbdDesignBackHtml() +
               _lbdDocHeadHtml() +
               _lbdOverviewHtml(list) +
               list.map(function(sec, i) { return _lbdSectionHtml(sec, i, list) + (i < list.length - 1 ? _lbdInsHtml(i + 1) : ''); }).join('') +
@@ -85367,6 +85371,7 @@ var WO = (function() {
       '</div>';
     _lbdApplyShell();
     _lbdBindHeads(host);
+    _lbdFlMount();
     _lbdHeaderChip();
     _woUpdateUndoRedoButtons();
     _lbdRestoreScroll(host, scrolls);
@@ -85376,6 +85381,7 @@ var WO = (function() {
       _lbdFocus('.lbw-sec[data-sec="' + _lbdCssId(rid) + '"] [data-field="sec-title"]', 'select');
     } else _lbdRestoreFocus(keep);
     _lbdSyncTyping();
+    _ldocFlTyResume(tyKeep);
     // Where to start designing: the Liturgy Book, shown once on a device.
     if (!_lbdIntroTried) setTimeout(_lbdBookIntroMaybe, 1400);
   }
@@ -85507,6 +85513,12 @@ var WO = (function() {
       // was scrolled out of sight on a tablet.
       '<button type="button" class="lbw-rb lbw-rb--book" data-act="open-book" title="The Liturgy Book: the whole liturgy as one document, to read, change and print">' +
         '<i class="fa-solid fa-book-bookmark" aria-hidden="true"></i><span>Liturgy Book</span></button>' +
+      // Design and Elements, as the Liturgy Book has them (the operator,
+      // 2026-12-11: "allow the builder to be styled"; gotcha 150).
+      '<div class="lbw-rgroup lbw-rgroup--design" role="group" aria-label="Design">' +
+        b('design', 'fa-solid fa-wand-magic-sparkles', 'Design', 'Design: fonts, sizes, colours, borders, a logo and page pictures -- here, in the Liturgy Book, the PDF and Word') +
+        b('elements', 'fa-solid fa-shapes', 'Elements' + dd, 'Add a text box, a shape, a line, an arrow or a picture where you are', ' aria-haspopup="menu"') +
+      '</div>' +
       '<div class="lbw-rgroup" role="group" aria-label="Bring in">' +
         b('menu-import', 'fa-solid fa-file-import', 'Import' + dd, 'Bring in a Word document, pasted text, or this date’s readings', ' aria-haspopup="menu"') +
       '</div>' +
@@ -85633,6 +85645,73 @@ var WO = (function() {
 
   // The head of the page as the export's (gotcha 145): ORDER OF WORSHIP in
   // gold, the service's name, its date and occasion in italics, a gold rule.
+  // -- The design on the builder's page (gotcha 150) ------------------
+  // The page picture and the border round the page, as the Liturgy Book has
+  // them, when the order has a design.
+  function _lbdDesignBackHtml() {
+    var t = currentOrderData && currentOrderData.template;
+    if (!t || !t.docDesign || typeof t.docDesign !== 'object') return '';
+    var D = _ldocDesign(t);
+    return _ldocBgHtml(D) + _ldocFrameHtml(D);
+  }
+  // What an object is drawn in on this page, by the book's key: the head,
+  // a section's heading, a part (a part folded away: none).
+  function _lbdFlAnchor(page, key) {
+    if (key === 'h') return page.querySelector('.lbw-dochead-main');
+    var m = /^s:([\s\S]*)$/.exec(key);
+    if (m) return page.querySelector('.lbw-sec[data-sec="' + _lbdCssId(m[1]) + '"] > .lbw-h');
+    m = /^p:([^|]*)\|([\s\S]*)$/.exec(key);
+    if (!m) return null;
+    var sec = page.querySelector('.lbw-sec[data-sec="' + _lbdCssId(m[1]) + '"]'), id = _lbdCssId(m[2]);
+    return sec ? sec.querySelector('.lbw-el[data-item="' + id + '"], .lbw-el[data-song="' + id + '"]') : null;
+  }
+  // The objects drawn on the page, each in a holder the column's width at
+  // the top of what it is pinned to -- so the book's places are the page's.
+  function _lbdFlMount() {
+    var page = document.querySelector('#woLiturgyBuilder .lbw-page');
+    if (!page || !currentOrderData) return;
+    var fls = _ldocFloatsOf(currentOrderData.template || {});
+    page.classList.toggle('has-fl', fls.length > 0);
+    if (fls.length) {
+      var html = _ldocFloatsHtml(_lbdExportModel(), fls, { edit: true, sel: _ldocFlSel });
+      Object.keys(html).forEach(function(k) {
+        var a = html[k] && _lbdFlAnchor(page, k);
+        if (a) a.insertAdjacentHTML('beforeend', '<div class="lbw-flh">' + html[k] + '</div>');
+      });
+      // A part's box reaches past the column by its own margin: its holder
+      // starts where the column does.
+      var col = page.querySelector('.lbw-dochead-main'), ph = page.querySelector('.lbw-el > .lbw-flh');
+      if (col && ph) {
+        var off = col.getBoundingClientRect().left - ph.parentNode.getBoundingClientRect().left - (ph.parentNode.clientLeft || 0);
+        if (isFinite(off)) page.style.setProperty('--lbw-flx', Math.round(off * 100) / 100 + 'px');
+      }
+    }
+    // The pictures in the words, after the part they follow (or at the top
+    // of their section), with the book's own tools.
+    var at = {};
+    _ldocPicsOf(currentOrderData.template || {}).forEach(function(p) {
+      var sec = page.querySelector('.lbw-sec[data-sec="' + _lbdCssId(p.sec) + '"]'), id = _lbdCssId(p.after);
+      var box = !sec ? null : !p.after ? sec.querySelector('.lbw-sec-body') :
+        sec.querySelector('.lbw-el[data-item="' + id + '"] > .lbw-el-main, .lbw-el[data-song="' + id + '"] > .lbw-el-main');
+      if (!box) return;
+      var k = p.sec + '|' + p.after;
+      (at[k] = at[k] || { box: box, top: !p.after, h: '' }).h += _ldocPicHtml(p, true);
+    });
+    Object.keys(at).forEach(function(k) { at[k].box.insertAdjacentHTML(at[k].top ? 'afterbegin' : 'beforeend', '<div class="lbw-pics">' + at[k].h + '</div>'); });
+    if (!_lb2Open()) { _ldocFlBarSync(); _ldocPanelSync(); }
+  }
+  // Design, from the builder: the Liturgy Book's own panel, over the page.
+  function lbdDesign() {
+    if (_ldocUi.open && $('ldocPanel')) { ldocPanelClose(); return; }
+    _ldocPanelOpen();
+    var b = document.querySelector('#woLiturgyBuilder [data-act="design"]');
+    if (b) b.classList.add('is-on');
+  }
+  // Elements: what can be added, where the cursor or the last part tapped is.
+  function _lbdElementsMenu(anchor) {
+    var where = _ldocFlHere();
+    _lbdOpenMenu(anchor, 'Add an element', _LDOC_FL_ADD.map(function(x) { return { label: x[1], icon: x[2], run: function() { _ldocFlAdd(x[0], where); } }; }));
+  }
   function _lbdDocHeadHtml() {
     var o = currentOrderData;
     var notes = (o.template && o.template.serviceNotes) || '';
@@ -85640,10 +85719,16 @@ var WO = (function() {
     var sub = '';
     if (date) sub += '<span>' + _lbdEsc(date) + '</span>';
     if (occ) sub += (sub ? '<span class="lbw-doc-dot" aria-hidden="true">  ·  </span>' : '') + '<span class="lbw-doc-occ">' + _lbdEsc(occ) + '</span>';
-    return '<header class="lbw-dochead">' +
-      '<div class="lbw-dochead-main"><div class="lbw-doc-kicker">Order of Worship</div>' +
+    // The design's logo, where it puts it (gotcha 150); without one the head
+    // is as it was.
+    var tpl = o.template || {}, D = tpl.docDesign && typeof tpl.docDesign === 'object' ? _ldocDesign(tpl) : null, lp = D && D.logo ? D.logo.pos : '';
+    var lg = lp ? '<img class="lbw-doc-logo" src="' + _ldocEsc(D.logo.url) + '" alt="" style="height:' + D.logo.h + 'px">' : '';
+    var words = '<div class="lbw-doc-kicker">Order of Worship</div>' +
         '<h1 class="lbw-doc-title">' + _lbdEsc(o.orderName || o.title || 'Order of Worship') + '</h1>' +
-        (sub ? '<div class="lbw-doc-sub">' + sub + '</div>' : '') +
+        (sub ? '<div class="lbw-doc-sub">' + sub + '</div>' : '');
+    return '<header class="lbw-dochead">' +
+      '<div class="lbw-dochead-main' + (lp ? ' lbw-logo--' + lp : '') + '">' +
+        (lp ? '<div class="lbw-dochead-row">' + (lp !== 'right' ? lg : '') + '<div class="lbw-dochead-t">' + words + '</div>' + (lp === 'right' ? lg : '') + '</div>' : words) +
         '<div class="lbw-doc-rule" aria-hidden="true"></div>' +
       '</div>' +
       '<aside class="lbw-margin">' +
@@ -89141,6 +89226,8 @@ var WO = (function() {
       { label: allFolded ? 'Expand all sections' : 'Collapse all sections', icon: allFolded ? 'fa-solid fa-angles-down' : 'fa-solid fa-angles-up',
         run: function() { _lbdFoldAll(); } },
       { label: 'Liturgy Book: preview and print', icon: 'fa-solid fa-book-open', run: openLiturgyBook },
+      { label: 'Design: fonts, sizes, colours, borders', icon: 'fa-solid fa-wand-magic-sparkles', run: lbdDesign },
+      { label: 'Add an element: text box, shape, arrow, picture', icon: 'fa-solid fa-shapes', run: function() { setTimeout(function() { _lbdElementsMenu(anchor); }, 0); } },
       { label: 'Where to start designing (the tip again)', icon: 'fa-solid fa-wand-magic-sparkles', run: function() { setTimeout(_lbdBookIntro, 120); } },
       { label: 'All Slides: the whole liturgy as one text', icon: 'fa-solid fa-align-left', run: function() { lbdAllSlides(); } },
       '-',
@@ -89983,7 +90070,17 @@ var WO = (function() {
   // of what it is pinned to (the head's to the top margin), across from the
   // column, behind the words or in front, nothing wrapped round it. A shape
   // is a Word shape -- a rectangle, a rounded one, an ellipse, a line.
-  function _ldocDocxFloat(f, CW, relV, n, media) {
+  // The words in a shape as a Word text box (pure): a paragraph a line, set
+  // as on the page, in the schema's order (gotcha 150).
+  function _ldocDocxFlText(f, font) {
+    var fo = _ldocFont(f.tf), w = fo ? fo.w : (font || _LDOC_FONTS[0].w), hp = Math.round(f.ts * 2);
+    var rpr = '<w:rPr><w:rFonts w:ascii="' + w + '" w:hAnsi="' + w + '" w:eastAsia="' + w + '" w:cs="' + w + '"/>' + (f.tb ? '<w:b/>' : '') + (f.ti ? '<w:i/>' : '') +
+      '<w:color w:val="' + _ldocHex(f.tc) + '"/><w:sz w:val="' + hp + '"/><w:szCs w:val="' + hp + '"/></w:rPr>';
+    return '<wps:txbx><w:txbxContent>' + String(f.t).split('\n').map(function(ln) {
+      return '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="' + f.ta + '"/></w:pPr><w:r>' + rpr + '<w:t xml:space="preserve">' + _lbdX(ln) + '</w:t></w:r></w:p>';
+    }).join('') + '</w:txbxContent></wps:txbx>';
+  }
+  function _ldocDocxFloat(f, CW, relV, n, media, opt) {
     var E = function(v) { return Math.round(v * CW); };
     var x = f.x, y = f.y, w = f.w, h = f.h, flip = '', g;
     if (f.k === 'line') {
@@ -89994,7 +90091,8 @@ var WO = (function() {
     var cx = E(w), cy = E(h);
     var alpha = function(op) { return op < 1 ? '<a:alpha val="' + Math.round(op * 100000) + '"/>' : ''; };
     var ln = f.line && f.lw > 0 ? '<a:ln w="' + Math.round(f.lw * 9525) + '"><a:solidFill><a:srgbClr val="' + _ldocHex(f.line) + '">' + (f.k === 'line' ? alpha(f.op) : '') + '</a:srgbClr></a:solidFill>' +
-      (f.ls === 'dashed' ? '<a:prstDash val="dash"/>' : f.ls === 'dotted' ? '<a:prstDash val="sysDot"/>' : '') + '</a:ln>' : '';
+      (f.ls === 'dashed' ? '<a:prstDash val="dash"/>' : f.ls === 'dotted' ? '<a:prstDash val="sysDot"/>' : '') +
+      (f.a1 ? '<a:headEnd type="' + (f.a1 === 'dot' ? 'oval' : 'triangle') + '"/>' : '') + (f.a2 ? '<a:tailEnd type="' + (f.a2 === 'dot' ? 'oval' : 'triangle') + '"/>' : '') + '</a:ln>' : '';
     if (f.k === 'pic') {
       var im = media(f.url);
       if (!im) return '';
@@ -90005,9 +90103,11 @@ var WO = (function() {
       var fill = f.k !== 'line' && f.fill ? '<a:solidFill><a:srgbClr val="' + _ldocHex(f.fill) + '">' + alpha(f.op) + '</a:srgbClr></a:solidFill>' : '<a:noFill/>';
       g = '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
         '<wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm' + flip + '><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm>' +
-        '<a:prstGeom prst="' + prst + '"><a:avLst>' + av + '</a:avLst></a:prstGeom>' + fill + (ln || '<a:ln><a:noFill/></a:ln>') + '</wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>';
+        '<a:prstGeom prst="' + prst + '"><a:avLst>' + av + '</a:avLst></a:prstGeom>' + fill + (ln || '<a:ln><a:noFill/></a:ln>') + '</wps:spPr>' +
+        (f.t ? _ldocDocxFlText(f, opt && opt.font) + '<wps:bodyPr lIns="57150" tIns="57150" rIns="57150" bIns="57150" anchor="' + { top: 't', middle: 'ctr', bottom: 'b' }[f.tv] + '"/>' : '<wps:bodyPr/>') +
+        '</wps:wsp></a:graphicData></a:graphic>';
     }
-    return '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="' + ((f.z === 'back' ? 1024 : 251659264) + n) + '" behindDoc="' + (f.z === 'back' ? 1 : 0) + '" locked="0" layoutInCell="1" allowOverlap="1">' +
+    return '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="' + ((f.z === 'back' ? 1024 : 251659264) + 2 * (f.o || 0) + 2) + '" behindDoc="' + (f.z === 'back' ? 1 : 0) + '" locked="0" layoutInCell="1" allowOverlap="1">' +
       '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>' + E(x) + '</wp:posOffset></wp:positionH>' +
       '<wp:positionV relativeFrom="' + relV + '"><wp:posOffset>' + E(y) + '</wp:posOffset></wp:positionV>' +
       '<wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>' +
@@ -90118,7 +90218,7 @@ var WO = (function() {
     // The floating objects, by what they are pinned to (gotcha 147).
     var flAt = _ldocFloatPlace(m, _ldocFloatsOf({ docFloats: m.floats }));
     X.flAt = function(key) {
-      return (flAt[key] || []).map(function(f) { return _ldocDocxFloat(f, CW, key === 'h' ? 'margin' : 'paragraph', ++X.n, media); }).join('');
+      return (flAt[key] || []).map(function(f) { return _ldocDocxFloat(f, CW, key === 'h' ? 'margin' : 'paragraph', ++X.n, media, { font: (_ldocFont(S.words.f) || _LDOC_FONTS[0]).w }); }).join('');
     };
     X.ns = ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"';
     return X;
@@ -90818,6 +90918,12 @@ var WO = (function() {
     host.addEventListener('drop', _lbdOnDrop);
     host.addEventListener('dragend', _lbdOnDragEnd);
     document.addEventListener('keydown', _lbdOnDocKey);
+    // The design's objects on the page (gotcha 150): picked, dragged and
+    // typed in before anything else here hears the press.
+    host.addEventListener('pointerdown', _ldocFlDown, true);
+    host.addEventListener('click', _ldocFlEatClick, true);
+    host.addEventListener('dblclick', _ldocFlEatDbl, true);
+    _ldocFlKeyBind();
   }
 
   // Double-tap (or double-click) a part to open it (the operator,
@@ -90892,6 +90998,16 @@ var WO = (function() {
     if (!t.closest) return;
     // The click that ends a drag is not a click.
     if (Date.now() - _lbdSuppressClick < 450 && t.closest('.lbw-nav, .lbw-h, .lbw-sec-body')) { e.preventDefault(); return; }
+    // A picture in the words: the Liturgy Book's own tools (gotcha 150).
+    var lfig = t.closest('.lbw-page .ldoc-pic');
+    if (lfig || t.closest('.lbw-page [data-ldoc]')) {
+      if (lfig && !lfig.classList.contains('is-cur')) {
+        Array.prototype.forEach.call(document.querySelectorAll('.lbw-page .ldoc-pic.is-cur'), function(x) { x.classList.remove('is-cur'); });
+        lfig.classList.add('is-cur');
+      }
+      _ldocOnClick(e);
+      return;
+    }
     var c = _lbdCtx(t);
     if (c.sec && !t.closest('.lbw-nav')) { _lbdSetCur(c.sec, _lbdElKey(t, c)); _lbdTapY = window.scrollY || 0; }
     if (_lbdDoubleTap(e, t) || _lbdHeadDoubleTap(e, t)) return;
@@ -90992,6 +91108,8 @@ var WO = (function() {
         break;
       case 'fill-readings': lbdFillReadings(); break;
       case 'open-book': _lbdBookIntroEnd(); openLiturgyBook(); break;
+      case 'design': lbdDesign(); break;
+      case 'elements': _lbdElementsMenu(btn); break;
       case 'import': _lbdOpenImportSheet(); break;
       case 'wait-add': _lbdOpenSongSheet('', '', true); break;
       case 'goto-unplaced':
@@ -92800,6 +92918,8 @@ var WO = (function() {
     ldocPanelClose();
     ldocPreviewClose();
     var fmt = $('ldocFmt'); if (fmt) fmt.classList.remove('is-on');
+    _ldocFlTypeEnd(true);
+    _ldocPopClose();
     _ldocFlStop();
     _ldocFlSel = '';
     var flb = $('ldocFlBar'); if (flb) flb.classList.remove('is-on');
@@ -93819,7 +93939,9 @@ var WO = (function() {
     // Floating objects (gotcha 147): picked and dragged before anything else
     // in the book hears the press; the keys move the one picked.
     body.addEventListener('pointerdown', _ldocFlDown, true);
-    document.addEventListener('keydown', _ldocFlKey, true);
+    body.addEventListener('click', _ldocFlEatClick, true);
+    body.addEventListener('dblclick', _ldocFlEatDbl, true);
+    _ldocFlKeyBind();
     body.addEventListener('focusin', function() { _ldocFmtShow(); });
     body.addEventListener('focusout', function() { setTimeout(_ldocFmtShow, 0); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', function() { if (_lb2Open()) _ldocFmtShow(); });
@@ -94388,6 +94510,30 @@ var WO = (function() {
       bd: { page: { k: 'double', c: '#9a7b1f', w: 1.5 }, head: { on: true, c: '#9a7b1f' }, rule: { on: true, c: '#9a7b1f' } } }
   ];
   var _LDOC_SW = ['#1f2933', '#000000', '#4b5563', '#6b7280', '#14532d', '#166534', '#1e3a8a', '#2563eb', '#6b21a8', '#7f1d1d', '#b91c1c', '#c2410c', '#b88e2f', '#a1782b', '#ffffff'];
+  // The colours an object is offered, each by its name in plain words, never
+  // its code (the operator, 2026-12-11: "don't give technical names for the
+  // colour"): the darks, the middles, the brights, then the lights a box
+  // round words is filled with (gotcha 150). Every _LDOC_SW colour is here.
+  var _LDOC_PAL = [['#000000', 'Black'], ['#1f2933', 'Charcoal'], ['#4b5563', 'Dark grey'], ['#7f1d1d', 'Maroon'], ['#1e3a8a', 'Navy'], ['#14532d', 'Forest green'], ['#6b21a8', 'Purple'],
+    ['#6b7280', 'Grey'], ['#b91c1c', 'Red'], ['#c2410c', 'Burnt orange'], ['#b88e2f', 'Gold'], ['#2563eb', 'Blue'], ['#166534', 'Green'], ['#0f766e', 'Teal'],
+    ['#a1782b', 'Dark gold'], ['#facc15', 'Yellow'], ['#fb923c', 'Orange'], ['#ec4899', 'Pink'], ['#7dd3fc', 'Sky blue'], ['#86efac', 'Mint green'], ['#c4b5fd', 'Lavender'],
+    ['#ffffff', 'White'], ['#f3f4f6', 'Light grey'], ['#f7efdc', 'Cream'], ['#fef3c7', 'Pale yellow'], ['#fde2e4', 'Blush pink'], ['#dbeafe', 'Light blue'], ['#dcfce7', 'Light green']];
+  var _LDOC_CNAMES = _LDOC_PAL.concat([['#78350f', 'Brown'], ['#d6b98c', 'Tan'], ['#9ca3af', 'Silver'], ['#155e75', 'Dark teal'], ['#be185d', 'Deep pink'], ['#4338ca', 'Indigo'], ['#365314', 'Olive']]);
+  // A colour's name (pure): its own when it is one of those, else the name of
+  // the nearest of them to the eye, so any colour picked reads as a word.
+  function _ldocColourName(c) {
+    var h = _ldocColour(c, '');
+    if (!h) return '';
+    if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+    var rgb = function(x) { return [parseInt(x.slice(1, 3), 16), parseInt(x.slice(3, 5), 16), parseInt(x.slice(5, 7), 16)]; };
+    var a = rgb(h), best = null;
+    _LDOC_CNAMES.forEach(function(p) {
+      var b = rgb(p[0]), rm = (a[0] + b[0]) / 2, dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2];
+      var d = (2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db;
+      if (!best || d < best.d) best = { d: d, n: p[1] };
+    });
+    return best.n;
+  }
 
   function _ldocFont(k) {
     for (var i = 0; i < _LDOC_FONTS.length; i++) if (_LDOC_FONTS[i].k === k) return _LDOC_FONTS[i];
@@ -94443,6 +94589,12 @@ var WO = (function() {
   // screen, the PDF and Word set it alike at any width (gotcha 147).
   var _LDOC_FL = [['pic', 'Picture', 'fa-regular fa-image'], ['rect', 'Box', 'fa-regular fa-square'], ['round', 'Rounded box', 'fa-regular fa-note-sticky'],
     ['oval', 'Circle', 'fa-regular fa-circle'], ['line', 'Line', 'fa-solid fa-minus']];
+  // What can be added, as Canva offers it: a text box is a box with no fill
+  // and no border holding words, an arrow a line with a head (gotcha 150).
+  var _LDOC_FL_ADD = [['pic', 'Picture', 'fa-regular fa-image'], ['text', 'Text box', 'fa-solid fa-font'], ['rect', 'Box', 'fa-regular fa-square'],
+    ['round', 'Rounded box', 'fa-regular fa-note-sticky'], ['oval', 'Circle', 'fa-regular fa-circle'], ['line', 'Line', 'fa-solid fa-minus'], ['arrow', 'Arrow', 'fa-solid fa-arrow-right-long']];
+  // The words in a shape, as typed: no control characters, at most 800.
+  function _ldocFlText(v) { return String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/\s+$/, '').slice(0, 800); }
   // A number in widths of the column, held between its limits, to 1/10000.
   function _ldocFr(v, lo, hi, d) { var n = parseFloat(v); return isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n * 10000) / 10000)) : d; }
   // The floating objects (pure), checked: a kind not offered, a picture not
@@ -94453,7 +94605,7 @@ var WO = (function() {
     _LDOC_FL.forEach(function(k) { K[k[0]] = 1; });
     return (tpl && Array.isArray(tpl.docFloats) ? tpl.docFloats : []).filter(function(f) {
       return f && typeof f === 'object' && f.id && K[f.k] && (f.k !== 'pic' || _ldocUrl(f.url));
-    }).map(function(f) {
+    }).map(function(f, i) {
       var pic = f.k === 'pic', ln = f.k === 'line';
       return {
         id: String(f.id).slice(0, 80), k: f.k, url: pic ? _ldocUrl(f.url) : '', path: pic ? String(f.path || '').slice(0, 300) : '',
@@ -94467,7 +94619,13 @@ var WO = (function() {
         op: _ldocNum(f.op, 0.05, 1, 1), r: _ldocFr(f.r, 0, 0.3, 0.03),
         z: f.z === 'back' || f.z === 'front' ? f.z : (pic ? 'front' : 'back'),
         keep: f.keep != null ? !!f.keep : pic,
-        dir: /^(h|v|d1|d2)$/.test(f.dir) ? f.dir : 'h'
+        dir: /^(h|v|d1|d2)$/.test(f.dir) ? f.dir : 'h',
+        // Words in a shape (not a picture's, not a line's), how they are set;
+        // a line's two ends; where it lies in the stack (gotcha 150).
+        t: pic || ln ? '' : _ldocFlText(f.t), tf: _ldocFont(f.tf) ? f.tf : '', ts: _ldocNum(f.ts, 6, 72, 14), tc: _ldocColour(f.tc, '#1f2933'),
+        ta: /^(left|center|right)$/.test(f.ta) ? f.ta : 'center', tv: /^(top|middle|bottom)$/.test(f.tv) ? f.tv : 'middle', tb: !!f.tb, ti: !!f.ti,
+        a1: ln && /^(arrow|dot)$/.test(f.a1) ? f.a1 : '', a2: ln && /^(arrow|dot)$/.test(f.a2) ? f.a2 : '',
+        o: i
       };
     });
   }
@@ -94499,19 +94657,59 @@ var WO = (function() {
       var a = Math.atan2(f.h, f.w) * 180 / Math.PI, len = Math.sqrt(f.w * f.w + f.h * f.h) / f.w;
       var g = { h: [0, 50, 0, 1], v: [50, 0, 90, f.h / f.w], d1: [0, 0, a, len], d2: [0, 100, -a, len] }[f.dir];
       h = '<div class="ldoc-fl-in" style="opacity:' + f.op + '"><div class="ldoc-fl-ln" style="left:' + g[0] + '%;top:' + g[1] + '%;width:' + pc(g[3]) + ';' +
-        'border-top:' + f.lw + 'px ' + f.ls + ' ' + f.line + ';margin-top:' + (-f.lw / 2) + 'px;transform-origin:0 ' + (f.lw / 2) + 'px;transform:rotate(' + (Math.round(g[2] * 100) / 100) + 'deg)"></div></div>';
+        'border-top:' + f.lw + 'px ' + f.ls + ' ' + f.line + ';margin-top:' + (-f.lw / 2) + 'px;transform-origin:0 ' + (f.lw / 2) + 'px;transform:rotate(' + (Math.round(g[2] * 100) / 100) + 'deg)">' +
+        _ldocFlEnd(f, f.a1, false) + _ldocFlEnd(f, f.a2, true) + '</div></div>';
     } else {
       var rad = f.k === 'oval' ? '50%' : f.k === 'round' ? pc(Math.min(0.5, f.r / f.w)) + '/' + pc(Math.min(0.5, f.r / f.h)) : '0';
       h = '<div class="ldoc-fl-in" style="opacity:' + f.op + ';background:' + (f.fill || 'transparent') + ';' + bd + 'border-radius:' + rad + '"></div>';
     }
-    if (edit) {
-      // The handles: a line's two ends, a picture kept to its shape its
-      // corners, anything else its corners and its sides.
-      var H = f.k === 'line' ? { h: ['w', 'e'], v: ['n', 's'], d1: ['nw', 'se'], d2: ['sw', 'ne'] }[f.dir]
-        : f.keep ? ['nw', 'ne', 'se', 'sw'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
-      h += H.map(function(x) { return '<span class="ldoc-flh ldoc-flh--' + x + '" data-h="' + x + '" aria-hidden="true"></span>'; }).join('');
+    return h + _ldocFlTextHtml(f);
+  }
+  // A line's end (pure): an arrow's head or a dot, on the line and turned
+  // with it, the size of its thickness (gotcha 150). at: the far end.
+  function _ldocFlEnd(f, kind, far) {
+    var r = function(v) { return Math.round(v * 100) / 100; };
+    if (kind === 'arrow') {
+      var s = Math.max(9, f.lw * 3.2), hw = r(s * 0.45);
+      return '<i class="ldoc-fl-end" style="' + (far ? 'right:0;border-left' : 'left:0;border-right') + ':' + r(s) + 'px solid ' + f.line + ';border-top:' + hw + 'px solid transparent;' +
+        'border-bottom:' + hw + 'px solid transparent;top:' + r(-f.lw / 2 - hw) + 'px"></i>';
     }
-    return h;
+    if (kind === 'dot') {
+      var d = Math.max(7, f.lw * 2.6);
+      return '<i class="ldoc-fl-end ldoc-fl-end--dot" style="' + (far ? 'right' : 'left') + ':' + r(-d / 2) + 'px;width:' + r(d) + 'px;height:' + r(d) + 'px;background:' + f.line + ';top:' + r(-f.lw / 2 - d / 2) + 'px"></i>';
+    }
+    return '';
+  }
+  // The words in a shape (pure): set in their own font, size and colour, as
+  // far up or down the shape as chosen -- in front of its fill, never
+  // see-through with it, so they stay readable (gotcha 150).
+  function _ldocFlTextCss(f) {
+    var fo = _ldocFont(f.tf);
+    return 'text-align:' + f.ta + ';' + (fo ? 'font-family:' + _ldocEsc(fo.css) + ';' : '') + 'font-size:' + f.ts + 'pt;color:' + f.tc + ';' +
+      'font-weight:' + (f.tb ? 700 : 400) + ';font-style:' + (f.ti ? 'italic' : 'normal') + ';';
+  }
+  function _ldocFlTextHtml(f, force) {
+    if (f.k === 'pic' || f.k === 'line' || (!f.t && !force)) return '';
+    return '<div class="ldoc-fl-t ldoc-fl-t--' + f.tv + '" style="' + _ldocFlTextCss(f) + '"><div class="ldoc-fl-tx">' + _ldocEsc(f.t || '').replace(/\n/g, '<br>') + '</div></div>';
+  }
+  // The handles of the object picked: a line's two ends, a picture kept to
+  // its shape its corners, anything else its corners and its sides.
+  function _ldocFlHandles(f) {
+    var H = f.k === 'line' ? { h: ['w', 'e'], v: ['n', 's'], d1: ['nw', 'se'], d2: ['sw', 'ne'] }[f.dir]
+      : f.keep ? ['nw', 'ne', 'se', 'sw'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+    return H.map(function(x) { return '<span class="ldoc-flh ldoc-flh--' + x + '" data-h="' + x + '" aria-hidden="true"></span>'; }).join('');
+  }
+  // Where an object is drawn in the stack on the screen (pure): behind the
+  // words below zero, in order; in front above it, in order. The tools and
+  // the selection are above them all.
+  function _ldocFlZ(f) { return f.z === 'back' ? Math.min(-1, -1000 + (f.o || 0)) : 10 + (f.o || 0); }
+  // The picked object's frame: its outline and handles, drawn OVER
+  // everything so an object behind the words can be moved and sized, while
+  // the object itself stays where it is in the stack (gotcha 150).
+  function _ldocFlSelHtml(f) {
+    var pc = function(v) { return (Math.round(v * 1e6) / 1e4) + '%'; };
+    return '<div class="ldoc-flsel ldoc-flsel--' + f.k + '" data-flsel="' + _ldocEsc(f.id) + '" style="left:' + pc(f.x) + ';margin-top:' + pc(f.y) + ';width:' + pc(f.w) + ';padding-top:' + pc(f.h) + '">' +
+      _ldocFlHandles(f) + '</div>';
   }
   // One object, placed in widths of what holds it: a margin's and a
   // padding's percentages are of the width, so its top and its height are
@@ -94520,9 +94718,11 @@ var WO = (function() {
     o = o || {};
     var pc = function(v) { return (Math.round(v * 1e6) / 1e4) + '%'; };
     var name = (_LDOC_FL.filter(function(k) { return k[0] === f.k; })[0] || [0, 'Object'])[1];
-    return '<div class="ldoc-fl ldoc-fl--' + f.k + ' ldoc-fl--' + f.z + (o.sel ? ' is-sel' : '') + '" data-fl="' + _ldocEsc(f.id) + '"' +
-      ' style="left:' + pc(f.x) + ';margin-top:' + pc(f.y) + ';width:' + pc(f.w) + ';padding-top:' + pc(f.h) + '"' +
-      (o.edit ? ' title="' + name + ': drag it to move it, drag a handle to size it"' : ' aria-hidden="true"') + '>' + _ldocFloatInner(f, o.edit) + '</div>';
+    var empty = f.k !== 'pic' && f.k !== 'line' && !f.fill && !(f.line && f.lw > 0) && !f.t;
+    return '<div class="ldoc-fl ldoc-fl--' + f.k + ' ldoc-fl--' + f.z + (empty ? ' ldoc-fl--empty' : '') + (o.sel ? ' is-sel' : '') + '" data-fl="' + _ldocEsc(f.id) + '" data-o="' + (f.o || 0) + '"' +
+      ' style="left:' + pc(f.x) + ';margin-top:' + pc(f.y) + ';width:' + pc(f.w) + ';padding-top:' + pc(f.h) + (o.edit ? ';z-index:' + _ldocFlZ(f) : '') + '"' +
+      (o.edit ? ' title="' + name + ': drag it to move it' + (f.k !== 'pic' && f.k !== 'line' ? ', double-tap it to type in it' : '') + '"' : ' aria-hidden="true"') + '>' + _ldocFloatInner(f, o.edit) + '</div>' +
+      (o.edit && o.sel ? _ldocFlSelHtml(f) : '');
   }
   // Every object's HTML, by what it is drawn in (pure). o.edit, o.sel (the
   // id picked).
@@ -94934,7 +95134,7 @@ var WO = (function() {
       // whole -- behind the words or in front of them.
       var fls = Array.prototype.map.call(flow.querySelectorAll('.ldoc-fl'), function(el) {
         var r = el.getBoundingClientRect();
-        return { el: el, t: r.top - fr.top, l: r.left - fr.left, w: r.width, h: r.height, back: el.classList.contains('ldoc-fl--back') };
+        return { el: el, t: r.top - fr.top, l: r.left - fr.left, w: r.width, h: r.height, back: el.classList.contains('ldoc-fl--back'), o: parseFloat(el.getAttribute('data-o')) || 0 };
       });
       var cuts = _ldocCuts(_ldocBlocksOf(flow).concat(fls.map(function(f) { return { t: f.t, b: f.t + f.h, keep: false, force: false, fl: true }; })), ch, total);
       fls.forEach(function(f) {
@@ -94950,7 +95150,7 @@ var WO = (function() {
         var pg = document.createElement('div');
         pg.className = 'ldoc-pg';
         pg.style.cssText = vars + 'width:' + W + 'px;height:' + H + 'px;';
-        var mine = function(back) { return fls.filter(function(f) { return f.pg === i && f.back === back; }).map(function(f) { return f.html; }).join(''); };
+        var mine = function(back) { return fls.filter(function(f) { return f.pg === i && f.back === back; }).sort(function(a, b) { return a.o - b.o; }).map(function(f) { return f.html; }).join(''); };
         pg.innerHTML = _ldocBgHtml(D) + _ldocFrameHtml(D) + mine(true) +
           '<div class="ldoc-pg-clip" style="left:' + mar[0] + 'px;top:' + mar[1] + 'px;width:' + cw + 'px;height:' + Math.ceil(c[1] - c[0]) + 'px">' +
             '<div class="' + cls + '" style="' + vars + 'width:' + cw + 'px;margin-top:' + (-c[0]) + 'px">' + html + '</div></div>' + mine(false) +
@@ -95216,7 +95416,7 @@ var WO = (function() {
     } else if (k === 'fl') {
       var fsec = b.getAttribute('data-sec') || '', fafter = b.getAttribute('data-after') || '';
       var where = { at: fafter ? 'p:' + fafter : 's:' + fsec, sec: fsec };
-      _lbdOpenMenu(b, 'Float over the page', _LDOC_FL.map(function(x) { return { label: x[1], icon: x[2], run: function() { _ldocFlAdd(x[0], where); } }; }));
+      _lbdOpenMenu(b, 'Add an element', _LDOC_FL_ADD.map(function(x) { return { label: x[1], icon: x[2], run: function() { _ldocFlAdd(x[0], where); } }; }));
     } else if (k === 'brk' || k === 'unbrk') {
       var key = b.getAttribute('data-key') || '';
       _ldocCommit(function(d) {
@@ -95255,51 +95455,184 @@ var WO = (function() {
   }
 
 
-  // ── Floating objects on the screen: picked, dragged, sized (gotcha 147) ─
-  var _ldocFlSel = '', _ldocFlD = null, _ldocFlNudge = null;
+  // -- Floating objects on the screen: picked, dragged, sized (gotcha 147) --
+  // ...and, since 2026-12-11, as Canva has them (gotcha 150): picked even
+  // behind the words, framed over everything while the object keeps its
+  // place in the stack, moved forward and backward in one stack the words
+  // are part of, typed in, coloured by name -- in the Liturgy Book and on
+  // the Liturgy Builder's page alike.
+  var _ldocFlSel = '', _ldocFlD = null, _ldocFlNudge = null, _ldocFlTap = null, _ldocFlEat = 0, _ldocFlTy = null, _ldocFlKeyOn = false;
+  // Where the objects are worked on: the Liturgy Book while it is open, else
+  // the builder's page. root: where the presses are heard; body: what holds
+  // the objects; mount: where the bar goes.
+  var _LBD_FL_ANCHORS = '.lbw-dochead-main, .lbw-sec > .lbw-h, .lbw-el[data-item], .lbw-el[data-song]';
+  function _ldocFlHost() {
+    if (_lb2Open()) {
+      var b = $('lb2Body');
+      return b ? { kind: 'book', root: b, body: b, zoom: _lb2Zoom || 1, locked: !!_lb2Locked, mount: $('liturgyBookModal'), anchors: _LDOC_FL_ANCHORS, undo: lb2Undo } : null;
+    }
+    var pg = _lbdIsActive() ? document.querySelector('#woLiturgyBuilder .lbw-page') : null;
+    return pg ? { kind: 'builder', root: $('woLiturgyBuilder'), body: pg, zoom: 1, locked: false, mount: document.body, anchors: _LBD_FL_ANCHORS, undo: lbdUndo } : null;
+  }
   function _ldocFlFind(id) { return id ? _ldocFloatsOf(_ldocTpl()).filter(function(f) { return f.id === id; })[0] || null : null; }
-  function _ldocFlEl(id) { var b = $('lb2Body'); return b && id ? b.querySelector('.ldoc-fl[data-fl="' + _lbdCssId(id) + '"]') : null; }
+  function _ldocFlEl(id) { var h = _ldocFlHost(); return h && id ? h.body.querySelector('.ldoc-fl[data-fl="' + _lbdCssId(id) + '"]') : null; }
+  function _ldocFlSelEl(id) { var h = _ldocFlHost(); return h && id ? h.body.querySelector('.ldoc-flsel[data-flsel="' + _lbdCssId(id) + '"]') : null; }
   function _ldocFlStyle(el, g) {
     var pc = function(v) { return (Math.round(v * 1e6) / 1e4) + '%'; };
     el.style.left = pc(g.x); el.style.marginTop = pc(g.y); el.style.width = pc(g.w); el.style.paddingTop = pc(g.h);
   }
-  // One object picked (or none): its handles, and the bar of its colours.
+  // What an object is to a person (pure): a box with no fill and no border
+  // is a text box, a line with an arrow's head an arrow.
+  function _ldocFlKind(f) {
+    if (f.k === 'line') return f.a1 === 'arrow' || f.a2 === 'arrow' ? 'arrow' : 'line';
+    if (f.k === 'rect' && !f.fill && !(f.line && f.lw > 0)) return 'text';
+    return f.k;
+  }
+  // Its name in the lists (pure): its words when it holds some, else its
+  // kind and how many of that kind come before it, itself counted.
+  function _ldocFlName(f, fs) {
+    var t = String(f.t || '').replace(/\s+/g, ' ').trim();
+    if (t) return '“' + (t.length > 26 ? t.slice(0, 25) + '…' : t) + '”';
+    var k = _ldocFlKind(f), n = 0;
+    (fs || []).some(function(x) { if (_ldocFlKind(x) === k) n++; return x.id === f.id; });
+    return ((_LDOC_FL_ADD.filter(function(x) { return x[0] === k; })[0] || [0, 'Object'])[1]) + ' ' + Math.max(1, n);
+  }
+  function _ldocFlBlur(h) {
+    if (h && h.kind === 'book') { _lb2Blur(); return; }
+    var a = document.activeElement;
+    if (h && a && h.body.contains(a) && a.blur) a.blur();
+  }
+  function _ldocFlScrollTo(id) { var el = _ldocFlEl(id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  // One object picked (or none): its frame over everything, and its bar.
   function _ldocFlSelect(id) {
-    if (id && id !== _ldocFlSel) _lb2Blur();
+    var h = _ldocFlHost();
+    if (_ldocFlTy && _ldocFlTy.id !== id) _ldocFlTypeEnd(true);
+    if (id && id !== _ldocFlSel) _ldocFlBlur(h);
     _ldocFlSel = id || '';
-    var body = $('lb2Body');
-    if (body) Array.prototype.forEach.call(body.querySelectorAll('.ldoc-fl'), function(el) { el.classList.toggle('is-sel', !!_ldocFlSel && el.getAttribute('data-fl') === _ldocFlSel); });
+    if (h) {
+      Array.prototype.forEach.call(h.body.querySelectorAll('.ldoc-flsel'), function(x) { if (x.getAttribute('data-flsel') !== _ldocFlSel && x.parentNode) x.parentNode.removeChild(x); });
+      Array.prototype.forEach.call(h.body.querySelectorAll('.ldoc-fl'), function(el) { el.classList.toggle('is-sel', !!_ldocFlSel && el.getAttribute('data-fl') === _ldocFlSel); });
+      var f = _ldocFlFind(_ldocFlSel), el = _ldocFlEl(_ldocFlSel);
+      if (f && el && !h.locked && !_ldocFlSelEl(f.id)) el.insertAdjacentHTML('afterend', _ldocFlSelHtml(f));
+    }
+    _ldocPopClose();
     _ldocFlBarSync();
     _ldocPanelSync();
   }
-  // A press in the book: on an object, it is picked (a finger's first tap
-  // only picks it, so a swipe over it still scrolls) and dragged by itself
-  // or by a handle; anywhere else, the object picked is let go.
+  // A press. On an object, or the frame of the one picked: it is picked (a
+  // finger's first tap only picks it, so a swipe over it still scrolls) and
+  // dragged by itself or by a handle; pressed again straight after, a
+  // shape is typed in. On no object: one BEHIND the words is picked where
+  // no word is under the press, one in front near its stroke (gotcha 150).
+  // Anywhere else the object picked is let go.
   function _ldocFlDown(e) {
     if (e.button > 0) return;
-    var t = e.target, el = !_lb2Locked && t.closest && t.closest('.ldoc--edit .ldoc-fl[data-fl]');
-    if (!el) {
+    var h = _ldocFlHost();
+    if (!h || (e.currentTarget && e.currentTarget !== h.root)) return;
+    var t = e.target;
+    if (!h.body.contains(t)) {
+      if (_ldocFlSel && !_ldocFlD && !(t.closest && t.closest('#ldocFlBar, .ldoc-pop, .lbw-menu, #ldocPanel, .lbw-ribbon, .lbw-mbar, .lbw-bbar'))) _ldocFlSelect('');
+      return;
+    }
+    var el = !h.locked && t.closest ? t.closest('.ldoc-fl[data-fl], .ldoc-flsel[data-flsel]') : null;
+    if (el && h.kind === 'book' && !el.closest('.ldoc--edit')) el = null;
+    if (el && el.classList.contains('is-typing')) return;
+    var id = el ? el.getAttribute('data-fl') || el.getAttribute('data-flsel') : '';
+    if (!id && !h.locked) id = _ldocFlHitAt(h, t, e.clientX, e.clientY);
+    if (!id) {
       // ...but not a press on the book's own scrollbar.
-      var bd = e.currentTarget, br = bd && bd.getBoundingClientRect ? bd.getBoundingClientRect() : null;
+      var bd = h.root, br = bd && bd.getBoundingClientRect ? bd.getBoundingClientRect() : null;
       var onBar = !!br && t === bd && (e.clientX >= br.left + bd.clientLeft + bd.clientWidth || e.clientY >= br.top + bd.clientTop + bd.clientHeight);
+      if (_ldocFlTy) _ldocFlTypeEnd(true);
       if (_ldocFlSel && !_ldocFlD && !onBar) _ldocFlSelect('');
       return;
     }
     e.preventDefault();
     e.stopPropagation();
-    var id = el.getAttribute('data-fl'), f = _ldocFlFind(id);
+    _ldocFlEat = Date.now();
+    var f = _ldocFlFind(id);
     if (!f) return;
     var was = _ldocFlSel === id, hd = t.closest('.ldoc-flh');
+    // Pressed again straight after, where it was pressed: words in a shape.
+    var tap = _ldocFlTap, now = Date.now();
+    _ldocFlTap = { id: id, at: now, x: e.clientX, y: e.clientY };
+    if (was && !hd && tap && tap.id === id && now - tap.at < 400 && Math.abs(e.clientX - tap.x) + Math.abs(e.clientY - tap.y) < 24 && f.k !== 'pic' && f.k !== 'line') {
+      _ldocFlTap = null;
+      _ldocFlTypeStart(id);
+      return;
+    }
     if (!was) _ldocFlSelect(id);
     if (!was && e.pointerType && e.pointerType !== 'mouse') return;
-    // How wide the column is on the screen: its own width (before the
-    // book's zoom, gotcha 71) times the zoom.
-    var anc = el.parentNode;
-    _ldocFlD = { id: id, el: el, f: f, f0: { x: f.x, y: f.y, w: f.w, h: f.h }, mode: hd ? hd.getAttribute('data-h') : 'move',
-      sx: e.clientX, sy: e.clientY, aw: Math.max(1, ((anc && anc.offsetWidth) || 1) * (_lb2Zoom || 1)), g: null };
+    // How wide the column is on the screen: what holds the object, its own
+    // width (before the book's zoom, gotcha 71) times the zoom.
+    var fe = _ldocFlEl(id), anc = fe && fe.parentNode;
+    if (!fe) return;
+    _ldocFlD = { id: id, el: fe, sel: _ldocFlSelEl(id), f: f, f0: { x: f.x, y: f.y, w: f.w, h: f.h }, mode: hd ? hd.getAttribute('data-h') : 'move',
+      sx: e.clientX, sy: e.clientY, aw: Math.max(1, ((anc && anc.offsetWidth) || 1) * (h.zoom || 1)), g: null };
     document.addEventListener('pointermove', _ldocFlMove, true);
     document.addEventListener('pointerup', _ldocFlUp, true);
     document.addEventListener('pointercancel', _ldocFlCancel, true);
+  }
+  // The click a press on an object ends in is the object's, not the part's
+  // under it (the builder opens a part on a double tap; the book's songs).
+  function _ldocFlEatClick(e) {
+    if (_ldocFlEat && Date.now() - _ldocFlEat < 700) { _ldocFlEat = 0; e.stopPropagation(); e.preventDefault(); }
+  }
+  function _ldocFlEatDbl(e) {
+    var t = e.target;
+    if (t && t.closest && t.closest('.ldoc-fl, .ldoc-flsel') && !t.closest('.is-typing')) { e.stopPropagation(); e.preventDefault(); }
+  }
+  // An object under a press that landed on none (gotcha 150): one in front
+  // of the words near its stroke (a line lets presses through its box); one
+  // behind them only where no word is under the press. Never a press on a
+  // button, a field or a grip.
+  var _LDOC_FL_SKIP = 'button, a, input, select, textarea, label, [data-ldoc], [data-act], [data-grip], .ldoc-tools, .ldoc-pic-tools, .lb2-song-bar, .lb2-idx-grip';
+  function _ldocFlHitAt(h, t, x, y) {
+    if (!t || !t.closest || t.closest(_LDOC_FL_SKIP)) return '';
+    var cands = Array.prototype.map.call(h.body.querySelectorAll('.ldoc-fl[data-fl]'), function(el) {
+      var id = el.getAttribute('data-fl'), f = _ldocFlFind(id) || {};
+      return { id: id, z: parseFloat(el.style.zIndex) || 0, r: el.getBoundingClientRect(), dir: f.k === 'line' ? f.dir : '', lw: f.lw || 0 };
+    });
+    var front = _ldocFlPick(cands.filter(function(c) { return c.z > 0; }), x, y);
+    if (front) return front;
+    if (_ldocOnText(t, x, y)) return '';
+    return _ldocFlPick(cands.filter(function(c) { return c.z <= 0; }), x, y);
+  }
+  function _ldocFlSegDist(px, py, a) {
+    var dx = a[2] - a[0], dy = a[3] - a[1], L = dx * dx + dy * dy, u = L ? ((px - a[0]) * dx + (py - a[1]) * dy) / L : 0;
+    u = Math.max(0, Math.min(1, u));
+    var qx = a[0] + u * dx - px, qy = a[1] + u * dy - py;
+    return Math.sqrt(qx * qx + qy * qy);
+  }
+  // Which object a point lies on (pure): of those whose box holds it -- a
+  // line's only near its stroke -- the one drawn on top.
+  function _ldocFlPick(cands, x, y) {
+    var best = null;
+    (cands || []).forEach(function(c) {
+      var r = c.r, pad = 4;
+      if (!r || x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) return;
+      if (c.dir) {
+        var my = (r.top + r.bottom) / 2, mx = (r.left + r.right) / 2;
+        var a = { h: [r.left, my, r.right, my], v: [mx, r.top, mx, r.bottom], d1: [r.left, r.top, r.right, r.bottom], d2: [r.left, r.bottom, r.right, r.top] }[c.dir];
+        if (!a || _ldocFlSegDist(x, y, a) > Math.max(7, (c.lw || 0) / 2 + 5)) return;
+      }
+      if (!best || c.z >= best.z) best = c;
+    });
+    return best ? best.id : '';
+  }
+  // Is a word under the point: does a line of the words under what was
+  // pressed hold it. (A press beside the words, or between their lines,
+  // is on the page -- and on an object behind it.)
+  function _ldocOnText(t, x, y) {
+    if (!t || !document.createRange || !document.createTreeWalker) return false;
+    var w = document.createTreeWalker(t, 4, null), n, k = 0, rg = document.createRange();
+    while ((n = w.nextNode()) && k++ < 800) {
+      if (!/\S/.test(n.nodeValue || '')) continue;
+      rg.selectNodeContents(n);
+      var rs = rg.getClientRects();
+      for (var i = 0; i < rs.length; i++) { var r = rs[i]; if (x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1) return true; }
+    }
+    return false;
   }
   function _ldocFlMove(e) {
     var d = _ldocFlD;
@@ -95310,6 +95643,7 @@ var WO = (function() {
     // Shift turns keeping the shape over, as in Word.
     d.g = _ldocFlDrag(d.f0, d.mode, px / d.aw, py / d.aw, { keep: d.f.keep ? !e.shiftKey : e.shiftKey, line: d.f.k === 'line' });
     _ldocFlStyle(d.el, d.g);
+    if (d.sel) _ldocFlStyle(d.sel, d.g);
     // A line's angle and a rounded box's corners follow the size.
     if (d.mode !== 'move' && (d.f.k === 'line' || d.f.k === 'round')) d.el.innerHTML = _ldocFloatInner(Object.assign({}, d.f, d.g), true);
     d.el.classList.add('is-moving');
@@ -95323,7 +95657,12 @@ var WO = (function() {
   function _ldocFlCancel() {
     var d = _ldocFlD;
     _ldocFlStop();
-    if (d && d.g) { _ldocFlStyle(d.el, d.f0); d.el.classList.remove('is-moving'); if (d.mode !== 'move') d.el.innerHTML = _ldocFloatInner(d.f, true); }
+    if (d && d.g) {
+      _ldocFlStyle(d.el, d.f0);
+      if (d.sel) _ldocFlStyle(d.sel, d.f0);
+      d.el.classList.remove('is-moving');
+      if (d.mode !== 'move') d.el.innerHTML = _ldocFloatInner(d.f, true);
+    }
   }
   // Let go: kept, one Undo. Moved, it is pinned again to what it now lies
   // beside, so it goes on moving with those words.
@@ -95341,50 +95680,69 @@ var WO = (function() {
   }
   // What an object lying here is pinned to: the last of the head, the
   // section headings and the parts whose top is at or above its top, and
-  // how far below that top it lies.
+  // how far below that top it lies, in widths of the column.
   var _LDOC_FL_ANCHORS = '.ldoc-in .ldoc-head, .ldoc-in .ldoc-sec > .ldoc-h, .ldoc-in .ldoc-part[data-part]';
   function _ldocFlAnchorAt(el) {
-    var body = $('lb2Body');
-    if (!body || !el) return null;
-    var r = el.getBoundingClientRect(), cands = body.querySelectorAll(_LDOC_FL_ANCHORS), best = null;
+    var h = _ldocFlHost();
+    if (!h || !el) return null;
+    var r = el.getBoundingClientRect(), cands = h.body.querySelectorAll(h.anchors), best = null;
     for (var i = 0; i < cands.length; i++) {
       var ar = cands[i].getBoundingClientRect();
       if (!best || ar.top <= r.top + 1) best = { a: cands[i], r: ar }; else break;
     }
     if (!best || !(best.r.width > 0)) return null;
-    return Object.assign(_ldocFlKeyOf(best.a), { y: Math.round((r.top - best.r.top) / best.r.width * 10000) / 10000 });
+    // An object is drawn from the top of its holder's padding (under a
+    // part's border), and on the builder's page in the column's width.
+    var col = h.kind === 'builder' ? h.body.querySelector('.lbw-dochead-main') : null, w = col ? col.getBoundingClientRect().width || best.r.width : best.r.width;
+    var top = best.r.top + (best.a.clientTop || 0) * (h.zoom || 1);
+    return Object.assign(_ldocFlKeyOf(best.a), { y: Math.round((r.top - top) / w * 10000) / 10000 });
   }
   function _ldocFlKeyOf(a) {
-    var sec = a.closest('.ldoc-sec'), sid = sec ? sec.getAttribute('data-sec') || '' : '';
+    var sec = a.closest('.ldoc-sec') || a.closest('.lbw-sec'), sid = sec ? sec.getAttribute('data-sec') || '' : '';
+    if (a.classList.contains('lbw-dochead-main')) return { at: 'h', sec: '' };
+    if (a.classList.contains('lbw-h')) return { at: 's:' + sid, sec: sid };
+    if (a.classList.contains('lbw-el')) return { at: 'p:' + (a.getAttribute('data-item') || a.getAttribute('data-song')), sec: sid };
     return { at: a.classList.contains('ldoc-head') ? 'h' : a.classList.contains('ldoc-h') ? 's:' + sid : 'p:' + a.getAttribute('data-part'), sec: sid };
   }
-  // Where a new object goes: the part or heading in hand (the one tapped),
-  // else the first in sight.
+  // Where a new object goes: the part or heading in hand (the one tapped,
+  // the one typed in), else the first in sight.
   function _ldocFlHere() {
-    var body = $('lb2Body');
-    if (!body) return { at: 'h', sec: '' };
-    var cur = body.querySelector('.ldoc-in .is-cur'), a = cur && (cur.classList.contains('ldoc-h') ? cur : cur.closest('.ldoc-part[data-part]'));
+    var h = _ldocFlHost();
+    if (!h) return { at: 'h', sec: '' };
+    var a = null;
+    if (h.kind === 'book') {
+      var cur = h.body.querySelector('.ldoc-in .is-cur');
+      a = cur && (cur.classList.contains('ldoc-h') ? cur : cur.closest('.ldoc-part[data-part]'));
+    } else {
+      var ae = document.activeElement;
+      a = (ae && ae !== document.body && h.body.contains(ae) && ae.closest('.lbw-el[data-item], .lbw-el[data-song], .lbw-sec > .lbw-h')) ||
+        h.body.querySelector('.lbw-el.is-current[data-item], .lbw-el.is-current[data-song]');
+    }
     if (!a) {
-      var top = body.getBoundingClientRect().top + 40, cands = body.querySelectorAll(_LDOC_FL_ANCHORS);
+      var top = (h.kind === 'book' ? h.body.getBoundingClientRect().top + 40 : 140), cands = h.body.querySelectorAll(h.anchors);
       for (var i = 0; i < cands.length && !a; i++) if (cands[i].getBoundingClientRect().bottom > top) a = cands[i];
     }
     return a ? _ldocFlKeyOf(a) : { at: 'h', sec: '' };
   }
-  // A new object: a picture (chosen from the device, kept to its shape) or
-  // a shape, across the middle of the column at the top of where it goes.
-  var _LDOC_FL_NEW = { rect: { w: 0.4, h: 0.15 }, round: { w: 0.4, h: 0.15, r: 0.03 }, oval: { w: 0.2, h: 0.2 }, line: { w: 0.5, h: 0.02, dir: 'h' } };
+  // A new object: a picture (chosen from the device, kept to its shape), a
+  // shape, a line or an arrow, across the middle of the column at the top of
+  // where it goes; a text box typed in at once.
+  var _LDOC_FL_NEW = { rect: { w: 0.4, h: 0.15 }, round: { w: 0.4, h: 0.15, r: 0.03 }, oval: { w: 0.2, h: 0.2 }, line: { w: 0.5, h: 0.02, dir: 'h' },
+    arrow: { k: 'line', w: 0.4, h: 0.02, dir: 'h', a2: 'arrow', lw: 2.5 }, text: { k: 'rect', w: 0.5, h: 0.09, fill: '', line: '', t: '', z: 'front' } };
   function _ldocFlAdd(k, where) {
-    if (!currentOrderData || _lb2Locked) return;
+    var h = _ldocFlHost();
+    if (!currentOrderData || !h || h.locked) return;
     where = where || _ldocFlHere();
     var make = function(extra) {
       var f = Object.assign({ id: 'fl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), k: k, at: where.at, sec: where.sec, y: 0 }, extra);
       f.x = Math.round((1 - f.w) / 2 * 10000) / 10000;
-      _lb2Blur();
+      _ldocFlBlur(h);
       var was = _ldocFlSel;
       _ldocFlSel = f.id;
       if (!_ldocFloatsCommit(function(fs) { fs.push(f); })) { _ldocFlSel = was; return; }
-      showToast('Drag it where you want it; drag a handle to size it. Tap it for its colours.', 'success', { action: 'Undo', duration: 6000, onAction: lb2Undo });
-      setTimeout(function() { var el = _ldocFlEl(f.id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); _ldocFlBarSync(); }, 60);
+      if (k === 'text') { setTimeout(function() { _ldocFlScrollTo(f.id); _ldocFlTypeStart(f.id); }, 80); return; }
+      showToast('Drag it where you want it; drag a handle to size it.' + (f.k !== 'pic' && f.k !== 'line' ? ' Double-tap it to type in it.' : ''), 'success', { action: 'Undo', duration: 6000, onAction: h.undo });
+      setTimeout(function() { _ldocFlScrollTo(f.id); _ldocFlBarSync(); }, 60);
     };
     if (k !== 'pic') { make(_ldocClone(_LDOC_FL_NEW[k] || _LDOC_FL_NEW.rect)); return; }
     _ldocPickPicture(function(img) {
@@ -95407,74 +95765,306 @@ var WO = (function() {
       Object.keys(patch).forEach(function(k) { f[k] = patch[k]; });
     });
   }
-  function _ldocFlRemove(id) {
+  // A change shown before it is kept (a slider being dragged).
+  function _ldocFlPreview(id, p) {
+    var f = _ldocFlFind(id), el = _ldocFlEl(id);
+    if (!f || !el) return;
+    var g = _ldocFloatsOf({ docFloats: [Object.assign({}, f, p)] })[0];
+    if (g) { g.o = f.o; el.innerHTML = _ldocFloatInner(g, true); }
+  }
+  function _ldocFlRemove(id, quiet) {
+    var h = _ldocFlHost();
+    if (_ldocFlTy && _ldocFlTy.id === id) { _ldocFlTyDetach(_ldocFlTy); _ldocFlTy = null; }
     var gone = _ldocFloatsCommit(function(fs) { var i = -1; fs.forEach(function(x, n) { if (x && x.id === id) i = n; }); if (i < 0) return false; fs.splice(i, 1); });
     if (!gone) return;
     _ldocFlSelect('');
-    showToast('Taken out', 'success', { action: 'Undo', duration: 6000, onAction: lb2Undo });
+    if (!quiet) showToast('Deleted', 'success', { action: 'Undo', duration: 6000, onAction: h ? h.undo : lb2Undo });
+  }
+  function _ldocFlDup(id) {
+    var nid = 'fl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), was = _ldocFlSel;
+    _ldocFlSel = nid;
+    var made = _ldocFloatsCommit(function(fs) {
+      var o = fs.filter(function(x) { return x && x.id === id; })[0];
+      if (!o) return false;
+      var c = _ldocClone(o);
+      c.id = nid; c.x = Math.min(1.3, (Number(o.x) || 0) + 0.03); c.y = (Number(o.y) || 0) + 0.03;
+      fs.push(c);
+    });
+    if (!made) _ldocFlSel = was;
+  }
+  // -- The stack (gotcha 150). Every object lies behind the words or in
+  // front of them, and the list is the order they are drawn in, bottom
+  // first: behind the words in their order, then the words, then the rest.
+  // Forward and backward step past the next object that overlaps it (or
+  // past the words, which cover everything), as Canva's do; to the front
+  // and to the back go all the way; behind and in front cross the words
+  // and stop. Answers null when nothing would change (pure).
+  function _ldocFlRestack(fs, id, how, ov) {
+    var lay = function(f) { return f.z === 'back' || f.z === 'front' ? f.z : (f.k === 'pic' ? 'front' : 'back'); };
+    var ok = (fs || []).filter(function(f) { return f && typeof f === 'object' && f.id; });
+    var me = ok.filter(function(f) { return f.id === id; })[0];
+    if (!me) return null;
+    var W = { words: true };
+    var seq = ok.filter(function(f) { return lay(f) === 'back'; }).concat([W], ok.filter(function(f) { return lay(f) === 'front'; }));
+    var i = seq.indexOf(me), wi = seq.indexOf(W), at = -1, j;
+    var hits = function(x) { return x === W || !ov || ov(me.id, x.id); };
+    if (how === 'front') at = seq.length;
+    else if (how === 'back') at = 0;
+    else if (how === 'forward') { for (j = i + 1; j < seq.length; j++) if (hits(seq[j])) { at = j + 1; break; } }
+    else if (how === 'backward') { for (j = i - 1; j >= 0; j--) if (hits(seq[j])) { at = j; break; } }
+    else if (how === 'behind') { if (i > wi) at = wi; }
+    else if (how === 'infront') { if (i < wi) at = wi + 1; }
+    if (at < 0) return null;
+    var out = seq.slice();
+    out.splice(i, 1);
+    if (at > i) at--;
+    out.splice(at, 0, me);
+    if (out.every(function(x, n) { return x === seq[n]; })) return null;
+    var nw = out.indexOf(W), res = [];
+    out.forEach(function(x, n) { if (x === W) return; var c = Object.assign({}, x); c.z = n < nw ? 'back' : 'front'; res.push(c); });
+    var now = out.indexOf(me) < nw ? 'back' : 'front';
+    return { fs: res, crossed: now !== lay(me) ? now : '' };
+  }
+  function _ldocFlOverlap(a, b) {
+    var x = _ldocFlEl(a), y = _ldocFlEl(b);
+    if (!x || !y) return true;
+    var r = x.getBoundingClientRect(), q = y.getBoundingClientRect();
+    return r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom;
+  }
+  function _ldocFlRestackDo(id, how) {
+    var r = null;
+    _ldocFloatsCommit(function(fs) {
+      r = _ldocFlRestack(fs, id, how, _ldocFlOverlap);
+      if (!r) return false;
+      fs.splice.apply(fs, [0, fs.length].concat(r.fs));
+    });
+    var up = how === 'forward' || how === 'front' || how === 'infront';
+    if (!r) showToast(how === 'behind' ? 'It is already behind the words' : how === 'infront' ? 'It is already in front of the words' : up ? 'It is already on top' : 'It is already at the bottom', 'info');
+    else if (r.crossed) showToast(r.crossed === 'back' ? 'Now behind the words: they show on top of it' : 'Now in front of the words: it covers them', 'success', { duration: 2600 });
+    _ldocPopRedraw();
+  }
+  // -- Words typed in a shape (gotcha 150): on a double tap, Text in the
+  // bar, Enter with it picked, or a new text box. The words are kept when
+  // the typing ends -- Done, Escape, a tap elsewhere -- with any style
+  // chosen meanwhile, as one Undo. A text box left empty goes, as in Canva.
+  var _LDOC_TY_EVTS = ['keydown', 'keyup', 'keypress', 'input', 'beforeinput', 'paste', 'focusin', 'focusout', 'pointerdown', 'mousedown', 'click', 'dblclick', 'touchstart'];
+  function _ldocFlTypeStart(id) {
+    var h = _ldocFlHost(), f = _ldocFlFind(id);
+    if (!h || h.locked || !f || f.k === 'pic' || f.k === 'line') return;
+    if (_ldocFlTy) { if (_ldocFlTy.id === id) return; _ldocFlTypeEnd(true); }
+    if (_ldocFlSel !== id) _ldocFlSelect(id);
+    var el = _ldocFlEl(id);
+    if (!el) return;
+    var box = el.querySelector('.ldoc-fl-tx');
+    if (!box) { el.insertAdjacentHTML('beforeend', _ldocFlTextHtml(f, true)); box = el.querySelector('.ldoc-fl-tx'); }
+    _ldocFlTyOpen({ id: id, was: f.t || '', patch: {}, text: null }, el, box);
+  }
+  function _ldocFlTyOpen(ty, el, box) {
+    el.classList.add('is-typing');
+    var sel = _ldocFlSelEl(ty.id);
+    if (sel) sel.classList.add('is-typing');
+    box.setAttribute('contenteditable', 'plaintext-only');
+    if (box.contentEditable !== 'plaintext-only') box.setAttribute('contenteditable', 'true');
+    box.setAttribute('role', 'textbox');
+    box.setAttribute('aria-label', 'Words in the shape');
+    if (ty.text != null) box.innerHTML = _ldocEsc(ty.text).replace(/\n/g, '<br>');
+    ty.el = el; ty.box = box;
+    _ldocFlTy = ty;
+    _ldocFlTyStyle();
+    _LDOC_TY_EVTS.forEach(function(n) { box.addEventListener(n, _ldocFlTyEvt); });
+    box.addEventListener('blur', _ldocFlTyBlur);
+    try { box.focus({ preventScroll: true }); } catch (e) { box.focus(); }
+    var s = window.getSelection && window.getSelection();
+    if (s && document.createRange) { var r = document.createRange(); r.selectNodeContents(box); r.collapse(false); s.removeAllRanges(); s.addRange(r); }
+    _ldocFlBarSync();
+  }
+  // What happens in the words stays there: the book's and the builder's
+  // own keys, slide breaks and double taps never hear it.
+  function _ldocFlTyEvt(e) {
+    e.stopPropagation();
+    var ty = _ldocFlTy;
+    if (!ty) return;
+    if (e.type === 'keydown' && (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey)))) { e.preventDefault(); _ldocFlTypeEnd(true); }
+    else if (e.type === 'paste' && ty.box.contentEditable === 'true') {
+      e.preventDefault();
+      var tx = ((e.clipboardData || window.clipboardData) && (e.clipboardData || window.clipboardData).getData('text')) || '';
+      document.execCommand('insertText', false, tx);
+    }
+  }
+  function _ldocFlTyBlur() {
+    setTimeout(function() {
+      var ty = _ldocFlTy;
+      if (!ty || document.activeElement === ty.box) return;
+      _ldocFlTypeEnd(true);
+    }, 0);
+  }
+  function _ldocFlTyDetach(ty) {
+    if (!ty || !ty.box) return;
+    _LDOC_TY_EVTS.forEach(function(n) { ty.box.removeEventListener(n, _ldocFlTyEvt); });
+    ty.box.removeEventListener('blur', _ldocFlTyBlur);
+  }
+  function _ldocFlTypeEnd(keep) {
+    var ty = _ldocFlTy;
+    if (!ty) return;
+    _ldocFlTy = null;
+    _ldocFlTyDetach(ty);
+    var t = _ldocFlText(_lbdTextOf(ty.box)), p = keep ? Object.assign({}, ty.patch) : {};
+    // The box gives up the cursor, or the book would not draw again under it.
+    ty.box.removeAttribute('contenteditable');
+    if (document.activeElement === ty.box && ty.box.blur) ty.box.blur();
+    ty.el.classList.remove('is-typing');
+    if (keep && t !== ty.was) p.t = t;
+    var f = _ldocFlFind(ty.id);
+    if (keep && f && !t && _ldocFlKind(Object.assign({}, f, p)) === 'text') { _ldocFlRemove(ty.id, true); return; }
+    if (Object.keys(p).length && _ldocFlSet(ty.id, p)) { _ldocFlBarSync(); return; }
+    _ldocFlRedraw(ty.id);
+    _ldocFlBarSync();
+  }
+  function _ldocFlRedraw(id) {
+    var f = _ldocFlFind(id), el = _ldocFlEl(id), sel = _ldocFlSelEl(id);
+    if (el) { el.classList.remove('is-typing'); if (f) el.innerHTML = _ldocFloatInner(f, true); }
+    if (sel) sel.classList.remove('is-typing');
+  }
+  // A redraw while words are typed in a shape -- a change from another
+  // device, a save: the words are held and typed on where they were.
+  function _ldocFlTyHold() {
+    var ty = _ldocFlTy;
+    if (!ty) return null;
+    _ldocFlTy = null;
+    _ldocFlTyDetach(ty);
+    ty.text = _lbdTextOf(ty.box);
+    return ty;
+  }
+  function _ldocFlTyResume(ty) {
+    if (!ty) return;
+    var el = _ldocFlEl(ty.id), f = _ldocFlFind(ty.id);
+    if (!el || !f) return;
+    var box = el.querySelector('.ldoc-fl-tx');
+    if (!box) { el.insertAdjacentHTML('beforeend', _ldocFlTextHtml(f, true)); box = el.querySelector('.ldoc-fl-tx'); }
+    _ldocFlTyOpen(ty, el, box);
+  }
+  // The words' style: the typing's own while typing (one Undo with the
+  // words), else kept at once.
+  function _ldocFlTxCur() {
+    var f = _ldocFlFind(_ldocFlSel) || {};
+    return Object.assign({}, f, _ldocFlTy && _ldocFlTy.id === f.id ? _ldocFlTy.patch : {});
+  }
+  function _ldocFlTxSet(p) {
+    var ty = _ldocFlTy;
+    if (p.tf) _ldocFontLoad({ st: {} }, [p.tf]);
+    if (ty && ty.id === _ldocFlSel) {
+      Object.keys(p).forEach(function(k) { ty.patch[k] = p[k]; });
+      _ldocFlTyStyle();
+      _ldocFlBarSync();
+      _ldocPopRedraw();
+      try { ty.box.focus({ preventScroll: true }); } catch (e) { ty.box.focus(); }
+      return;
+    }
+    if (_ldocFlSel) _ldocFlSet(_ldocFlSel, p);
+    _ldocPopRedraw();
+  }
+  function _ldocFlTyStyle() {
+    var ty = _ldocFlTy, f = ty && _ldocFlFind(ty.id);
+    if (!f || !ty.box.parentNode) return;
+    var g = _ldocFloatsOf({ docFloats: [Object.assign({}, f, ty.patch)] })[0] || f, wrap = ty.box.parentNode;
+    wrap.setAttribute('style', _ldocFlTextCss(g));
+    wrap.className = 'ldoc-fl-t ldoc-fl-t--' + g.tv;
   }
   // The arrow keys move the object picked (Shift: further), kept once they
-  // stop; Delete takes it out; Escape lets it go.
+  // stop; Delete takes it out; Enter types in it; Escape lets it go;
+  // Ctrl+] and Ctrl+[ forward and backward, with Alt to the front and back;
+  // Ctrl+D a copy.
+  function _ldocFlKeyBind() {
+    if (_ldocFlKeyOn) return;
+    _ldocFlKeyOn = true;
+    document.addEventListener('keydown', _ldocFlKey, true);
+  }
   function _ldocFlKey(e) {
-    if (!_ldocFlSel || !_lb2Open() || _lb2Locked) return;
+    var h = _ldocFlHost();
+    if (!_ldocFlSel || !h || h.locked) return;
     var a = document.activeElement;
     if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
     if (document.querySelector('.lbw-menu')) return;
     var f = _ldocFlFind(_ldocFlSel);
     if (!f) return;
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); _ldocFlSelect(''); return; }
-    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); _ldocFlRemove(f.id); return; }
+    var stop = function() { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === 'Escape') { stop(); if (_ldocPopS) _ldocPopClose(); else _ldocFlSelect(''); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { stop(); _ldocFlRemove(f.id); return; }
+    if (e.key === 'Enter' && f.k !== 'pic' && f.k !== 'line') { stop(); _ldocFlTypeStart(f.id); return; }
+    // Ctrl+] forward, Ctrl+[ backward, with Shift or Alt all the way: by the
+    // key's place too, since Shift turns them into braces.
+    if ((e.ctrlKey || e.metaKey) && (/^[\[\]]$/.test(e.key) || /^Bracket(Left|Right)$/.test(e.code || ''))) {
+      stop();
+      var up = e.key === ']' || e.code === 'BracketRight';
+      _ldocFlRestackDo(f.id, up ? (e.altKey || e.shiftKey ? 'front' : 'forward') : (e.altKey || e.shiftKey ? 'back' : 'backward'));
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'd' || e.key === 'D')) { stop(); _ldocFlDup(f.id); return; }
     var v = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!v) return;
-    e.preventDefault();
-    e.stopPropagation();
+    stop();
     var st = e.shiftKey ? 0.05 : 0.005, n = _ldocFlNudge && _ldocFlNudge.id === f.id ? _ldocFlNudge : { id: f.id, g: { x: f.x, y: f.y, w: f.w, h: f.h }, t: 0 };
     n.g = _ldocFlDrag(n.g, 'move', v[0] * st, v[1] * st, {});
     _ldocFlNudge = n;
-    var el = _ldocFlEl(f.id);
+    var el = _ldocFlEl(f.id), sl = _ldocFlSelEl(f.id);
     if (el) _ldocFlStyle(el, n.g);
+    if (sl) _ldocFlStyle(sl, n.g);
     clearTimeout(n.t);
     n.t = setTimeout(function() {
       if (_ldocFlNudge === n) _ldocFlNudge = null;
       _ldocFlSet(n.id, { x: n.g.x, y: n.g.y });
     }, 500);
   }
-  // The bar of the object picked: its colours, its border, how see-through,
-  // behind the words or in front, a copy, out.
+  // -- The bar of the object picked, as Canva's: its colours as swatches,
+  // its border, words, Position, Transparency, a copy, Delete. While words
+  // are typed in it, their style. The bar never takes the cursor from them.
   function _ldocFlBar() {
-    var bar = $('ldocFlBar');
-    if (bar) return bar;
-    var modal = $('liturgyBookModal');
-    if (!modal) return null;
+    var h = _ldocFlHost(), bar = $('ldocFlBar'), mount = h && h.mount;
+    if (bar) {
+      if (mount && bar.parentNode !== mount) mount.appendChild(bar);
+      bar.classList.toggle('ldoc-flbar--page', !!h && h.kind === 'builder');
+      return bar;
+    }
+    if (!mount) return null;
     bar = document.createElement('div');
     bar.id = 'ldocFlBar';
-    bar.className = 'ldoc-fmt ldoc-flbar';
+    bar.className = 'ldoc-fmt ldoc-flbar' + (h.kind === 'builder' ? ' ldoc-flbar--page' : '');
     bar.setAttribute('role', 'toolbar');
-    bar.setAttribute('aria-label', 'The floating object picked');
+    bar.setAttribute('aria-label', 'The element picked');
+    bar.addEventListener('mousedown', function(e) { e.preventDefault(); });
+    bar.addEventListener('pointerdown', function(e) { if (e.pointerType !== 'mouse') e.preventDefault(); });
     bar.addEventListener('click', function(e) {
       var b = e.target.closest && e.target.closest('[data-flb]');
       if (b) _ldocFlBarClick(b, b.getAttribute('data-flb'));
     });
-    modal.appendChild(bar);
+    mount.appendChild(bar);
     return bar;
   }
   function _ldocFlBarSync() {
-    var f = _ldocFlFind(_ldocFlSel);
+    var f = _ldocFlFind(_ldocFlSel), h = _ldocFlHost();
     if (_ldocFlSel && !f) _ldocFlSel = '';
-    var bar = f ? _ldocFlBar() : $('ldocFlBar');
+    var bar = f && h ? _ldocFlBar() : $('ldocFlBar');
     if (!bar) return;
-    if (!f || _lb2Locked || !_lb2Open()) { bar.classList.remove('is-on'); return; }
-    var B = function(k, icon, label, on) {
-      return '<button type="button" data-flb="' + k + '"' + (on ? ' class="is-on"' : '') + ' title="' + label + '" aria-label="' + label + '"><i class="' + icon + '"></i><span>' + label + '</span></button>';
+    if (!f || !h || h.locked) { bar.classList.remove('is-on'); _ldocPopClose(); return; }
+    var B = function(k, icon, label, on, sw) {
+      return '<button type="button" data-flb="' + k + '"' + (on ? ' class="is-on"' : '') + ' title="' + label + '" aria-label="' + label + '">' +
+        (sw != null ? '<span class="ldoc-flsw' + (sw ? '' : ' is-none') + '"' + (sw ? ' style="background:' + sw + '"' : '') + '></span>' : '<i class="' + icon + '"></i>') + '<span>' + label + '</span></button>';
     };
-    var h = f.k === 'pic' ? B('replace', 'fa-solid fa-arrows-rotate', 'Replace') + B('keep', 'fa-solid fa-lock', f.keep ? 'Keeps its shape' : 'Stretches', f.keep)
-      : B('kind', 'fa-solid fa-shapes', 'Shape');
-    if (f.k !== 'pic' && f.k !== 'line') h += B('fill', 'fa-solid fa-fill-drip', 'Fill');
-    h += B('line', 'fa-solid fa-pen', f.k === 'line' ? 'Colour' : 'Border') + B('lw', 'fa-solid fa-grip-lines', 'Thickness');
-    if (f.k === 'line') h += B('dir', 'fa-solid fa-slash', 'Direction');
-    h += B('op', 'fa-solid fa-droplet', 'See-through') + B('z', 'fa-solid fa-layer-group', f.z === 'back' ? 'Behind the words' : 'In front of the words', f.z === 'front') +
-      B('dup', 'fa-regular fa-copy', 'Copy') + B('rm', 'fa-solid fa-trash-can', 'Take out') + B('done', 'fa-solid fa-check', 'Done');
-    bar.innerHTML = h;
+    var hb = '';
+    if (_ldocFlTy && _ldocFlTy.id === f.id) {
+      var g = _ldocFlTxCur();
+      hb = B('tstyle', 'fa-solid fa-font', 'Text style') + B('tb', 'fa-solid fa-bold', 'Bold', g.tb) + B('ti', 'fa-solid fa-italic', 'Italic', g.ti) +
+        B('tc', '', 'Text colour', false, g.tc) + B('tdone', 'fa-solid fa-check', 'Done typing');
+    } else {
+      if (f.k === 'pic') hb += B('replace', 'fa-solid fa-arrows-rotate', 'Replace') + B('keep', 'fa-solid fa-lock', f.keep ? 'Keeps its shape' : 'Stretches', f.keep) +
+        B('line', '', 'Border colour', false, f.line && f.lw > 0 ? f.line : '') + B('bd', 'fa-regular fa-square', 'Border');
+      else if (f.k === 'line') hb += B('line', '', 'Colour', false, f.line) + B('bd', 'fa-solid fa-grip-lines', 'Line style') + B('ends', 'fa-solid fa-arrow-right-long', 'Ends') + B('dir', 'fa-solid fa-slash', 'Direction');
+      else hb += B('kind', 'fa-solid fa-shapes', 'Shape') + B('fill', '', 'Colour', false, f.fill) + B('line', '', 'Border colour', false, f.line && f.lw > 0 ? f.line : '') +
+        B('bd', 'fa-regular fa-square', 'Border') + B('text', 'fa-solid fa-i-cursor', f.t ? 'Edit text' : 'Add text') + (f.t ? B('tstyle', 'fa-solid fa-font', 'Text style') : '');
+      hb += B('pos', 'fa-solid fa-layer-group', 'Position') + B('op', 'fa-solid fa-chess-board', 'Transparency') +
+        B('dup', 'fa-regular fa-copy', 'Copy') + B('rm', 'fa-regular fa-trash-can', 'Delete') + B('done', 'fa-solid fa-check', 'Done');
+    }
+    bar.innerHTML = hb;
     bar.classList.add('is-on');
     var fmt = $('ldocFmt');
     if (fmt) fmt.classList.remove('is-on');
@@ -95494,33 +96084,31 @@ var WO = (function() {
   function _ldocFlBarClick(b, k) {
     var f = _ldocFlFind(_ldocFlSel);
     if (!f) return;
-    var id = f.id, set = function(p) { _ldocFlSet(id, p); };
-    var colours = function(key, none) {
-      var items = _LDOC_SW.map(function(c) { var p = {}; p[key] = c; return { label: c.toUpperCase(), icon: 'fa-solid fa-circle', colour: c, run: function() { set(p); } }; });
-      items.push('-', { label: 'Any colour…', icon: 'fa-solid fa-eye-dropper', run: function() { _ldocAnyColour(f[key], function(c) { var p = {}; p[key] = c; set(p); }); } });
-      if (none) items.push({ label: none, icon: 'fa-solid fa-ban', run: function() { var p = {}; p[key] = ''; set(p); } });
-      return items;
-    };
-    if (k === 'done') _ldocFlSelect('');
+    var id = f.id, cur = function() { return _ldocFlFind(id) || {}; }, set = function(p) { _ldocFlSet(id, p); _ldocPopRedraw(); };
+    if (k === 'done') { _ldocPopClose(); _ldocFlSelect(''); }
+    else if (k === 'tdone') { _ldocPopClose(); _ldocFlTypeEnd(true); }
     else if (k === 'rm') _ldocFlRemove(id);
     else if (k === 'keep') set({ keep: !f.keep });
-    else if (k === 'z') set({ z: f.z === 'back' ? 'front' : 'back' });
-    else if (k === 'dup') {
-      var nid = 'fl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), was = _ldocFlSel;
-      _ldocFlSel = nid;
-      var made = _ldocFloatsCommit(function(fs) {
-        var o = fs.filter(function(x) { return x && x.id === id; })[0];
-        if (!o) return false;
-        var c = _ldocClone(o);
-        c.id = nid; c.x = Math.min(1.3, (Number(o.x) || 0) + 0.03); c.y = (Number(o.y) || 0) + 0.03;
-        fs.push(c);
-      });
-      if (!made) _ldocFlSel = was;
-    } else if (k === 'replace') {
+    else if (k === 'text') _ldocFlTypeStart(id);
+    else if (k === 'tb' || k === 'ti') { var p = {}; p[k] = !_ldocFlTxCur()[k]; _ldocFlTxSet(p); }
+    else if (k === 'dup') _ldocFlDup(id);
+    else if (k === 'replace') {
       _ldocPickPicture(function(img) {
         _ldocFlRatio(img.url, function(r) { set(f.keep ? { url: img.url, path: img.path, h: Math.min(3, Math.round(f.w * r * 10000) / 10000) } : { url: img.url, path: img.path }); });
       });
-    } else {
+    } else if (k === 'fill') _ldocColourPop(b, 'Colour', function() { return cur().fill; }, 'No colour', function(c) { set({ fill: c }); });
+    else if (k === 'line' && f.k === 'line') _ldocColourPop(b, 'Colour', function() { return cur().line; }, '', function(c) { if (c) set({ line: c }); });
+    else if (k === 'line') _ldocColourPop(b, 'Border colour', function() { var x = cur(); return x.line && x.lw > 0 ? x.line : ''; }, 'No border', function(c) {
+      var x = cur();
+      set(!c ? { line: '' } : x.lw > 0 ? { line: c } : { line: c, lw: x.k === 'pic' ? 2 : 1.5 });
+    });
+    else if (k === 'tc') _ldocColourPop(b, 'Text colour', function() { return _ldocFlTxCur().tc; }, '', function(c) { if (c) _ldocFlTxSet({ tc: c }); });
+    else if (k === 'bd') _ldocBdPop(b);
+    else if (k === 'ends') _ldocEndsPop(b);
+    else if (k === 'pos') _ldocPosPop(b);
+    else if (k === 'op') _ldocOpPop(b);
+    else if (k === 'tstyle') _ldocTxPop(b);
+    else {
       var title = '', items = [];
       if (k === 'kind') {
         title = 'Shape';
@@ -95531,25 +96119,244 @@ var WO = (function() {
             set(p);
           } };
         });
-      } else if (k === 'fill') { title = 'Fill'; items = colours('fill', 'No fill'); }
-      else if (k === 'line') { title = f.k === 'line' ? 'Colour' : 'Border'; items = colours('line', f.k === 'line' ? '' : 'No border'); }
-      else if (k === 'lw') {
-        title = 'Thickness';
-        items = [0.5, 1, 1.5, 2, 3, 4, 6, 8].map(function(w) { return { label: w + ' px' + (w === f.lw ? '  ✓' : ''), icon: 'fa-solid fa-grip-lines', run: function() { set(f.k !== 'line' && f.k !== 'pic' && !f.line ? { lw: w, line: '#b88e2f' } : f.k === 'pic' && !f.line ? { lw: w, line: '#1f2933' } : { lw: w }); } }; })
-          .concat(['-'], [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']].map(function(x) { return { label: x[1] + (x[0] === f.ls ? '  ✓' : ''), icon: 'fa-solid fa-ellipsis', run: function() { set({ ls: x[0] }); } }; }));
       } else if (k === 'dir') {
         title = 'Direction';
         items = [['h', 'Across'], ['v', 'Up and down'], ['d1', 'Down to the right'], ['d2', 'Up to the right']].map(function(x) {
           return { label: x[1] + (x[0] === f.dir ? '  ✓' : ''), icon: 'fa-solid fa-slash', run: function() { set(x[0] === 'h' ? { dir: 'h', h: Math.min(f.h, 0.02) } : f.h < 0.05 ? { dir: x[0], h: 0.2 } : { dir: x[0] }); } };
         });
-      } else if (k === 'op') {
-        title = 'See-through';
-        items = [[1, 'Not at all'], [0.8, 'A little (80%)'], [0.6, 'Some (60%)'], [0.4, 'Half and more (40%)'], [0.2, 'Mostly (20%)']].map(function(x) {
-          return { label: x[1] + (x[0] === f.op ? '  ✓' : ''), icon: 'fa-solid fa-droplet', run: function() { set({ op: x[0] }); } };
-        });
       }
-      if (items.length) _lbdOpenMenu(b, title, items.filter(function(x) { return x === '-' || x.label; }));
+      if (items.length) { _ldocPopClose(); _lbdOpenMenu(b, title, items); }
     }
+  }
+  // -- A small window over the bar, as Canva opens one from its toolbar:
+  // drawn from build() every time something changes, so it shows what is
+  // kept. A press on the same button closes it; a press elsewhere, Escape
+  // or the x too. It never takes the cursor from words being typed.
+  var _ldocPopS = null;
+  function _ldocPopClose() {
+    var p = _ldocPopS;
+    if (!p) return;
+    _ldocPopS = null;
+    document.removeEventListener('mousedown', _ldocPopAway, true);
+    document.removeEventListener('touchstart', _ldocPopAway, true);
+    document.removeEventListener('keydown', _ldocPopKey, true);
+    window.removeEventListener('resize', _ldocPopClose);
+    if (p.el.parentNode) p.el.parentNode.removeChild(p.el);
+  }
+  function _ldocPopAway(e) {
+    var p = _ldocPopS, t = e.target;
+    if (!p || p.el.contains(t) || (t.closest && t.closest('#ldocFlBar'))) return;
+    _ldocPopClose();
+  }
+  function _ldocPopKey(e) { if (e.key === 'Escape' && _ldocPopS) { e.preventDefault(); e.stopPropagation(); _ldocPopClose(); } }
+  function _ldocPop(anchor, title, build, on, input) {
+    var same = !!_ldocPopS && _ldocPopS.title === title;
+    _ldocPopClose();
+    if (same) return;
+    _lbdCloseMenu();
+    var el = document.createElement('div');
+    el.className = 'ldoc-pop';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', title);
+    (document.fullscreenElement || document.webkitFullscreenElement || document.body).appendChild(el);
+    _ldocPopS = { el: el, title: title, build: build };
+    el.addEventListener('mousedown', function(e) { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
+    el.addEventListener('click', function(e) {
+      var x = e.target.closest && e.target.closest('[data-pv]');
+      if (!x || x.disabled) return;
+      if (x.getAttribute('data-pv') === 'close') { _ldocPopClose(); return; }
+      if (on) on(x, e);
+    });
+    if (input) {
+      el.addEventListener('input', function(e) { input(e.target, false); });
+      el.addEventListener('change', function(e) { input(e.target, true); });
+    }
+    // A swatch pointed at says its name where the colour's name is.
+    el.addEventListener('mouseover', function(e) {
+      var nm = el.querySelector('[data-pop-name]'), sb = e.target.closest && e.target.closest('.ldoc-pop-swb');
+      if (nm) nm.textContent = sb ? sb.getAttribute('title') : nm.getAttribute('data-cur');
+    });
+    _ldocPopRedraw();
+    var r = anchor.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    var x = Math.max(8, Math.min(vw - w - 8, r.left + r.width / 2 - w / 2));
+    var y = r.top - hh - 8 >= 8 ? r.top - hh - 8 : Math.min(vh - hh - 8, r.bottom + 8);
+    el.style.left = Math.round(x) + 'px';
+    el.style.top = Math.round(Math.max(8, y)) + 'px';
+    setTimeout(function() {
+      if (_ldocPopS && _ldocPopS.el === el) {
+        document.addEventListener('mousedown', _ldocPopAway, true);
+        document.addEventListener('touchstart', _ldocPopAway, true);
+        document.addEventListener('keydown', _ldocPopKey, true);
+        window.addEventListener('resize', _ldocPopClose);
+      }
+    }, 0);
+  }
+  function _ldocPopRedraw() {
+    var p = _ldocPopS;
+    if (!p) return;
+    var sc = p.el.querySelector('.ldoc-pop-body'), top = sc ? sc.scrollTop : 0;
+    p.el.innerHTML = '<div class="ldoc-pop-h"><b>' + _ldocEsc(p.title) + '</b><button type="button" class="ldoc-pop-x" data-pv="close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ldoc-pop-body">' + p.build() + '</div>';
+    var sc2 = p.el.querySelector('.ldoc-pop-body');
+    if (sc2) sc2.scrollTop = top;
+  }
+  // Colours as Canva shows them: swatches, each named in plain words when
+  // pointed at, the one in use named above them; no colour; any other.
+  function _ldocColourPop(b, title, cur, none, then) {
+    _ldocPop(b, title, function() {
+      var c = cur() || '', nm = c ? _ldocColourName(c) : (none || '');
+      return '<div class="ldoc-pop-now"><span class="ldoc-pop-chip' + (c ? '' : ' is-none') + '"' + (c ? ' style="background:' + c + '"' : '') + '></span>' +
+          '<b data-pop-name data-cur="' + _ldocEsc(nm) + '">' + _ldocEsc(nm) + '</b></div>' +
+        '<div class="ldoc-pop-sw">' + _LDOC_PAL.map(function(p) {
+          return '<button type="button" class="ldoc-pop-swb' + (p[0] === c ? ' is-on' : '') + '" data-pv="c" data-v="' + p[0] + '" style="background:' + p[0] + '" title="' + p[1] + '" aria-label="' + p[1] + '"></button>';
+        }).join('') + '</div><div class="ldoc-pop-acts">' +
+        (none ? '<button type="button" class="ldoc-pop-btn" data-pv="none"><i class="fa-solid fa-ban"></i> ' + _ldocEsc(none) + '</button>' : '') +
+        '<button type="button" class="ldoc-pop-btn" data-pv="any"><i class="fa-solid fa-palette"></i> More colours</button></div>';
+    }, function(x) {
+      var k = x.getAttribute('data-pv');
+      if (k === 'c') then(x.getAttribute('data-v'));
+      else if (k === 'none') then('');
+      else if (k === 'any') _ldocAnyColour(cur(), then);
+    });
+  }
+  // A shape's border, a picture's, a line's style: the kind of line, how
+  // thick, and a box's rounded corners.
+  function _ldocBdPop(b) {
+    var id = _ldocFlSel, cur = function() { return _ldocFlFind(id) || {}; }, f0 = cur();
+    _ldocPop(b, f0.k === 'line' ? 'Line style' : 'Border', function() {
+      var f = cur(), ln = f.k === 'line', none = !ln && !(f.line && f.lw > 0);
+      var st = [['none', 'None'], ['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']].filter(function(x) { return !ln || x[0] !== 'none'; });
+      var h = '<div class="ldoc-pop-sub">Style</div><div class="ldoc-pop-row">' + st.map(function(x) {
+        var on = x[0] === 'none' ? none : !none && f.ls === x[0];
+        return '<button type="button" class="ldoc-pop-opt' + (on ? ' is-on' : '') + '" data-pv="ls" data-v="' + x[0] + '"><span class="ldoc-pop-ls ldoc-pop-ls--' + x[0] + '"></span>' + x[1] + '</button>';
+      }).join('') + '</div>';
+      var lw = none ? 1.5 : f.lw;
+      h += '<div class="ldoc-pop-sub">Thickness <b data-out="lw">' + lw + '</b></div><input type="range" class="ldoc-pop-range" data-pr="lw" min="0.5" max="12" step="0.5" value="' + lw + '" aria-label="Thickness">';
+      if (f.k === 'rect' || f.k === 'round') {
+        var rr = f.k === 'round' ? Math.round(f.r * 100) : 0;
+        h += '<div class="ldoc-pop-sub">Corner rounding <b data-out="r">' + rr + '</b></div><input type="range" class="ldoc-pop-range" data-pr="r" min="0" max="30" step="1" value="' + rr + '" aria-label="Corner rounding">';
+      }
+      return h;
+    }, function(x) {
+      if (x.getAttribute('data-pv') !== 'ls') return;
+      var f = cur(), v = x.getAttribute('data-v');
+      if (v === 'none') _ldocFlSet(id, { line: '' });
+      else _ldocFlSet(id, f.k === 'line' || (f.line && f.lw > 0) ? { ls: v } : { ls: v, line: f.k === 'pic' ? '#1f2933' : '#b88e2f', lw: f.k === 'pic' ? 2 : 1.5 });
+      _ldocPopRedraw();
+    }, function(inp, done) {
+      var k = inp.getAttribute('data-pr'), v = parseFloat(inp.value), f = cur();
+      if (!k || !isFinite(v)) return;
+      var out = _ldocPopS && _ldocPopS.el.querySelector('[data-out="' + k + '"]');
+      if (out) out.textContent = v;
+      var p = k === 'lw' ? (f.k === 'line' || (f.line && f.lw > 0) ? { lw: v } : { lw: v, line: f.k === 'pic' ? '#1f2933' : '#b88e2f' })
+        : (v > 0 ? { k: 'round', r: v / 100 } : { k: 'rect' });
+      if (!done) { _ldocFlPreview(id, p); return; }
+      _ldocFlSet(id, p);
+      _ldocPopRedraw();
+    });
+  }
+  // A line's two ends: nothing, an arrow's head or a dot.
+  function _ldocEndsPop(b) {
+    var id = _ldocFlSel, cur = function() { return _ldocFlFind(id) || {}; };
+    _ldocPop(b, 'Ends', function() {
+      var f = cur(), row = function(k, label) {
+        return '<div class="ldoc-pop-sub">' + label + '</div><div class="ldoc-pop-row">' + [['', 'None', 'fa-solid fa-minus'], ['arrow', 'Arrow', k === 'a1' ? 'fa-solid fa-arrow-left-long' : 'fa-solid fa-arrow-right-long'], ['dot', 'Dot', 'fa-solid fa-circle']].map(function(x) {
+          return '<button type="button" class="ldoc-pop-opt' + ((f[k] || '') === x[0] ? ' is-on' : '') + '" data-pv="' + k + '" data-v="' + x[0] + '"><i class="' + x[2] + '"></i>' + x[1] + '</button>';
+        }).join('') + '</div>';
+      };
+      return row('a1', 'Start') + row('a2', 'End') + '<div class="ldoc-pop-acts"><button type="button" class="ldoc-pop-btn" data-pv="swap"><i class="fa-solid fa-right-left"></i> Swap the ends</button></div>';
+    }, function(x) {
+      var f = cur(), k = x.getAttribute('data-pv'), p = {};
+      if (k === 'swap') { p.a1 = f.a2 || ''; p.a2 = f.a1 || ''; }
+      else if (k === 'a1' || k === 'a2') p[k] = x.getAttribute('data-v') || '';
+      else return;
+      _ldocFlSet(id, p);
+      _ldocPopRedraw();
+    });
+  }
+  // Position, as Canva's: forward, backward, to the front, to the back;
+  // behind the words or in front of them; every element as a layer, top
+  // first, the words among them -- a layer tapped is picked.
+  function _ldocPosPop(b) {
+    _ldocPop(b, 'Position', function() {
+      var fs = _ldocFloatsOf(_ldocTpl()), id = _ldocFlSel, f = fs.filter(function(x) { return x.id === id; })[0] || {};
+      var top = !_ldocFlRestack(fs, id, 'front', null), bot = !_ldocFlRestack(fs, id, 'back', null);
+      var mv = function(v, icon, label, off) { return '<button type="button" class="ldoc-pop-opt" data-pv="mv" data-v="' + v + '"' + (off ? ' disabled' : '') + '><i class="' + icon + '"></i>' + label + '</button>'; };
+      var h = '<div class="ldoc-pop-sub">Arrange</div><div class="ldoc-pop-grid">' + mv('forward', 'fa-solid fa-arrow-up', 'Forward', top) + mv('backward', 'fa-solid fa-arrow-down', 'Backward', bot) +
+        mv('front', 'fa-solid fa-angles-up', 'To front', top) + mv('back', 'fa-solid fa-angles-down', 'To back', bot) + '</div>';
+      h += '<div class="ldoc-pop-sub">With the words</div><div class="ldoc-pop-col">' +
+        '<button type="button" class="ldoc-pop-opt ldoc-pop-opt--wide' + (f.z === 'back' ? ' is-on' : '') + '" data-pv="mv" data-v="behind"><i class="fa-solid fa-layer-group"></i><span><b>Behind the words</b><small>The words sit on top of it, easy to read</small></span></button>' +
+        '<button type="button" class="ldoc-pop-opt ldoc-pop-opt--wide' + (f.z === 'front' ? ' is-on' : '') + '" data-pv="mv" data-v="infront"><i class="fa-solid fa-clone"></i><span><b>In front of the words</b><small>It covers the words under it</small></span></button></div>';
+      var row = function(x) {
+        var kn = _LDOC_FL_ADD.filter(function(k) { return k[0] === _ldocFlKind(x); })[0] || _LDOC_FL_ADD[2];
+        return '<button type="button" class="ldoc-pop-layer' + (x.id === id ? ' is-on' : '') + '" data-pv="sel" data-v="' + _ldocEsc(x.id) + '"><i class="' + kn[2] + '"></i><span>' + _ldocEsc(_ldocFlName(x, fs)) + '</span></button>';
+      };
+      h += '<div class="ldoc-pop-sub">Layers, top first</div><div class="ldoc-pop-layers">' +
+        fs.filter(function(x) { return x.z === 'front'; }).reverse().map(row).join('') +
+        '<div class="ldoc-pop-layer ldoc-pop-layer--words"><i class="fa-solid fa-align-left"></i><span>The words of the liturgy</span></div>' +
+        fs.filter(function(x) { return x.z === 'back'; }).reverse().map(row).join('') + '</div>';
+      return h;
+    }, function(x) {
+      var k = x.getAttribute('data-pv'), v = x.getAttribute('data-v');
+      if (k === 'mv') _ldocFlRestackDo(_ldocFlSel, v);
+      else if (k === 'sel' && v && v !== _ldocFlSel) {
+        _ldocFlSelect(v);
+        _ldocFlScrollTo(v);
+        var nb = document.querySelector('#ldocFlBar [data-flb="pos"]');
+        if (nb) _ldocPosPop(nb);
+      }
+    });
+  }
+  // Transparency, as Canva's: how solid the shape or picture is. Its words
+  // stay solid.
+  function _ldocOpPop(b) {
+    var id = _ldocFlSel, cur = function() { return _ldocFlFind(id) || {}; };
+    _ldocPop(b, 'Transparency', function() {
+      var v = Math.round((cur().op || 1) * 100);
+      return '<div class="ldoc-pop-sub">How solid it is <b data-out="op">' + v + '%</b></div>' +
+        '<input type="range" class="ldoc-pop-range" data-pr="op" min="5" max="100" step="1" value="' + v + '" aria-label="How solid it is">' +
+        '<p class="ldoc-pop-note">100% is solid; lower lets the page show through it. Words typed in a shape stay solid.</p>';
+    }, null, function(inp, done) {
+      var v = parseFloat(inp.value) / 100;
+      if (!isFinite(v)) return;
+      var out = _ldocPopS && _ldocPopS.el.querySelector('[data-out="op"]');
+      if (out) out.textContent = Math.round(v * 100) + '%';
+      if (!done) { var el = _ldocFlEl(id), x = el && el.querySelector('.ldoc-fl-in'); if (x) x.style.opacity = v; return; }
+      _ldocFlSet(id, { op: v });
+    });
+  }
+  // The style of the words in a shape: font (each in its own face), size,
+  // bold and italic, lining up, where in the shape, colour.
+  var _LDOC_TS = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36, 40, 48, 56, 64, 72];
+  function _ldocTxPop(b) {
+    _ldocFontLoad({ st: {} }, _LDOC_FONTS.filter(function(x) { return x.g; }).map(function(x) { return x.k; }));
+    _ldocPop(b, 'Text style', function() {
+      var g = _ldocFlTxCur();
+      var opt = function(k, v, inner, label, on) { return '<button type="button" class="ldoc-pop-opt' + (on ? ' is-on' : '') + '" data-pv="' + k + '" data-v="' + v + '" title="' + label + '" aria-label="' + label + '">' + inner + '</button>'; };
+      var h = '<div class="ldoc-pop-sub">Font</div><div class="ldoc-pop-fonts">' +
+        '<button type="button" class="ldoc-pop-font' + (!g.tf ? ' is-on' : '') + '" data-pv="tf" data-v="">The liturgy’s own</button>' +
+        _LDOC_FONTS.map(function(x) { return '<button type="button" class="ldoc-pop-font' + (g.tf === x.k ? ' is-on' : '') + '" data-pv="tf" data-v="' + x.k + '" style="font-family:' + _ldocEsc(x.css) + '">' + _ldocEsc(x.n) + '</button>'; }).join('') + '</div>';
+      h += '<div class="ldoc-pop-sub">Size</div><div class="ldoc-pop-row">' + opt('ts', '-1', '<i class="fa-solid fa-minus"></i>', 'Smaller') +
+        '<b class="ldoc-pop-num">' + g.ts + '</b>' + opt('ts', '1', '<i class="fa-solid fa-plus"></i>', 'Bigger') +
+        opt('tb', '', '<i class="fa-solid fa-bold"></i>', 'Bold', g.tb) + opt('ti', '', '<i class="fa-solid fa-italic"></i>', 'Italic', g.ti) + '</div>';
+      h += '<div class="ldoc-pop-sub">Line up</div><div class="ldoc-pop-row">' + opt('ta', 'left', '<i class="fa-solid fa-align-left"></i>', 'To the left', g.ta === 'left') +
+        opt('ta', 'center', '<i class="fa-solid fa-align-center"></i>', 'In the middle', g.ta === 'center') + opt('ta', 'right', '<i class="fa-solid fa-align-right"></i>', 'To the right', g.ta === 'right') +
+        opt('tv', 'top', '<i class="fa-solid fa-arrow-up-long"></i>', 'At the top of the shape', g.tv === 'top') + opt('tv', 'middle', '<i class="fa-solid fa-grip-lines"></i>', 'In the middle of the shape', g.tv === 'middle') +
+        opt('tv', 'bottom', '<i class="fa-solid fa-arrow-down-long"></i>', 'At the bottom of the shape', g.tv === 'bottom') + '</div>';
+      h += '<div class="ldoc-pop-sub">Colour <b data-pop-name data-cur="' + _ldocEsc(_ldocColourName(g.tc)) + '">' + _ldocEsc(_ldocColourName(g.tc)) + '</b></div><div class="ldoc-pop-sw ldoc-pop-sw--sm">' +
+        _LDOC_PAL.map(function(p) { return '<button type="button" class="ldoc-pop-swb' + (p[0] === g.tc ? ' is-on' : '') + '" data-pv="tc" data-v="' + p[0] + '" style="background:' + p[0] + '" title="' + p[1] + '" aria-label="' + p[1] + '"></button>'; }).join('') + '</div>';
+      return h;
+    }, function(x) {
+      var k = x.getAttribute('data-pv'), v = x.getAttribute('data-v'), g = _ldocFlTxCur(), p = {};
+      if (k === 'tf') p.tf = v;
+      else if (k === 'ts') {
+        var up = v === '1', n = g.ts;
+        p.ts = up ? (_LDOC_TS.filter(function(s) { return s > n; })[0] || 72) : (_LDOC_TS.filter(function(s) { return s < n; }).pop() || 8);
+      } else if (k === 'tb' || k === 'ti') p[k] = !g[k];
+      else if (k === 'ta' || k === 'tv' || k === 'tc') p[k] = v;
+      else return;
+      _ldocFlTxSet(p);
+    });
   }
 
   // ── Words formatted where they are selected (the document only) ───────
@@ -95582,7 +96389,7 @@ var WO = (function() {
     var items;
     if (kind === 'font') items = _LDOC_FONTS.map(function(f) { return { label: f.n, icon: 'fa-solid fa-font', run: function() { _ldocFontLoad({ st: {} }, [f.k]); _ldocExec('fontName', f.css); } }; });
     else if (kind === 'size') items = _LDOC_SIZES.map(function(s) { return { label: s + ' pt', icon: 'fa-solid fa-text-height', run: function() { _ldocFmtSize(s); } }; });
-    else if (kind === 'color') items = _LDOC_SW.filter(function(c) { return c !== '#ffffff'; }).map(function(c) { return { label: c.toUpperCase(), icon: 'fa-solid fa-circle', colour: c, run: function() { _ldocExec('foreColor', c); } }; });
+    else if (kind === 'color') items = _LDOC_SW.filter(function(c) { return c !== '#ffffff'; }).map(function(c) { return { label: _ldocColourName(c), icon: 'fa-solid fa-circle', colour: c, run: function() { _ldocExec('foreColor', c); } }; });
     else items = _LDOC_HL.map(function(h) { return { label: h[1], icon: 'fa-solid fa-square', colour: h[0], run: function() { _ldocExec('hiliteColor', h[0]); } }; })
       .concat(['-', { label: 'No highlight', icon: 'fa-regular fa-square', run: function() { _ldocExec('hiliteColor', 'transparent'); } }]);
     _lbdOpenMenu(btn, { font: 'Font', size: 'Size', color: 'Colour', hilite: 'Highlight' }[kind], items, { keepFocus: true });
@@ -95639,9 +96446,10 @@ var WO = (function() {
   var _LDOC_TABS = [['look', 'Look', 'fa-swatchbook'], ['text', 'Text', 'fa-font'], ['space', 'Spacing', 'fa-arrows-up-down'], ['border', 'Borders', 'fa-border-all'], ['pics', 'Pictures', 'fa-image'], ['page', 'Page', 'fa-file-lines']];
   function lb2Design() { if (_ldocUi.open) ldocPanelClose(); else _ldocPanelOpen(); }
   function _ldocPanelOpen() {
-    var modal = $('liturgyBookModal');
+    var book = _lb2Open(), modal = book ? $('liturgyBookModal') : (_lbdIsActive() ? document.body : null);
     if (!modal || !currentOrderData) return;
     var p = $('ldocPanel');
+    if (p && p.parentNode !== modal) { p.parentNode.removeChild(p); p = null; }
     if (!p) {
       p = document.createElement('aside');
       p.id = 'ldocPanel';
@@ -95652,10 +96460,11 @@ var WO = (function() {
       p.addEventListener('change', function(e) { _ldocPanelInput(e, true); });
       modal.appendChild(p);
     }
-    var hdr = modal.querySelector('.lb2-header');
+    var hdr = book ? modal.querySelector('.lb2-header') : null;
     p.style.top = (hdr && !modal.classList.contains('lb2-fs') ? hdr.offsetHeight : 0) + 'px';
+    p.classList.toggle('ldp--page', !book);
     _ldocUi.open = true;
-    modal.classList.add('lb2-design-on');
+    modal.classList.add(book ? 'lb2-design-on' : 'lbw-design-on');
     _ldocPanelDraw();
   }
   function ldocPanelClose() {
@@ -95664,6 +96473,9 @@ var WO = (function() {
     if (p && p.parentNode) p.parentNode.removeChild(p);
     var modal = $('liturgyBookModal');
     if (modal) modal.classList.remove('lb2-design-on');
+    document.body.classList.remove('lbw-design-on');
+    var lbb = document.querySelector('#woLiturgyBuilder [data-act="design"]');
+    if (lbb) lbb.classList.remove('is-on');
   }
   function _ldocPanelSync() { if (_ldocUi.open && $('ldocPanel')) _ldocPanelDraw(); }
   function _ldocChip(dp, v, label, on, extra) {
@@ -95672,7 +96484,7 @@ var WO = (function() {
   function _ldocSwatches(dp, cur, key) {
     return '<div class="ldp-sw">' + _LDOC_SW.map(function(c) {
       return '<button type="button" class="ldp-swb' + (c === cur ? ' is-on' : '') + '" data-dp="' + dp + '" data-v="' + c + '"' + (key ? ' data-k="' + key + '"' : '') +
-        ' style="background:' + c + '" title="' + c + '" aria-label="' + c + '"></button>';
+        ' style="background:' + c + '" title="' + _ldocColourName(c) + '" aria-label="' + _ldocColourName(c) + '"></button>';
     }).join('') + '<label class="ldp-swc" title="Any colour"><input type="color" data-dp="' + dp + '"' + (key ? ' data-k="' + key + '"' : '') + ' value="' + _ldocEsc(cur.length === 4 ? '#' + cur[1] + cur[1] + cur[2] + cur[2] + cur[3] + cur[3] : cur) + '"><i class="fa-solid fa-eye-dropper"></i></label></div>';
   }
   function _ldocRange(dp, v, lo, hi, step, unit, label) {
@@ -95680,7 +96492,7 @@ var WO = (function() {
       '<input type="range" class="ldp-range" data-dp="' + dp + '" data-unit="' + unit + '" min="' + lo + '" max="' + hi + '" step="' + step + '" value="' + v + '"></div>';
   }
   function _ldocPanelHtml(D) {
-    var u = _ldocUi, h = '<div class="ldp-hd"><i class="fa-solid fa-wand-magic-sparkles"></i><b>Design</b><span>The printed liturgy: the book, the PDF and Word</span>' +
+    var u = _ldocUi, h = '<div class="ldp-hd"><i class="fa-solid fa-wand-magic-sparkles"></i><b>Design</b><span>How the liturgy looks: the builder, the book, the PDF and Word</span>' +
       '<button type="button" class="ldp-x" data-dp="close" aria-label="Close the design panel"><i class="fa-solid fa-xmark"></i></button></div>';
     h += '<div class="ldp-tabs" role="tablist">' + _LDOC_TABS.map(function(t) {
       return '<button type="button" role="tab" aria-selected="' + (u.tab === t[0]) + '" class="ldp-tab' + (u.tab === t[0] ? ' is-on' : '') + '" data-dp="tab" data-v="' + t[0] + '"><i class="fa-solid ' + t[2] + '"></i><span>' + t[1] + '</span></button>';
@@ -95744,14 +96556,13 @@ var WO = (function() {
         (pics.length ? '<div class="ldp-pics">' + pics.map(function(p) { return '<div class="ldp-pic"><img src="' + _ldocEsc(p.url) + '" alt=""><span>' + _ldocEsc(p.cap || 'Picture') + '</span>' +
           '<button type="button" class="ldp-btn is-danger" data-dp="pic-rm" data-v="' + _ldocEsc(p.id) + '" aria-label="Take it out"><i class="fa-solid fa-trash-can"></i></button></div>'; }).join('') + '</div>' : '');
       var fls = _ldocFloatsOf(_ldocTpl()), seen = {};
-      h += '<div class="ldp-sub">Floating pictures and shapes</div><p class="ldp-hint">They lie over the page wherever you drag them and move with the part beside them. ' +
-        'Drag one to move it, a handle to size it; tap it for its colours and borders. They go with the part you last tapped.</p><div class="ldp-tgs">' +
-        _LDOC_FL.map(function(x) { return '<button type="button" class="ldp-chip" data-dp="fl-add" data-v="' + x[0] + '"><i class="' + x[2] + '"></i> ' + x[1] + '</button>'; }).join('') + '</div>' +
-        (fls.length ? '<div class="ldp-pics">' + fls.map(function(f) {
-          var kn = _LDOC_FL.filter(function(x) { return x[0] === f.k; })[0];
-          seen[f.k] = (seen[f.k] || 0) + 1;
+      h += '<div class="ldp-sub">Elements: text boxes, shapes, arrows and pictures</div><p class="ldp-hint">They lie over the page wherever you drag them and move with the part beside them. ' +
+        'Tap one to pick it (even one behind the words), drag it to move it, a handle to size it; double-tap a shape to type in it. Position puts it behind the words or in front.</p><div class="ldp-tgs">' +
+        _LDOC_FL_ADD.map(function(x) { return '<button type="button" class="ldp-chip" data-dp="fl-add" data-v="' + x[0] + '"><i class="' + x[2] + '"></i> ' + x[1] + '</button>'; }).join('') + '</div>' +
+        (fls.length ? '<div class="ldp-pics">' + fls.slice().reverse().map(function(f) {
+          var kn = _LDOC_FL_ADD.filter(function(x) { return x[0] === _ldocFlKind(f); })[0] || _LDOC_FL_ADD[2];
           return '<div class="ldp-pic' + (f.id === _ldocFlSel ? ' is-on' : '') + '">' + (f.k === 'pic' ? '<img src="' + _ldocEsc(f.url) + '" alt="">' : '<span class="ldp-flk"><i class="' + kn[2] + '"></i></span>') +
-            '<span>' + kn[1] + ' ' + seen[f.k] + (f.z === 'back' ? ' · behind' : '') + '</span>' +
+            '<span>' + _ldocEsc(_ldocFlName(f, fls)) + (f.z === 'back' ? ' · behind the words' : '') + '</span>' +
             '<button type="button" class="ldp-btn" data-dp="fl-sel" data-v="' + _ldocEsc(f.id) + '" aria-label="Show it" title="Show it"><i class="fa-solid fa-crosshairs"></i></button>' +
             '<button type="button" class="ldp-btn is-danger" data-dp="fl-rm" data-v="' + _ldocEsc(f.id) + '" aria-label="Take it out" title="Take it out"><i class="fa-solid fa-trash-can"></i></button></div>';
         }).join('') + '</div>' : '');
@@ -95819,7 +96630,7 @@ var WO = (function() {
     else if (k === 'logo-pos') _ldocCommit(function(d) { if (!d.logo) return false; d.logo = Object.assign({}, d.logo, { pos: v }); });
     else if (k === 'bg-mode') _ldocCommit(function(d) { if (!d.bg) return false; d.bg = Object.assign({}, d.bg, { mode: v, op: v === 'full' ? 1 : 0.12 }); });
     else if (k === 'fl-add') _ldocFlAdd(v);
-    else if (k === 'fl-sel') { _ldocFlSelect(v); var fel = _ldocFlEl(v); if (fel && fel.scrollIntoView) fel.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    else if (k === 'fl-sel') { _ldocFlSelect(v); _ldocFlScrollTo(v); }
     else if (k === 'fl-rm') _ldocFlRemove(v);
     else if (k === 'pic-rm') _ldocPicsCommit(function(ps) { var i = -1; ps.forEach(function(x, n) { if (x.id === v) i = n; }); if (i < 0) return false; ps.splice(i, 1); });
     else if (k === 'ov') _ldocCommit(function(d) { if (v === 'page') delete d.ov; else d.ov = v; });
@@ -95861,11 +96672,17 @@ var WO = (function() {
     if (!done) {
       if (k === 'bl' || k === 'foot' || k === 'f') return;
       if (apply(draft) === false) return;
-      var page = document.querySelector('#lb2Body .ldoc');
+      // The page shown follows the slider as it moves: the book's, or the
+      // Builder's (gotcha 150), whose objects' offset is kept.
+      var inBook = _lb2Open(), page = inBook ? document.querySelector('#lb2Body .ldoc') : document.querySelector('#woLiturgyBuilder .lbw-page');
       var D2 = _ldocDesign({ docDesign: draft });
-      if (page) page.setAttribute('style', _ldocVars(D2));
-      if (k === 'logo-h') Array.prototype.forEach.call(document.querySelectorAll('#lb2Body .ldoc-logo'), function(i) { i.style.height = D2.logo.h + 'px'; });
-      if (k === 'bg-op') Array.prototype.forEach.call(document.querySelectorAll('#lb2Body .ldoc-bgl img'), function(i) { i.style.opacity = D2.bg.op; });
+      if (page) {
+        var flx = page.style.getPropertyValue('--lbw-flx');
+        page.setAttribute('style', _ldocVars(D2));
+        if (!inBook) { page.setAttribute('data-ld', '1'); if (flx) page.style.setProperty('--lbw-flx', flx); }
+      }
+      if (k === 'logo-h') Array.prototype.forEach.call(document.querySelectorAll('#lb2Body .ldoc-logo, #woLiturgyBuilder .lbw-doc-logo'), function(i) { i.style.height = D2.logo.h + 'px'; });
+      if (k === 'bg-op') Array.prototype.forEach.call(document.querySelectorAll('#lb2Body .ldoc-bgl img, #woLiturgyBuilder .ldoc-bgl img'), function(i) { i.style.opacity = D2.bg.op; });
       return;
     }
     if (k === 'f') { var fk = _ldocFont(val); if (fk) _ldocFontLoad({ st: {} }, [fk.k]); }
@@ -95892,7 +96709,7 @@ var WO = (function() {
     if (!currentOrderData) { body.innerHTML = ''; return; }
     var _safeId = _lb2SafeId;
     var tpl = currentOrderData.template || {};
-    var m = _lbdExportModel(), D = _ldocDesign(tpl), pics = _ldocPicsOf(tpl);
+    var m = _lbdExportModel(), D = _ldocDesign(tpl), pics = _ldocPicsOf(tpl), tyKeep = _ldocFlTyHold();
     var fl = _ldocFloatsHtml(m, _ldocFloatsOf(tpl), { edit: true, sel: _ldocFlSel });
     // The order's sections read the way every view reads them
     // (_woSectionList); the model's parts are the export's, in its order.
@@ -95946,6 +96763,7 @@ var WO = (function() {
     _ldocFontLoad(_ldocXf(D, html));
     _ldocPanelSync();
     _ldocFlBarSync();
+    _ldocFlTyResume(tyKeep);
   }
   // The other slides of a part set again as the export sets them, once the
   // words typed in one have been kept (a name typed carries on).
@@ -142296,11 +143114,11 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .ldoc .ldoc-songw .lb2-song-no-lyrics { color: #9ca3af; font-style: italic; }
 
 /* Pictures in the liturgy; a page break put in by hand */
-.ldoc .ldoc-pic { position: relative; margin: 10px 0 12px; text-align: center; }
-.ldoc .ldoc-pic--left { text-align: left; }
-.ldoc .ldoc-pic--right { text-align: right; }
-.ldoc .ldoc-pic img { display: inline-block; width: var(--ld-pw, 60%); max-width: 100%; height: auto; max-height: 880px; object-fit: contain; vertical-align: top; }
-.ldoc .ldoc-pic figcaption { margin-top: 4px; font-family: var(--ld-cap-f); font-size: var(--ld-cap-s); color: var(--ld-cap-c); font-weight: var(--ld-cap-w); font-style: var(--ld-cap-i); text-decoration: var(--ld-cap-u); text-transform: var(--ld-cap-t); text-align: var(--ld-cap-a); line-height: 1.3; }
+.ldoc .ldoc-pic, .lbw-page .ldoc-pic { position: relative; margin: 10px 0 12px; text-align: center; }
+.ldoc .ldoc-pic--left, .lbw-page .ldoc-pic--left { text-align: left; }
+.ldoc .ldoc-pic--right, .lbw-page .ldoc-pic--right { text-align: right; }
+.ldoc .ldoc-pic img, .lbw-page .ldoc-pic img { display: inline-block; width: var(--ld-pw, 60%); max-width: 100%; height: auto; max-height: 880px; object-fit: contain; vertical-align: top; }
+.ldoc .ldoc-pic figcaption, .lbw-page .ldoc-pic figcaption { margin-top: 4px; font-family: var(--ld-cap-f); font-size: var(--ld-cap-s); color: var(--ld-cap-c); font-weight: var(--ld-cap-w); font-style: var(--ld-cap-i); text-decoration: var(--ld-cap-u); text-transform: var(--ld-cap-t); text-align: var(--ld-cap-a); line-height: 1.3; }
 .ldoc .ldoc-pbreak { height: 0; margin: 0; }
 .ldoc--edit .ldoc-pbreak { position: relative; display: flex; align-items: center; justify-content: center; height: 26px; margin: 10px 0; }
 .ldoc--edit .ldoc-pbreak::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed #b9b2a0; }
@@ -142311,7 +143129,7 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 
 /* On the screen: the design tools on a part or heading, shown on a point or
    a tap; the slide breaks a faint line; a picture's own tools */
-.ldoc--edit .ldoc-tools { position: absolute; right: 0; top: 50%; z-index: 3; display: inline-flex; gap: 2px; padding: 2px; transform: translateY(-50%); border-radius: 8px; background: rgba(255,255,255,0.96); box-shadow: 0 1px 4px rgba(0,0,0,0.12); opacity: 0; pointer-events: none; transition: opacity .12s; line-height: 1; font-size: 13px; letter-spacing: 0; text-transform: none; }
+.ldoc--edit .ldoc-tools { position: absolute; right: 0; top: 50%; z-index: 3200; display: inline-flex; gap: 2px; padding: 2px; transform: translateY(-50%); border-radius: 8px; background: rgba(255,255,255,0.96); box-shadow: 0 1px 4px rgba(0,0,0,0.12); opacity: 0; pointer-events: none; transition: opacity .12s; line-height: 1; font-size: 13px; letter-spacing: 0; text-transform: none; }
 .ldoc--edit .ldoc-ph--bare .ldoc-tools { top: 12px; }
 .ldoc--edit .ldoc-h:hover .ldoc-tools, .ldoc--edit .ldoc-part:hover > .ldoc-ph .ldoc-tools, .ldoc--edit .is-cur > .ldoc-ph .ldoc-tools, .ldoc--edit .ldoc-h.is-cur .ldoc-tools, .ldoc--edit .ldoc-tools:focus-within { opacity: 1; pointer-events: auto; }
 .ldoc--edit .ldoc-tool { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: #5b5341; font: 600 12px/1 Helvetica, Arial, sans-serif; font-style: normal; font-weight: 600; cursor: pointer; white-space: nowrap; }
@@ -142330,13 +143148,13 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .ldoc--edit .ldoc-slide { border-radius: 2px; cursor: text; }
 .ldoc--edit .ldoc-slide:hover { background: rgba(250, 247, 238, 0.7); }
 .ldoc--edit .ldoc-slide:focus { background: #fbfdfb; box-shadow: -8px 0 0 #fbfdfb, 8px 0 0 #fbfdfb, inset 2px 0 0 #9ccfaa; }
-.ldoc--edit .ldoc-pic { cursor: pointer; }
-.ldoc--edit .ldoc-pic.is-cur img { outline: 2px solid #c9a227; outline-offset: 3px; }
-.ldoc--edit .ldoc-pic-tools { position: absolute; left: 50%; top: 6px; z-index: 3; display: none; gap: 2px; padding: 3px; transform: translateX(-50%); border-radius: 9px; background: rgba(255,255,255,0.97); box-shadow: 0 2px 10px rgba(0,0,0,0.16); }
-.ldoc--edit .ldoc-pic.is-cur .ldoc-pic-tools, .ldoc--edit .ldoc-pic:hover .ldoc-pic-tools { display: inline-flex; }
-.ldoc--edit .ldoc-pic-tools button { width: 32px; height: 30px; border: 0; border-radius: 6px; background: none; color: #3f3a2e; cursor: pointer; }
-.ldoc--edit .ldoc-pic-tools button:hover { background: #f3efe4; }
-.ldoc--edit .ldoc-pic-tools button.is-danger { color: #b91c1c; }
+.ldoc--edit .ldoc-pic, .lbw-page .ldoc-pic { cursor: pointer; }
+.ldoc--edit .ldoc-pic.is-cur img, .lbw-page .ldoc-pic.is-cur img { outline: 2px solid #c9a227; outline-offset: 3px; }
+.ldoc--edit .ldoc-pic-tools, .lbw-page .ldoc-pic-tools { position: absolute; left: 50%; top: 6px; z-index: 3200; display: none; gap: 2px; padding: 3px; transform: translateX(-50%); border-radius: 9px; background: rgba(255,255,255,0.97); box-shadow: 0 2px 10px rgba(0,0,0,0.16); }
+.ldoc--edit .ldoc-pic.is-cur .ldoc-pic-tools, .ldoc--edit .ldoc-pic:hover .ldoc-pic-tools, .lbw-page .ldoc-pic.is-cur .ldoc-pic-tools, .lbw-page .ldoc-pic:hover .ldoc-pic-tools { display: inline-flex; }
+.ldoc--edit .ldoc-pic-tools button, .lbw-page .ldoc-pic-tools button { width: 32px; height: 30px; border: 0; border-radius: 6px; background: none; color: #3f3a2e; cursor: pointer; }
+.ldoc--edit .ldoc-pic-tools button:hover, .lbw-page .ldoc-pic-tools button:hover { background: #f3efe4; }
+.ldoc--edit .ldoc-pic-tools button.is-danger, .lbw-page .ldoc-pic-tools button.is-danger { color: #b91c1c; }
 /* Pictures and shapes floating over the page (gotcha 147): placed in widths
    of what holds them -- left, margin-top, width and padding-top are all
    percentages of its width -- behind the words or in front of them. */
@@ -142349,12 +143167,22 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .ldoc-fl--line .ldoc-fl-in { overflow: visible; }
 .ldoc-fl-in > img { display: block; width: 100%; height: 100%; max-width: none; object-fit: fill; }
 .ldoc-fl-ln { position: absolute; height: 0; box-sizing: content-box; }
-.ldoc--edit .ldoc-fl { cursor: move; -webkit-user-select: none; user-select: none; }
-.ldoc--edit .ldoc-fl:hover { outline: 1px dashed rgba(184, 142, 47, 0.8); outline-offset: 2px; }
-.ldoc--edit .ldoc-fl.is-sel { z-index: 6; outline: 2px solid #c9a227; outline-offset: 2px; touch-action: none; }
-.ldoc--edit .ldoc-fl.is-moving { opacity: 0.85; }
-.ldoc-flh { position: absolute; z-index: 2; display: none; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #b88e2f; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); touch-action: none; }
-.ldoc--edit .ldoc-fl.is-sel .ldoc-flh { display: block; }
+.ldoc--edit .ldoc-fl, .lbw-page .ldoc-fl { cursor: move; -webkit-user-select: none; user-select: none; }
+.ldoc--edit .ldoc-fl:hover, .lbw-page .ldoc-fl:hover { outline: 1px dashed rgba(125, 42, 232, 0.7); outline-offset: 2px; }
+.ldoc--edit .ldoc-fl.is-sel, .lbw-page .ldoc-fl.is-sel { outline: none; }
+.ldoc--edit .ldoc-fl.is-moving, .lbw-page .ldoc-fl.is-moving { opacity: 0.85; }
+/* A line lets presses through its box: it is picked near its stroke. */
+.ldoc--edit .ldoc-fl--line, .lbw-page .ldoc-fl--line { pointer-events: none; }
+/* A text box with no words yet, no fill and no border: still to be seen. */
+.ldoc--edit .ldoc-fl--empty, .lbw-page .ldoc-fl--empty { outline: 1px dashed rgba(125, 42, 232, 0.45); }
+/* The picked element's frame (gotcha 150): over everything, while the
+   element keeps its own place in the stack -- behind the words or not. */
+.ldoc-flsel { position: absolute; top: 0; height: 0; margin: 0; box-sizing: border-box; z-index: 3000; outline: 2px solid #7d2ae8; outline-offset: 1px; cursor: move; touch-action: none; }
+.ldoc-flsel--line { outline: 1px dashed #7d2ae8; }
+.ldoc-flsel.is-typing { pointer-events: none; outline-style: dashed; }
+.ldoc-flsel.is-typing .ldoc-flh { display: none; }
+.ldoc-flh { position: absolute; z-index: 2; display: none; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #7d2ae8; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); touch-action: none; }
+.ldoc-flsel .ldoc-flh { display: block; }
 @media (pointer: coarse) { .ldoc-flh { width: 24px; height: 24px; margin: -12px 0 0 -12px; } }
 .ldoc-flh--nw { left: 0; top: 0; cursor: nwse-resize; }
 .ldoc-flh--n { left: 50%; top: 0; cursor: ns-resize; }
@@ -142365,9 +143193,119 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .ldoc-flh--sw { left: 0; top: 100%; cursor: nesw-resize; }
 .ldoc-flh--w { left: 0; top: 50%; cursor: ew-resize; }
 .lb2-locked .ldoc-fl { cursor: default; }
-.lb2-locked .ldoc-flh { display: none !important; }
+.lb2-locked .ldoc-flh, .lb2-locked .ldoc-flsel { display: none !important; }
 .lb2-locked .ldoc-fl.is-sel, .lb2-locked .ldoc-fl:hover { outline: none; }
-.ldoc-flbar button.is-on { color: #e3c25b; }
+/* Words in a shape, in front of its fill (never see-through with it); a
+   line's ends, turned with it. */
+.ldoc-fl-t { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; padding: 6px 8px; box-sizing: border-box; overflow: hidden; line-height: 1.25; }
+.ldoc-fl-t--top { justify-content: flex-start; }
+.ldoc-fl-t--bottom { justify-content: flex-end; }
+.ldoc-fl-tx { min-height: 1.25em; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
+.ldoc-fl.is-typing { z-index: 3100 !important; cursor: text; }
+.ldoc-fl.is-typing .ldoc-fl-tx { -webkit-user-select: text; user-select: text; cursor: text; caret-color: #7d2ae8; }
+.ldoc-fl-end { position: absolute; display: block; width: 0; height: 0; box-sizing: content-box; }
+.ldoc-fl-end--dot { border-radius: 50%; }
+/* The bar of the element picked, as Canva's: white, an icon over a word. */
+.ldoc-fmt.ldoc-flbar { gap: 2px; padding: 4px; border: 1px solid #e4e1d8; background: #fff; box-shadow: 0 8px 28px rgba(15, 23, 42, 0.18); }
+.ldoc-fmt.ldoc-flbar button { flex-direction: column; gap: 4px; min-width: 56px; height: auto; padding: 7px 8px 6px; color: #1f2933; font: 600 11px/1.1 'Poppins', Helvetica, Arial, sans-serif; }
+.ldoc-fmt.ldoc-flbar button i { font-size: 15px; color: #3f3a2e; }
+.ldoc-fmt.ldoc-flbar button:hover { background: #f3f0f9; }
+.ldoc-fmt.ldoc-flbar button.is-on { background: #efe7fd; color: #5b21b6; }
+.ldoc-fmt.ldoc-flbar button.is-on i { color: #5b21b6; }
+.ldoc-flsw { display: block; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
+.ldoc-flsw.is-none, .ldoc-pop-chip.is-none { background: linear-gradient(135deg, transparent 44%, #dc2626 44%, #dc2626 56%, transparent 56%), #fff; }
+.ldoc-flbar.ldoc-flbar--page { position: fixed; z-index: 3150; bottom: 18px; }
+body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 700px) {
+  .ldoc-fmt.ldoc-flbar button { min-width: 50px; padding: 6px 5px 5px; }
+  .ldoc-fmt.ldoc-flbar button > span:not(.ldoc-flsw) { display: block; font-size: 9.5px; }
+}
+/* A small window over the bar, as Canva opens one from its toolbar. */
+.ldoc-pop { position: fixed; z-index: 10030; display: flex; flex-direction: column; width: 296px; max-width: calc(100vw - 16px); max-height: min(72vh, 560px); border: 1px solid #e4e1d8; border-radius: 12px; background: #fff; box-shadow: 0 12px 40px rgba(15, 23, 42, 0.22); font: 13px/1.35 'Poppins', Helvetica, Arial, sans-serif; color: #1f2933; }
+.ldoc-pop-h { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 6px 14px; border-bottom: 1px solid #f0ede5; }
+.ldoc-pop-h b { font-size: 14px; }
+.ldoc-pop-x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: #555; font-size: 15px; cursor: pointer; }
+.ldoc-pop-x:hover { background: #f3efe4; }
+.ldoc-pop-body { padding: 4px 12px 12px; overflow-y: auto; }
+.ldoc-pop-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 12px 0 6px; font: 700 10.5px/1.2 'Poppins', Helvetica, Arial, sans-serif; letter-spacing: 0.05em; text-transform: uppercase; color: #6b6350; }
+.ldoc-pop-sub b { font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #1f2933; }
+.ldoc-pop-now { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; }
+.ldoc-pop-now b { font-size: 14px; }
+.ldoc-pop-chip { flex: none; width: 28px; height: 28px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2); }
+.ldoc-pop-sw { display: grid; grid-template-columns: repeat(7, 1fr); gap: 7px; margin: 8px 0; }
+.ldoc-pop-sw--sm { gap: 5px; }
+.ldoc-pop-swb { width: 100%; min-height: 28px; aspect-ratio: 1 / 1; padding: 0; border: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); cursor: pointer; transition: transform 0.12s; }
+.ldoc-pop-sw--sm .ldoc-pop-swb { min-height: 24px; }
+.ldoc-pop-swb:hover { transform: scale(1.12); }
+.ldoc-pop-swb.is-on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #7d2ae8; }
+.ldoc-pop-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ldoc-pop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ldoc-pop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ldoc-pop-col { display: grid; gap: 6px; }
+.ldoc-pop-btn, .ldoc-pop-opt { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 38px; height: 36px; padding: 0 11px; border: 1px solid #e4e1d8; border-radius: 8px; background: #fff; color: #1f2933; font: 600 12.5px/1.1 'Poppins', Helvetica, Arial, sans-serif; cursor: pointer; }
+.ldoc-pop-grid .ldoc-pop-opt { justify-content: flex-start; }
+.ldoc-pop-btn:hover, .ldoc-pop-opt:hover, .ldoc-pop-font:hover, .ldoc-pop-layer[data-pv]:hover { background: #f5f2fb; }
+.ldoc-pop-opt.is-on { border-color: #7d2ae8; background: #f3ecfe; color: #5b21b6; }
+.ldoc-pop-opt:disabled { opacity: 0.4; cursor: default; background: #fff; }
+.ldoc-pop-opt--wide { justify-content: flex-start; height: auto; padding: 8px 10px; text-align: left; }
+.ldoc-pop-opt--wide span { display: flex; flex-direction: column; gap: 2px; }
+.ldoc-pop-opt--wide small { font-size: 11.5px; font-weight: 500; color: #6b6350; }
+.ldoc-pop-layers { display: flex; flex-direction: column; gap: 3px; }
+.ldoc-pop-layer { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: #fafaf7; color: #1f2933; font: 500 12.5px/1.2 'Poppins', Helvetica, Arial, sans-serif; text-align: left; cursor: pointer; }
+.ldoc-pop-layer.is-on { border-color: #7d2ae8; background: #f3ecfe; }
+.ldoc-pop-layer--words { background: #fff7e0; color: #7a5b12; font-weight: 600; cursor: default; }
+.ldoc-pop-range { width: 100%; accent-color: #7d2ae8; }
+.ldoc-pop-note { margin: 8px 0 0; font-size: 11.5px; color: #6b6350; }
+.ldoc-pop-fonts { display: flex; flex-direction: column; gap: 2px; max-height: 180px; padding: 3px; overflow-y: auto; border: 1px solid #eee8da; border-radius: 8px; }
+.ldoc-pop-font { padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: #1f2933; font-size: 15px; text-align: left; cursor: pointer; }
+.ldoc-pop-font.is-on { background: #f3ecfe; color: #5b21b6; }
+.ldoc-pop-num { min-width: 30px; font-size: 15px; text-align: center; }
+.ldoc-pop-ls { display: inline-block; width: 18px; border-top: 2px solid currentColor; }
+.ldoc-pop-ls--dashed { border-top-style: dashed; }
+.ldoc-pop-ls--dotted { border-top-style: dotted; }
+.ldoc-pop-ls--none { border-top-color: transparent; }
+/* The builder's page holds the design's elements too (gotcha 150): one
+   stack of its own, so an element behind the words still shows over the
+   page; each element in a holder the column's width; the page picture and
+   the border round it beneath everything. */
+.lbw .lbw-page { position: relative; isolation: isolate; }
+.lbw-page .lbw-dochead-main { position: relative; }
+.lbw-flh { position: absolute; left: 0; right: 0; top: 0; height: 0; pointer-events: none; }
+.lbw-flh > .ldoc-fl, .lbw-flh > .ldoc-flsel { pointer-events: auto; }
+.lbw-flh > .ldoc-fl.ldoc-fl--line { pointer-events: none; }
+.lbw-el > .lbw-flh { left: var(--lbw-flx, 9px); right: var(--lbw-flx, 9px); }
+.lbw-page.has-fl .lbw-el.is-current { background: transparent; }
+.lbw-page.is-sorting .lbw-flh, .lbw-page.is-el-sorting .lbw-flh { display: none; }
+.lbw-page > .ldoc-bgl { z-index: -3000; bottom: auto; aspect-ratio: 210 / 297; }
+.lbw-page > .ldoc-frame { z-index: -2999; }
+@media (max-width: 700px) { .lbw-page > .ldoc-frame { inset: 7px; } }
+.lbw-pics { margin: 4px 0; }
+.lbw-dochead-row { display: flex; align-items: center; gap: 18px; }
+.lbw-logo--right .lbw-dochead-row { justify-content: space-between; }
+.lbw-logo--top .lbw-dochead-row { flex-direction: column; align-items: var(--ld-logo-al, flex-start); gap: 10px; }
+.lbw-dochead-t { flex: 1 1 auto; min-width: 0; }
+.lbw-logo--top .lbw-dochead-t { align-self: stretch; }
+.lbw-doc-logo { display: block; flex: 0 0 auto; width: auto; max-width: 45%; object-fit: contain; }
+/* The design's sizes on the builder's page (the operator: "font, size,
+   colour"): the words' lines as far apart as the design sets them. */
+.lbw-page[data-ld] .lbw-doc-kicker { font-size: var(--ld-kicker-s); }
+.lbw-page[data-ld] .lbw-doc-title { font-size: var(--ld-title-s); line-height: 1.2; }
+.lbw-page[data-ld] .lbw-doc-sub { font-size: var(--ld-sub-s); }
+.lbw-page[data-ld] .lbw-h-num, .lbw-page[data-ld] .lbw-h-title { font-size: var(--ld-head-s); line-height: 1.3; }
+.lbw-page[data-ld] .lbw-el-title { font-size: var(--ld-part-s); line-height: 1.38; }
+.lbw-page[data-ld] .lbw-el-meta { font-size: var(--ld-meta-s); }
+.lbw-page[data-ld] .lbw-kind { font-size: var(--ld-kind-s); }
+.lbw-page[data-ld] .lbw-text, .lbw-page[data-ld] .lbw-slides, .lbw-page[data-ld] .lbw-sw { font-size: var(--ld-words-s); line-height: calc(var(--ld-line, 1.4) * 1.06); }
+.lbw-page[data-ld] .lbw-sw-label { font-size: var(--ld-label-s); }
+.lbw-page[data-ld] .lbw-note { font-size: var(--ld-note-s); }
+.lbw-page[data-ld] .lbw-ov-t { font-size: var(--ld-ovh-s); }
+.lbw .lbw-page[data-ld] .lbw-ov-row { font-size: var(--ld-ov-s); }
+/* The Design panel over the builder. */
+.ldp.ldp--page { position: fixed; z-index: 3300; }
+@media (min-width: 1280px) { body.lbw-design-on #woLiturgyBuilder .lbw-body { padding-right: 372px; } }
+@media (max-width: 900px) { body.lbw-design-on #woLiturgyBuilder .lbw-body { padding-bottom: 62vh; } }
+.lbw-rb[data-act="design"].is-on { background: #1b1e22; color: #fff; }
+.lbw-rb[data-act="design"].is-on i { color: #e3c25b; }
 .ldp-pic .ldp-flk { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 36px; border-radius: 6px; background: #f6f2e7; color: #8d6b1f; font-size: 17px; }
 .ldp-pic.is-on { outline: 2px solid #c9a227; outline-offset: 1px; border-radius: 8px; }
 .lb2-locked .ldoc-tools, .lb2-locked .ldoc-pic-tools, .lb2-locked .ldoc-pbreak > button { display: none !important; }

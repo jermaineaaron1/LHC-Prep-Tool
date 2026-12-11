@@ -124,13 +124,14 @@ function parse(html) {
 const fakeDocument = { createElement: () => ({ set innerHTML(h) { this.content = parse(h); } }) };
 
 // ---- The real functions ----------------------------------------------------------
-const VARS = ['_LDOC_FONTS', '_LDOC_EL', '_LDOC_BASE', '_LDOC_SP', '_LDOC_BD', '_LDOC_MAR', '_LDOC_PB', '_LDOC_THEMES', '_LDOC_FL'];
+const VARS = ['_LDOC_FONTS', '_LDOC_EL', '_LDOC_BASE', '_LDOC_SP', '_LDOC_BD', '_LDOC_MAR', '_LDOC_PB', '_LDOC_THEMES', '_LDOC_FL', '_LDOC_FL_ADD', '_LDOC_PAL', '_LDOC_CNAMES'];
 const LBD = ['_lbdHtmlLines', '_lbdLineText', '_lbdLineRoles', '_lbdSpkWrap', '_lbdVerseMarks', '_lbdColCss', '_lbdSlideLinesHtml', '_lbdSlidesDoc',
   '_lbdSlideHtml', '_lbdRichClean', '_lbdRichOf', '_lbdRichStyle', '_lbdRichTrim', '_lbdOvLabel'];
 const LDOC = ['_ldocFont', '_ldocColour', '_ldocNum', '_ldocUrl', '_ldocDesign', '_ldocPicsOf', '_ldocSlides', '_ldocVars', '_ldocFontKeys', '_ldocXf',
   '_ldocOvLabel', '_ldocEsc', '_ldocHeadHtml', '_ldocOvHtml', '_ldocFrameHtml', '_ldocBgHtml', '_ldocSwHtml', '_ldocPicHtml', '_ldocBrkHtml',
   '_ldocToolsHtml', '_ldocPartHtml', '_ldocBodyHtml', '_ldocPrintHtml', '_ldocCuts', '_ldocLinesNorm', '_ldocSetText', '_ldocPicSpots',
-  '_ldocFr', '_ldocFloatsOf', '_ldocFloatPlace', '_ldocFloatInner', '_ldocFloatHtml', '_ldocFloatsHtml', '_ldocFlDrag', '_ldocFloatPage'];
+  '_ldocFr', '_ldocFloatsOf', '_ldocFloatPlace', '_ldocFloatInner', '_ldocFloatHtml', '_ldocFloatsHtml', '_ldocFlDrag', '_ldocFloatPage',
+  '_ldocFlText', '_ldocFlEnd', '_ldocFlTextCss', '_ldocFlTextHtml', '_ldocFlHandles', '_ldocFlZ', '_ldocFlSelHtml', '_ldocColourName'];
 const missing = VARS.filter(n => !extractVar(n)).concat(LBD.concat(LDOC).filter(n => !fn(n)));
 let L = null;
 try {
@@ -311,7 +312,7 @@ if (L) {
 console.log('\n6. Word: an order with no design exports exactly what it did; a design comes with it');
 const docxNames = ['_lbdX', '_lbdDocxRun', '_lbdDocxP', '_lbdVerseRuns', '_lbdExportCol', '_lbdDocxXml', '_lbdDocxStyles', '_lbdSpeakerCol', '_lbdDocxPt',
   '_lbdOvLabel', '_lbdDocxLines', '_lbdDocxOvCols', '_lbdDocxOvScale', '_lbdDocxOv', '_lbdDocxKeeps', '_ldocHex', '_ldocDocxR', '_ldocDocxDrawing', '_ldocDocxSpec',
-  '_ldocFont', '_ldocColour', '_ldocNum', '_ldocUrl', '_ldocDesign', '_ldocPicsOf', '_ldocDocxPic', '_ldocDocxFloat', '_ldocFr', '_ldocFloatsOf', '_ldocFloatPlace'];
+  '_ldocFont', '_ldocColour', '_ldocNum', '_ldocUrl', '_ldocDesign', '_ldocPicsOf', '_ldocDocxPic', '_ldocDocxFloat', '_ldocFr', '_ldocFloatsOf', '_ldocFloatPlace', '_ldocFlText', '_ldocDocxFlText'];
 const docxMissing = docxNames.filter(n => !fn(n));
 let W = null;
 try {
@@ -448,8 +449,9 @@ if (L) {
   const hp = L._ldocFloatHtml(p1, { edit: true, sel: true });
   check('in the book: picked, with its handles -- a picture kept to its shape, its corners only',
     /class="ldoc-fl ldoc-fl--pic ldoc-fl--front is-sel"/.test(hp) && (hp.match(/class="ldoc-flh /g) || []).length === 4 && /<img src="https:\/\/x\.test\/a\.png"/.test(hp) && /title="Picture: drag it/.test(hp));
-  check('...a shape free to stretch has eight; a line two, at its ends', (L._ldocFloatHtml(b1, { edit: true }).match(/ldoc-flh--/g) || []).length === 8 &&
-    /ldoc-flh--sw[\s\S]*ldoc-flh--ne/.test(L._ldocFloatHtml(l1, { edit: true })) && (L._ldocFloatHtml(l1, { edit: true }).match(/ldoc-flh--/g) || []).length === 2);
+  check('...a shape free to stretch has eight; a line two, at its ends (the handles are the picked one\'s frame, gotcha 150)', (L._ldocFloatHtml(b1, { edit: true, sel: true }).match(/ldoc-flh--/g) || []).length === 8 &&
+    /ldoc-flh--sw[\s\S]*ldoc-flh--ne/.test(L._ldocFloatHtml(l1, { edit: true, sel: true })) && (L._ldocFloatHtml(l1, { edit: true, sel: true }).match(/ldoc-flh--/g) || []).length === 2 &&
+    !/ldoc-flh/.test(L._ldocFloatHtml(b1, { edit: true })));
   const hx = L._ldocFloatHtml(L._ldocFloatsOf({ docFloats: [{ id: '"><b onclick=x>', k: 'rect', x: '0.5;position:fixed', fill: 'red;}', line: '#abc' }] })[0], { edit: true });
   check('nothing from the template is written in unchecked: the id escaped, a number a number, a colour a colour, a picture\'s address one',
     /data-fl="&quot;&gt;&lt;b onclick=x&gt;"/.test(hx) && !/position:fixed|red;/.test(hx) && /left:50%/.test(hx) && /border:1.5px solid #abc/.test(hx) &&
@@ -495,11 +497,12 @@ if (L) {
         { kind: 'Liturgy', title: 'Kyrie', id: 'k1', type: 'liturgy', paras: [], slides: [{ content: 'Lord, have mercy', richHtml: null }] }] },
       { num: 2, title: 'The Word', notes: '', id: 's2', parts: [] }] };
   const fh = L._ldocPrintHtml(fmodel).html, s2 = fh.indexOf('data-sec="s2"');
-  check('on paper: the head\'s in the head, a section\'s in its heading, a part\'s in the part -- none in the overview, none with handles',
+  check('on paper: the head\'s in the head, a section\'s in its heading, a part\'s in the part -- none in the overview, none with handles, a screen\'s place in the stack or a tip',
     fh.indexOf('data-fl="fh"') > fh.indexOf('<header') && fh.indexOf('data-fl="fh"') < fh.indexOf('</header>') &&
     fh.indexOf('data-fl="fs"') > fh.indexOf('<h2', s2) && fh.indexOf('data-fl="fs"') < fh.indexOf('</h2>', s2) &&
     fh.indexOf('data-fl="fp"') > fh.indexOf('data-part="i1"') && fh.indexOf('data-fl="fp"') < fh.indexOf('data-part="k1"') &&
-    fh.indexOf('ldoc-ov') < fh.indexOf('data-fl="fs"') && fh.slice(fh.indexOf('<div class="ldoc-ov">'), fh.indexOf('</table>')).indexOf('data-fl') < 0 && !/ldoc-flh/.test(fh), fh.slice(0, 400));
+    fh.indexOf('ldoc-ov') < fh.indexOf('data-fl="fs"') && fh.slice(fh.indexOf('<div class="ldoc-ov">'), fh.indexOf('</table>')).indexOf('data-fl') < 0 && !/ldoc-flh/.test(fh) &&
+    !/class="ldoc-fl [^"]*"[^>]*z-index/.test(fh) && !/title="[^"]*drag it/.test(fh), fh.slice(0, 400));
   check('the pages: every object measured where it lies, cut round as a block, taken out of the flow and drawn whole on the page its top falls on, behind the words or in front',
     /fls\.forEach\(function\(f\) \{\s*f\.pg = _ldocFloatPage\(cuts, f\.t\);/.test(fn('_ldocPages')) && /mine\(true\) \+\s*'<div class="ldoc-pg-clip"/.test(fn('_ldocPages')) &&
     /'<\/div><\/div>' \+ mine\(false\) \+/.test(fn('_ldocPages')) && /keep: false, force: false, fl: true/.test(fn('_ldocPages')) &&
@@ -508,7 +511,8 @@ if (L) {
   // Dropped: pinned again to what it now lies beside.
   const lvl = n => { const l = lines.find(x => new RegExp('^  var ' + n + ' = ').test(x)); return l ? l.trim() : ''; };
   let AF = null;
-  try { AF = new Function('$', [lvl('_LDOC_FL_ANCHORS'), fn('_ldocFlKeyOf'), fn('_ldocFlAnchorAt')].join('\n') + '\nreturn _ldocFlAnchorAt;'); } catch (e) { AF = null; }
+  try { AF = new Function('$', [lvl('_LDOC_FL_ANCHORS'), fn('_ldocFlKeyOf'), fn('_ldocFlAnchorAt'),
+    "function _ldocFlHost() { var b = $('lb2Body'); return b ? { kind: 'book', body: b, anchors: _LDOC_FL_ANCHORS, zoom: 1 } : null; }"].join('\n') + '\nreturn _ldocFlAnchorAt;'); } catch (e) { AF = null; }
   if (AF) {
     const sec1 = { getAttribute: () => 's1' };
     const mkA = (cls, top, attrs, sec) => ({ classList: { contains: c => cls.split(' ').includes(c) }, getBoundingClientRect: () => ({ top, width: 600 }),
@@ -541,9 +545,9 @@ if (L) {
       st2.commits === 1 && st2.fs[0].at === 'p:i1' && st2.fs[0].w === 0.5 && st2.fs[0].h === 0.3 && !st3.commits && st3.stopped === 1, JSON.stringify(st2.fs[0]));
   } else check('the drop is in the page', false);
   check('in the book: a press on an object picks it before anything else hears it (a finger\'s first tap only picks it), a press elsewhere lets it go; the keys move the one picked',
-    /body\.addEventListener\('pointerdown', _ldocFlDown, true\);/.test(fn('_lb2Bind')) && /document\.addEventListener\('keydown', _ldocFlKey, true\);/.test(fn('_lb2Bind')) &&
+    /body\.addEventListener\('pointerdown', _ldocFlDown, true\);/.test(fn('_lb2Bind')) && /_ldocFlKeyBind\(\);/.test(fn('_lb2Bind')) && /document\.addEventListener\('keydown', _ldocFlKey, true\);/.test(fn('_ldocFlKeyBind')) &&
     /if \(!was && e\.pointerType && e\.pointerType !== 'mouse'\) return;/.test(fn('_ldocFlDown')) && /if \(_ldocFlSel && !_ldocFlD && !onBar\) _ldocFlSelect\(''\);/.test(fn('_ldocFlDown')) && /t === bd && \(e\.clientX >= br\.left \+ bd\.clientLeft \+ bd\.clientWidth/.test(fn('_ldocFlDown')) &&
-    /aw: Math\.max\(1, \(\(anc && anc\.offsetWidth\) \|\| 1\) \* \(_lb2Zoom \|\| 1\)\)/.test(fn('_ldocFlDown')));
+    /aw: Math\.max\(1, \(\(anc && anc\.offsetWidth\) \|\| 1\) \* \(h\.zoom \|\| 1\)\)/.test(fn('_ldocFlDown')) && /zoom: _lb2Zoom \|\| 1/.test(fn('_ldocFlHost')));
   check('...closing the book lets go of it and of its bar; a word selected to format takes over from it',
     /_ldocFlStop\(\);\s*_ldocFlSel = '';/.test(fn('closeLiturgyBook')) && /if \(on && _ldocFlSel\) _ldocFlSelect\(''\);/.test(fn('_ldocFmtShow')));
   check('the model the PDF and Word are made from carries the floating objects; a Word document with only those is designed, their pictures read',
