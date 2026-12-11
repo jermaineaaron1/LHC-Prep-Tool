@@ -426,7 +426,18 @@ than a bash heredoc, which quietly eats a level of backslashes.
   read only until a 2-second hold (gotcha 111). Its contents rename a part
   (the pen, or a double tap on its name), change a reading -- an upcoming
   service's onto the Roster first -- and add the readings the order lacks
-  (1st Reading, Psalm, 2nd Reading, Gospel); gotcha 143.
+  (1st Reading, Psalm, 2nd Reading, Gospel); gotcha 143. Since 2026-12-11
+  it is laid out as the PDF -- the head, the overview, the sections and
+  their parts running on -- and **designed**: Design (beside WhatsApp) sets
+  the fonts, sizes, colours and alignment of every kind of text, five looks
+  to start from, the spacing and margins, the lines and a border round the
+  page, a logo, a picture behind every page, pictures between any parts,
+  page breaks and whether the overview has a page of its own; words
+  selected are made bold, a colour, a size, a font or highlighted from a bar
+  like Word's. All of it is the printed liturgy's alone -- LCD Projection
+  keeps its own slides -- and **PDF / Print** (Download, Share, Print,
+  Preview the pages, Word) is made from the designed page, as is the
+  builder's Export PDF and the service page's (gotcha 146).
 - The **Change log** (the ribbon's **Log**, beside Export; More in the builder
   and the book): every saved version of the liturgy, a file per person's
   sitting kept by itself and saved over, Save a copy now, and each file
@@ -8518,6 +8529,107 @@ the anon key -- verify as `postgres`, not as the app.
     cutting, the roles against the export's, the read-back and every cursor
     place over a small DOM with text nodes, the overview and a song's words
     against stand-ins, the wiring and the look), with 14 mutation cases.
+
+146. **The Liturgy Book is the printed liturgy, designed; the LCD never sees
+    the design.** From the operator (2026-12-11), on the book's contents
+    page: "make the liturgy book, full screen, PDF all match this format as
+    well. Also allow designing of font size and colour and style just like
+    word doc or google docs. Borderlines, add pictures, spacings, etc".
+    Asked: the book flowing like the PDF (a new page only where a page break
+    is put); styles for the whole document AND words formatted where they
+    are selected; pictures between parts, a logo, a picture behind the page
+    and a border round it; one PDF, from the designed page.
+    - **Three template keys, all the page's:** `template.docDesign` (sparse:
+      only what was chosen -- `theme`, `st` per element, `sp`, `bd`, `logo`,
+      `bg`, `ov` 'page' | 'flow' | 'off', `foot`, `brk` ['s:<section>',
+      'p:<part>']), `template.docPics` ([{ id, url, path, sec, after, w, al,
+      cap }]) and `template.docText` ({ '<item id>#<slide>': { t, h } }).
+      They ride the key-by-key template merge (gotcha 94) and the builder's
+      Undo carries them BY VALUE (`_lbdSnapshot`'s `doc`), so every design
+      change is one Undo step through `_lbdChange` (`_ldocCommit`,
+      `_ldocPicsCommit`). Nothing reads them but the page: the template is
+      anybody's to write, so `_ldocDesign` (pure) reads it checked -- a font
+      only from `_LDOC_FONTS`, a colour only `#rgb` / `#rrggbb`, numbers held
+      in range, a picture only from an https address -- the export's own look
+      (`_LDOC_BASE`, its points) wherever nothing valid was chosen.
+    - **Words formatted for the page never reach the slide.** The book's
+      words are typed where they are, as the builder's are (gotcha 145, the
+      same `_lbdSlidesDoc` blocks); the format bar (`#ldocFmt`, shown while a
+      slide has the cursor) runs `execCommand` with `styleWithCSS`. On leaving
+      a slide, `lb2SaveSlideEl` reads its words (`_lbdTextOf`) and its
+      formatting (`_lbdRichOf`) and `lb2SaveSlideEdit(id, idx, words,
+      docHtml)` keeps both in ONE `_lbdChange`: the words onto the slide
+      through `_lbdSetSlide` as ever, the formatting into `docText` by
+      `_ldocSetText` -- kept only when it differs from the LCD's own
+      formatting (or the plain words), read again through `_lbdRichClean`,
+      and let go when it no longer does, or its part has left the order. A
+      page's formatting is drawn only while the slide's words are still the
+      words it was given (`_ldocSlides`: `d.t === content`); changed since --
+      in the LCD, say -- the LCD's own formatting is drawn.
+    - **One renderer** (`_ldocBodyHtml` / `_ldocPartHtml`): `edit` (the book:
+      slides typed on, a song's Lyrics / Chords / Choir bar, Picture and Page
+      break on every section and part, a picture's own tools) or not (the
+      printed pages: none of those). A part's element is `lb2Page-<id>` (a
+      song's `<id>--<section>`), what the contents link to. The book's
+      overview is its own contents (rename, drag, Add a reading, gotcha
+      143), dressed as the PDF's; print draws `_ldocOvHtml`.
+    - **Every style is a custom property.** `_ldocVars(D)` writes
+      `--ld-<element>-f/s/c/w/i/u/t/a/j` for the fifteen elements
+      (`_LDOC_EL`), the spacing, margins and lines; `<style id="ldoc-css">`
+      reads nothing else, so the screen and the paper share one stylesheet
+      and Print copies it whole. The builder's page takes the design's fonts
+      and colours (`_ldocBuilderAttr`: `data-ld` and the properties; not its
+      spacing or pictures). Web fonts come from Google Fonts on demand
+      (`_ldocFontLoad`, a 4-second race), the design's and those words were
+      given on the page (`_ldocXf`, read from the HTML drawn).
+    - **The pages** (`_ldocPages`): the document laid out off the screen at
+      an A4 page's width between the margins (794 x 1123 at 96 dpi), its
+      blocks measured (`_LDOC_BLOCKS`), cut by `_ldocCuts` (pure: a page ends
+      before the first block that does not fit; a heading goes over with
+      what it heads; a page break starts a page; a block taller than a page
+      is cut where the page ends, its headings left with it), each page a
+      window onto the flow (`margin-top: -<cut>`) with the frame, the picture
+      behind and its number at the foot. The overview with a page of its own
+      is fitted as the PDF fits it (`_ldocFitOverview`: 100% down to 80% for
+      one page, else two pages down to 70%). **A page keeps only what shows
+      through it** (`_ldocPrune`: what lies wholly above or below is measured,
+      then taken out, and the page put back by the block at its top) -- each
+      page held the whole document, and fourteen pages took nearly a minute
+      as pictures; about fifteen seconds now.
+    - **The PDF is pictures of the pages** (`_ldocPdfBlob`: html-to-image
+      `toJpeg` at twice the pixels into jsPDF's A4, the bulletin's way, gotcha
+      77). A picture of a page cannot reach the page's web fonts, so
+      `_ldocFontEmbed` inlines each one's Latin files from Google's CSS. If
+      it cannot be made (no connection for the picture library), the plain
+      vector PDF (`_lbdExportPdf`) is made instead, with a toast that says so
+      -- in the book (`_ldocOut`), the builder's Export PDF and the service
+      page's (`_woLibPdf`). **Print** opens its window in the click (a window
+      opened after the wait is blocked), writes the pages and `#ldoc-css`
+      into it and prints once its fonts are in.
+    - **Word carries the design** (`_ldocDocxSpec(m, D, imgs)` -> `X`, handed
+      to `_lbdDocxXml(m, X)` and `_lbdDocxStyles(X)`): each style's font,
+      size, colour and alignment, the line spacing, the speakers' colour, the
+      lines, the margins, the border round the page (`w:pgBorders` AFTER
+      `w:pgMar`), the logo and the pictures between parts (inline drawings,
+      sized from the width between the margins), the picture behind every
+      page (anchored behind the text in a header, faded by `alphaModFix`),
+      the page breaks and the footer. The pictures are read first
+      (`_ldocDocxImages`: PNG, JPEG and GIF as they are, anything else drawn
+      again as PNG). **Without a design the document is byte for byte what it
+      was** -- `tools/fixtures/ldoc-docx-plain.json` is master's output, and
+      the harness compares.
+    - The pictures are stored in `orders/doc-pictures`, each a copy of its
+      own (not `{ once: true }`, gotcha 119) and never deleted when taken out:
+      Undo may bring one back.
+    - On a desk the Picture and Page break tools stand in the page's right
+      margin; on a phone the part or section tapped makes room for them. The
+      Design panel is a drawer on a desk and a sheet from below under 900px.
+      The book's Two columns still sets a song's words in two columns on the
+      screen; the paper does not.
+    `tools/liturgy-book-design-harness.js` checks it (60 checks, running the
+    design's reading, the properties, the page's formatting against a small
+    DOM, the page cuts, the renderer and Word against master's fixture),
+    with 16 mutation cases.
 
 ## Quick Commands for Claude Code
 

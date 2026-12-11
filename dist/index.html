@@ -10984,6 +10984,12 @@ span.lb2-song-seg__b { cursor: default; }
 .lb2-tool-btn--pdf i { color: #c0392b; }
 .lb2-tool-btn--wa { background: #1faa59; border-color: #1faa59; color: #fff; }
 .lb2-tool-btn--wa:hover { background: #18914b; }
+.lb2-tool-btn--design { min-height: 36px; padding: 0 13px; border-radius: 9px; font-size: 0.8rem; font-weight: 700; background: #2a2e34; border-color: #c9a227; color: #f6e7b0; }
+.lb2-tool-btn--design:hover { background: #363b42; }
+.lb2-tool-btn--design i { color: #e3c25a; }
+#liturgyBookModal.lb2-design-on .lb2-tool-btn--design { background: #c9a227; color: #1b1e22; }
+#liturgyBookModal.lb2-design-on .lb2-tool-btn--design i { color: #1b1e22; }
+@media (max-width: 520px) { .lb2-tool-btn--design span { display: none; } .lb2-tool-btn--design { padding: 0 10px; } }
 .lb2-tool-group--zoom { gap: 2px; }
 .lb2-zoom-btn { width: 32px; min-height: 32px; padding: 0; justify-content: center; }
 .lb2-zoom-lbl { min-width: 46px; height: 32px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: #f3e3a8; font: 700 0.76rem 'Poppins', sans-serif; cursor: pointer; }
@@ -13002,8 +13008,9 @@ I once was lost but now am found"
         <div class="lb2-row2">
           <div class="lb2-tool-group lb2-tool-group--main">
             <button class="lb2-tool-btn lb2-tool-btn--fs" id="lb2FullscreenBtn" onclick="WO.lb2ToggleFullscreen()" title="Full screen: the book alone; hold the words 2 seconds to edit"><i class="fa-solid fa-expand"></i><span>Full Screen</span></button>
-            <button class="lb2-tool-btn lb2-tool-btn--pdf" onclick="WO.lb2PrintPDF()" title="Print, or save as a PDF"><i class="fa-solid fa-file-pdf"></i><span>PDF<span class="lb2-l-x"> / Print</span></span></button>
+            <button class="lb2-tool-btn lb2-tool-btn--pdf" onclick="WO.lb2PrintPDF(this)" title="The PDF, Print, or a preview of the pages" aria-haspopup="menu"><i class="fa-solid fa-file-pdf"></i><span>PDF<span class="lb2-l-x"> / Print</span></span></button>
             <button class="lb2-tool-btn lb2-tool-btn--wa" onclick="WO.lb2Share(this)" title="Share this liturgy on WhatsApp"><i class="fa-brands fa-whatsapp"></i><span>WhatsApp</span></button>
+            <button class="lb2-tool-btn lb2-tool-btn--design" onclick="WO.lb2Design()" title="Design the printed liturgy: fonts, colours, spacing, borders and pictures"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Design</span></button>
           </div>
           <div class="lb2-tool-group lb2-tool-group--zoom">
             <button class="lb2-tool-btn lb2-zoom-btn" onclick="WO.lb2ZoomOut()" title="Smaller words" aria-label="Zoom out"><i class="fa-solid fa-minus"></i></button>
@@ -82226,6 +82233,8 @@ var WO = (function() {
       // What the order was before a liturgy was put in (gotcha 104), by
       // reference: it is replaced, never changed, so a copy is not needed.
       ub: (o.template && o.template.useBefore) || null,
+      // The printed design (gotcha 146), by value: Undo takes it back too.
+      doc: JSON.stringify({ d: (o.template && o.template.docDesign) || null, p: (o.template && o.template.docPics) || null, t: (o.template && o.template.docText) || null }),
       type: o.type || '',
       songs: songOrderSections.slice(),
       words: songOrderSections.map(_lbdWordsOf),
@@ -82250,6 +82259,12 @@ var WO = (function() {
     }
     if (snap.type) { currentOrderData.type = snap.type; currentOrderType = snap.type; }
     if ('ub' in snap) { if (snap.ub) currentOrderData.template.useBefore = snap.ub; else delete currentOrderData.template.useBefore; }
+    if (snap.doc != null) {
+      var dz = JSON.parse(snap.doc);
+      [['docDesign', 'd'], ['docPics', 'p'], ['docText', 't']].forEach(function(kv) {
+        if (dz[kv[1]]) currentOrderData.template[kv[0]] = dz[kv[1]]; else delete currentOrderData.template[kv[0]];
+      });
+    }
     songOrderSections = snap.songs.slice();
     snap.songs.forEach(function(s, i) {
       var f = snap.fields[i];
@@ -84402,7 +84417,7 @@ var WO = (function() {
           _lbdNavHtml(list) +
           '<div class="lbw-canvas">' +
             _lbdFmtHtml(list) +
-            '<article class="lbw-page' + (_lbdHasNotes(list) ? ' lbw-page--notes' : '') + (list.length >= 10 ? ' lbw-page--n10' : '') + '" aria-label="Order of worship">' +
+            '<article class="lbw-page' + (_lbdHasNotes(list) ? ' lbw-page--notes' : '') + (list.length >= 10 ? ' lbw-page--n10' : '') + '" aria-label="Order of worship"' + _ldocBuilderAttr() + '>' +
               _lbdDocHeadHtml() +
               _lbdOverviewHtml(list) +
               list.map(function(sec, i) { return _lbdSectionHtml(sec, i, list) + (i < list.length - 1 ? _lbdInsHtml(i + 1) : ''); }).join('') +
@@ -86878,7 +86893,7 @@ var WO = (function() {
   function _woLibExportModel(orderId, order, items, meta) {
     if (_woLibHeld(orderId) && _lbdIsActive() && !_woLcdInPage()) return _lbdExportModel();
     meta = meta || {};
-    var tpl = (order && order.template) || {}, notesOf = {};
+    var tpl = (order && order.template) || {}, notesOf = {}, dt = tpl.docText || null;
     (Array.isArray(tpl.sectionLayout) ? tpl.sectionLayout : []).forEach(function(sx) { if (sx && sx.id) notesOf[sx.id] = sx.notes || ''; });
     var list = (items || []).filter(Boolean).slice().sort(function(a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); });
     var slideTexts = function(it) { return (Array.isArray(it.slides) ? it.slides : []).map(function(sl) { return (sl && sl.content) || ''; }); };
@@ -86886,6 +86901,7 @@ var WO = (function() {
       service: (order && (order.orderName || order.title)) || 'Order of Worship',
       date: meta.date || _lbdLongDate(order), occasion: meta.occasion || '',
       notes: String(tpl.serviceNotes || '').trim(),
+      design: tpl.docDesign || null, pics: Array.isArray(tpl.docPics) ? tpl.docPics : [], live: false,
       sections: _woSectionsOf(order).map(function(sec, i) {
         var parts = [];
         list.filter(function(it) { return it.itemType === 'song'; }).forEach(function(it) {
@@ -86897,19 +86913,19 @@ var WO = (function() {
           var words = c.customLyrics || c.lyrics || c.masterLyrics || (lib && lib.lyrics) || '';
           parts.push({ kind: 'Song', title: it.title || 'Song',
             meta: [key ? 'Key ' + key : '', (it.content && it.content.artist) || (lib && lib.artist) || ''].filter(Boolean).join(' · '),
-            notes: String(c.liturgistNotes || '').trim(), paras: _lbdExportParas([words], { song: true }) });
+            notes: String(c.liturgistNotes || '').trim(), paras: _lbdExportParas([words], { song: true }), id: it.id, type: 'song' });
         });
         list.forEach(function(it) {
           if (it.itemType === 'song' || it.itemType === 'blank' || it.sectionId !== sec.id) return;
           var t = it.itemType;
-          if (t === 'scripture') parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', verses: true, paras: _lbdExportParas(slideTexts(it)) });
-          else if (t === 'liturgy') parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', paras: _lbdExportParas(slideTexts(it)) });
+          if (t === 'scripture') parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', verses: true, paras: _lbdExportParas(slideTexts(it)), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
+          else if (t === 'liturgy') parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', paras: _lbdExportParas(slideTexts(it)), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
           else if (t === 'content') {
             var tx = String((it.content && it.content.text) || '').trim();
-            if (tx) parts.push({ kind: 'Text', title: '', paras: _lbdExportParas([tx]) });
-          } else parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', meta: 'shown in LCD Projection', paras: [] });
+            if (tx) parts.push({ kind: 'Text', title: '', paras: _lbdExportParas([tx]), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
+          } else parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', meta: 'shown in LCD Projection', paras: [], id: it.id, type: t, item: it });
         });
-        return { num: i + 1, title: sec.title || ('Section ' + (i + 1)), notes: String(notesOf[sec.id] || '').trim(), parts: parts };
+        return { num: i + 1, title: sec.title || ('Section ' + (i + 1)), notes: String(notesOf[sec.id] || '').trim(), parts: parts, id: sec.id };
       })
     };
   }
@@ -86946,9 +86962,14 @@ var WO = (function() {
       var made = _lbdExportDocx(m);
       return made ? made.then(hand) : Promise.resolve('none');
     }
-    var doc = _lbdExportPdf(m);
-    if (!doc) return Promise.resolve('none');
-    return hand(doc.output('blob'));
+    // The designed page (gotcha 146); the PDF without the design when the
+    // page cannot be drawn (no connection for the picture library, say).
+    return _ldocPdfBlob(m).then(hand, function(err) {
+      console.warn('[ldoc] the designed PDF could not be made; the plain one instead', err);
+      var doc = _lbdExportPdf(m);
+      if (!doc) return 'none';
+      return hand(doc.output('blob'));
+    });
   }
   // A part's original slides put back (pure): the original's words and
   // formatting, each slide keeping the background the service gave its place.
@@ -88313,11 +88334,14 @@ var WO = (function() {
   }
   function _lbdExportModel() {
     var o = currentOrderData, list = _woSectionList(), md = _woMedleys();
+    var tpl = o.template || {}, dt = tpl.docText || null;
     var slideTexts = function(it) { return (Array.isArray(it.slides) ? it.slides : []).map(function(sl) { return (sl && sl.content) || ''; }); };
     return {
       service: o.orderName || o.title || 'Order of Worship',
       date: _lbdLongDate(o), occasion: _lbdOccasion(),
       notes: String((o.template && o.template.serviceNotes) || '').trim(),
+      // The printed design and what the page needs to draw it (gotcha 146).
+      design: tpl.docDesign || null, pics: Array.isArray(tpl.docPics) ? tpl.docPics : [], live: true,
       sections: list.map(function(sec, i) {
         var so = _lbdSecOrder(sec, list), parts = [];
         _woUnits(_woRunWithMedleys(so.songs, md), md).forEach(function(u) {
@@ -88326,19 +88350,19 @@ var WO = (function() {
             var words = (s.hasCustomLyrics && s.customLyrics) ? s.customLyrics : (s.lyrics || s.masterLyrics || (lib && lib.lyrics) || '');
             parts.push({ kind: 'Song', title: s.title || 'Song',
               meta: [k ? 'Key ' + k : '', s.artist || (lib && lib.artist) || '', u.md ? 'Medley, ' + (j + 1) + ' of ' + u.items.length : ''].filter(Boolean).join(' · '),
-              notes: String(s.liturgistNotes || '').trim(), paras: _lbdExportParas([words], { song: true }) });
+              notes: String(s.liturgistNotes || '').trim(), paras: _lbdExportParas([words], { song: true }), id: s.id, type: 'song', entry: s });
           });
         });
         so.ordered.forEach(function(x) {
           var it = x.it, t = it.itemType;
-          if (t === 'scripture') parts.push({ kind: x.label || (it.content && it.content.subLabel) || 'Reading', title: it.title || '', verses: true, paras: _lbdExportParas(slideTexts(it)) });
-          else if (t === 'liturgy') parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', paras: _lbdExportParas(slideTexts(it)) });
+          if (t === 'scripture') parts.push({ kind: x.label || (it.content && it.content.subLabel) || 'Reading', title: it.title || '', verses: true, paras: _lbdExportParas(slideTexts(it)), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
+          else if (t === 'liturgy') parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', paras: _lbdExportParas(slideTexts(it)), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
           else if (t === 'content') {
             var tx = String((it.content && it.content.text) || '').trim();
-            if (tx) parts.push({ kind: 'Text', title: '', paras: _lbdExportParas([tx]) });
-          } else parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', meta: 'shown in LCD Projection', paras: [] });
+            if (tx) parts.push({ kind: 'Text', title: '', paras: _lbdExportParas([tx]), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
+          } else parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', meta: 'shown in LCD Projection', paras: [], id: it.id, type: t, item: it });
         });
-        return { num: i + 1, title: sec.title || ('Section ' + (i + 1)), notes: String(sec.notes || '').trim(), parts: parts };
+        return { num: i + 1, title: sec.title || ('Section ' + (i + 1)), notes: String(sec.notes || '').trim(), parts: parts, id: sec.id };
       })
     };
   }
@@ -88360,10 +88384,8 @@ var WO = (function() {
     try {
       var m = _lbdExportModel();
       if (pdf) {
-        var doc = _lbdExportPdf(m);
-        if (!doc) return;
-        _lbdDownload(doc.output('blob'), name);
-        showToast('Downloaded ' + name, 'success');
+        // The designed page (gotcha 146); without the design if it cannot be drawn.
+        _ldocOut('pdf', m);
       } else {
         var p = _lbdExportDocx(m);
         if (p) p.then(function(blob) { _lbdDownload(blob, name); showToast('Downloaded ' + name, 'success'); }, fail);
@@ -88820,12 +88842,16 @@ var WO = (function() {
       return i < counts.length - 1 && (head < 3 || tail < next);
     });
   }
-  function _lbdDocxXml(m) {
+  // X: the order's design for Word (_ldocDocxSpec, gotcha 146); without it,
+  // the export's own look.
+  function _lbdDocxXml(m, X) {
     var P = _lbdDocxP, Rn = _lbdDocxRun, body = '', BODY = 13.5;
+    var PB = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>', brk = function(k) { return !!(X && X.brk && X.brk.indexOf(k) >= 0); };
     // A section's name starts at a tab past the widest number of them all.
     var hTab = 480;
     m.sections.forEach(function(sec) { hTab = Math.max(hTab, Math.ceil((_lbdDocxPt(sec.num + '.', 17) + 8) * 20)); });
     var hX = '<w:tabs><w:tab w:val="left" w:pos="' + hTab + '"/></w:tabs>';
+    if (X && X.logoXml) body += X.logoXml;
     body += P('LbdKicker', Rn('Order of Worship'));
     body += P('Title', Rn(m.service));
     var sub = [m.date, m.occasion].filter(Boolean).join('  ·  ');
@@ -88833,13 +88859,16 @@ var WO = (function() {
     body += m.overview !== false && m.sections.length ? _lbdDocxOv(m) : '';
     if (m.notes) body += P('LbdNote', Rn('Service notes: ', { b: true }) + Rn(m.notes));
     m.sections.forEach(function(sec) {
+      if (brk('s:' + sec.id)) body += PB;
       body += P('Heading1', Rn(sec.num + '.', {}) + Rn('', { tab: true }) + Rn(sec.title), hX);
       if (sec.notes) body += P('LbdNote', Rn('Note: ', { b: true }) + Rn(sec.notes));
+      if (X && X.picAt) body += X.picAt(sec.id, '');
       sec.parts.forEach(function(p) {
+        if (brk('p:' + p.id)) body += PB;
         if (p.kind !== 'Text' || p.title) {
-          var head = Rn(p.kind, { font: 'Arial', b: true, caps: true, sz: 19, color: '6B7280', spacing: 20 }) + Rn('   ');
+          var head = Rn(p.kind, (X && X.kind) || { font: 'Arial', b: true, caps: true, sz: 19, color: '6B7280', spacing: 20 }) + Rn('   ');
           if (p.title) head += Rn(p.title);
-          if (p.meta) head += Rn('   ' + p.meta, { b: false, i: true, sz: 24, color: '6B7280' });
+          if (p.meta) head += Rn('   ' + p.meta, (X && X.meta) || { b: false, i: true, sz: 24, color: '6B7280' });
           body += P('Heading2', head);
         }
         if (p.notes) body += P('LbdNote', Rn('Note: ', { b: true }) + Rn(p.notes));
@@ -88855,12 +88884,12 @@ var WO = (function() {
           para.lines.forEach(function(ln, k) {
             var sp = k === para.lines.length - 1 ? '<w:spacing w:after="140"/>' : '';
             var runs = (p.verses ? _lbdVerseRuns(ln.text) : [{ t: ln.text }]).map(function(r) {
-              return Rn(r.t, { b: ln.people, sup: !!r.sup });
+              return Rn(r.t, { b: ln.people && !(X && X.pplB === false), color: (X && ln.people && X.pplC) || '', sup: !!r.sup });
             }).join('');
             var own = false;
             if (hasCol) {
               own = !!ln.who && _lbdDocxPt(ln.who + ':', BODY) + 8 > col;
-              runs = (ln.who ? Rn(ln.who + ':', { b: true, color: '14532D' }) : '') + (own ? '<w:r><w:br/></w:r>' : Rn('', { tab: true })) + runs;
+              runs = (ln.who ? Rn(ln.who + ':', { b: !(X && X.spkB === false), color: (X && X.spk) || '14532D' }) : '') + (own ? '<w:r><w:br/></w:r>' : Rn('', { tab: true })) + runs;
             }
             ps.push([hasCol ? 'LbdLine' : 'LbdBody', runs, hasCol ? tabX + sp + indX : sp,
               _lbdDocxLines(ln.text, BODY, 9412 - (hasCol ? Math.max(tw, 680) : 0)) + (own ? 1 : 0)]);
@@ -88868,78 +88897,230 @@ var WO = (function() {
         });
         var keeps = _lbdDocxKeeps(ps.map(function(x) { return x[3]; }));
         ps.forEach(function(x, i) { body += P(x[0], x[1], (keeps[i] ? '<w:keepNext/>' : '') + x[2]); });
+        if (X && X.picAt) body += X.picAt(sec.id, p.id);
       });
+      if (X && X.picAt) body += X.picAt(sec.id, '', 'sec');
     });
+    if (X && X.picAt) body += X.picAt('', '', 'all');
+    var M = (X && X.mar) || 1247;
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' + ((X && X.ns) || '') + '>' +
       '<w:body>' + body +
-      '<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/>' +
-      '<w:pgMar w:top="1247" w:right="1247" w:bottom="1247" w:left="1247" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr>' +
+      '<w:sectPr>' + (X && X.hdrXml ? '<w:headerReference w:type="default" r:id="rIdHdr"/>' : '') + (X && X.foot === false ? '' : '<w:footerReference w:type="default" r:id="rId2"/>') + '<w:pgSz w:w="11906" w:h="16838"/>' +
+      '<w:pgMar w:top="' + M + '" w:right="' + M + '" w:bottom="' + M + '" w:left="' + M + '" w:header="567" w:footer="567" w:gutter="0"/>' + ((X && X.pgBorders) || '') + '</w:sectPr>' +
       '</w:body></w:document>';
   }
-  function _lbdDocxStyles() {
+  function _lbdDocxStyles(X) {
     var st = function(id, name, ppr, rpr, extra) {
       return '<w:style w:type="paragraph"' + (id === 'Normal' ? ' w:default="1"' : '') + ' w:styleId="' + id + '"><w:name w:val="' + name + '"/>' +
         (id === 'Normal' ? '' : '<w:basedOn w:val="Normal"/><w:next w:val="Normal"/>') + (extra || '') + '<w:qFormat/>' +
         (ppr ? '<w:pPr>' + ppr + '</w:pPr>' : '') + (rpr ? '<w:rPr>' + rpr + '</w:rPr>' : '') + '</w:style>';
     };
     var gold = '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="B88E2F"/></w:pBdr>';
+    // The order's design (gotcha 146): its fonts, sizes, colours, alignment
+    // and lines, each in the place the schema puts it.
+    var R = function(k, d) { return X && X.r && X.r[k] ? X.r[k] : d; }, J = function(k) { return (X && X.jc && X.jc[k]) || ''; };
+    var line = function(c) { return c ? '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="' + c + '"/></w:pBdr>' : ''; };
+    var rule = X ? line(X.rule) : gold, hl = X ? line(X.hb) : gold;
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-      '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:eastAsia="Georgia" w:cs="Georgia"/>' +
-        '<w:color w:val="1F2933"/><w:sz w:val="27"/><w:szCs w:val="27"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>' +
-        '<w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+      '<w:docDefaults><w:rPrDefault><w:rPr>' + ((X && X.base) || '<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:eastAsia="Georgia" w:cs="Georgia"/>' +
+        '<w:color w:val="1F2933"/><w:sz w:val="27"/><w:szCs w:val="27"/>') + '<w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>' +
+        '<w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="' + ((X && X.line) || 300) + '" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
       st('Normal', 'Normal') +
-      st('LbdKicker', 'Order kicker', '<w:spacing w:after="40"/>', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/><w:caps/><w:color w:val="B88E2F"/><w:spacing w:val="40"/><w:sz w:val="21"/>') +
-      st('Title', 'Title', '<w:keepNext/><w:spacing w:after="60"/>', '<w:b/><w:sz w:val="52"/><w:szCs w:val="52"/>') +
-      st('Subtitle', 'Subtitle', gold + '<w:spacing w:after="280"/>', '<w:i/><w:color w:val="6B7280"/><w:sz w:val="28"/>') +
-      st('Heading1', 'heading 1', '<w:keepNext/><w:keepLines/>' + gold + '<w:spacing w:before="360" w:after="140"/><w:outlineLvl w:val="0"/>',
-        '<w:b/><w:color w:val="14532D"/><w:sz w:val="34"/><w:szCs w:val="34"/>') +
-      st('Heading2', 'heading 2', '<w:keepNext/><w:keepLines/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="1"/>', '<w:b/><w:sz w:val="29"/><w:szCs w:val="29"/>') +
-      st('LbdLabel', 'Song section', '<w:keepNext/><w:spacing w:before="100" w:after="20"/>', '<w:i/><w:color w:val="6B7280"/><w:sz w:val="24"/>') +
+      st('LbdKicker', 'Order kicker', '<w:spacing w:after="40"/>' + J('kicker'), R('kicker', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/><w:caps/><w:color w:val="B88E2F"/><w:spacing w:val="40"/><w:sz w:val="21"/>')) +
+      st('Title', 'Title', '<w:keepNext/><w:spacing w:after="60"/>' + J('title'), R('title', '<w:b/><w:sz w:val="52"/><w:szCs w:val="52"/>')) +
+      st('Subtitle', 'Subtitle', rule + '<w:spacing w:after="280"/>' + J('sub'), R('sub', '<w:i/><w:color w:val="6B7280"/><w:sz w:val="28"/>')) +
+      st('Heading1', 'heading 1', '<w:keepNext/><w:keepLines/>' + hl + '<w:spacing w:before="360" w:after="140"/>' + J('head') + '<w:outlineLvl w:val="0"/>',
+        R('head', '<w:b/><w:color w:val="14532D"/><w:sz w:val="34"/><w:szCs w:val="34"/>')) +
+      st('Heading2', 'heading 2', '<w:keepNext/><w:keepLines/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="1"/>', R('part', '<w:b/><w:sz w:val="29"/><w:szCs w:val="29"/>')) +
+      st('LbdLabel', 'Song section', '<w:keepNext/><w:spacing w:before="100" w:after="20"/>', R('label', '<w:i/><w:color w:val="6B7280"/><w:sz w:val="24"/>')) +
       st('LbdBody', 'Liturgy words') +
       st('LbdOv', 'Overview line', '<w:spacing w:after="0" w:line="264" w:lineRule="auto"/>') +
       st('LbdLine', 'Liturgy line', '<w:tabs><w:tab w:val="left" w:pos="680"/></w:tabs><w:ind w:left="680" w:hanging="680"/>') +
-      st('LbdNote', 'Liturgist note', '<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="B88E2F"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="FBF7EC"/><w:spacing w:before="60" w:after="140"/><w:ind w:left="200"/>',
-        '<w:i/><w:color w:val="4B5563"/><w:sz w:val="25"/>') +
+      st('LbdNote', 'Liturgist note', '<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="' + ((X && X.gold) || 'B88E2F') + '"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="FBF7EC"/><w:spacing w:before="60" w:after="140"/><w:ind w:left="200"/>',
+        R('note', '<w:i/><w:color w:val="4B5563"/><w:sz w:val="25"/>')) +
       st('Footer', 'footer', '<w:jc w:val="center"/>', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:color w:val="6B7280"/><w:sz w:val="20"/>') +
       '</w:styles>';
+  }
+  // ── Word, in the order's design (gotcha 146) ─────────────────────────
+  function _ldocHex(c) { c = String(c || '').replace('#', ''); if (c.length === 3) c = c[0] + c[0] + c[1] + c[1] + c[2] + c[2]; return c.toUpperCase(); }
+  // A style's run properties, in the schema's order (rFonts, b, i, caps,
+  // color, spacing, sz, szCs, u).
+  function _ldocDocxR(s, o) {
+    var f = (_ldocFont(s.f) || _LDOC_FONTS[0]).w, hp = Math.round(s.s * 2);
+    return '<w:rFonts w:ascii="' + f + '" w:hAnsi="' + f + '" w:eastAsia="' + f + '" w:cs="' + f + '"/>' + (s.b ? '<w:b/>' : '') + (s.i ? '<w:i/>' : '') + (s.cap ? '<w:caps/>' : '') +
+      '<w:color w:val="' + _ldocHex(s.c) + '"/>' + (o && o.spacing ? '<w:spacing w:val="' + o.spacing + '"/>' : '') +
+      '<w:sz w:val="' + hp + '"/><w:szCs w:val="' + hp + '"/>' + (s.u ? '<w:u w:val="single"/>' : '');
+  }
+  var _LDOC_PGB = { line: 'single', double: 'double', thickthin: 'thickThinMediumGap', dashed: 'dashed', dotted: 'dotted', frame: 'thinThickThinSmallGap' };
+  // A picture in the text (inline), or behind it (anchored to the page, as
+  // a watermark or a full-page picture is), cx x cy in EMU.
+  function _ldocDocxDrawing(rid, cx, cy, n, o) {
+    o = o || {};
+    var pic = '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="' + n + '" name="Picture ' + n + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
+      '<pic:blipFill><a:blip r:embed="' + rid + '">' + (o.alpha != null && o.alpha < 1 ? '<a:alphaModFix amt="' + Math.round(o.alpha * 100000) + '"/>' : '') + '</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>';
+    if (o.anchor) {
+      return '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1">' +
+        '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="page"><wp:align>center</wp:align></wp:positionV>' +
+        '<wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="' + n + '" name="Picture ' + n + '"/><wp:cNvGraphicFramePr/>' + pic + '</wp:anchor></w:drawing></w:r>';
+    }
+    return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:effectExtent l="0" t="0" r="0" b="0"/>' +
+      '<wp:docPr id="' + n + '" name="Picture ' + n + '"/><wp:cNvGraphicFramePr/>' + pic + '</wp:inline></w:drawing></w:r>';
+  }
+  // The pictures a designed Word document carries, read once: PNG, JPEG and
+  // GIF as they are, anything else drawn again as PNG. -> { url: { data, ext, w, h } }
+  function _ldocDocxImages(m, D) {
+    var urls = [], out = {};
+    if (D.logo) urls.push(D.logo.url);
+    if (D.bg && urls.indexOf(D.bg.url) < 0) urls.push(D.bg.url);
+    _ldocPicsOf({ docPics: m.pics }).forEach(function(p) { if (urls.indexOf(p.url) < 0) urls.push(p.url); });
+    return Promise.all(urls.map(function(u) {
+      return fetch(u).then(function(r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function(bl) {
+        return new Promise(function(res) {
+          var ou = URL.createObjectURL(bl), img = new Image();
+          var fin = function(b2, ext, w, h) {
+            b2.arrayBuffer().then(function(ab) { out[u] = { data: ab, ext: ext, w: w, h: h }; res(); }, function() { res(); });
+          };
+          img.onload = function() {
+            var w = img.naturalWidth || 1, h = img.naturalHeight || 1, ty = String(bl.type || '');
+            URL.revokeObjectURL(ou);
+            if (/^image\/(png|jpeg|gif)$/.test(ty)) { fin(bl, ty === 'image/jpeg' ? 'jpeg' : ty.slice(6), w, h); return; }
+            var cv = document.createElement('canvas');
+            cv.width = w; cv.height = h;
+            cv.getContext('2d').drawImage(img, 0, 0);
+            cv.toBlob(function(pb) { if (pb) fin(pb, 'png', w, h); else res(); }, 'image/png');
+          };
+          img.onerror = function() { URL.revokeObjectURL(ou); res(); };
+          img.src = ou;
+        });
+      }).catch(function() {});
+    })).then(function() { return out; });
+  }
+  // The design as Word has it (pure but for the pictures given): each style's
+  // run properties, the alignment, the line spacing, the lines and margins,
+  // a border round the page, the logo, the picture behind every page (the
+  // header's), the pictures between parts, the page breaks.
+  function _ldocDocxSpec(m, D, imgs) {
+    var S = D.st, X = { r: {}, jc: {}, media: [], n: 100, brk: D.brk.slice(), foot: D.foot };
+    ['kicker', 'title', 'sub', 'head', 'part', 'label', 'note'].forEach(function(k) { X.r[k] = _ldocDocxR(S[k], k === 'kicker' ? { spacing: 40 } : null); });
+    ['kicker', 'title', 'sub', 'head'].forEach(function(k) { if (S[k].al !== 'left') X.jc[k] = '<w:jc w:val="' + (S[k].al === 'center' ? 'center' : 'right') + '"/>'; });
+    X.base = _ldocDocxR(S.words);
+    X.line = Math.round(240 * D.sp.line);
+    X.spk = _ldocHex(S.spk.c); X.spkB = S.spk.b;
+    X.pplB = S.ppl.b; X.pplC = _ldocHex(S.ppl.c) === _ldocHex(S.words.c) ? '' : _ldocHex(S.ppl.c);
+    X.kind = { font: (_ldocFont(S.kind.f) || _LDOC_FONTS[0]).w, b: S.kind.b, i: S.kind.i, caps: S.kind.cap, sz: Math.round(S.kind.s * 2), color: _ldocHex(S.kind.c), spacing: 20 };
+    X.meta = { font: (_ldocFont(S.meta.f) || _LDOC_FONTS[0]).w, b: S.meta.b, i: S.meta.i, sz: Math.round(S.meta.s * 2), color: _ldocHex(S.meta.c) };
+    X.gold = _ldocHex(D.bd.rule.c);
+    X.hb = D.bd.head.on ? _ldocHex(D.bd.head.c) : '';
+    X.rule = D.bd.rule.on ? _ldocHex(D.bd.rule.c) : '';
+    X.mar = { narrow: 840, normal: 1247, wide: 1800 }[D.sp.mar] || 1247;
+    if (D.bd.page.k !== 'none') {
+      var bv = _LDOC_PGB[D.bd.page.k], bs = Math.max(4, Math.min(96, Math.round(D.bd.page.w * 6))), bc = _ldocHex(D.bd.page.c);
+      var side = function(sd) { return '<w:' + sd + ' w:val="' + bv + '" w:sz="' + bs + '" w:space="22" w:color="' + bc + '"/>'; };
+      X.pgBorders = '<w:pgBorders w:offsetFrom="page">' + side('top') + side('left') + side('bottom') + side('right') + '</w:pgBorders>';
+    }
+    var EMU = 9525, CW = (11906 - 2 * X.mar) * 635, PW = 11906 * 635, PH = 16838 * 635;
+    var media = function(u) {
+      var im = imgs[u];
+      if (!im) return null;
+      if (!im.rid) { var k = X.media.length + 1; im.rid = 'rIdImg' + k; im.file = 'media/image' + k + '.' + im.ext; X.media.push(im); }
+      return im;
+    };
+    var jc = function(al) { return al === 'left' ? '' : '<w:jc w:val="' + (al === 'center' ? 'center' : 'right') + '"/>'; };
+    if (D.logo) {
+      var lg = media(D.logo.url);
+      if (lg) {
+        var ly = Math.round(D.logo.h * EMU), lx = Math.round(ly * lg.w / lg.h);
+        if (lx > CW) { ly = Math.round(ly * CW / lx); lx = CW; }
+        X.logoXml = '<w:p><w:pPr><w:spacing w:after="120"/>' + jc(D.logo.pos === 'right' ? 'right' : D.logo.pos === 'top' ? S.title.al : 'left') + '</w:pPr>' + _ldocDocxDrawing(lg.rid, lx, ly, ++X.n) + '</w:p>';
+      }
+    }
+    if (D.bg && imgs[D.bg.url]) {
+      var bi = imgs[D.bg.url], bx = PW, by = PH;
+      if (D.bg.mode !== 'full') {
+        bx = Math.round(PW * 0.62); by = Math.round(bx * bi.h / bi.w);
+        if (by > PH * 0.7) { by = Math.round(PH * 0.7); bx = Math.round(by * bi.w / bi.h); }
+      }
+      X.hdrMedia = { data: bi.data, ext: bi.ext, file: 'media/page.' + bi.ext };
+      X.hdrXml = '<w:p>' + _ldocDocxDrawing('rIdPage', bx, by, ++X.n, { anchor: true, alpha: D.bg.op }) + '</w:p>';
+    }
+    var pics = _ldocPicsOf({ docPics: m.pics }), placed = {};
+    X.picAt = function(sec, after, rest) {
+      return pics.filter(function(p) { return !placed[p.id] && (rest === 'all' || (p.sec === sec && (rest === 'sec' || p.after === after))); }).map(function(p) {
+        placed[p.id] = 1;
+        var im = media(p.url);
+        if (!im) return '';
+        var cx = Math.round(CW * p.w / 100), cy = Math.round(cx * im.h / im.w), maxH = Math.round(PH * 0.6);
+        if (cy > maxH) { cx = Math.round(cx * maxH / cy); cy = maxH; }
+        return '<w:p><w:pPr>' + (p.cap ? '<w:keepNext/>' : '') + '<w:spacing w:before="120" w:after="' + (p.cap ? 40 : 160) + '"/>' + jc(p.al) + '</w:pPr>' + _ldocDocxDrawing(im.rid, cx, cy, ++X.n) + '</w:p>' +
+          (p.cap ? '<w:p><w:pPr><w:spacing w:after="160"/>' + jc(S.cap.al) + '</w:pPr>' +
+            _lbdDocxRun(p.cap, { font: (_ldocFont(S.cap.f) || _LDOC_FONTS[0]).w, b: S.cap.b, i: S.cap.i, sz: Math.round(S.cap.s * 2), color: _ldocHex(S.cap.c) }) + '</w:p>' : '');
+      }).join('');
+    };
+    X.ns = ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
+    return X;
   }
   function _lbdExportDocx(m) {
     var Z = window.JSZip;
     if (!Z) { showToast('The Word maker has not loaded yet. Check the connection and try again.', 'error'); return null; }
-    var zip = new Z(), W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-    var Rn = _lbdDocxRun, now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
-    zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-      '<Default Extension="xml" ContentType="application/xml"/>' +
-      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
-      '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
-      '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
-      '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>');
-    zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
-      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>');
-    zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>');
-    zip.file('word/document.xml', _lbdDocxXml(m));
-    zip.file('word/styles.xml', _lbdDocxStyles());
-    zip.file('word/footer1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="' + W + '">' +
-      '<w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr>' + Rn(m.service + '  ·  Order of Worship  ·  Page ') +
-      '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>' + Rn(' of ') +
-      '<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>');
-    zip.file('docProps/core.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" ' +
-      'xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
-      '<dc:title>' + _lbdX(m.service + ' - Order of Worship') + '</dc:title><dc:creator>LHC Worship Prep</dc:creator>' +
-      '<dcterms:created xsi:type="dcterms:W3CDTF">' + now + '</dcterms:created></cp:coreProperties>');
-    return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 }, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    // An order with a design of its own (gotcha 146) carries it into Word:
+    // its pictures are read first.
+    var designed = !!(m && (m.design || (Array.isArray(m.pics) && m.pics.length)));
+    var D = designed ? _ldocDesign({ docDesign: m.design }) : null;
+    return (designed ? _ldocDocxImages(m, D) : Promise.resolve({})).then(function(imgs) {
+      var X = designed ? _ldocDocxSpec(m, D, imgs) : null, mm = X && D.ov === 'off' ? Object.assign({}, m, { overview: false }) : m;
+      var zip = new Z(), W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+      var Rn = _lbdDocxRun, now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+      var exts = {};
+      if (X) { X.media.forEach(function(im) { exts[im.ext] = 1; }); if (X.hdrMedia) exts[X.hdrMedia.ext] = 1; }
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        Object.keys(exts).map(function(e) { return '<Default Extension="' + e + '" ContentType="image/' + e + '"/>'; }).join('') +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+        '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
+        (X && X.hdrXml ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : '') +
+        '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>');
+      var IMG = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
+      // The document's XML first: it is what gives each picture its file.
+      var docXml = _lbdDocxXml(mm, X);
+      zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+        (X && X.hdrXml ? '<Relationship Id="rIdHdr" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' : '') +
+        (X ? X.media.map(function(im) { return '<Relationship Id="' + im.rid + '" Type="' + IMG + '" Target="' + im.file + '"/>'; }).join('') : '') +
+        '</Relationships>');
+      zip.file('word/document.xml', docXml);
+      zip.file('word/styles.xml', _lbdDocxStyles(X));
+      if (X) X.media.forEach(function(im) { zip.file('word/' + im.file, im.data); });
+      if (X && X.hdrXml) {
+        zip.file('word/header1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="' + W + '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' + X.ns + '>' + X.hdrXml + '</w:hdr>');
+        zip.file('word/_rels/header1.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdPage" Type="' + IMG + '" Target="' + X.hdrMedia.file + '"/></Relationships>');
+        zip.file('word/' + X.hdrMedia.file, X.hdrMedia.data);
+      }
+      zip.file('word/footer1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="' + W + '">' +
+        '<w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr>' + Rn(m.service + '  ·  Order of Worship  ·  Page ') +
+        '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>' + Rn(' of ') +
+        '<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>');
+      zip.file('docProps/core.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" ' +
+        'xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+        '<dc:title>' + _lbdX(m.service + ' - Order of Worship') + '</dc:title><dc:creator>LHC Worship Prep</dc:creator>' +
+        '<dcterms:created xsi:type="dcterms:W3CDTF">' + now + '</dcterms:created></cp:coreProperties>');
+      return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 }, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    });
   }
-
   function _lbdFoldAll() {
     var secs = _woSectionList();
     var all = secs.length && secs.every(function(s) { return _lbdFolded[s.id]; });
@@ -91553,6 +91734,9 @@ var WO = (function() {
 
   function closeLiturgyBook() {
     if (_lb2Ed) _lb2EdEnd(true);
+    ldocPanelClose();
+    ldocPreviewClose();
+    var fmt = $('ldocFmt'); if (fmt) fmt.classList.remove('is-on');
     var modal = $('liturgyBookModal');
     if (modal) modal.style.display = 'none';
     if (_lb2ResizeHandler) { window.removeEventListener('resize', _lb2ResizeHandler); _lb2ResizeHandler = null; }
@@ -92539,6 +92723,8 @@ var WO = (function() {
     _lbdOpenMenu(btn, 'Liturgy Book', [
       { label: 'Back to the Liturgy Builder', icon: 'fa-solid fa-arrow-left', run: lb2GoToOrder },
       '-',
+      { label: 'Design: fonts, colours, borders, pictures', icon: 'fa-solid fa-wand-magic-sparkles', run: lb2Design },
+      { label: 'Preview the pages', icon: 'fa-regular fa-file-lines', run: ldocPreview },
       { label: 'Download as a Word document', icon: 'fa-regular fa-file-word', run: function() { lbdExport('docx'); } },
       { label: 'Change log: past versions', icon: 'fa-solid fa-clock-rotate-left', run: lbdLog },
       '-',
@@ -92562,6 +92748,11 @@ var WO = (function() {
     body.addEventListener('click', _lb2OnClick);
     body.addEventListener('beforeinput', _lb2OnBeforeInput);
     body.addEventListener('keydown', _lb2OnKey);
+    // The design's tools on the page; the bar for words selected (gotcha 146).
+    body.addEventListener('click', _ldocOnClick);
+    body.addEventListener('focusin', function() { _ldocFmtShow(); });
+    body.addEventListener('focusout', function() { setTimeout(_ldocFmtShow, 0); });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', function() { if (_lb2Open()) _ldocFmtShow(); });
     window.addEventListener('lhc:lines-changed', function() { if (_lb2Open()) _lb2Rerender(false); });
     document.addEventListener('fullscreenchange', _lb2OnFsChange);
     document.addEventListener('webkitfullscreenchange', _lb2OnFsChange);
@@ -92624,7 +92815,7 @@ var WO = (function() {
     if (!item || !Array.isArray(item.slides) || !item.slides.length || !(idx >= 0)) return null;
     return { item: item, idx: idx };
   }
-  function _lb2Words(el) { return String(el.innerText || '').replace(/\n+$/, ''); }
+  function _lb2Words(el) { return _lbdTextOf(el).replace(/\n+$/, ''); }
   function _lb2FocusSlide(itemId, idx, caret) {
     var body = $('lb2Body');
     var box = body && body.querySelector('.lb2-slide-edit[data-item-id="' + _lbdCssId(itemId) + '"][data-slide-idx="' + idx + '"]');
@@ -92918,46 +93109,19 @@ var WO = (function() {
   function lb2Share(btn) { _lbdShareMenu(btn || document.querySelector('#liturgyBookModal .lb2-tool-btn')); }
   function lb2Refresh() { renderLiturgyBookLive(); showToast('Liturgy Book refreshed', 'success'); }
   function lb2Save() { saveCurrentOrder(true); showToast('Order saved', 'success'); }
-  function lb2PrintPDF() {
-    var body = $('lb2Body');
-    if (!body) return;
-    var lb2Css = '';
-    try {
-      var sheets = document.styleSheets;
-      for (var si = 0; si < sheets.length; si++) {
-        try {
-          var rules = sheets[si].cssRules || sheets[si].rules || [];
-          for (var ri = 0; ri < rules.length; ri++) {
-            var txt = rules[ri].cssText || '';
-            if (txt.indexOf('lb2') !== -1 || txt.indexOf('@page') !== -1) lb2Css += txt + '\n';
-          }
-        } catch(e) {}
-      }
-    } catch(e) {}
-    var printWin = window.open('', '_blank', 'width=900,height=700');
-    printWin.document.write('<!DOCTYPE html><html><head><title>Liturgy Book</title>');
-    printWin.document.write('<link rel="preconnect" href="https://fonts.googleapis.com">');
-    printWin.document.write('<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Lato:wght@300;400;700&family=Playfair+Display:wght@400;600&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">');
-    printWin.document.write('<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">');
-    printWin.document.write('<style>');
-    printWin.document.write(lb2Css);
-    printWin.document.write('@page{size:A4;margin:0;}');
-    printWin.document.write('*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}');
-    printWin.document.write('body{margin:0;padding:0;background:white;font-family:Georgia,"Times New Roman",serif;}');
-    printWin.document.write('.lb2-page-break{display:none!important;}.lb2-item-break{display:none!important;}');
-    printWin.document.write('.lb2-page{page-break-after:always;break-after:page;}');
-    printWin.document.write('.lb2-page:last-child{page-break-after:avoid;break-after:avoid;}');
-    printWin.document.write('.lb2-song-slide-edit{border:none!important;background:transparent!important;padding:0!important;box-shadow:none!important;}');
-    printWin.document.write('[contenteditable]{outline:none;}');
-    // The screen's book reflows and zooms; paper is A4 at 100% (2026-11-20).
-    printWin.document.write('#lb2ZoomWrap{zoom:1!important;}.lb2-page{width:210mm!important;max-width:none!important;padding:24mm 20mm 20mm!important;box-shadow:none!important;border-radius:0!important;}');
-    printWin.document.write('.lb2-idx-grip,.lb2-idx-ren,.lb2-idx-iren,.lb2-idx-addread,.lb2-idx-addrow,.lb2-fsbar,.lb2-hold-ring,.lb2-song-bar,.lb2-song-hint{display:none!important;}.lb2-slide-edit,.lb2-song-slide-edit{border-color:transparent!important;background:transparent!important;}');
-    printWin.document.write('</style></head><body>');
-    printWin.document.write(body.innerHTML);
-    printWin.document.write('</body></html>');
-    printWin.document.close();
-    printWin.focus();
-    setTimeout(function() { printWin.print(); }, 1200);
+  // PDF / Print (2026-12-11, gotcha 146): the designed page as a PDF to keep
+  // or share, printed, or seen page by page first; Word beside them.
+  function lb2PrintPDF(btn) {
+    btn = btn || document.querySelector('#liturgyBookModal .lb2-tool-btn--pdf');
+    var items = [
+      { label: 'Download the PDF', icon: 'fa-regular fa-file-pdf', run: function() { _ldocOut('pdf'); } },
+      { label: 'Print', icon: 'fa-solid fa-print', run: function() { _ldocOut('print'); } },
+      { label: 'Preview the pages', icon: 'fa-regular fa-file-lines', run: ldocPreview },
+      '-',
+      { label: 'Word document (.docx)', icon: 'fa-regular fa-file-word', run: function() { lbdExport('docx'); } }
+    ];
+    if (navigator.share && navigator.canShare) items.splice(1, 0, { label: 'Share the PDF', icon: 'fa-solid fa-share-nodes', run: function() { _ldocOut('share'); } });
+    _lbdOpenMenu(btn, 'PDF and Print', items);
   }
   function _lb2StopFsHover() {
     if (_lb2FsMouseHandler) {
@@ -92973,6 +93137,7 @@ var WO = (function() {
   // full screen itself (Escape, its own button).
   function _lb2SetFullscreen(on, fromDevice) {
     _lb2FullscreenActive = !!on;
+    ldocPanelClose();
     var modal = $('liturgyBookModal');
     var header = modal && modal.querySelector('.lb2-header');
     var hoverZone = $('lb2FsHoverZone');
@@ -93053,293 +93218,1173 @@ var WO = (function() {
     document.removeEventListener('mouseup', _lb2BreakDragEnd);
   }
 
+  // ══ The designed document (the operator, 2026-12-11; gotcha 146) ═══════
+  // "please also make the liturgy book, full screen, PDF all match this
+  // format as well. Also allow designing of font size and colour and style
+  // just like word doc or google docs. Borderlines, add pictures, spacings,
+  // etc so that users can give a full design makeover." Asked, they chose:
+  // the book flows like the PDF (a new page only where a break is put);
+  // styles for the whole document AND words formatted where they are
+  // selected; pictures between parts, a logo, a watermark or full-page
+  // picture, a page border; and ONE PDF -- the book's page, drawn on the
+  // device -- for the book's PDF / Print, the Builder's Export and the
+  // service page. The design is the order's, in its template, saved with it
+  // and undone with the Builder's Undo:
+  //   docDesign  the styles, spacing, borders, logo, background, page breaks
+  //   docPics    pictures between parts: { id, url, path, sec, after, w, al, cap }
+  //   docText    words formatted in the book, per slide: { 'item#n': { t, h } }
+  //              -- for the document only; LCD Projection never reads it, and
+  //              it is shown only while the slide's words are still t.
+  var _LDOC_FONTS = [
+    { k: 'times', n: 'Times New Roman', css: "'Times New Roman', Times, 'Liberation Serif', serif", w: 'Times New Roman' },
+    { k: 'georgia', n: 'Georgia', css: "Georgia, 'Times New Roman', serif", w: 'Georgia' },
+    { k: 'garamond', n: 'EB Garamond', css: "'EB Garamond', Garamond, Georgia, serif", g: 'EB+Garamond:ital,wght@0,400;0,700;1,400;1,700', w: 'Garamond' },
+    { k: 'cormorant', n: 'Cormorant Garamond', css: "'Cormorant Garamond', Garamond, Georgia, serif", g: 'Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700', w: 'Cormorant Garamond' },
+    { k: 'lora', n: 'Lora', css: "Lora, Georgia, serif", g: 'Lora:ital,wght@0,400;0,700;1,400;1,700', w: 'Lora' },
+    { k: 'merriweather', n: 'Merriweather', css: "Merriweather, Georgia, serif", g: 'Merriweather:ital,wght@0,400;0,700;1,400;1,700', w: 'Merriweather' },
+    { k: 'playfair', n: 'Playfair Display', css: "'Playfair Display', Georgia, serif", g: 'Playfair+Display:ital,wght@0,400;0,700;1,400;1,700', w: 'Playfair Display' },
+    { k: 'cinzel', n: 'Cinzel', css: "Cinzel, 'Times New Roman', serif", g: 'Cinzel:wght@400;700', w: 'Cinzel' },
+    { k: 'lato', n: 'Lato', css: "Lato, Arial, sans-serif", g: 'Lato:ital,wght@0,400;0,700;1,400;1,700', w: 'Lato' },
+    { k: 'opensans', n: 'Open Sans', css: "'Open Sans', Arial, sans-serif", g: 'Open+Sans:ital,wght@0,400;0,700;1,400;1,700', w: 'Open Sans' },
+    { k: 'montserrat', n: 'Montserrat', css: "Montserrat, Arial, sans-serif", g: 'Montserrat:ital,wght@0,400;0,700;1,400;1,700', w: 'Montserrat' },
+    { k: 'poppins', n: 'Poppins', css: "Poppins, Arial, sans-serif", g: 'Poppins:ital,wght@0,400;0,700;1,400;1,700', w: 'Poppins' },
+    { k: 'arial', n: 'Arial', css: "Helvetica, Arial, 'Liberation Sans', sans-serif", w: 'Arial' },
+    { k: 'courier', n: 'Courier New', css: "'Courier New', Courier, monospace", w: 'Courier New' }
+  ];
+  // What can be styled, as the export names it. al: it can be aligned;
+  // ns: its size is the words' (a speaker's name sits in their column).
+  var _LDOC_EL = [
+    { k: 'title', n: 'Title', al: true }, { k: 'sub', n: 'Date and occasion', al: true }, { k: 'kicker', n: 'Order of Worship', al: true },
+    { k: 'head', n: 'Section headings', al: true }, { k: 'part', n: 'Part names' }, { k: 'kind', n: 'Part kinds' },
+    { k: 'words', n: 'Words' }, { k: 'spk', n: 'Speakers', ns: true }, { k: 'ppl', n: 'People’s lines', ns: true },
+    { k: 'label', n: 'Verse labels' }, { k: 'note', n: 'Notes' }, { k: 'meta', n: 'Key and artist' },
+    { k: 'ovh', n: 'Overview heading' }, { k: 'ov', n: 'Overview' }, { k: 'cap', n: 'Picture captions', al: true }
+  ];
+  // The export's own look (_lbdExportPdf), in points: the design starts here.
+  var _LDOC_BASE = {
+    kicker: { f: 'arial', s: 10.5, c: '#b88e2f', b: true, cap: true, al: 'left' },
+    title: { f: 'times', s: 26, c: '#1f2933', b: true, al: 'left' },
+    sub: { f: 'times', s: 14, c: '#6b7280', i: true, al: 'left' },
+    head: { f: 'times', s: 17, c: '#14532d', b: true, al: 'left' },
+    part: { f: 'times', s: 14.5, c: '#1f2933', b: true },
+    kind: { f: 'arial', s: 9.5, c: '#6b7280', b: true, cap: true },
+    words: { f: 'times', s: 13.5, c: '#1f2933' },
+    spk: { f: 'times', s: 13.5, c: '#14532d', b: true },
+    ppl: { f: 'times', s: 13.5, c: '#1f2933', b: true },
+    label: { f: 'times', s: 12, c: '#6b7280', i: true },
+    note: { f: 'times', s: 12.5, c: '#4b5563', i: true },
+    meta: { f: 'times', s: 12, c: '#6b7280', i: true },
+    ovh: { f: 'times', s: 17, c: '#14532d', b: true },
+    ov: { f: 'times', s: 13.5, c: '#1f2933' },
+    cap: { f: 'times', s: 11, c: '#6b7280', i: true, al: 'center' }
+  };
+  var _LDOC_SP = { line: 1.4, para: 6, part: 8, sec: 16, mar: 'normal' };
+  var _LDOC_BD = {
+    page: { k: 'none', c: '#b88e2f', w: 1.5 },
+    head: { on: true, c: '#b88e2f' }, rule: { on: true, c: '#b88e2f' },
+    ovl: { on: true, c: '#968c76' }, part: { on: false, c: '#d9d3c3' }
+  };
+  // Margins, in pixels of an A4 page at 96 dpi: [side, top, bottom]. Normal
+  // is the export's 64pt / 66pt / 70pt.
+  var _LDOC_MAR = { narrow: [56, 56, 60], normal: [85, 88, 93], wide: [120, 112, 112] };
+  var _LDOC_PB = [['none', 'None'], ['line', 'Line'], ['double', 'Double'], ['thickthin', 'Thick and thin'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['frame', 'Frame']];
+  var _LDOC_THEMES = [
+    { k: 'classic', n: 'Classic', d: 'Times, green and gold', st: {}, bd: {} },
+    { k: 'elegant', n: 'Elegant', d: 'Playfair, burgundy, a frame',
+      st: { kicker: { f: 'playfair', c: '#a1782b', cap: true }, title: { f: 'playfair', c: '#5b1a1a' }, sub: { f: 'cormorant', s: 15 },
+            head: { f: 'playfair', c: '#7f1d1d' }, part: { f: 'playfair' }, words: { f: 'cormorant', s: 14.5 }, spk: { f: 'cormorant', c: '#7f1d1d' },
+            ppl: { f: 'cormorant' }, label: { f: 'cormorant' }, note: { f: 'cormorant', s: 13.5 }, meta: { f: 'cormorant' },
+            ovh: { f: 'playfair', c: '#7f1d1d' }, ov: { f: 'cormorant', s: 14.5 }, cap: { f: 'cormorant' } },
+      bd: { page: { k: 'frame', c: '#a1782b', w: 1.5 }, head: { on: true, c: '#a1782b' }, rule: { on: true, c: '#a1782b' } } },
+    { k: 'modern', n: 'Modern', d: 'Montserrat and Open Sans, blue',
+      st: { kicker: { f: 'montserrat', c: '#2563eb' }, title: { f: 'montserrat', c: '#0f172a', s: 24 }, sub: { f: 'opensans', i: false, s: 12.5, c: '#475569' },
+            head: { f: 'montserrat', c: '#1e3a8a', s: 15.5 }, part: { f: 'montserrat', s: 13 }, kind: { f: 'montserrat', c: '#64748b', s: 8.5 },
+            words: { f: 'opensans', s: 12 }, spk: { f: 'opensans', c: '#1e3a8a' }, ppl: { f: 'opensans' }, label: { f: 'opensans', s: 11 },
+            note: { f: 'opensans', s: 11.5 }, meta: { f: 'opensans', s: 11 }, ovh: { f: 'montserrat', c: '#1e3a8a', s: 15.5 }, ov: { f: 'opensans', s: 12 }, cap: { f: 'opensans', s: 10 } },
+      bd: { head: { on: true, c: '#93c5fd' }, rule: { on: true, c: '#2563eb' }, ovl: { on: true, c: '#cbd5e1' } } },
+    { k: 'simple', n: 'Simple', d: 'Georgia, black and white',
+      st: { kicker: { f: 'georgia', c: '#111111' }, title: { f: 'georgia', c: '#111111' }, sub: { f: 'georgia', c: '#444444' }, head: { f: 'georgia', c: '#111111' },
+            part: { f: 'georgia', c: '#111111' }, kind: { f: 'georgia', c: '#555555' }, words: { f: 'georgia', s: 12.5, c: '#111111' }, spk: { f: 'georgia', c: '#111111' },
+            ppl: { f: 'georgia', c: '#111111' }, label: { f: 'georgia', c: '#555555' }, note: { f: 'georgia', c: '#333333' }, meta: { f: 'georgia', c: '#555555' },
+            ovh: { f: 'georgia', c: '#111111' }, ov: { f: 'georgia', s: 12.5, c: '#111111' }, cap: { f: 'georgia', c: '#555555' } },
+      bd: { head: { on: true, c: '#111111' }, rule: { on: true, c: '#111111' }, ovl: { on: true, c: '#9a9a9a' } } },
+    { k: 'festive', n: 'Festive', d: 'Cinzel and Garamond, red and gold',
+      st: { kicker: { f: 'cinzel', c: '#9a7b1f', al: 'center' }, title: { f: 'cinzel', c: '#7a0f1d', al: 'center' }, sub: { f: 'garamond', al: 'center' },
+            head: { f: 'cinzel', c: '#7a0f1d' }, part: { f: 'garamond' }, words: { f: 'garamond', s: 14 }, spk: { f: 'garamond', c: '#7a0f1d' }, ppl: { f: 'garamond' },
+            label: { f: 'garamond' }, note: { f: 'garamond' }, meta: { f: 'garamond' }, ovh: { f: 'cinzel', c: '#7a0f1d' }, ov: { f: 'garamond', s: 14 }, cap: { f: 'garamond' } },
+      bd: { page: { k: 'double', c: '#9a7b1f', w: 1.5 }, head: { on: true, c: '#9a7b1f' }, rule: { on: true, c: '#9a7b1f' } } }
+  ];
+  var _LDOC_SW = ['#1f2933', '#000000', '#4b5563', '#6b7280', '#14532d', '#166534', '#1e3a8a', '#2563eb', '#6b21a8', '#7f1d1d', '#b91c1c', '#c2410c', '#b88e2f', '#a1782b', '#ffffff'];
+
+  function _ldocFont(k) {
+    for (var i = 0; i < _LDOC_FONTS.length; i++) if (_LDOC_FONTS[i].k === k) return _LDOC_FONTS[i];
+    return null;
+  }
+  function _ldocColour(c, d) { return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(c || '')) ? String(c).toLowerCase() : d; }
+  function _ldocNum(v, lo, hi, d) { var n = parseFloat(v); return isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n * 100) / 100)) : d; }
+  function _ldocUrl(u) { return /^https:\/\/[^\s"'<>]+$/i.test(String(u || '')) ? String(u) : ''; }
+  // The design to draw (pure): the export's look with the order's choices
+  // over it, every value checked -- the template is anybody's to write.
+  function _ldocDesign(tpl) {
+    var s = tpl && tpl.docDesign && typeof tpl.docDesign === 'object' ? tpl.docDesign : {};
+    var D = { theme: typeof s.theme === 'string' ? s.theme : 'classic', st: {}, sp: {}, bd: {}, logo: null, bg: null, ov: 'page', foot: s.foot !== false, brk: [] };
+    _LDOC_EL.forEach(function(e) {
+      var b = _LDOC_BASE[e.k], o = (s.st && s.st[e.k] && typeof s.st[e.k] === 'object') ? s.st[e.k] : {};
+      D.st[e.k] = {
+        f: _ldocFont(o.f) ? o.f : b.f, s: _ldocNum(o.s, 6, 72, b.s), c: _ldocColour(o.c, b.c),
+        b: o.b != null ? !!o.b : !!b.b, i: o.i != null ? !!o.i : !!b.i, u: o.u != null ? !!o.u : !!b.u, cap: o.cap != null ? !!o.cap : !!b.cap,
+        al: /^(left|center|right)$/.test(o.al) ? o.al : (b.al || 'left')
+      };
+    });
+    var sp = s.sp && typeof s.sp === 'object' ? s.sp : {};
+    D.sp = { line: _ldocNum(sp.line, 1, 2.6, _LDOC_SP.line), para: _ldocNum(sp.para, 0, 30, _LDOC_SP.para), part: _ldocNum(sp.part, 0, 48, _LDOC_SP.part),
+             sec: _ldocNum(sp.sec, 0, 72, _LDOC_SP.sec), mar: _LDOC_MAR[sp.mar] ? sp.mar : _LDOC_SP.mar };
+    var bd = s.bd && typeof s.bd === 'object' ? s.bd : {};
+    Object.keys(_LDOC_BD).forEach(function(k) {
+      var b = _LDOC_BD[k], o = bd[k] && typeof bd[k] === 'object' ? bd[k] : {};
+      var x = { c: _ldocColour(o.c, b.c) };
+      if (k === 'page') { x.k = _LDOC_PB.some(function(p) { return p[0] === o.k; }) ? o.k : b.k; x.w = _ldocNum(o.w, 0.5, 6, b.w); }
+      else x.on = o.on != null ? !!o.on : b.on;
+      D.bd[k] = x;
+    });
+    if (s.logo && _ldocUrl(s.logo.url)) D.logo = { url: _ldocUrl(s.logo.url), path: String(s.logo.path || ''), pos: /^(top|left|right)$/.test(s.logo.pos) ? s.logo.pos : 'top', h: _ldocNum(s.logo.h, 24, 240, 72) };
+    if (s.bg && _ldocUrl(s.bg.url)) D.bg = { url: _ldocUrl(s.bg.url), path: String(s.bg.path || ''), mode: s.bg.mode === 'full' ? 'full' : 'mark', op: _ldocNum(s.bg.op, 0.03, 1, s.bg.mode === 'full' ? 1 : 0.12) };
+    if (s.ov === 'flow' || s.ov === 'off') D.ov = s.ov;
+    D.brk = Array.isArray(s.brk) ? s.brk.filter(function(x) { return typeof x === 'string' && /^[ps]:/.test(x); }) : [];
+    return D;
+  }
+  // The pictures between parts (pure), checked.
+  function _ldocPicsOf(tpl) {
+    return (tpl && Array.isArray(tpl.docPics) ? tpl.docPics : []).filter(function(p) { return p && _ldocUrl(p.url) && p.id; }).map(function(p) {
+      return { id: String(p.id), url: _ldocUrl(p.url), path: String(p.path || ''), sec: String(p.sec || ''), after: String(p.after || ''),
+               w: _ldocNum(p.w, 10, 100, 60), al: /^(left|center|right)$/.test(p.al) ? p.al : 'center', cap: String(p.cap || '').slice(0, 300) };
+    });
+  }
+  // A slide's words for the document (pure): the words formatted in the
+  // book while they are still those words, else the LCD's formatting, else
+  // the words. A content part without slides is its text.
+  function _ldocSlides(it, dt) {
+    var src = Array.isArray(it && it.slides) && it.slides.length ? it.slides
+      : (it && it.itemType === 'content' ? [{ content: String((it.content && it.content.text) || '') }] : []);
+    return src.map(function(s, i) {
+      var c = String((s && s.content) || ''), d = dt && it && dt[it.id + '#' + i];
+      return { content: c, richHtml: (d && d.t === c && d.h) ? d.h : (s && s.richHtml) || null };
+    });
+  }
+  // Every style, size and colour of the design as custom properties (pure);
+  // the stylesheet (#ldoc-css) reads nothing else.
+  function _ldocVars(D) {
+    var v = '', J = { left: 'flex-start', center: 'center', right: 'flex-end' };
+    _LDOC_EL.forEach(function(e) {
+      var s = D.st[e.k], p = '--ld-' + e.k + '-';
+      v += p + 'f:' + (_ldocFont(s.f) || _LDOC_FONTS[0]).css + ';' + p + 's:' + s.s + 'pt;' + p + 'c:' + s.c + ';' + p + 'w:' + (s.b ? 700 : 400) + ';' +
+        p + 'i:' + (s.i ? 'italic' : 'normal') + ';' + p + 'u:' + (s.u ? 'underline' : 'none') + ';' + p + 't:' + (s.cap ? 'uppercase' : 'none') + ';' +
+        p + 'a:' + s.al + ';' + p + 'j:' + J[s.al] + ';';
+    });
+    var sp = D.sp, bd = D.bd, mar = _LDOC_MAR[sp.mar] || _LDOC_MAR.normal;
+    v += '--ld-line:' + sp.line + ';--ld-para:' + sp.para + 'pt;--ld-part:' + sp.part + 'pt;--ld-sec:' + sp.sec + 'pt;';
+    v += '--ld-mx:' + mar[0] + 'px;--ld-mt:' + mar[1] + 'px;--ld-mb:' + mar[2] + 'px;';
+    v += '--ld-hb:' + (bd.head.on ? bd.head.c : 'transparent') + ';--ld-rule:' + (bd.rule.on ? bd.rule.c : 'transparent') + ';--ld-gold:' + bd.rule.c + ';' +
+      '--ld-ovl:' + (bd.ovl.on ? bd.ovl.c : 'transparent') + ';--ld-pl:' + (bd.part.on ? bd.part.c : 'transparent') + ';--ld-plp:' + (bd.part.on ? '8px' : '0px') + ';';
+    v += '--ld-fc:' + bd.page.c + ';--ld-fw:' + bd.page.w + 'px;--ld-logo-al:' + J[D.st.title.al] + ';';
+    return v;
+  }
+  // The web fonts the design uses, asked for once each; answers when they
+  // are in (or after four seconds: a font that does not come is a fallback).
+  var _ldocFontsAsked = {};
+  function _ldocFontKeys(D) {
+    var keys = [];
+    Object.keys(D.st).forEach(function(e) { var f = _ldocFont(D.st[e].f); if (f && f.g && keys.indexOf(f.k) < 0) keys.push(f.k); });
+    (D.xf || []).forEach(function(k) { if (keys.indexOf(k) < 0) keys.push(k); });
+    return keys;
+  }
+  // ...and those words were given on the page (the format bar's Font), read
+  // from the HTML drawn: the pages and the PDF need them too.
+  function _ldocXf(D, html) {
+    var h = String(html || '');
+    D.xf = _LDOC_FONTS.filter(function(f) { return f.g && new RegExp('font-family:[^;"<>]*' + f.n).test(h); }).map(function(f) { return f.k; });
+    return D;
+  }
+  function _ldocFontHref(f) { return 'https://fonts.googleapis.com/css2?family=' + f.g + '&display=swap'; }
+  function _ldocFontLoad(D, more) {
+    var keys = _ldocFontKeys(D).concat(more || []);
+    var waits = keys.map(function(k) {
+      var f = _ldocFont(k);
+      if (!f || !f.g) return Promise.resolve();
+      if (!_ldocFontsAsked[k]) {
+        _ldocFontsAsked[k] = new Promise(function(done) {
+          var l = document.createElement('link');
+          l.rel = 'stylesheet'; l.href = _ldocFontHref(f); l.setAttribute('data-ldoc-font', k);
+          l.onload = function() {
+            if (!document.fonts || !document.fonts.load) { done(); return; }
+            Promise.all(['400', '700', 'italic 400'].map(function(w) { return document.fonts.load(w + ' 16px "' + f.n + '"').catch(function() {}); })).then(done, done);
+          };
+          l.onerror = function() { done(); };
+          document.head.appendChild(l);
+        });
+      }
+      return _ldocFontsAsked[k];
+    });
+    return Promise.race([Promise.all(waits), new Promise(function(r) { setTimeout(r, 4000); })]);
+  }
+  // A Text part's name in the overview is its first words, not "Text".
+  function _ldocOvLabel(p, bare) {
+    if (p && p.kind === 'Text' && !p.title) {
+      var s = (p.slides && p.slides[0] && p.slides[0].content) || '';
+      s = String(s).replace(/\s+/g, ' ').trim();
+      return s ? (s.length > 50 ? s.slice(0, 49).replace(/\s+\S*$/, '') + '…' : s) : 'Text';
+    }
+    if (bare && p && p.verses) return String(p.title || p.kind || '').trim();
+    return _lbdOvLabel(p);
+  }
+  function _ldocEsc(s) { return _lbdEsc(String(s == null ? '' : s)); }
+
+  // ── The document's HTML: one renderer for the book, the pages and Print ──
+  function _ldocHeadHtml(m, D) {
+    var lg = D.logo ? '<img class="ldoc-logo" src="' + _ldocEsc(D.logo.url) + '" alt="" crossorigin="anonymous" style="height:' + D.logo.h + 'px">' : '';
+    var pos = D.logo ? D.logo.pos : 'none', sub = [m.date, m.occasion].filter(Boolean);
+    return '<header class="ldoc-head ldoc-b ldoc-head--' + pos + '">' + (pos === 'right' ? '' : lg) +
+      '<div class="ldoc-head-t"><div class="ldoc-kicker">Order of Worship</div>' +
+      '<h1 class="ldoc-title">' + _ldocEsc(m.service) + '</h1>' +
+      (sub.length ? '<div class="ldoc-sub">' + sub.map(_ldocEsc).join('<span class="ldoc-dot">  ·  </span>') + '</div>' : '') +
+      '</div>' + (pos === 'right' ? lg : '') + '</header><div class="ldoc-rule"></div>';
+  }
+  // The overview, as the PDF's first page: every section numbered, what is in
+  // it beside it. (The book draws its own, which also moves and renames.)
+  function _ldocOvHtml(m) {
+    return '<div class="ldoc-ov"><div class="ldoc-ov-h ldoc-b ldoc-keep">Overview</div><table class="ldoc-ovt"><tbody>' +
+      m.sections.map(function(sec) {
+        return '<tr class="ldoc-ov-row ldoc-b"><td class="ldoc-ov-l"><span class="ldoc-ov-n">' + sec.num + '.</span><span class="ldoc-ov-name">' + _ldocEsc(sec.title) + '</span></td>' +
+          '<td class="ldoc-ov-r">' + sec.parts.map(function(p) { var l = _ldocOvLabel(p); return l ? '<div class="ldoc-ov-p">' + _ldocEsc(l) + '</div>' : ''; }).join('') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function _ldocFrameHtml(D) {
+    return D.bd.page.k === 'none' ? '' : '<div class="ldoc-frame ldoc-frame--' + D.bd.page.k + '" aria-hidden="true"></div>';
+  }
+  function _ldocBgHtml(D) {
+    if (!D.bg) return '';
+    return '<div class="ldoc-bgl ldoc-bgl--' + D.bg.mode + '" aria-hidden="true"><img src="' + _ldocEsc(D.bg.url) + '" alt="" crossorigin="anonymous" style="opacity:' + D.bg.op + '"></div>';
+  }
+  // A song's words from the stored order, as the export prints them.
+  function _ldocSwHtml(paras) {
+    var col = false, widest = 0;
+    (paras || []).forEach(function(p) { p.lines.forEach(function(ln) { if (ln.indent) col = true; if (ln.who) widest = Math.max(widest, ln.who.length + 1); }); });
+    if (!paras || !paras.length) return '';
+    return '<div class="ldoc-sw" style="--lbw-col: ' + _lbdColCss(widest) + '">' + paras.map(function(p) {
+      if (p.label) return '<div class="ldoc-sw-label ldoc-b ldoc-keep">' + _ldocEsc(p.label) + '</div>';
+      return '<div class="ldoc-sw-p">' + p.lines.map(function(ln) {
+        var spk = ln.who ? '<span class="lbw-spk">' + _ldocEsc(ln.who) + ': </span>' : '';
+        return '<div class="lbw-ln' + (col ? ' is-col' : '') + (ln.people ? ' is-ppl' : '') + (spk ? ' is-spk' : '') + '">' + spk + _ldocEsc(ln.text) + '</div>';
+      }).join('') + '</div>';
+    }).join('') + '</div>';
+  }
+  function _ldocPicHtml(p, edit) {
+    return '<figure class="ldoc-pic ldoc-b ldoc-pic--' + p.al + '" data-pic="' + _ldocEsc(p.id) + '" style="--ld-pw:' + p.w + '%">' +
+      '<img src="' + _ldocEsc(p.url) + '" alt="' + _ldocEsc(p.cap || 'Picture') + '" crossorigin="anonymous">' +
+      (p.cap ? '<figcaption>' + _ldocEsc(p.cap) + '</figcaption>' : '') +
+      (edit ? '<div class="ldoc-pic-tools" role="toolbar" aria-label="Picture">' +
+        '<button type="button" data-ldoc="pw" data-v="-10" title="Smaller"><i class="fa-solid fa-minus"></i></button>' +
+        '<button type="button" data-ldoc="pw" data-v="10" title="Bigger"><i class="fa-solid fa-plus"></i></button>' +
+        '<button type="button" data-ldoc="pal" data-v="left" title="To the left"><i class="fa-solid fa-align-left"></i></button>' +
+        '<button type="button" data-ldoc="pal" data-v="center" title="In the middle"><i class="fa-solid fa-align-center"></i></button>' +
+        '<button type="button" data-ldoc="pal" data-v="right" title="To the right"><i class="fa-solid fa-align-right"></i></button>' +
+        '<button type="button" data-ldoc="pcap" title="Caption"><i class="fa-solid fa-closed-captioning"></i></button>' +
+        '<button type="button" data-ldoc="pmv" data-v="-1" title="Up a place"><i class="fa-solid fa-arrow-up"></i></button>' +
+        '<button type="button" data-ldoc="pmv" data-v="1" title="Down a place"><i class="fa-solid fa-arrow-down"></i></button>' +
+        '<button type="button" data-ldoc="prm" class="is-danger" title="Take the picture out"><i class="fa-solid fa-trash-can"></i></button></div>' : '') +
+      '</figure>';
+  }
+  function _ldocBrkHtml(key, edit) {
+    return edit ? '<div class="ldoc-pbreak ldoc-force" data-brk="' + _ldocEsc(key) + '"><span>Page break</span>' +
+      '<button type="button" data-ldoc="unbrk" data-key="' + _ldocEsc(key) + '" title="Take the page break out" aria-label="Take the page break out"><i class="fa-solid fa-xmark"></i></button></div>'
+      : '<div class="ldoc-pbreak ldoc-force"></div>';
+  }
+  function _ldocToolsHtml(sec, after, key, has) {
+    return '<span class="ldoc-tools" role="toolbar" aria-label="Design">' +
+      '<button type="button" class="ldoc-tool" data-ldoc="pic" data-sec="' + _ldocEsc(sec) + '" data-after="' + _ldocEsc(after) + '" title="Add a picture here"><i class="fa-regular fa-image"></i><span>Picture</span></button>' +
+      '<button type="button" class="ldoc-tool' + (has ? ' is-on' : '') + '" data-ldoc="brk" data-key="' + _ldocEsc(key) + '" title="' + (has ? 'Take the page break out' : 'Start a new page here') + '"><i class="fa-solid fa-file-circle-plus"></i><span>' + (has ? 'No page break' : 'Page break') + '</span></button></span>';
+  }
+  // One part of a section. o.edit: the book on the screen (words typed on,
+  // the song's views, design tools); otherwise the page as printed. o.live:
+  // the order is open here, so a song shows as this device shows it.
+  function _ldocPartHtml(p, sec, D, o) {
+    var dom = p.type === 'song' ? p.id + '--' + sec.id : p.id;
+    var h = '<div class="ldoc-part ldoc-part--' + _ldocEsc(p.type || 'x') + '" id="lb2Page-' + _ldocEsc(String(dom || '').replace(/['"><&]/g, '')) + '" data-part="' + _ldocEsc(p.id) + '">';
+    if (p.kind !== 'Text' || p.title) {
+      h += '<div class="ldoc-ph ldoc-b ldoc-keep"><span class="ldoc-kind">' + _ldocEsc(p.kind) + '</span>' +
+        (p.title ? '<span class="ldoc-pn">' + _ldocEsc(p.title) + '</span>' : '') + (p.meta ? '<span class="ldoc-meta">' + _ldocEsc(p.meta) + '</span>' : '') +
+        (o.edit ? _ldocToolsHtml(sec.id, p.id, 'p:' + p.id, D.brk.indexOf('p:' + p.id) >= 0) : '') + '</div>';
+    } else if (o.edit) h += '<div class="ldoc-ph ldoc-ph--bare">' + _ldocToolsHtml(sec.id, p.id, 'p:' + p.id, D.brk.indexOf('p:' + p.id) >= 0) + '</div>';
+    if (p.notes) h += '<div class="ldoc-note ldoc-b ldoc-keep"><b>Note:</b> ' + _ldocEsc(p.notes) + '</div>';
+    if (p.type === 'song') {
+      var e = p.entry;
+      if (e && o.edit) {
+        var song = e, _sView = _lb2SongViewOf(song);
+        h += _lb2SongBarHtml(song, _sView);
+        h += '<div class="lb2-song-content-ro ldoc-songw" data-song-id="' + _ldocEsc(song.id || '') + '">' + _lb2SongWordsHtml(song, _sView) + '</div>';
+      } else if (e && o.live) {
+        var v = _lb2SongViewOf(e);
+        if (v === 'choir' && !_sbChoirBodyHtml(e)) v = 'lyrics';
+        h += '<div class="ldoc-songw">' + _lb2SongWordsHtml(e, v) + '</div>';
+      } else h += _ldocSwHtml(p.paras);
+    } else if (p.slides && p.slides.length) {
+      var lay = _lbdSlidesDoc({ itemType: p.type, slides: p.slides });
+      h += '<div class="ldoc-words" style="--lbw-col: ' + lay.col + '">';
+      lay.html.forEach(function(x, i) {
+        if (i) h += '<div class="ldoc-brk" aria-hidden="true"></div>';
+        if (o.edit) {
+          h += '<div class="lb2-slide-edit ldoc-slide" contenteditable="true" spellcheck="true" data-item-id="' + _ldocEsc(p.id) + '" data-slide-idx="' + i + '"' +
+            ' onblur="WO.lb2SaveSlideEl(this)">' + (x || '<div class="lbw-ln"><br></div>') + '</div>';
+        } else if (x) h += '<div class="ldoc-slide">' + x + '</div>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+  // The sections and their parts, the pictures among them, the page breaks.
+  function _ldocBodyHtml(m, D, pics, o) {
+    o = o || {};
+    var out = '', placed = {};
+    var at = function(secId, after) {
+      return (pics || []).filter(function(p) { return p.sec === secId && p.after === after && !placed[p.id]; }).map(function(p) { placed[p.id] = 1; return _ldocPicHtml(p, o.edit); }).join('');
+    };
+    m.sections.forEach(function(sec) {
+      var sk = 's:' + sec.id;
+      out += '<section class="ldoc-sec" data-sec="' + _ldocEsc(sec.id) + '" id="lb2Sec-' + _ldocEsc(String(sec.id || '').replace(/['"><&]/g, '')) + '">';
+      if (D.brk.indexOf(sk) >= 0) out += _ldocBrkHtml(sk, o.edit);
+      out += '<h2 class="ldoc-h ldoc-b ldoc-keep"><span class="ldoc-h-num">' + sec.num + '.</span><span class="ldoc-h-name">' + _ldocEsc(sec.title) + '</span>' +
+        (o.edit ? _ldocToolsHtml(sec.id, '', sk, D.brk.indexOf(sk) >= 0) : '') + '</h2>';
+      if (sec.notes) out += '<div class="ldoc-note ldoc-b ldoc-keep"><b>Note:</b> ' + _ldocEsc(sec.notes) + '</div>';
+      out += at(sec.id, '');
+      sec.parts.forEach(function(p) {
+        if (D.brk.indexOf('p:' + p.id) >= 0) out += _ldocBrkHtml('p:' + p.id, o.edit);
+        out += _ldocPartHtml(p, sec, D, o);
+        out += at(sec.id, p.id);
+      });
+      // A picture whose part has gone stays in its section, at the end.
+      out += (pics || []).filter(function(p) { return p.sec === sec.id && !placed[p.id]; }).map(function(p) { placed[p.id] = 1; return _ldocPicHtml(p, o.edit); }).join('');
+      out += '</section>';
+    });
+    // ...and one whose section has gone, at the end of the document.
+    out += (pics || []).filter(function(p) { return !placed[p.id]; }).map(function(p) { return _ldocPicHtml(p, o.edit); }).join('');
+    return out;
+  }
+  // The whole document as printed (pure but for the song views): its head,
+  // the overview (on a page of its own, running on, or left out), the
+  // service notes and the sections.
+  function _ldocPrintHtml(m) {
+    var D = _ldocDesign({ docDesign: m.design }), pics = _ldocPicsOf({ docPics: m.pics }), h = _ldocHeadHtml(m, D);
+    if (D.ov !== 'off' && m.sections.length) {
+      h += _ldocOvHtml(m);
+      if (D.ov === 'page') h += '<div class="ldoc-pbreak ldoc-force"></div>';
+    }
+    if (m.notes) h += '<div class="ldoc-note ldoc-b"><b>Service notes:</b> ' + _ldocEsc(m.notes) + '</div>';
+    h += _ldocBodyHtml(m, D, pics, { edit: false, live: !!m.live });
+    _ldocXf(D, h);
+    return { D: D, html: h };
+  }
+
+  // ── Pages: the flow cut where a page is full ──────────────────────────
+  // Where each page starts and ends (pure), from the flow's blocks -- each
+  // { t, b (its top and bottom), keep (stays with what follows: a heading),
+  // force (a page break) } -- and the page's height. A page ends before the
+  // first block that does not fit whole, and never straight after a heading,
+  // which goes over with what it heads; a page break ends it there. What no
+  // block marks (a picture taller than a page) is cut where the page ends.
+  function _ldocCuts(blocks, H, total) {
+    var bl = (blocks || []).slice().sort(function(a, b) { return a.t - b.t; }), n = bl.length, cuts = [], y0 = 0, i = 0, guard = 0;
+    var end = Math.max(total || 0, n ? bl[n - 1].b : 0);
+    if (!(H > 0)) return [[0, end]];
+    while (y0 < end - 0.5 && guard++ < 500) {
+      while (i < n && bl[i].t < y0 - 0.5) i++;
+      var lim = y0 + H, cut = null, j;
+      for (j = i; j < n; j++) {
+        if (bl[j].force && bl[j].t > y0 + 0.5) { cut = bl[j].t; break; }
+        if (bl[j].b > lim + 0.5) break;
+      }
+      if (cut == null) {
+        if (j >= n) cut = Math.min(end, lim);
+        // A block taller than a page is cut where the page ends: carrying it
+        // (or the headings over it) on to the next page gains nothing.
+        else if (bl[j].b - bl[j].t > H) cut = lim;
+        else {
+          var k = j;
+          while (k - 1 > i && bl[k - 1].keep) k--;
+          cut = bl[k].t;
+          if (cut > lim) cut = lim;
+          if (cut <= y0 + 0.5) cut = bl[j].t > y0 + 0.5 && bl[j].t <= lim ? bl[j].t : lim;
+        }
+      }
+      if (cut <= y0 + 0.5) cut = lim;
+      cuts.push([Math.round(y0 * 100) / 100, Math.round(cut * 100) / 100]);
+      y0 = cut;
+    }
+    return cuts.length ? cuts : [[0, Math.min(end, H)]];
+  }
+  var _LDOC_BLOCKS = '.ldoc-b, .lbw-ln, .ldoc-force, .lb2-song-lyrics > *, .lb2-song-choir .vl-sys';
+  function _ldocBlocksOf(flow) {
+    var top0 = flow.getBoundingClientRect().top;
+    return Array.prototype.map.call(flow.querySelectorAll(_LDOC_BLOCKS), function(el) {
+      var r = el.getBoundingClientRect();
+      return { t: r.top - top0, b: r.bottom - top0, keep: el.classList.contains('ldoc-keep') || el.classList.contains('wo-lyrics-chord-line') || el.classList.contains('wo-lyrics-section-header'),
+               force: el.classList.contains('ldoc-force') };
+    });
+  }
+  function _ldocImgsReady(root) {
+    return Promise.all(Array.prototype.map.call(root.querySelectorAll('img'), function(img) {
+      if (img.complete && img.naturalWidth) return Promise.resolve();
+      return new Promise(function(r) { img.addEventListener('load', r, { once: true }); img.addEventListener('error', r, { once: true }); setTimeout(r, 8000); });
+    }));
+  }
+  // A page keeps only what shows through its window. Each page held the
+  // whole document, clipped, so a picture of each page cost as much as the
+  // whole one (fourteen pages took nearly a minute): what lies wholly above
+  // or below the window is taken out -- measured first, taken out after --
+  // and the page put back where it was by the block at its top.
+  function _ldocPrune(pg, c) {
+    var inner = pg.querySelector('.ldoc-pg-clip > .ldoc');
+    if (!inner) return;
+    var y0 = c[0], y1 = c[1], b0 = inner.getBoundingClientRect().top, ref = null, refY = 0, gone = [];
+    var blocks = inner.querySelectorAll(_LDOC_BLOCKS);
+    for (var i = 0; i < blocks.length && !ref; i++) {
+      var rb = blocks[i].getBoundingClientRect();
+      if (rb.height > 0 && rb.bottom - b0 > y0 + 0.5) { ref = blocks[i]; refY = rb.top - b0; }
+    }
+    if (!ref) return;
+    (function walk(box, depth) {
+      Array.prototype.forEach.call(box.children, function(k) {
+        var r = k.getBoundingClientRect();
+        if (!r.width && !r.height) return;
+        if ((r.bottom - b0 < y0 - 0.5 || r.top - b0 > y1 + 0.5) && !k.contains(ref)) gone.push(k);
+        else if (depth < 6) walk(k, depth + 1);
+      });
+    })(inner, 0);
+    gone.forEach(function(k) { if (k.parentNode) k.parentNode.removeChild(k); });
+    var now = ref.getBoundingClientRect().top - inner.getBoundingClientRect().top;
+    inner.style.marginTop = Math.round(((refY - y0) - now) * 100) / 100 + 'px';
+  }
+  // The overview fitted as the export fits it (_lbdExportPdf): on the first
+  // page alone when it fits there at 80% of its size or more, else on two
+  // pages at most, its size coming down 5% a step to 70% -- past that it
+  // runs on rather than lose a word. Only when it has a page of its own.
+  function _ldocFitOverview(flow, D, ch) {
+    var ov = D.ov === 'page' && flow.querySelector('.ldoc-ov');
+    if (!ov || !(ch > 0)) return 1;
+    var top0 = flow.getBoundingClientRect().top;
+    var bottom = function() { return ov.getBoundingClientRect().bottom - top0; };
+    var set = function(sc) { ov.style.setProperty('--ld-ov-s', Math.round(D.st.ov.s * sc * 100) / 100 + 'pt'); return sc; };
+    if (bottom() <= ch + 0.5) return 1;
+    for (var s1 = 0.95; s1 > 0.8 - 1e-9; s1 = Math.round((s1 - 0.05) * 100) / 100) { set(s1); if (bottom() <= ch + 0.5) return s1; }
+    var sc = set(1);
+    while (bottom() > 2 * ch + 0.5 && sc > 0.7 + 1e-9) sc = set(Math.round((sc - 0.05) * 100) / 100);
+    if (sc === 1) ov.style.removeProperty('--ld-ov-s');
+    return sc;
+  }
+  // The document laid out at an A4 page's width, off the screen, and cut
+  // into pages: each page is a window onto the flow, the frame and the
+  // background drawn on every one, its number at its foot. -> { stage, pages, D }
+  function _ldocPages(m) {
+    var built = _ldocPrintHtml(m), D = built.D, mar = _LDOC_MAR[D.sp.mar] || _LDOC_MAR.normal;
+    var W = 794, H = 1123, cw = W - 2 * mar[0], ch = H - mar[1] - mar[2], vars = _ldocVars(D), cls = 'ldoc ldoc--print' + (m.sections.length > 9 ? ' ldoc--n10' : '');
+    var stage = document.createElement('div');
+    stage.className = 'ldoc-stage';
+    stage.setAttribute('aria-hidden', 'true');
+    stage.style.cssText = 'position:fixed;left:-30000px;top:0;width:' + W + 'px;pointer-events:none;';
+    stage.innerHTML = '<div class="' + cls + '" style="' + vars + 'width:' + cw + 'px">' + built.html + '</div>';
+    document.body.appendChild(stage);
+    return Promise.all([_ldocFontLoad(D), _ldocImgsReady(stage)]).then(function() {
+      return document.fonts && document.fonts.ready ? document.fonts.ready.catch(function() {}) : null;
+    }).then(function() {
+      var flow = stage.firstChild;
+      _ldocFitOverview(flow, D, ch);
+      var html = flow.innerHTML, total = flow.getBoundingClientRect().height;
+      var cuts = _ldocCuts(_ldocBlocksOf(flow), ch, total);
+      flow.parentNode.removeChild(flow);
+      var pages = cuts.map(function(c, i) {
+        var pg = document.createElement('div');
+        pg.className = 'ldoc-pg';
+        pg.style.cssText = vars + 'width:' + W + 'px;height:' + H + 'px;';
+        pg.innerHTML = _ldocBgHtml(D) + _ldocFrameHtml(D) +
+          '<div class="ldoc-pg-clip" style="left:' + mar[0] + 'px;top:' + mar[1] + 'px;width:' + cw + 'px;height:' + Math.ceil(c[1] - c[0]) + 'px">' +
+            '<div class="' + cls + '" style="' + vars + 'width:' + cw + 'px;margin-top:' + (-c[0]) + 'px">' + html + '</div></div>' +
+          (D.foot ? '<div class="ldoc-pg-foot" style="bottom:' + Math.round(mar[2] * 0.42) + 'px">' + _ldocEsc(m.service) + '  ·  Order of Worship  ·  Page ' + (i + 1) + ' of ' + cuts.length + '</div>' : '');
+        stage.appendChild(pg);
+        _ldocPrune(pg, c);
+        return pg;
+      });
+      return _ldocImgsReady(stage).then(function() { return { stage: stage, pages: pages, D: D, cuts: cuts }; });
+    }, function(err) { if (stage.parentNode) stage.parentNode.removeChild(stage); throw err; });
+  }
+  // The web fonts of the design, inlined for the page pictures (a picture of
+  // a page cannot reach the page's own fonts): each family's Latin files,
+  // read once. Nothing, when they cannot be read -- the page falls back.
+  var _ldocEmbedCache = {};
+  function _ldocDataUrl(url) {
+    return fetch(url).then(function(r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function(b) {
+      return new Promise(function(res, rej) { var fr = new FileReader(); fr.onload = function() { res(fr.result); }; fr.onerror = rej; fr.readAsDataURL(b); });
+    });
+  }
+  function _ldocFontEmbed(D) {
+    return Promise.all(_ldocFontKeys(D).map(function(k) {
+      if (_ldocEmbedCache[k]) return _ldocEmbedCache[k];
+      var f = _ldocFont(k);
+      _ldocEmbedCache[k] = fetch(_ldocFontHref(f)).then(function(r) { return r.ok ? r.text() : ''; }).then(function(css) {
+        var faces = css.split(/(?=\/\*)/).filter(function(b) { return /^\/\*\s*latin(-ext)?\s*\*\//.test(b); });
+        if (!faces.length) faces = (css.match(/@font-face\s*\{[^}]*\}/g) || []);
+        return Promise.all(faces.map(function(b) {
+          var u = /url\((https:[^)]+)\)/.exec(b);
+          if (!u) return '';
+          return _ldocDataUrl(u[1]).then(function(d) { return b.replace(u[1], d).replace(/^\/\*[^*]*\*\/\s*/, ''); }, function() { return ''; });
+        })).then(function(xs) { return xs.join('\n'); });
+      }).catch(function() { _ldocEmbedCache[k] = null; return ''; });
+      return _ldocEmbedCache[k];
+    })).then(function(xs) { return xs.filter(Boolean).join('\n'); });
+  }
+  var _LDOC_H2I = 'https://cdnjs.cloudflare.com/ajax/libs/html-to-image/1.11.11/html-to-image.min.js';
+  // The PDF: each page drawn as a picture (as the bulletin's is), A4.
+  function _ldocPdfBlob(m) {
+    var J = window.jspdf && window.jspdf.jsPDF;
+    if (!J) return Promise.reject(new Error('The PDF maker has not loaded yet. Check the connection and try again.'));
+    var r = null;
+    return _loadScript(_LDOC_H2I).then(function() {
+      if (!window.htmlToImage) throw new Error('The picture library did not load.');
+      return _ldocPages(m);
+    }).then(function(x) {
+      r = x;
+      return _ldocFontEmbed(r.D);
+    }).then(function(fontCss) {
+      var doc = new J({ unit: 'pt', format: 'a4', compress: true });
+      doc.setProperties({ title: m.service + ' - Order of Worship', subject: [m.date, m.occasion].filter(Boolean).join(' - '), creator: 'LHC Worship Prep' });
+      var opts = { pixelRatio: 2, quality: 0.92, backgroundColor: '#ffffff', width: 794, height: 1123, cacheBust: false, fontEmbedCSS: fontCss || '' };
+      var seq = Promise.resolve();
+      r.pages.forEach(function(pg, i) {
+        seq = seq.then(function() { return window.htmlToImage.toJpeg(pg, opts); }).then(function(url) {
+          if (i) doc.addPage();
+          doc.addImage(url, 'JPEG', 0, 0, 595.28, 841.89, undefined, 'FAST');
+        });
+      });
+      return seq.then(function() { return doc.output('blob'); });
+    }).then(function(blob) {
+      if (r && r.stage.parentNode) r.stage.parentNode.removeChild(r.stage);
+      return blob;
+    }, function(err) {
+      if (r && r.stage.parentNode) r.stage.parentNode.removeChild(r.stage);
+      throw err;
+    });
+  }
+  // Print: the same pages, in a window of their own -- the words as words.
+  function _ldocPrint(m) {
+    var w = window.open('', '_blank', 'width=900,height=760');
+    if (!w) { showToast('The print window was blocked. Allow pop-ups for this site and try again.', 'error'); return; }
+    w.document.write('<!DOCTYPE html><html><head><title>Liturgy Book</title></head><body style="font:15px sans-serif;padding:24px;color:#555">Laying out the pages…</body></html>');
+    _ldocPages(m).then(function(r) {
+      var css = ($('ldoc-css') || {}).textContent || '';
+      var links = _ldocFontKeys(r.D).map(function(k) { return '<link rel="stylesheet" href="' + _ldocEsc(_ldocFontHref(_ldocFont(k))) + '">'; }).join('');
+      var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _ldocEsc(m.service + ' - Order of Worship') + '</title>' + links +
+        '<style>' + css + '@page{size:A4;margin:0}html,body{margin:0;padding:0;background:#fff}' +
+        '.ldoc-pg{break-after:page;page-break-after:always}.ldoc-pg:last-child{break-after:auto;page-break-after:auto}</style></head><body>' +
+        r.pages.map(function(p) { return p.outerHTML; }).join('') + '</body></html>';
+      if (r.stage.parentNode) r.stage.parentNode.removeChild(r.stage);
+      if (w.closed) return;
+      w.document.open(); w.document.write(html); w.document.close();
+      var go = function() { try { w.focus(); w.print(); } catch (e) {} };
+      var fr = w.document.fonts && w.document.fonts.ready;
+      (fr ? fr : Promise.resolve()).then(function() { setTimeout(go, 500); }, function() { setTimeout(go, 500); });
+    }, function(err) {
+      console.error(err);
+      try { w.close(); } catch (e) {}
+      showToast('Could not lay out the pages: ' + ((err && err.message) || err), 'error');
+    });
+  }
+  // The PDF downloaded or handed to the phone's share sheet.
+  function _ldocOut(kind, m) {
+    if (!currentOrderData) return;
+    _lb2Blur();
+    m = m || _lbdExportModel();
+    var name = _lbdExportName('pdf');
+    if (kind === 'print') { _ldocPrint(m); return; }
+    // Each page is drawn as a picture: about a second a page.
+    showToast('Making the PDF, about a second a page…', 'info', { duration: 9000 });
+    _ldocPdfBlob(m).then(function(blob) {
+      if (kind === 'share' && typeof File === 'function' && navigator.share && navigator.canShare) {
+        var file = null;
+        try { file = new File([blob], name, { type: 'application/pdf' }); } catch (e) { file = null; }
+        if (file && navigator.canShare({ files: [file] })) {
+          return navigator.share({ title: m.service, files: [file] }).catch(function(err) {
+            if (err && err.name === 'AbortError') return;
+            _lbdDownload(blob, name); showToast('Downloaded ' + name, 'success');
+          });
+        }
+      }
+      _lbdDownload(blob, name);
+      showToast('Downloaded ' + name, 'success');
+    }).catch(function(err) {
+      console.error(err);
+      // The PDF without the design, rather than none (no connection, say).
+      var doc = _lbdExportPdf(m);
+      if (doc) { _lbdDownload(doc.output('blob'), name); showToast('The designed PDF could not be made (' + ((err && err.message) || err) + '), so this one is without the design.', 'warning', { duration: 7000 }); }
+    });
+  }
+  // The pages as they will print, over the book (Design > Preview).
+  function ldocPreview() {
+    if (!currentOrderData) return;
+    _lb2Blur();
+    var modal = $('liturgyBookModal');
+    if (!modal) return;
+    ldocPreviewClose();
+    var ov = document.createElement('div');
+    ov.id = 'ldocPreview';
+    ov.className = 'ldoc-prev';
+    ov.innerHTML = '<div class="ldoc-prev-bar"><span class="ldoc-prev-t">Preview: laying out the pages…</span>' +
+      '<button type="button" class="ldoc-prev-b" data-prev="pdf"><i class="fa-regular fa-file-pdf"></i><span>Download PDF</span></button>' +
+      '<button type="button" class="ldoc-prev-b" data-prev="print"><i class="fa-solid fa-print"></i><span>Print</span></button>' +
+      '<button type="button" class="ldoc-prev-b ldoc-prev-x" data-prev="close" aria-label="Close the preview"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="ldoc-prev-pages"></div>';
+    ov.addEventListener('click', function(e) {
+      var b = e.target.closest && e.target.closest('[data-prev]');
+      if (!b) return;
+      var k = b.getAttribute('data-prev');
+      if (k === 'close') ldocPreviewClose(); else _ldocOut(k);
+    });
+    modal.appendChild(ov);
+    var m = _lbdExportModel();
+    _ldocPages(m).then(function(r) {
+      if (!ov.parentNode) { if (r.stage.parentNode) r.stage.parentNode.removeChild(r.stage); return; }
+      var box = ov.querySelector('.ldoc-prev-pages'), w = Math.max(240, Math.min(794, box.clientWidth - 24));
+      r.pages.forEach(function(pg) {
+        var hold = document.createElement('div');
+        hold.className = 'ldoc-prev-pg';
+        hold.style.width = w + 'px'; hold.style.height = Math.round(w * 1123 / 794) + 'px';
+        pg.style.transform = 'scale(' + (w / 794) + ')';
+        hold.appendChild(pg);
+        box.appendChild(hold);
+      });
+      if (r.stage.parentNode) r.stage.parentNode.removeChild(r.stage);
+      ov.querySelector('.ldoc-prev-t').textContent = 'Preview: ' + r.pages.length + ' page' + (r.pages.length === 1 ? '' : 's') + ', as the PDF and Print will be';
+    }, function(err) {
+      console.error(err);
+      ov.querySelector('.ldoc-prev-t').textContent = 'The pages could not be laid out: ' + ((err && err.message) || err);
+    });
+  }
+  function ldocPreviewClose() { var p = $('ldocPreview'); if (p && p.parentNode) p.parentNode.removeChild(p); }
+
+  // ── Changing the design: one Builder step each, saved with the order ──
+  function _ldocTpl() { if (!currentOrderData.template) currentOrderData.template = {}; return currentOrderData.template; }
+  function _ldocClone(x) { return x == null ? x : JSON.parse(JSON.stringify(x)); }
+  // fn(d) changes a copy of what is stored (only what differs from the
+  // export's look is kept); nothing changed is no step.
+  function _ldocCommit(fn) {
+    if (!currentOrderData) return false;
+    var tpl = _ldocTpl(), cur = _ldocClone(tpl.docDesign && typeof tpl.docDesign === 'object' ? tpl.docDesign : {}) || {};
+    return _lbdChange(function() {
+      if (fn(cur) === false) return false;
+      if (JSON.stringify(cur) === JSON.stringify(tpl.docDesign || {})) return false;
+      if (Object.keys(cur).length) tpl.docDesign = cur; else delete tpl.docDesign;
+    });
+  }
+  function _ldocPicsCommit(fn) {
+    if (!currentOrderData) return false;
+    var tpl = _ldocTpl(), cur = _ldocClone(Array.isArray(tpl.docPics) ? tpl.docPics : []);
+    return _lbdChange(function() {
+      if (fn(cur) === false) return false;
+      if (JSON.stringify(cur) === JSON.stringify(tpl.docPics || [])) return false;
+      if (cur.length) tpl.docPics = cur; else delete tpl.docPics;
+    });
+  }
+  // A slide's words as formatted in the book, for the document only. Kept
+  // when they carry formatting the LCD's own (or the words) do not; let go
+  // when they do not -- or their slide has gone. Answers whether it changed.
+  function _ldocLinesNorm(h) { return _lbdHtmlLines(String(h || '')).map(function(x) { return x.replace(/\s+$/, ''); }).join('<br>').replace(/(<br>)+$/, ''); }
+  function _ldocSetText(item, idx, text, html) {
+    var tpl = _ldocTpl(), dt = tpl.docText && typeof tpl.docText === 'object' ? tpl.docText : {}, key = item.id + '#' + idx;
+    var sl = Array.isArray(item.slides) ? item.slides[idx] : null;
+    var base = sl && sl.richHtml ? _lbdRichClean(sl.richHtml) : _lbdEsc(text).replace(/\n/g, '<br>');
+    var h = html ? _lbdRichClean(html) : '';
+    var keep = !!h && _LBD_RICH_MARK.test(h) && _ldocLinesNorm(h) !== _ldocLinesNorm(base);
+    var next = {};
+    var ids = {};
+    ((currentOrderData && currentOrderData.allItems) || []).forEach(function(x) { if (x && x.id) ids[x.id] = 1; });
+    Object.keys(dt).forEach(function(k) { if (k !== key && ids[k.replace(/#\d+$/, '')]) next[k] = dt[k]; });
+    if (keep) next[key] = { t: text, h: h };
+    if (JSON.stringify(next) === JSON.stringify(dt)) return false;
+    if (Object.keys(next).length) tpl.docText = next; else delete tpl.docText;
+    return true;
+  }
+  // A picture chosen from the device, made no bigger than it needs to be,
+  // stored (each its own copy: a picture taken out may come back with Undo).
+  function _ldocPickPicture(then) {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none';
+    inp.addEventListener('change', function() {
+      var f = inp.files && inp.files[0];
+      if (inp.parentNode) inp.parentNode.removeChild(inp);
+      if (!f) return;
+      if (!/^image\//.test(f.type || '')) { showToast('That is not a picture', 'error'); return; }
+      showToast('Adding the picture…', 'info', { duration: 2500 });
+      (typeof lhcProjectorPicture === 'function' ? lhcProjectorPicture(f) : Promise.resolve(f)).then(function(g) {
+        return uploadToSupabase(g, 'orders/doc-pictures');
+      }).then(function(res) {
+        if (!res || res.error || !res.url) throw new Error((res && res.error) || 'the upload did not answer');
+        then({ url: res.url, path: res.path || '' });
+      }).catch(function(err) { showToast('The picture could not be added: ' + ((err && err.message) || err), 'error'); });
+    });
+    document.body.appendChild(inp);
+    inp.click();
+  }
+  function _ldocUid() { return 'pic_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  // Where a picture can sit, in order: each section's start, then after each
+  // of its parts.
+  function _ldocPicSpots(m) {
+    var out = [];
+    m.sections.forEach(function(sec) { out.push({ sec: sec.id, after: '' }); sec.parts.forEach(function(p) { out.push({ sec: sec.id, after: p.id }); }); });
+    return out;
+  }
+  // A click on the book's design tools.
+  function _ldocOnClick(e) {
+    var t = e.target;
+    var part = t.closest && t.closest('.ldoc--edit .ldoc-part, .ldoc--edit .ldoc-h, .ldoc--edit .ldoc-pic');
+    if (part && !part.classList.contains('is-cur')) {
+      Array.prototype.forEach.call(document.querySelectorAll('.ldoc--edit .is-cur'), function(x) { x.classList.remove('is-cur'); });
+      part.classList.add('is-cur');
+    }
+    var b = t.closest && t.closest('[data-ldoc]');
+    if (!b || _lb2Locked) return;
+    e.preventDefault(); e.stopPropagation();
+    var k = b.getAttribute('data-ldoc'), fig = b.closest('.ldoc-pic'), pid = fig && fig.getAttribute('data-pic');
+    if (k === 'pic') {
+      var sec = b.getAttribute('data-sec') || '', after = b.getAttribute('data-after') || '';
+      _ldocPickPicture(function(img) {
+        _ldocPicsCommit(function(ps) { ps.push({ id: _ldocUid(), url: img.url, path: img.path, sec: sec, after: after, w: 60, al: 'center', cap: '' }); });
+        showToast('Picture added. Tap it to size it, place it or give it a caption.', 'success', { action: 'Undo', duration: 6000, onAction: lb2Undo });
+      });
+    } else if (k === 'brk' || k === 'unbrk') {
+      var key = b.getAttribute('data-key') || '';
+      _ldocCommit(function(d) {
+        var l = Array.isArray(d.brk) ? d.brk.slice() : [], i = l.indexOf(key);
+        if (k === 'unbrk' || i >= 0) { if (i < 0) return false; l.splice(i, 1); } else l.push(key);
+        if (l.length) d.brk = l; else delete d.brk;
+      });
+    } else if (pid && k === 'pw') {
+      var dv = parseFloat(b.getAttribute('data-v')) || 0;
+      _ldocPicsCommit(function(ps) { var p = ps.filter(function(x) { return x.id === pid; })[0]; if (!p) return false; p.w = Math.max(10, Math.min(100, (Number(p.w) || 60) + dv)); });
+    } else if (pid && k === 'pal') {
+      var al = b.getAttribute('data-v');
+      _ldocPicsCommit(function(ps) { var p = ps.filter(function(x) { return x.id === pid; })[0]; if (!p || p.al === al) return false; p.al = al; });
+    } else if (pid && k === 'pcap') {
+      var cur = (_ldocPicsOf(_ldocTpl()).filter(function(x) { return x.id === pid; })[0] || {}).cap || '';
+      var ask = typeof window.customPrompt === 'function' ? window.customPrompt('Caption', 'The words under the picture (leave empty for none)', cur) : Promise.resolve(null);
+      ask.then(function(v) {
+        if (v == null) return;
+        _ldocPicsCommit(function(ps) { var p = ps.filter(function(x) { return x.id === pid; })[0]; if (!p) return false; p.cap = String(v).trim().slice(0, 300); });
+      });
+    } else if (pid && k === 'pmv') {
+      var dir = parseInt(b.getAttribute('data-v'), 10) || 0, spots = _ldocPicSpots(_lbdExportModel());
+      _ldocPicsCommit(function(ps) {
+        var p = ps.filter(function(x) { return x.id === pid; })[0];
+        if (!p) return false;
+        var i = -1;
+        spots.forEach(function(s, n) { if (s.sec === p.sec && s.after === (p.after || '')) i = n; });
+        var j = i < 0 ? spots.length - 1 : i + dir;
+        if (j < 0 || j >= spots.length || j === i) return false;
+        p.sec = spots[j].sec; p.after = spots[j].after;
+      });
+    } else if (pid && k === 'prm') {
+      _ldocPicsCommit(function(ps) { var i = -1; ps.forEach(function(x, n) { if (x.id === pid) i = n; }); if (i < 0) return false; ps.splice(i, 1); });
+      showToast('Picture taken out', 'success', { action: 'Undo', duration: 6000, onAction: lb2Undo });
+    }
+  }
+
+  // ── Words formatted where they are selected (the document only) ───────
+  var _LDOC_SIZES = [9, 10, 11, 12, 13.5, 14, 16, 18, 20, 24, 28, 32];
+  var _LDOC_HL = [['#fef08a', 'Yellow'], ['#bbf7d0', 'Green'], ['#bfdbfe', 'Blue'], ['#fbcfe8', 'Pink'], ['#fed7aa', 'Orange']];
+  function _ldocFmtTarget() {
+    var a = document.activeElement;
+    return a && a.classList && a.classList.contains('lb2-slide-edit') && a.isContentEditable && a.closest('#lb2Body') ? a : null;
+  }
+  function _ldocExec(cmd, val) {
+    var el = _ldocFmtTarget();
+    if (!el) { showToast('Select some words in a liturgy or reading first', 'info'); return null; }
+    try { document.execCommand('styleWithCSS', false, true); } catch (e) {}
+    try { document.execCommand(cmd, false, val); } catch (e) {}
+    return el;
+  }
+  function _ldocFmtSize(pt) {
+    var el = _ldocExec('fontSize', '7');
+    if (!el) return;
+    Array.prototype.forEach.call(el.querySelectorAll('font[size="7"], span'), function(n) {
+      if (n.tagName === 'FONT') {
+        var s = document.createElement('span');
+        s.style.fontSize = pt + 'pt';
+        while (n.firstChild) s.appendChild(n.firstChild);
+        n.parentNode.replaceChild(s, n);
+      } else if (/xxx-large/.test(n.style.fontSize || '')) n.style.fontSize = pt + 'pt';
+    });
+  }
+  function _ldocFmtMenu(btn, kind) {
+    var items;
+    if (kind === 'font') items = _LDOC_FONTS.map(function(f) { return { label: f.n, icon: 'fa-solid fa-font', run: function() { _ldocFontLoad({ st: {} }, [f.k]); _ldocExec('fontName', f.css); } }; });
+    else if (kind === 'size') items = _LDOC_SIZES.map(function(s) { return { label: s + ' pt', icon: 'fa-solid fa-text-height', run: function() { _ldocFmtSize(s); } }; });
+    else if (kind === 'color') items = _LDOC_SW.filter(function(c) { return c !== '#ffffff'; }).map(function(c) { return { label: c.toUpperCase(), icon: 'fa-solid fa-circle', colour: c, run: function() { _ldocExec('foreColor', c); } }; });
+    else items = _LDOC_HL.map(function(h) { return { label: h[1], icon: 'fa-solid fa-square', colour: h[0], run: function() { _ldocExec('hiliteColor', h[0]); } }; })
+      .concat(['-', { label: 'No highlight', icon: 'fa-regular fa-square', run: function() { _ldocExec('hiliteColor', 'transparent'); } }]);
+    _lbdOpenMenu(btn, { font: 'Font', size: 'Size', color: 'Colour', hilite: 'Highlight' }[kind], items, { keepFocus: true });
+  }
+  function _ldocFmtBar() {
+    var bar = $('ldocFmt');
+    if (bar) return bar;
+    var modal = $('liturgyBookModal');
+    if (!modal) return null;
+    bar = document.createElement('div');
+    bar.id = 'ldocFmt';
+    bar.className = 'ldoc-fmt';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Format the selected words');
+    bar.innerHTML =
+      '<button type="button" data-fmt="font" title="Font"><i class="fa-solid fa-font"></i><span>Font</span></button>' +
+      '<button type="button" data-fmt="size" title="Size"><i class="fa-solid fa-text-height"></i><span>Size</span></button>' +
+      '<button type="button" data-fmt="bold" title="Bold" aria-label="Bold"><b>B</b></button>' +
+      '<button type="button" data-fmt="italic" title="Italic" aria-label="Italic"><i style="font-family:Georgia,serif">I</i></button>' +
+      '<button type="button" data-fmt="underline" title="Underline" aria-label="Underline"><u>U</u></button>' +
+      '<button type="button" data-fmt="color" title="Colour" aria-label="Colour"><i class="fa-solid fa-palette"></i></button>' +
+      '<button type="button" data-fmt="hilite" title="Highlight" aria-label="Highlight"><i class="fa-solid fa-highlighter"></i></button>' +
+      '<button type="button" data-fmt="clear" title="Clear the formatting" aria-label="Clear the formatting"><i class="fa-solid fa-text-slash"></i></button>' +
+      '<span class="ldoc-fmt-note">The printed liturgy only: LCD Projection keeps its own</span>';
+    var keep = function(e) { if (e.target.closest('button')) e.preventDefault(); };
+    bar.addEventListener('mousedown', keep);
+    bar.addEventListener('pointerdown', function(e) { if (e.pointerType !== 'mouse') keep(e); });
+    bar.addEventListener('click', function(e) {
+      var b = e.target.closest && e.target.closest('[data-fmt]');
+      if (!b) return;
+      var k = b.getAttribute('data-fmt');
+      if (k === 'bold' || k === 'italic' || k === 'underline') _ldocExec(k);
+      else if (k === 'clear') _ldocExec('removeFormat');
+      else _ldocFmtMenu(b, k);
+    });
+    modal.appendChild(bar);
+    return bar;
+  }
+  function _ldocFmtShow() {
+    var bar = _ldocFmtBar();
+    if (!bar) return;
+    var on = !!_ldocFmtTarget() && !_lb2Locked;
+    bar.classList.toggle('is-on', on);
+    var vv = window.visualViewport;
+    if (on && vv && window.innerWidth <= 700) {
+      bar.style.bottom = 'auto';
+      bar.style.top = Math.max(8, Math.round(vv.offsetTop + vv.height - (bar.offsetHeight || 48) - 8)) + 'px';
+    } else { bar.style.top = ''; bar.style.bottom = ''; }
+  }
+
+  // ── The Design panel (the book's header: Design) ──────────────────────
+  var _ldocUi = { open: false, tab: 'look', el: 'head' };
+  var _LDOC_TABS = [['look', 'Look', 'fa-swatchbook'], ['text', 'Text', 'fa-font'], ['space', 'Spacing', 'fa-arrows-up-down'], ['border', 'Borders', 'fa-border-all'], ['pics', 'Pictures', 'fa-image'], ['page', 'Page', 'fa-file-lines']];
+  function lb2Design() { if (_ldocUi.open) ldocPanelClose(); else _ldocPanelOpen(); }
+  function _ldocPanelOpen() {
+    var modal = $('liturgyBookModal');
+    if (!modal || !currentOrderData) return;
+    var p = $('ldocPanel');
+    if (!p) {
+      p = document.createElement('aside');
+      p.id = 'ldocPanel';
+      p.className = 'ldp';
+      p.setAttribute('aria-label', 'Design the liturgy');
+      p.addEventListener('click', _ldocPanelClick);
+      p.addEventListener('input', function(e) { _ldocPanelInput(e, false); });
+      p.addEventListener('change', function(e) { _ldocPanelInput(e, true); });
+      modal.appendChild(p);
+    }
+    var hdr = modal.querySelector('.lb2-header');
+    p.style.top = (hdr && !modal.classList.contains('lb2-fs') ? hdr.offsetHeight : 0) + 'px';
+    _ldocUi.open = true;
+    modal.classList.add('lb2-design-on');
+    _ldocPanelDraw();
+  }
+  function ldocPanelClose() {
+    _ldocUi.open = false;
+    var p = $('ldocPanel');
+    if (p && p.parentNode) p.parentNode.removeChild(p);
+    var modal = $('liturgyBookModal');
+    if (modal) modal.classList.remove('lb2-design-on');
+  }
+  function _ldocPanelSync() { if (_ldocUi.open && $('ldocPanel')) _ldocPanelDraw(); }
+  function _ldocChip(dp, v, label, on, extra) {
+    return '<button type="button" class="ldp-chip' + (on ? ' is-on' : '') + '" data-dp="' + dp + '" data-v="' + _ldocEsc(v) + '"' + (extra || '') + '>' + label + '</button>';
+  }
+  function _ldocSwatches(dp, cur, key) {
+    return '<div class="ldp-sw">' + _LDOC_SW.map(function(c) {
+      return '<button type="button" class="ldp-swb' + (c === cur ? ' is-on' : '') + '" data-dp="' + dp + '" data-v="' + c + '"' + (key ? ' data-k="' + key + '"' : '') +
+        ' style="background:' + c + '" title="' + c + '" aria-label="' + c + '"></button>';
+    }).join('') + '<label class="ldp-swc" title="Any colour"><input type="color" data-dp="' + dp + '"' + (key ? ' data-k="' + key + '"' : '') + ' value="' + _ldocEsc(cur.length === 4 ? '#' + cur[1] + cur[1] + cur[2] + cur[2] + cur[3] + cur[3] : cur) + '"><i class="fa-solid fa-eye-dropper"></i></label></div>';
+  }
+  function _ldocRange(dp, v, lo, hi, step, unit, label) {
+    return '<div class="ldp-row"><label class="ldp-l">' + label + ' <b data-out="' + dp + '">' + v + unit + '</b></label>' +
+      '<input type="range" class="ldp-range" data-dp="' + dp + '" data-unit="' + unit + '" min="' + lo + '" max="' + hi + '" step="' + step + '" value="' + v + '"></div>';
+  }
+  function _ldocPanelHtml(D) {
+    var u = _ldocUi, h = '<div class="ldp-hd"><i class="fa-solid fa-wand-magic-sparkles"></i><b>Design</b><span>The printed liturgy: the book, the PDF and Word</span>' +
+      '<button type="button" class="ldp-x" data-dp="close" aria-label="Close the design panel"><i class="fa-solid fa-xmark"></i></button></div>';
+    h += '<div class="ldp-tabs" role="tablist">' + _LDOC_TABS.map(function(t) {
+      return '<button type="button" role="tab" aria-selected="' + (u.tab === t[0]) + '" class="ldp-tab' + (u.tab === t[0] ? ' is-on' : '') + '" data-dp="tab" data-v="' + t[0] + '"><i class="fa-solid ' + t[2] + '"></i><span>' + t[1] + '</span></button>';
+    }).join('') + '</div><div class="ldp-body">';
+    if (u.tab === 'look') {
+      h += '<p class="ldp-hint">A look sets every font, colour and border at once. Change any of them after, on the other tabs.</p><div class="ldp-themes">';
+      _LDOC_THEMES.forEach(function(t) {
+        var tt = _ldocDesign({ docDesign: { st: t.st, bd: t.bd } });
+        h += '<button type="button" class="ldp-theme' + (D.theme === t.k ? ' is-on' : '') + '" data-dp="theme" data-v="' + t.k + '">' +
+          '<span class="ldp-theme-s" style="font-family:' + _ldocEsc(_ldocFont(tt.st.title.f).css) + ';color:' + tt.st.head.c + '">Aa</span>' +
+          '<span class="ldp-theme-t"><b>' + t.n + '</b><small>' + t.d + '</small></span></button>';
+      });
+      h += '</div>';
+    } else if (u.tab === 'text') {
+      var e = _LDOC_EL.filter(function(x) { return x.k === u.el; })[0] || _LDOC_EL[3], s = D.st[e.k];
+      h += '<div class="ldp-chips">' + _LDOC_EL.map(function(x) { return _ldocChip('el', x.k, x.n, x.k === e.k); }).join('') + '</div>';
+      h += '<div class="ldp-row"><label class="ldp-l" for="ldpFont">Font</label><select id="ldpFont" class="ldp-sel" data-dp="f">' + _LDOC_FONTS.map(function(f) {
+        return '<option value="' + f.k + '"' + (f.k === s.f ? ' selected' : '') + ' style="font-family:' + _ldocEsc(f.css) + '">' + f.n + '</option>'; }).join('') + '</select></div>';
+      if (!e.ns) h += '<div class="ldp-row"><label class="ldp-l">Size</label><div class="ldp-step"><button type="button" data-dp="sz" data-v="-0.5" aria-label="Smaller"><i class="fa-solid fa-minus"></i></button>' +
+        '<input type="number" class="ldp-num" data-dp="szv" min="6" max="72" step="0.5" value="' + s.s + '"><span>pt</span>' +
+        '<button type="button" data-dp="sz" data-v="0.5" aria-label="Bigger"><i class="fa-solid fa-plus"></i></button></div></div>';
+      h += '<div class="ldp-row"><label class="ldp-l">Colour</label>' + _ldocSwatches('c', s.c) + '</div>';
+      h += '<div class="ldp-row"><label class="ldp-l">Style</label><div class="ldp-tgs">' +
+        _ldocChip('tg', 'b', '<b>B</b> Bold', s.b) + _ldocChip('tg', 'i', '<i>I</i> Italic', s.i) + _ldocChip('tg', 'u', '<u>U</u> Underline', s.u) + _ldocChip('tg', 'cap', 'AA Capitals', s.cap) + '</div></div>';
+      if (e.al) h += '<div class="ldp-row"><label class="ldp-l">Align</label><div class="ldp-tgs">' +
+        _ldocChip('al', 'left', '<i class="fa-solid fa-align-left"></i> Left', s.al === 'left') + _ldocChip('al', 'center', '<i class="fa-solid fa-align-center"></i> Middle', s.al === 'center') +
+        _ldocChip('al', 'right', '<i class="fa-solid fa-align-right"></i> Right', s.al === 'right') + '</div></div>';
+      h += '<p class="ldp-hint">To format only some words, select them in a liturgy or reading: a bar of fonts, sizes and colours comes up.</p>';
+    } else if (u.tab === 'space') {
+      h += _ldocRange('line', D.sp.line, 1, 2.6, 0.05, '', 'Line spacing') + _ldocRange('para', D.sp.para, 0, 30, 1, 'pt', 'Between paragraphs') +
+        _ldocRange('part', D.sp.part, 0, 48, 1, 'pt', 'Between parts') + _ldocRange('sec', D.sp.sec, 0, 72, 1, 'pt', 'Before each section');
+      h += '<div class="ldp-row"><label class="ldp-l">Page margins</label><div class="ldp-tgs">' + _ldocChip('mar', 'narrow', 'Narrow', D.sp.mar === 'narrow') +
+        _ldocChip('mar', 'normal', 'Normal', D.sp.mar === 'normal') + _ldocChip('mar', 'wide', 'Wide', D.sp.mar === 'wide') + '</div></div>';
+    } else if (u.tab === 'border') {
+      h += '<div class="ldp-row"><label class="ldp-l">A border round every page</label><div class="ldp-pbs">' + _LDOC_PB.map(function(b) {
+        return '<button type="button" class="ldp-pb' + (D.bd.page.k === b[0] ? ' is-on' : '') + '" data-dp="pb" data-v="' + b[0] + '"><span class="ldp-pb-s ldoc-frame--' + b[0] + '"></span><small>' + b[1] + '</small></button>';
+      }).join('') + '</div></div>';
+      if (D.bd.page.k !== 'none') h += '<div class="ldp-row"><label class="ldp-l">Its colour</label>' + _ldocSwatches('pbc', D.bd.page.c) + '</div>' + _ldocRange('pbw', D.bd.page.w, 0.5, 6, 0.5, 'px', 'Its thickness');
+      [['rule', 'A line under the title'], ['head', 'A line under each section heading'], ['ovl', 'Lines between the overview’s rows'], ['part', 'A line between parts']].forEach(function(x) {
+        var b = D.bd[x[0]];
+        h += '<div class="ldp-row ldp-row--line"><label class="ldp-switch"><input type="checkbox" data-dp="bl" data-k="' + x[0] + '"' + (b.on ? ' checked' : '') + '><span>' + x[1] + '</span></label>' +
+          (b.on ? _ldocSwatches('blc', b.c, x[0]) : '') + '</div>';
+      });
+    } else if (u.tab === 'pics') {
+      h += '<div class="ldp-sub">Logo, at the top of the first page</div>';
+      if (D.logo) {
+        h += '<div class="ldp-img"><img src="' + _ldocEsc(D.logo.url) + '" alt=""><div><button type="button" class="ldp-btn" data-dp="logo-up">Replace</button><button type="button" class="ldp-btn is-danger" data-dp="logo-rm">Remove</button></div></div>';
+        h += '<div class="ldp-row"><label class="ldp-l">Where</label><div class="ldp-tgs">' + _ldocChip('logo-pos', 'top', 'Above the title', D.logo.pos === 'top') +
+          _ldocChip('logo-pos', 'left', 'Left', D.logo.pos === 'left') + _ldocChip('logo-pos', 'right', 'Right', D.logo.pos === 'right') + '</div></div>' +
+          _ldocRange('logo-h', D.logo.h, 24, 240, 2, 'px', 'Its height');
+      } else h += '<button type="button" class="ldp-btn ldp-btn--add" data-dp="logo-up"><i class="fa-solid fa-upload"></i> Add a logo</button>';
+      h += '<div class="ldp-sub">A picture behind every page</div>';
+      if (D.bg) {
+        h += '<div class="ldp-img"><img src="' + _ldocEsc(D.bg.url) + '" alt=""><div><button type="button" class="ldp-btn" data-dp="bg-up">Replace</button><button type="button" class="ldp-btn is-danger" data-dp="bg-rm">Remove</button></div></div>';
+        h += '<div class="ldp-row"><label class="ldp-l">As</label><div class="ldp-tgs">' + _ldocChip('bg-mode', 'mark', 'A watermark, in the middle', D.bg.mode === 'mark') +
+          _ldocChip('bg-mode', 'full', 'The whole page (a frame or letterhead)', D.bg.mode === 'full') + '</div></div>' +
+          _ldocRange('bg-op', Math.round(D.bg.op * 100), 3, 100, 1, '%', 'How strong');
+      } else h += '<button type="button" class="ldp-btn ldp-btn--add" data-dp="bg-up"><i class="fa-solid fa-upload"></i> Add a watermark or page picture</button>';
+      var pics = _ldocPicsOf(_ldocTpl());
+      h += '<div class="ldp-sub">Pictures in the liturgy</div><p class="ldp-hint">Point at (or tap) any part or section heading in the book and choose <b>Picture</b>: it goes in after it. Tap a picture to size it, move it or give it a caption.</p>' +
+        (pics.length ? '<div class="ldp-pics">' + pics.map(function(p) { return '<div class="ldp-pic"><img src="' + _ldocEsc(p.url) + '" alt=""><span>' + _ldocEsc(p.cap || 'Picture') + '</span>' +
+          '<button type="button" class="ldp-btn is-danger" data-dp="pic-rm" data-v="' + _ldocEsc(p.id) + '" aria-label="Take it out"><i class="fa-solid fa-trash-can"></i></button></div>'; }).join('') + '</div>' : '');
+    } else if (u.tab === 'page') {
+      h += '<div class="ldp-row"><label class="ldp-l">The overview</label><div class="ldp-tgs">' + _ldocChip('ov', 'page', 'On a page of its own', D.ov === 'page') +
+        _ldocChip('ov', 'flow', 'The liturgy follows it', D.ov === 'flow') + _ldocChip('ov', 'off', 'Leave it out', D.ov === 'off') + '</div></div>';
+      h += '<div class="ldp-row ldp-row--line"><label class="ldp-switch"><input type="checkbox" data-dp="foot"' + (D.foot ? ' checked' : '') + '><span>Page numbers at the foot</span></label></div>';
+      h += '<div class="ldp-row"><label class="ldp-l">Page breaks</label><p class="ldp-hint" style="margin:0">' + (D.brk.length ? D.brk.length + ' put in by hand. ' : 'None put in by hand. ') +
+        'Point at a part or heading and choose <b>Page break</b> to start a new page there.</p>' + (D.brk.length ? '<button type="button" class="ldp-btn" data-dp="brk-clear">Take them all out</button>' : '') + '</div>';
+      h += '<div class="ldp-acts"><button type="button" class="ldp-btn ldp-btn--main" data-dp="prev"><i class="fa-regular fa-file-lines"></i> Preview the pages</button>' +
+        '<button type="button" class="ldp-btn" data-dp="pdf"><i class="fa-regular fa-file-pdf"></i> Download the PDF</button>' +
+        '<button type="button" class="ldp-btn" data-dp="print"><i class="fa-solid fa-print"></i> Print</button>' +
+        '<button type="button" class="ldp-btn" data-dp="docx"><i class="fa-regular fa-file-word"></i> Word document</button></div>';
+      h += '<button type="button" class="ldp-btn is-danger ldp-reset" data-dp="reset"><i class="fa-solid fa-rotate-left"></i> Back to the standard look</button>';
+    }
+    return h + '</div>';
+  }
+  function _ldocPanelDraw() {
+    var p = $('ldocPanel');
+    if (!p || !currentOrderData) return;
+    var top = (p.querySelector('.ldp-body') || {}).scrollTop || 0;
+    p.innerHTML = _ldocPanelHtml(_ldocDesign(currentOrderData.template));
+    var b = p.querySelector('.ldp-body');
+    if (b) b.scrollTop = top;
+  }
+  // An element's style changed: v.prop -> value.
+  function _ldocSetSt(el, patch) {
+    return _ldocCommit(function(d) {
+      d.st = d.st || {};
+      d.st[el] = Object.assign({}, d.st[el] || {}, patch);
+      d.theme = 'custom';
+    });
+  }
+  function _ldocSetBd(k, patch) {
+    return _ldocCommit(function(d) { d.bd = d.bd || {}; d.bd[k] = Object.assign({}, d.bd[k] || {}, patch); d.theme = 'custom'; });
+  }
+  function _ldocPanelClick(e) {
+    var b = e.target.closest && e.target.closest('button[data-dp]');
+    if (!b) return;
+    var k = b.getAttribute('data-dp'), v = b.getAttribute('data-v'), D = _ldocDesign(_ldocTpl());
+    var u = _ldocUi, el = u.el;
+    if (k === 'close') { ldocPanelClose(); return; }
+    if (k === 'tab') { u.tab = v; _ldocPanelDraw(); return; }
+    if (k === 'el') { u.el = v; _ldocPanelDraw(); return; }
+    if (k === 'theme') {
+      var t = _LDOC_THEMES.filter(function(x) { return x.k === v; })[0];
+      if (t) _ldocCommit(function(d) { d.theme = t.k; d.st = _ldocClone(t.st); d.bd = _ldocClone(t.bd); if (!Object.keys(d.st).length) delete d.st; if (!Object.keys(d.bd).length) delete d.bd; });
+    } else if (k === 'c') _ldocSetSt(el, { c: v });
+    else if (k === 'sz') _ldocSetSt(el, { s: _ldocNum(D.st[el].s + parseFloat(v), 6, 72, D.st[el].s) });
+    else if (k === 'tg') { var p = {}; p[v] = !D.st[el][v]; _ldocSetSt(el, p); }
+    else if (k === 'al') _ldocSetSt(el, { al: v });
+    else if (k === 'mar') _ldocCommit(function(d) { d.sp = Object.assign({}, d.sp || {}, { mar: v }); });
+    else if (k === 'pb') _ldocSetBd('page', { k: v });
+    else if (k === 'pbc') _ldocSetBd('page', { c: v });
+    else if (k === 'blc') _ldocSetBd(b.getAttribute('data-k'), { c: v });
+    else if (k === 'logo-up' || k === 'bg-up') {
+      _ldocPickPicture(function(img) {
+        _ldocCommit(function(d) {
+          if (k === 'logo-up') d.logo = Object.assign({ pos: 'top', h: 72 }, d.logo || {}, { url: img.url, path: img.path });
+          else d.bg = Object.assign({ mode: 'mark', op: 0.12 }, d.bg || {}, { url: img.url, path: img.path });
+        });
+      });
+    } else if (k === 'logo-rm') _ldocCommit(function(d) { if (!d.logo) return false; delete d.logo; });
+    else if (k === 'bg-rm') _ldocCommit(function(d) { if (!d.bg) return false; delete d.bg; });
+    else if (k === 'logo-pos') _ldocCommit(function(d) { if (!d.logo) return false; d.logo = Object.assign({}, d.logo, { pos: v }); });
+    else if (k === 'bg-mode') _ldocCommit(function(d) { if (!d.bg) return false; d.bg = Object.assign({}, d.bg, { mode: v, op: v === 'full' ? 1 : 0.12 }); });
+    else if (k === 'pic-rm') _ldocPicsCommit(function(ps) { var i = -1; ps.forEach(function(x, n) { if (x.id === v) i = n; }); if (i < 0) return false; ps.splice(i, 1); });
+    else if (k === 'ov') _ldocCommit(function(d) { if (v === 'page') delete d.ov; else d.ov = v; });
+    else if (k === 'brk-clear') _ldocCommit(function(d) { if (!d.brk) return false; delete d.brk; });
+    else if (k === 'prev') ldocPreview();
+    else if (k === 'pdf') _ldocOut('pdf');
+    else if (k === 'print') _ldocOut('print');
+    else if (k === 'docx') lbdExport('docx');
+    else if (k === 'reset') {
+      var ask = typeof window.lhcAskToast === 'function' ? window.lhcAskToast({ title: 'Back to the standard look?', detail: 'Every font, colour, size, spacing and border', message: 'The logo, the pictures and the page breaks stay. Undo brings the design back.', okLabel: 'Use the standard look', okIcon: 'fa-rotate-left' }) : Promise.resolve(true);
+      ask.then(function(yes) { if (yes) _ldocCommit(function(d) { delete d.st; delete d.sp; delete d.bd; delete d.theme; }); });
+    }
+  }
+  // Sliders, the size box, colour pickers and switches: shown at once as
+  // they move (the custom properties alone), kept when let go.
+  function _ldocPanelInput(e, done) {
+    var t = e.target, k = t.getAttribute && t.getAttribute('data-dp');
+    if (!k) return;
+    var D = _ldocDesign(_ldocTpl()), el = _ldocUi.el, val = t.value;
+    var out = $('ldocPanel') && $('ldocPanel').querySelector('[data-out="' + k + '"]');
+    if (out) out.textContent = val + (t.getAttribute('data-unit') || '');
+    var draft = _ldocClone(_ldocTpl().docDesign || {}) || {};
+    var apply = function(d) {
+      if (k === 'line' || k === 'para' || k === 'part' || k === 'sec') { d.sp = Object.assign({}, d.sp || {}); d.sp[k] = parseFloat(val); }
+      else if (k === 'pbw') { d.bd = d.bd || {}; d.bd.page = Object.assign({}, d.bd.page || {}, { w: parseFloat(val) }); }
+      else if (k === 'logo-h' && d.logo) d.logo = Object.assign({}, d.logo, { h: parseFloat(val) });
+      else if (k === 'bg-op' && d.bg) d.bg = Object.assign({}, d.bg, { op: parseFloat(val) / 100 });
+      else if (k === 'szv') { d.st = d.st || {}; d.st[el] = Object.assign({}, d.st[el] || {}, { s: _ldocNum(val, 6, 72, D.st[el].s) }); d.theme = 'custom'; }
+      else if (k === 'c' || k === 'pbc' || k === 'blc') {
+        if (!/^#[0-9a-f]{6}$/i.test(val)) return false;
+        if (k === 'c') { d.st = d.st || {}; d.st[el] = Object.assign({}, d.st[el] || {}, { c: val }); }
+        else { var bk = k === 'pbc' ? 'page' : t.getAttribute('data-k'); d.bd = d.bd || {}; d.bd[bk] = Object.assign({}, d.bd[bk] || {}, { c: val }); }
+        d.theme = 'custom';
+      } else if (k === 'bl') { var b2 = t.getAttribute('data-k'); d.bd = d.bd || {}; d.bd[b2] = Object.assign({}, d.bd[b2] || {}, { on: !!t.checked }); }
+      else if (k === 'foot') { if (t.checked) delete d.foot; else d.foot = false; }
+      else if (k === 'f') { d.st = d.st || {}; d.st[el] = Object.assign({}, d.st[el] || {}, { f: val }); d.theme = 'custom'; }
+      else return false;
+    };
+    if (!done) {
+      if (k === 'bl' || k === 'foot' || k === 'f') return;
+      if (apply(draft) === false) return;
+      var page = document.querySelector('#lb2Body .ldoc');
+      var D2 = _ldocDesign({ docDesign: draft });
+      if (page) page.setAttribute('style', _ldocVars(D2));
+      if (k === 'logo-h') Array.prototype.forEach.call(document.querySelectorAll('#lb2Body .ldoc-logo'), function(i) { i.style.height = D2.logo.h + 'px'; });
+      if (k === 'bg-op') Array.prototype.forEach.call(document.querySelectorAll('#lb2Body .ldoc-bgl img'), function(i) { i.style.opacity = D2.bg.op; });
+      return;
+    }
+    if (k === 'f') { var fk = _ldocFont(val); if (fk) _ldocFontLoad({ st: {} }, [fk.k]); }
+    _ldocCommit(function(d) { return apply(d); });
+  }
+  // The Builder's page in the order's design, when it has one: its fonts,
+  // colours and weights (the Builder keeps its own spacing and tools).
+  function _ldocBuilderAttr() {
+    var t = currentOrderData && currentOrderData.template;
+    if (!t || !t.docDesign || typeof t.docDesign !== 'object') return '';
+    var D = _ldocDesign(t);
+    _ldocFontLoad(D);
+    return ' data-ld="1" style="' + _ldocVars(D) + '"';
+  }
+  // The Liturgy Book: the export's document, typed on (gotcha 146). Its
+  // overview is the book's contents -- sections dragged, renamed and added,
+  // parts renamed, readings changed and added -- and the PDF's first page;
+  // under it every section and part as the PDF sets them, the words typed
+  // on where they stand, each song as the Songbook shows it.
+  function _lb2SafeId(id) { return (id || '').replace(/['"><&]/g, ''); }
   function renderLiturgyBookLive() {
     var body = $('lb2Body');
     if (!body) return;
-
-    var orderTitle = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || 'Worship Service') : 'Worship Service';
-    var serviceDate = currentOrderData ? (currentOrderData.serviceDate || '') : '';
-    var occasionDisplay = currentOrderData ? (currentOrderData.occasion || '') : '';
-
-    // The order's sections, their items and their songs, read the way every
-    // view reads them (_woSectionList, _woSectionItems, _woSongSectionIds),
-    // so the book shows what the LCD will project, in the same places.
+    if (!currentOrderData) { body.innerHTML = ''; return; }
+    var _safeId = _lb2SafeId;
+    var tpl = currentOrderData.template || {};
+    var m = _lbdExportModel(), D = _ldocDesign(tpl), pics = _ldocPicsOf(tpl);
+    // The order's sections read the way every view reads them
+    // (_woSectionList); the model's parts are the export's, in its order.
     var sectionList = _woSectionList();
-    var itemsBySection = {};
-    var _lb2SectionSongs = {};
-    sectionList.forEach(function(sec) {
-      itemsBySection[sec.id] = _woSectionItems(sec.id);
-      _lb2SectionSongs[sec.id] = songOrderSections.filter(function(s) {
-        return _woSongSectionIds(s, sectionList).indexOf(sec.id) !== -1;
-      });
-    });
-    function _lb2SongsForSection(sec) {
-      return _lb2SectionSongs[sec.id] || [];
-    }
-
-    function _safeId(id) { return (id || '').replace(/['"><&]/g, ''); }
-    var serviceNotes = (currentOrderData && currentOrderData.template && currentOrderData.template.serviceNotes) || '';
-    function _lb2SecNotesHtml(sec) {
-      if (!sec.notes || !String(sec.notes).trim()) return '';
-      return '<div class="lb2-liturg-notes lb2-sec-notes">' +
-        '<div class="lb2-liturg-notes-label"><i class="fa-solid fa-feather-pointed" style="margin-right:5px;"></i>Liturgist Notes &middot; ' + escapeHtml(sec.title) + '</div>' +
-        '<div class="lb2-liturg-notes-text">' + escapeHtml(sec.notes) + '</div></div>';
-    }
-
-    var html = '';
-
-    // ── INDEX PAGE ───────────────────────────────────────────────────────────
-    html += '<div class="lb2-page lb2-idx-page">';
-    html += '<div class="lb2-idx-header">';
-    html += '<div class="lb2-idx-brand"><i class="fa-solid fa-book-bookmark"></i></div>';
-    html += '<div class="lb2-idx-heading">Liturgy Book</div>';
-    html += '<div class="lb2-idx-order-name">' + escapeHtml(orderTitle) + '</div>';
-    if (serviceDate) html += '<div class="lb2-idx-date">' + escapeHtml(serviceDate) + (occasionDisplay ? ' &middot; ' + escapeHtml(occasionDisplay) : '') + '</div>';
-    html += '</div>';
-    if (String(serviceNotes).trim()) {
-      html += '<div class="lb2-liturg-notes lb2-svc-notes"><div class="lb2-liturg-notes-label"><i class="fa-solid fa-feather-pointed" style="margin-right:5px;"></i>Service Notes</div>' +
-        '<div class="lb2-liturg-notes-text">' + escapeHtml(serviceNotes) + '</div></div>';
-    }
-    html += '<table class="lb2-index-table"><tbody>';
-
-    var idxCounter = 0;
     var _lb2Miss = _woReadingRolesMissing(), _lb2ScrSec = _lbdScriptureSection(false);
-    sectionList.forEach(function(sec) {
-      var liturgyItems = itemsBySection[sec.id] || [];
-      var songItems    = _lb2SongsForSection(sec);
-      // Songs first, as the LCD schedule draws a section. A song sung in two
-      // sections has a page in each, so its page id carries the section.
-      var allItems     = songItems.map(function(s) {
-        return { id: s.id + '--' + sec.id, itemType: 'song', title: s.title, _song: s };
-      }).concat(liturgyItems);
-
-      // Split: content items → ONE combined page; songs/liturgy/etc → own pages
-      var _idxContentItems  = allItems.filter(function(i) { return i.itemType === 'content'; });
-      var _idxFeaturedItems = allItems.filter(function(i) { return i.itemType !== 'content'; });
-
-      var rightHtml = '';
-
-      // ONE index entry for ALL content items in this section (they share one page)
-      if (_idxContentItems.length > 0) {
-        idxCounter++;
-        var _cLabel = _idxContentItems[0].content && _idxContentItems[0].content.text
-          ? _idxContentItems[0].content.text.replace(/<[^>]*>/g, '').trim().substring(0, 50)
-          : sec.title;
-        var _cSecKey = _safeId(sec.id);
-        rightHtml += '<div class="lb2-idx-item" data-go="lb2Page-content-' + escapeHtml(_cSecKey) + '">';
-        rightHtml += '<span class="lb2-idx-item-num">' + idxCounter + '</span>';
-        rightHtml += '<i class="fa-solid fa-file-lines lb2-idx-item-icon"></i>';
-        rightHtml += escapeHtml(_cLabel);
-        if (_idxContentItems.length > 1) rightHtml += ' <span style="color:#9ca3af;font-size:0.75rem;margin-left:4px;">(' + _idxContentItems.length + ' slides)</span>';
-        rightHtml += '</div>';
-      }
-
-      // Individual entry per song / liturgy / scripture / slides / video
-      _idxFeaturedItems.forEach(function(item) {
-        idxCounter++;
-        var icon = item.itemType === 'song'      ? 'fa-music'         :
-                   item.itemType === 'liturgy'   ? 'fa-hands-praying' :
-                   item.itemType === 'scripture' ? 'fa-bible'         :
-                   item.itemType === 'slides'    ? 'fa-display'       :
-                   item.itemType === 'video'     ? 'fa-video'         : 'fa-file-lines';
-        var label = item.title || (item.content && item.content.text ? item.content.text.replace(/<[^>]*>/g, '').substring(0, 50).trim() : 'Item');
+    var html = '<div class="ldoc-ov ldoc-ov--edit' + (D.ov === 'off' ? ' is-off' : '') + '"><div class="ldoc-ov-h">Overview' +
+      (D.ov === 'off' ? '<span class="ldoc-ov-note">not printed</span>' : '') + '</div>';
+    html += '<table class="lb2-index-table ldoc-ovt"><tbody>';
+    sectionList.forEach(function(sec, si) {
+      var ms = m.sections[si] || { num: si + 1, parts: [] }, rightHtml = '';
+      ms.parts.forEach(function(p) {
+        var item = p.type === 'song' ? { id: p.id + '--' + sec.id, itemType: 'song', title: p.title } : (p.item || { id: p.id, itemType: p.type, title: p.title });
+        var label = _ldocOvLabel(p, true);
         var sid = _safeId(item.id);
         // A part's name, and a reading's passage, are changed here: the pen,
         // or a double tap on the name (2026-12-09). A song's is the library's.
         var _ren = item.itemType === 'liturgy' || item.itemType === 'scripture' || item.itemType === 'slides' || item.itemType === 'video';
         var _isRd = item.itemType === 'scripture', _role = _isRd ? _woRoleOf(item) : '';
-        rightHtml += '<div class="lb2-idx-item' + (_ren ? ' lb2-idx-item--ren' : '') + '" data-go="lb2Page-' + escapeHtml(sid) + '"' + (_ren ? ' data-item="' + escapeHtml(item.id) + '"' : '') + '>';
-        rightHtml += '<span class="lb2-idx-item-num">' + idxCounter + '</span>';
-        rightHtml += '<i class="fa-solid ' + icon + ' lb2-idx-item-icon"></i>';
+        rightHtml += '<div class="lb2-idx-item ldoc-ov-p' + (_ren ? ' lb2-idx-item--ren' : '') + '" data-go="lb2Page-' + escapeHtml(sid) + '"' + (_ren ? ' data-item="' + escapeHtml(item.id) + '"' : '') + '>';
+        if (_role) rightHtml += '<span class="lb2-idx-role">' + escapeHtml(_WO_ROLE_LABEL[_role]) + ':</span>';
         rightHtml += '<span class="lb2-idx-item-lbl"' + (_ren ? ' title="' + (_isRd ? 'Double-tap to change the reading' : 'Double-tap to rename') + '"' : '') + '>' + escapeHtml(label) + '</span>';
-        if (_role) rightHtml += '<span class="lb2-idx-role">' + escapeHtml(_WO_ROLE_LABEL[_role]) + '</span>';
         if (_ren) rightHtml += '<button type="button" class="lb2-idx-iren" title="' + (_isRd ? 'Change the reading' : 'Rename') + '" aria-label="' + escapeHtml((_isRd ? 'Change the reading ' : 'Rename ') + label) + '"><i class="fa-solid fa-pen"></i></button>';
         rightHtml += '</div>';
       });
-
-      html += '<tr class="lb2-idx-row' + (allItems.length ? ' lb2-idx-row--section' : '') + '" data-sec="' + escapeHtml(sec.id) + '">';
-      html += '<td class="lb2-idx-left"><span class="lb2-idx-grip" title="Drag to move this section" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>' +
-        '<span class="lb2-idx-section-label" title="Double-tap to rename">' + escapeHtml(sec.title) + '</span>' +
-        '<button type="button" class="lb2-idx-ren" title="Rename" aria-label="' + escapeHtml('Rename ' + sec.title) + '"><i class="fa-solid fa-pen"></i></button>' +
-        (sec.notes && String(sec.notes).trim() ? '<div class="lb2-idx-sec-note">' + escapeHtml(sec.notes) + '</div>' : '') + '</td>';
+      html += '<tr class="lb2-idx-row ldoc-ov-row' + (ms.parts.length ? ' lb2-idx-row--section' : '') + '" data-sec="' + escapeHtml(sec.id) + '">';
+      html += '<td class="lb2-idx-left ldoc-ov-l"><span class="lb2-idx-grip" title="Drag to move this section" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>' +
+        '<span class="ldoc-ov-n">' + ms.num + '.</span><span class="lb2-idx-section-label ldoc-ov-name" title="Double-tap to rename">' + escapeHtml(sec.title) + '</span>' +
+        '<button type="button" class="lb2-idx-ren" title="Rename" aria-label="' + escapeHtml('Rename ' + sec.title) + '"><i class="fa-solid fa-pen"></i></button></td>';
       // A section of readings offers the readings the order lacks.
       var _addRd = (_lb2Miss.length && (sec.serviceSectionId === 'scripture' || sec.id === _lb2ScrSec ||
-          liturgyItems.some(function(i) { return i.itemType === 'scripture'; })))
+          ms.parts.some(function(p) { return p.type === 'scripture'; })))
         ? '<button type="button" class="lb2-idx-addread" data-sec="' + escapeHtml(sec.id) + '" aria-haspopup="menu"><i class="fa-solid fa-plus"></i> Add a reading</button>' : '';
-      html += '<td class="lb2-idx-right">' + (rightHtml || '<span style="color:#9ca3af;font-size:0.8rem;font-style:italic;">Empty</span>') + _addRd + '</td>';
+      html += '<td class="lb2-idx-right ldoc-ov-r">' + (rightHtml || '<span class="ldoc-ov-empty">Empty</span>') + _addRd + '</td>';
       html += '</tr>';
     });
-
     html += '<tr class="lb2-idx-addrow"><td colspan="2"><button type="button" class="lb2-idx-add" onclick="WO.lb2AddSection(this)" aria-haspopup="menu">' +
       '<i class="fa-solid fa-plus"></i> Add section</button></td></tr>';
     html += '</tbody></table></div>';
+    if (D.ov === 'page') html += '<div class="ldoc-pbreak ldoc-pbreak--fixed"><span>The liturgy starts on a new page</span></div>';
+    if (m.notes) html += '<div class="ldoc-note ldoc-b"><b>Service notes:</b> ' + escapeHtml(m.notes) + '</div>';
+    html += _ldocBodyHtml(m, D, pics, { edit: true, live: true });
 
-    // ── CONTENT PAGES (one per item) ────────────────────────────────────────
-    var pageNum = 0;
-
-    sectionList.forEach(function(sec) {
-      var liturgyItems = itemsBySection[sec.id] || [];
-      var songItems    = _lb2SongsForSection(sec);
-      // Songs first, as the LCD schedule draws a section. A song sung in two
-      // sections has a page in each, so its page id carries the section.
-      var allItems     = songItems.map(function(s) {
-        return { id: s.id + '--' + sec.id, itemType: 'song', title: s.title, _song: s };
-      }).concat(liturgyItems);
-
-      if (!allItems.length) return;
-
-      // Section break before first item of this section
-      var secKey  = _safeId(sec.id);
-      var secGap  = _lb2PageMargins[secKey] || 0;
-      html += '<div class="lb2-page-break lb2-sec-break" id="lb2Break-' + secKey + '" style="margin-bottom:' + secGap + 'px;">';
-      html += '<div class="lb2-page-break-inner">';
-      html += '<div class="lb2-page-break-line"></div>';
-      html += '<div class="lb2-page-break-handle" onmousedown="WO.lb2BreakDragStart(event,\'' + secKey + '\')" title="Drag to adjust gap">';
-      html += '<i class="fa-solid fa-arrows-up-down"></i>';
-      html += '<span class="lb2-sec-break-label">' + escapeHtml(sec.title) + '</span>';
-      html += '<span id="lb2BreakLbl-' + secKey + '" style="font-size:0.62rem;margin-left:6px;opacity:0.7;">' + (secGap || 0) + 'px</span>';
-      html += '</div>';
-      html += '<div class="lb2-page-break-line"></div>';
-      html += '</div></div>';
-
-      // Separate content items (→ one combined page) from featured items (→ own pages each)
-      var _pgContentItems  = allItems.filter(function(i) { return i.itemType === 'content'; });
-      var _pgFeaturedItems = allItems.filter(function(i) { return i.itemType !== 'content'; });
-
-      // Build ordered list of page-entries to render
-      var _pageEntries = [];
-      if (_pgContentItems.length > 0) _pageEntries.push({ _t: 'content-group', items: _pgContentItems });
-      _pgFeaturedItems.forEach(function(item) { _pageEntries.push({ _t: 'featured', item: item }); });
-
-      _pageEntries.forEach(function(entry, eIdx) {
-        // Draggable break between page-entries (not before the first — that's the section break)
-        if (eIdx > 0) {
-          var _brkId  = entry._t === 'content-group' ? 'cgrp-' + secKey : 'feat-' + _safeId(entry.item.id);
-          var _brkGap = _lb2PageMargins[_brkId] || 0;
-          html += '<div class="lb2-page-break lb2-item-break" id="lb2Break-' + _brkId + '" style="margin-bottom:' + _brkGap + 'px;">';
-          html += '<div class="lb2-page-break-inner"><div class="lb2-page-break-line"></div>';
-          html += '<div class="lb2-page-break-handle" onmousedown="WO.lb2BreakDragStart(event,\'' + _brkId + '\')" title="Drag to adjust gap">';
-          html += '<i class="fa-solid fa-arrows-up-down"></i>';
-          html += '<span id="lb2BreakLbl-' + _brkId + '" style="font-size:0.62rem;margin-left:4px;opacity:0.7;">' + (_brkGap || 0) + 'px</span>';
-          html += '</div><div class="lb2-page-break-line"></div></div></div>';
-        }
-
-        // ── Combined content page (all section content boxes stacked) ────────
-        if (entry._t === 'content-group') {
-          pageNum++;
-          var _cItems = entry.items;
-          var _cTitle = _cItems[0].content && _cItems[0].content.text
-            ? _cItems[0].content.text.replace(/<[^>]*>/g, '').trim().substring(0, 60)
-            : sec.title;
-          html += '<div class="lb2-page lb2-editable-page" id="lb2Page-content-' + secKey + '">';
-          html += '<div class="lb2-page-hdr">';
-          html += '<div class="lb2-page-hdr-left"><div class="lb2-sec-num">' + pageNum + '</div>';
-          html += '<div class="lb2-page-hdr-info"><div class="lb2-page-title">' + escapeHtml(_cTitle) + '</div>';
-          html += '<div class="lb2-page-sec-lbl">' + escapeHtml(sec.title) + '</div></div></div>';
-          html += '<div class="lb2-page-hdr-right"><span class="lb2-item-badge lb2-item-badge--content">Content</span>';
-          if (_cItems.length > 1) html += '<span style="color:#6b7280;font-size:0.7rem;margin-left:6px;">' + _cItems.length + ' slides</span>';
-          html += '</div></div>'; // hdr-right + lb2-page-hdr
-          if (eIdx === 0) html += _lb2SecNotesHtml(sec);
-          html += '<div class="lb2-item-content">';
-          _cItems.forEach(function(ci, ciIdx) {
-            var ciKey = _safeId(ci.id);
-            if (ciIdx > 0) html += '<hr class="lb2-content-item-divider">';
-            var ciSlides = ci.slides || [];
-            if (ciSlides.length) {
-              ciSlides.forEach(function(slide, sIdx) {
-                var st = slide.content || slide.text || '', sh = slide.header || '';
-                html += '<div class="lb2-slide-edit-wrap">';
-                if (sh) html += '<div class="lb2-slide-hdr-lbl">' + escapeHtml(sh) + '</div>';
-                html += '<div class="lb2-slide-edit" contenteditable="true" data-item-id="' + ciKey + '" data-slide-idx="' + sIdx + '"' +
-                  ' onblur="WO.lb2SaveSlideEdit(\'' + ciKey + '\',' + sIdx + ',this.innerText)">' + escapeHtml(st) + '</div>';
-                html += '</div>';
-              });
-            } else {
-              var ciFall = (ci.content && (ci.content.richContent || ci.content.text)) || '';
-              html += '<div class="lb2-slide-edit-wrap"><div class="lb2-slide-edit" contenteditable="true"' +
-                ' data-item-id="' + ciKey + '" data-slide-idx="0"' +
-                ' onblur="WO.lb2SaveSlideEdit(\'' + ciKey + '\',0,this.innerText)">' +
-                (ciFall.indexOf('<') !== -1 ? ciFall : escapeHtml(ciFall)) + '</div></div>';
-            }
-          });
-          html += '</div>'; // lb2-item-content
-          html += '</div>'; // .lb2-page
-
-        // ── Featured item page (song / liturgy / scripture / slides / video) ─
-        } else {
-          var item    = entry.item;
-          pageNum++;
-          var isSong   = item.itemType === 'song';
-          var itemKey  = _safeId(item.id);
-          var pageClass = 'lb2-page' + (isSong ? ' lb2-song-page-ro' : ' lb2-editable-page');
-          var badgeClass = 'lb2-item-badge lb2-item-badge--' + (item.itemType || 'content');
-          var badgeLabel = isSong ? 'Song' :
-                           item.itemType === 'liturgy'   ? 'Liturgy'   :
-                           item.itemType === 'scripture' ? 'Scripture' :
-                           item.itemType === 'slides'    ? 'Slides'    :
-                           item.itemType === 'video'     ? 'Video'     : 'Content';
-
-          html += '<div class="' + pageClass + '" id="lb2Page-' + itemKey + '">';
-          html += '<div class="lb2-page-hdr"><div class="lb2-page-hdr-left"><div class="lb2-sec-num">' + pageNum + '</div>';
-          html += '<div class="lb2-page-hdr-info"><div class="lb2-page-title">' + escapeHtml(item.title || 'Untitled') + '</div>';
-          html += '<div class="lb2-page-sec-lbl">' + escapeHtml(sec.title) + '</div></div></div>';
-          html += '<div class="lb2-page-hdr-right"><span class="' + badgeClass + '">' + badgeLabel + '</span>';
-          html += '</div></div>'; // hdr-right + lb2-page-hdr
-          if (eIdx === 0) html += _lb2SecNotesHtml(sec);
-
-          if (isSong) {
-            var song = item._song;
-            // Liturgist notes — shown as an amber callout block before the song lyrics
-            var _litNotes = (song.liturgistNotes || '').trim();
-            if (_litNotes) {
-              html += '<div class="lb2-liturg-notes">';
-              html += '<div class="lb2-liturg-notes-label"><i class="fa-solid fa-book-bookmark" style="margin-right:5px;"></i>Liturgist Notes</div>';
-              html += '<div class="lb2-liturg-notes-text">' + escapeHtml(_litNotes) + '</div>';
-              html += '</div>';
-            }
-            // As the Songbook shows it: its Lyrics (with chords when the book's
-            // Chords is on) or, for a song with choir parts, its Choir score;
-            // the Songbook offered, never forced (the operator, 2026-11-20).
-            var _sView = _lb2SongViewOf(song);
-            html += _lb2SongBarHtml(song, _sView);
-            html += '<div class="lb2-song-content-ro" data-song-id="' + escapeHtml(song.id || '') + '">';
-            if (song.artist) html += '<div class="lb2-song-artist-ro">by ' + escapeHtml(song.artist) + '</div>';
-            html += _lb2SongWordsHtml(song, _sView);
-            html += '</div>';
-          } else if (item.itemType === 'video') {
-            html += '<div class="lb2-item-content"><div class="lb2-video-ref"><i class="fa-solid fa-video"></i>';
-            html += '<span>' + escapeHtml((item.content && item.content.url) || item.title || 'Video') + '</span></div></div>';
-          } else {
-            html += '<div class="lb2-item-content">';
-            var slides2 = item.slides || [];
-            if (slides2.length) {
-              slides2.forEach(function(slide, sIdx) {
-                var st = slide.content || slide.text || '', sh = slide.header || '';
-                html += '<div class="lb2-slide-edit-wrap">';
-                if (sh) html += '<div class="lb2-slide-hdr-lbl">' + escapeHtml(sh) + '</div>';
-                html += '<div class="lb2-slide-edit" contenteditable="true" data-item-id="' + itemKey + '" data-slide-idx="' + sIdx + '"' +
-                  ' onblur="WO.lb2SaveSlideEdit(\'' + itemKey + '\',' + sIdx + ',this.innerText)">' + escapeHtml(st) + '</div>';
-                html += '</div>';
-              });
-            } else {
-              var fallText = (item.content && (item.content.richContent || item.content.text)) || '';
-              html += '<div class="lb2-slide-edit-wrap"><div class="lb2-slide-edit" contenteditable="true"' +
-                ' data-item-id="' + itemKey + '" data-slide-idx="0"' +
-                ' onblur="WO.lb2SaveSlideEdit(\'' + itemKey + '\',0,this.innerText)">' +
-                (fallText.indexOf('<') !== -1 ? fallText : escapeHtml(fallText)) + '</div></div>';
-            }
-            html += '</div>';
-          }
-          html += '</div>'; // .lb2-page
-        }
-      });
-    });
-
-    body.innerHTML = '<div id="lb2ZoomWrap" style="display:flex;flex-direction:column;align-items:center;gap:0;transform-origin:top center;width:100%;">' + html + '</div>';
+    var page = '<div class="lb2-page lb2-doc ldoc ldoc--edit' + (m.sections.length > 9 ? ' ldoc--n10' : '') + '" style="' + _ldocVars(D) + '">' +
+      _ldocBgHtml(D) + _ldocFrameHtml(D) + '<div class="ldoc-in">' + _ldocHeadHtml(m, D) + html + '</div></div>';
+    body.innerHTML = '<div id="lb2ZoomWrap" style="display:flex;flex-direction:column;align-items:center;gap:0;transform-origin:top center;width:100%;">' + page + '</div>';
     // Reapply persistent display state
     body.classList.toggle('lb2-two-col', !!_lb2TwoCol);
     _lb2ApplyZoom();
     _lb2ApplyLock();
+    _ldocFontLoad(_ldocXf(D, html));
+    _ldocPanelSync();
+  }
+  // The other slides of a part set again as the export sets them, once the
+  // words typed in one have been kept (a name typed carries on).
+  function _ldocRelay(itemId) {
+    var body = $('lb2Body'), it = _lbdItem(itemId);
+    if (!body || !it) return;
+    var box = body.querySelector('.ldoc-part[data-part="' + _lbdCssId(itemId) + '"] .ldoc-words');
+    if (!box) return;
+    var lay = _lbdSlidesDoc({ itemType: it.itemType, slides: _ldocSlides(it, (currentOrderData.template || {}).docText) });
+    box.style.setProperty('--lbw-col', lay.col);
+    Array.prototype.forEach.call(box.querySelectorAll('.lb2-slide-edit[data-slide-idx]'), function(ed) {
+      var n = parseInt(ed.getAttribute('data-slide-idx'), 10);
+      if (ed === document.activeElement || !(n >= 0) || n >= lay.html.length) return;
+      var x = lay.html[n] || '<div class="lbw-ln"><br></div>';
+      if (ed.innerHTML !== x) ed.innerHTML = x;
+    });
   }
 
   // Save a slide edit from the book. It goes the way an edit in the Liturgy
@@ -93347,24 +94392,36 @@ var WO = (function() {
   // collects -- so it reaches the LCD and the stored order.
   // Kept the way any builder edit is (_lbdChange): one Undo in the book and
   // the builder alike, the copies a save reads brought into line, a save.
-  function lb2SaveSlideEdit(itemId, slideIdx, newContent) {
+  // docHtml: the words as formatted on the page (gotcha 146) -- kept for the
+  // printed liturgy only (template.docText), never on the slide the LCD reads.
+  function lb2SaveSlideEdit(itemId, slideIdx, newContent, docHtml) {
     var item = _lbdItem(itemId);
     if (!item) return;
     var ok = false;
     _lb2TextSave = true;
     try {
       ok = _lbdChange(function() {
+        var changed = false;
         if (item.itemType === 'content' && !(Array.isArray(item.slides) && item.slides.length)) {
-          if (((item.content && item.content.text) || '') === newContent) return false;
-          item.content = Object.assign({}, item.content || {}, { text: newContent });
+          if (((item.content && item.content.text) || '') !== newContent) { item.content = Object.assign({}, item.content || {}, { text: newContent }); changed = true; }
         } else {
           var cur = (item.slides && item.slides[slideIdx]) ? String(item.slides[slideIdx].content || '') : null;
-          if (cur === newContent) return false;
-          _lbdSetSlide(item, slideIdx, newContent);
+          if (cur !== newContent) { _lbdSetSlide(item, slideIdx, newContent); changed = true; }
         }
+        if (docHtml != null && _ldocSetText(item, slideIdx, newContent, docHtml)) changed = true;
+        if (!changed) return false;
       });
     } finally { _lb2TextSave = false; }
     if (ok) _lb2Broadcast({ type: 'lb_item', itemId: itemId, slideIdx: slideIdx, content: newContent });
+  }
+  // A slide of the page left: its words read as the export sets them (one
+  // block a line), its formatting with them, then the part set again.
+  function lb2SaveSlideEl(el) {
+    if (!el || !el.getAttribute) return;
+    var id = el.getAttribute('data-item-id'), idx = parseInt(el.getAttribute('data-slide-idx'), 10) || 0;
+    var text = _lbdTextOf(el).replace(/\n+$/, ''), html = _lbdRichTrim(_lbdRichOf(el));
+    lb2SaveSlideEdit(id, idx, text, html);
+    setTimeout(function() { _ldocRelay(id); }, 0);
   }
 
   // A song's projected slide, edited from the book. The LCD draws a song from
@@ -93681,8 +94738,8 @@ var WO = (function() {
       // collected from instead (the order sync redraws that one).
       if (item && !onSchedule) _lbdSyncSSI();
       // Patch DOM directly if liturgy book is open
-      var el = document.querySelector('.lb2-slide-edit[data-item-id="' + payload.itemId + '"][data-slide-idx="' + payload.slideIdx + '"]');
-      if (el && document.activeElement !== el) el.innerText = payload.content;
+      var el = document.querySelector('.lb2-slide-edit[data-item-id="' + _lbdCssId(payload.itemId) + '"][data-slide-idx="' + payload.slideIdx + '"]');
+      if (el && document.activeElement !== el) _ldocRelay(payload.itemId);
     } else if (payload.type === 'lb_song') {
       var song = _lbdSong(payload.songId);
       if (song) _lbdSetSongSlide(song, payload.slideIdx, payload.content);
@@ -107826,6 +108883,7 @@ var WO = (function() {
     lcdItemAllSlides: lcdItemAllSlides,
     lb2ItemBreakDragStart: lb2ItemBreakDragStart,
     lb2SaveSlideEdit: lb2SaveSlideEdit,
+    lb2SaveSlideEl: lb2SaveSlideEl, lb2Design: lb2Design, ldocPreview: ldocPreview, ldocPanelClose: ldocPanelClose,
     lb2SaveSongSlideEdit: lb2SaveSongSlideEdit,
     lb2SongView: lb2SongView,
     lb2OpenSongbook: lb2OpenSongbook,
@@ -139492,6 +140550,299 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
   .lbw-page--notes .lbw-margin, .lbw-page--notes .lbw-dochead > .lbw-margin { padding: 6px 0 0; }
 }
 </style>
+<style id="ldoc-css">
+/* The designed document (the operator, 2026-12-11; gotcha 146): the
+   Liturgy Book, its full screen, the PDF and Print, laid out as the export
+   and styled by the order's design. Every font, size, colour and space is a
+   custom property set from the design (_ldocVars), so this one stylesheet
+   serves the screen and the paper -- Print copies it whole. */
+.ldoc { position: relative; color: var(--ld-words-c, #1f2933); font-family: var(--ld-words-f, 'Times New Roman', Times, serif); font-size: var(--ld-words-s, 13.5pt); line-height: var(--ld-line, 1.4); text-align: left; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.ldoc *, .ldoc *::before, .ldoc *::after { box-sizing: border-box; }
+.ldoc h1, .ldoc h2 { margin: 0; padding: 0; }
+.lb2-page.ldoc { max-width: 794px; min-height: 60vh; padding: var(--ld-mt) var(--ld-mx) var(--ld-mb); background: #fff; border-radius: 3px; }
+.ldoc-in { position: relative; z-index: 1; }
+@media (max-width: 700px) { .lb2-page.ldoc { padding: 26px 18px 24px; } }
+
+/* A border round the page; a picture behind it */
+.ldoc-frame { position: absolute; inset: 22px; pointer-events: none; z-index: 0; border: var(--ld-fw, 1.5px) solid var(--ld-fc, #b88e2f); }
+.ldoc-pg .ldoc-frame { inset: 30px; }
+@media (max-width: 700px) { .lb2-page > .ldoc-frame { inset: 7px; } }
+.ldoc-frame--line { border-style: solid; }
+.ldoc-frame--double { border-style: double; border-width: calc(var(--ld-fw, 1.5px) * 3); }
+.ldoc-frame--thickthin { border-width: calc(var(--ld-fw, 1.5px) * 2.5); outline: var(--ld-fw, 1.5px) solid var(--ld-fc, #b88e2f); outline-offset: calc(-1 * (var(--ld-fw, 1.5px) * 2.5 + 5px)); }
+.ldoc-frame--dashed { border-style: dashed; }
+.ldoc-frame--dotted { border-style: dotted; border-width: calc(var(--ld-fw, 1.5px) * 1.6); }
+.ldoc-frame--frame { box-shadow: inset 0 0 0 4px #fff, inset 0 0 0 calc(4px + var(--ld-fw, 1.5px)) var(--ld-fc, #b88e2f); }
+.ldoc-bgl { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 0; pointer-events: none; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.lb2-page > .ldoc-bgl { bottom: auto; aspect-ratio: 210 / 297; }
+.ldoc-bgl--mark img { width: 62%; height: auto; max-height: 70%; object-fit: contain; }
+.ldoc-bgl--full img { width: 100%; height: 100%; object-fit: fill; }
+
+/* The head: logo, "Order of Worship", the title, the date */
+.ldoc .ldoc-head { display: flex; align-items: center; gap: 18px; margin: 0; }
+.ldoc .ldoc-head-t { flex: 1 1 auto; min-width: 0; }
+.ldoc .ldoc-head--top { flex-direction: column; align-items: stretch; gap: 10px; }
+.ldoc .ldoc-head--top .ldoc-logo { align-self: var(--ld-logo-al, flex-start); }
+.ldoc .ldoc-logo { flex: 0 0 auto; display: block; width: auto; max-width: 45%; object-fit: contain; }
+.ldoc .ldoc-kicker { font-family: var(--ld-kicker-f); font-size: var(--ld-kicker-s); color: var(--ld-kicker-c); font-weight: var(--ld-kicker-w); font-style: var(--ld-kicker-i); text-decoration: var(--ld-kicker-u); text-transform: var(--ld-kicker-t); text-align: var(--ld-kicker-a); letter-spacing: 0.16em; line-height: 1.3; }
+.ldoc .ldoc-title { margin: 6px 0 0; font-family: var(--ld-title-f); font-size: var(--ld-title-s); color: var(--ld-title-c); font-weight: var(--ld-title-w); font-style: var(--ld-title-i); text-decoration: var(--ld-title-u); text-transform: var(--ld-title-t); text-align: var(--ld-title-a); line-height: 1.2; letter-spacing: 0; }
+.ldoc .ldoc-sub { margin: 3px 0 0; font-family: var(--ld-sub-f); font-size: var(--ld-sub-s); color: var(--ld-sub-c); font-weight: var(--ld-sub-w); font-style: var(--ld-sub-i); text-decoration: var(--ld-sub-u); text-transform: var(--ld-sub-t); text-align: var(--ld-sub-a); line-height: 1.3; }
+.ldoc .ldoc-dot { white-space: pre; }
+.ldoc .ldoc-rule { height: 0; margin: 9px 0 18px; border-top: 1.3px solid var(--ld-rule, #b88e2f); }
+
+/* The overview: the book's contents and the PDF's first page */
+.ldoc .ldoc-ov { margin: 0 0 22px; }
+.ldoc .ldoc-ov-h { font-family: var(--ld-ovh-f); font-size: var(--ld-ovh-s); color: var(--ld-ovh-c); font-weight: var(--ld-ovh-w); font-style: var(--ld-ovh-i); text-decoration: var(--ld-ovh-u); text-transform: var(--ld-ovh-t); line-height: 1.25; padding: 0 0 3px; border-bottom: 1px solid var(--ld-hb, #b88e2f); }
+.ldoc .ldoc-ov-note { margin-left: 10px; font: 600 11px/1 Helvetica, Arial, sans-serif; color: #9a9384; letter-spacing: 0; text-transform: none; font-style: normal; vertical-align: middle; }
+.ldoc table.ldoc-ovt { width: 100%; margin: 8px 0 0; border-collapse: collapse; }
+.ldoc .ldoc-ovt tr.ldoc-ov-row, .ldoc .ldoc-ovt tr.lb2-idx-row--section { background: none; border-bottom: 1px solid var(--ld-ovl, #968c76); }
+.ldoc .ldoc-ovt td { padding: 2px 0 5px; vertical-align: top; font-family: var(--ld-ov-f); font-size: var(--ld-ov-s); color: var(--ld-ov-c); font-weight: var(--ld-ov-w); font-style: var(--ld-ov-i); text-decoration: var(--ld-ov-u); text-transform: var(--ld-ov-t); line-height: 1.4; }
+/* A long name wraps under itself, never back under its number. */
+.ldoc .ldoc-ovt td.ldoc-ov-l { position: relative; width: 48%; padding-right: 14px; padding-left: 1.6em; }
+.ldoc .ldoc-ov-n { display: inline-block; min-width: 1.6em; margin-left: -1.6em; font-weight: 700; color: var(--ld-head-c, #14532d); }
+.ldoc--n10 .ldoc-ovt td.ldoc-ov-l { padding-left: 2.1em; }
+.ldoc--n10 .ldoc-ov-n { min-width: 2.1em; margin-left: -2.1em; }
+.ldoc .ldoc-ovt .ldoc-ov-name { font: inherit; font-weight: 700; color: inherit; letter-spacing: 0; text-transform: none; }
+.ldoc .ldoc-ovt .ldoc-ov-p { display: block; margin: 0; font-size: inherit; color: var(--ld-note-c, #4b5563); }
+.ldoc .ldoc-ovt .lb2-idx-item { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; cursor: pointer; }
+.ldoc .ldoc-ovt .lb2-idx-item:hover .lb2-idx-item-lbl { text-decoration: underline; text-decoration-color: #c9c2ad; }
+.ldoc .ldoc-ovt .lb2-idx-role { margin: 0; padding: 0; border-radius: 0; background: none; font: inherit; color: inherit; letter-spacing: 0; text-transform: none; }
+.ldoc .ldoc-ov-empty { color: #9ca3af; font-style: italic; }
+.ldoc--edit .ldoc-ovt .lb2-idx-grip { position: absolute; left: -27px; top: 2px; margin: 0; opacity: 0; }
+.ldoc--edit .ldoc-ovt tr:hover .lb2-idx-grip, .ldoc--edit .ldoc-ovt tr.is-lifted .lb2-idx-grip { opacity: 1; }
+@media (hover: none) { .ldoc--edit .ldoc-ovt .lb2-idx-grip { opacity: 0.8; } }
+@media (max-width: 700px) { .ldoc--edit .ldoc-ovt .lb2-idx-grip { left: -19px; width: 18px; } }
+.ldoc--edit .ldoc-ovt .lb2-idx-addrow td { padding: 12px 0 0; border: 0; }
+.ldoc--edit .ldoc-ov.is-off .ldoc-ovt { opacity: 0.75; }
+
+/* Sections and their parts */
+.ldoc .ldoc-sec { margin: var(--ld-sec, 16pt) 0 0; }
+.ldoc .ldoc-h { position: relative; display: flex; align-items: baseline; flex-wrap: nowrap; justify-content: var(--ld-head-j, flex-start); margin: 0 0 8px; padding: 0 0 3px; border-bottom: 1px solid var(--ld-hb, #b88e2f); font-family: var(--ld-head-f); font-size: var(--ld-head-s); color: var(--ld-head-c); font-weight: var(--ld-head-w); font-style: var(--ld-head-i); text-decoration: var(--ld-head-u); text-transform: var(--ld-head-t); text-align: var(--ld-head-a); line-height: 1.25; }
+.ldoc .ldoc-h-num { flex: none; min-width: 1.5em; padding-right: 0.2em; }
+/* A long name wraps beside its number, never under it. */
+.ldoc .ldoc-h-name { flex: 0 1 auto; min-width: 0; }
+.ldoc--n10 .ldoc-h-num { min-width: 2em; }
+.ldoc .ldoc-note { position: relative; margin: 0 0 8px; padding: 0 4px 0 15px; font-family: var(--ld-note-f); font-size: var(--ld-note-s); color: var(--ld-note-c); font-weight: var(--ld-note-w); font-style: var(--ld-note-i); text-decoration: var(--ld-note-u); text-transform: var(--ld-note-t); line-height: 1.35; }
+.ldoc .ldoc-note::before { content: ''; position: absolute; left: 3px; top: 2px; bottom: 2px; width: 2.4px; border-radius: 2px; background: var(--ld-gold, #b88e2f); }
+.ldoc .ldoc-part { position: relative; margin: 0 0 var(--ld-part, 8pt); }
+.ldoc .ldoc-part + .ldoc-part { border-top: 1px solid var(--ld-pl, transparent); padding-top: var(--ld-plp, 0px); }
+.ldoc .ldoc-ph { position: relative; margin: 0 0 2px; line-height: 1.5; }
+.ldoc .ldoc-ph--bare { min-height: 0; margin: 0; line-height: 0; }
+.ldoc .ldoc-kind { margin-right: 0.75em; font-family: var(--ld-kind-f); font-size: var(--ld-kind-s); color: var(--ld-kind-c); font-weight: var(--ld-kind-w); font-style: var(--ld-kind-i); text-decoration: var(--ld-kind-u); text-transform: var(--ld-kind-t); letter-spacing: 0.05em; }
+.ldoc .ldoc-pn { font-family: var(--ld-part-f); font-size: var(--ld-part-s); color: var(--ld-part-c); font-weight: var(--ld-part-w); font-style: var(--ld-part-i); text-decoration: var(--ld-part-u); text-transform: var(--ld-part-t); }
+.ldoc .ldoc-meta { margin-left: 0.75em; font-family: var(--ld-meta-f); font-size: var(--ld-meta-s); color: var(--ld-meta-c); font-weight: var(--ld-meta-w); font-style: var(--ld-meta-i); text-decoration: var(--ld-meta-u); text-transform: var(--ld-meta-t); }
+.ldoc .ldoc-words, .ldoc .ldoc-sw { margin: 0; font-family: var(--ld-words-f); font-size: var(--ld-words-s); color: var(--ld-words-c); font-weight: var(--ld-words-w); font-style: var(--ld-words-i); text-decoration: var(--ld-words-u); text-transform: var(--ld-words-t); }
+.ldoc .ldoc-slide { outline: none; }
+/* A slide typed on in the book is the page's words, not the old box. */
+.ldoc .ldoc-slide.lb2-slide-edit { min-height: 0; width: auto; margin: 0; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none;
+  font: inherit; line-height: inherit; color: inherit; white-space: pre-wrap; transition: none; }
+.ldoc .ldoc-brk { height: var(--ld-para, 6pt); }
+.ldoc .lbw-ln { min-height: 1em; }
+.ldoc .lbw-ln.is-col { padding-left: var(--lbw-col, 45px); }
+.ldoc .lbw-ln.is-spk { text-indent: calc(-1 * var(--lbw-col, 45px)); }
+.ldoc .lbw-spk { display: inline-block; min-width: var(--lbw-col, 45px); text-indent: 0; white-space: pre; font-family: var(--ld-spk-f); color: var(--ld-spk-c); font-weight: var(--ld-spk-w); font-style: var(--ld-spk-i); text-decoration: var(--ld-spk-u); text-transform: var(--ld-spk-t); }
+.ldoc .lbw-ln.is-ppl { font-family: var(--ld-ppl-f); color: var(--ld-ppl-c); font-weight: var(--ld-ppl-w); font-style: var(--ld-ppl-i); text-decoration: var(--ld-ppl-u); text-transform: var(--ld-ppl-t); }
+.ldoc .lbw-ln.is-gap { height: var(--ld-para, 6pt); min-height: 0; line-height: 0; font-size: 1px; }
+.ldoc .lbw-vn { font-size: 0.62em; line-height: 0; vertical-align: 0.55em; color: var(--ld-meta-c, #6b7280); }
+.ldoc .ldoc-sw-label { margin: 2px 0 0; font-family: var(--ld-label-f); font-size: var(--ld-label-s); color: var(--ld-label-c); font-weight: var(--ld-label-w); font-style: var(--ld-label-i); text-decoration: var(--ld-label-u); text-transform: var(--ld-label-t); line-height: 1.35; }
+.ldoc .ldoc-sw-p { margin: 0 0 var(--ld-para, 6pt); }
+.ldoc .ldoc-sw-p:last-child { margin-bottom: 0; }
+
+/* A song as the book shows it (the Songbook's words), dressed as the page */
+.ldoc .ldoc-songw .lb2-song-lyrics { font-family: var(--ld-words-f); font-size: var(--ld-words-s); line-height: var(--ld-line, 1.4); color: var(--ld-words-c); font-weight: var(--ld-words-w); font-style: var(--ld-words-i); overflow-wrap: anywhere; }
+.ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-section-header { display: block; margin: 4px 0 0; padding: 0; border: 0; border-radius: 0; background: none; font-family: var(--ld-label-f); font-size: var(--ld-label-s); color: var(--ld-label-c); font-weight: var(--ld-label-w); font-style: var(--ld-label-i); text-decoration: var(--ld-label-u); text-transform: var(--ld-label-t); letter-spacing: 0; line-height: 1.35; }
+.ldoc .ldoc-songw .lb2-song-lyrics > .wo-lyrics-section-header:first-child { margin-top: 0; }
+.ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-lyric-line { margin: 0; padding: 0; font: inherit; color: inherit; }
+.ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-empty-line { height: var(--ld-para, 6pt); }
+.ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-section-header + .wo-lyrics-empty-line,
+.ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-empty-line + .wo-lyrics-empty-line { height: 0; }
+.ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-chord-pair { margin: 0; }
+.ldoc .ldoc-songw .lb2-song-lyrics--nochords .wo-lyrics-chord-line,
+.ldoc .ldoc-songw .lb2-song-lyrics--nochords .wo-inline-chord { display: none; }
+.ldoc .ldoc-songw .lb2-song-lyrics:not(.lb2-song-lyrics--nochords) .wo-lyrics-chord-line,
+.ldoc .ldoc-songw .lb2-song-lyrics:not(.lb2-song-lyrics--nochords) .wo-lyrics-lyric-line {
+  font-family: var(--lb2-grid, ui-monospace, Menlo, Consolas, 'Courier New', monospace); font-size: calc(0.9em * var(--sbm-fit, 1)); letter-spacing: 0; white-space: pre-wrap; tab-size: 2;
+}
+.ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-chord-line, .ldoc .ldoc-songw .lb2-song-lyrics .wo-inline-chord { font-weight: 700; color: #04756f; }
+.ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-chord-line { margin: 0.35em 0 0; line-height: 1.3; }
+.ldoc .ldoc-songw .lb2-song-no-lyrics { color: #9ca3af; font-style: italic; }
+
+/* Pictures in the liturgy; a page break put in by hand */
+.ldoc .ldoc-pic { position: relative; margin: 10px 0 12px; text-align: center; }
+.ldoc .ldoc-pic--left { text-align: left; }
+.ldoc .ldoc-pic--right { text-align: right; }
+.ldoc .ldoc-pic img { display: inline-block; width: var(--ld-pw, 60%); max-width: 100%; height: auto; max-height: 880px; object-fit: contain; vertical-align: top; }
+.ldoc .ldoc-pic figcaption { margin-top: 4px; font-family: var(--ld-cap-f); font-size: var(--ld-cap-s); color: var(--ld-cap-c); font-weight: var(--ld-cap-w); font-style: var(--ld-cap-i); text-decoration: var(--ld-cap-u); text-transform: var(--ld-cap-t); text-align: var(--ld-cap-a); line-height: 1.3; }
+.ldoc .ldoc-pbreak { height: 0; margin: 0; }
+.ldoc--edit .ldoc-pbreak { position: relative; display: flex; align-items: center; justify-content: center; height: 26px; margin: 10px 0; }
+.ldoc--edit .ldoc-pbreak::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed #b9b2a0; }
+.ldoc--edit .ldoc-pbreak > span { position: relative; padding: 0 10px; background: #fff; font: 700 10px/14px Helvetica, Arial, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: #8d8574; }
+.ldoc--edit .ldoc-pbreak > button { position: relative; width: 24px; height: 24px; margin-left: 4px; border: 0; border-radius: 50%; background: #fff; color: #8d8574; cursor: pointer; }
+.ldoc--edit .ldoc-pbreak > button:hover { background: #f3efe4; color: #b91c1c; }
+.ldoc--edit .ldoc-pbreak--fixed > span { letter-spacing: 0.06em; }
+
+/* On the screen: the design tools on a part or heading, shown on a point or
+   a tap; the slide breaks a faint line; a picture's own tools */
+.ldoc--edit .ldoc-tools { position: absolute; right: 0; top: 50%; z-index: 3; display: inline-flex; gap: 2px; padding: 2px; transform: translateY(-50%); border-radius: 8px; background: rgba(255,255,255,0.96); box-shadow: 0 1px 4px rgba(0,0,0,0.12); opacity: 0; pointer-events: none; transition: opacity .12s; line-height: 1; font-size: 13px; letter-spacing: 0; text-transform: none; }
+.ldoc--edit .ldoc-ph--bare .ldoc-tools { top: 12px; }
+.ldoc--edit .ldoc-h:hover .ldoc-tools, .ldoc--edit .ldoc-part:hover > .ldoc-ph .ldoc-tools, .ldoc--edit .is-cur > .ldoc-ph .ldoc-tools, .ldoc--edit .ldoc-h.is-cur .ldoc-tools, .ldoc--edit .ldoc-tools:focus-within { opacity: 1; pointer-events: auto; }
+.ldoc--edit .ldoc-tool { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: #5b5341; font: 600 12px/1 Helvetica, Arial, sans-serif; font-style: normal; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.ldoc--edit .ldoc-tool:hover { background: #f3efe4; color: #111; }
+.ldoc--edit .ldoc-tool.is-on { color: #b45309; }
+@media (max-width: 700px) { .ldoc--edit .ldoc-tool span { display: none; } .ldoc--edit .ldoc-tool { min-width: 34px; justify-content: center; }
+  /* No margin to put them in: the heading tapped makes room for them. */
+  .ldoc--edit .ldoc-h.is-cur, .ldoc--edit .is-cur > .ldoc-ph:not(.ldoc-ph--bare) { padding-right: 80px; } }
+/* Where the page has a margin the tools stand in it, clear of the words. */
+@media (min-width: 701px) {
+  .ldoc--edit .ldoc-tools { right: auto; left: 100%; top: 0; margin-left: 10px; flex-direction: column; transform: none; }
+  .ldoc--edit .ldoc-tool span { display: none; }
+  .ldoc--edit .ldoc-tool { min-width: 32px; padding: 0; justify-content: center; } }
+.ldoc--edit .ldoc-brk { position: relative; }
+.ldoc--edit .ldoc-part:hover .ldoc-brk::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dotted #d3ccba; }
+.ldoc--edit .ldoc-slide { border-radius: 2px; cursor: text; }
+.ldoc--edit .ldoc-slide:hover { background: rgba(250, 247, 238, 0.7); }
+.ldoc--edit .ldoc-slide:focus { background: #fbfdfb; box-shadow: -8px 0 0 #fbfdfb, 8px 0 0 #fbfdfb, inset 2px 0 0 #9ccfaa; }
+.ldoc--edit .ldoc-pic { cursor: pointer; }
+.ldoc--edit .ldoc-pic.is-cur img { outline: 2px solid #c9a227; outline-offset: 3px; }
+.ldoc--edit .ldoc-pic-tools { position: absolute; left: 50%; top: 6px; z-index: 3; display: none; gap: 2px; padding: 3px; transform: translateX(-50%); border-radius: 9px; background: rgba(255,255,255,0.97); box-shadow: 0 2px 10px rgba(0,0,0,0.16); }
+.ldoc--edit .ldoc-pic.is-cur .ldoc-pic-tools, .ldoc--edit .ldoc-pic:hover .ldoc-pic-tools { display: inline-flex; }
+.ldoc--edit .ldoc-pic-tools button { width: 32px; height: 30px; border: 0; border-radius: 6px; background: none; color: #3f3a2e; cursor: pointer; }
+.ldoc--edit .ldoc-pic-tools button:hover { background: #f3efe4; }
+.ldoc--edit .ldoc-pic-tools button.is-danger { color: #b91c1c; }
+.lb2-locked .ldoc-tools, .lb2-locked .ldoc-pic-tools, .lb2-locked .ldoc-pbreak > button { display: none !important; }
+
+/* The page as printed: a window onto the flow, its number at the foot */
+.ldoc-pg { position: relative; overflow: hidden; background: #fff; }
+.ldoc-pg-clip { position: absolute; z-index: 1; overflow: hidden; }
+.ldoc-pg-foot { position: absolute; left: 0; right: 0; z-index: 1; text-align: center; font: 9pt/1.2 Helvetica, Arial, sans-serif; color: #6b7280; }
+.ldoc--print .lb2-song-bar, .ldoc--print .lb2-song-hint { display: none; }
+
+/* Words formatted where they are selected: the bar under the page */
+.ldoc-fmt { position: absolute; left: 50%; bottom: 14px; z-index: 40; display: none; align-items: center; gap: 3px; max-width: calc(100% - 16px); padding: 5px; transform: translateX(-50%); border-radius: 12px; background: #1b1e22; box-shadow: 0 6px 24px rgba(0,0,0,0.28); overflow-x: auto; }
+.ldoc-fmt.is-on { display: flex; }
+.ldoc-fmt button { display: inline-flex; align-items: center; gap: 6px; min-width: 36px; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: #f3f4f6; font: 600 13px/1 Helvetica, Arial, sans-serif; cursor: pointer; white-space: nowrap; }
+.ldoc-fmt button:hover { background: rgba(255,255,255,0.12); }
+.ldoc-fmt button b, .ldoc-fmt button u, .ldoc-fmt button i { font-size: 15px; }
+.ldoc-fmt-note { padding: 0 8px 0 6px; font: 500 11px/1.25 Helvetica, Arial, sans-serif; color: #c9c2ad; max-width: 190px; }
+@media (max-width: 700px) { .ldoc-fmt { position: fixed; bottom: 10px; } .ldoc-fmt button span, .ldoc-fmt-note { display: none; } }
+
+/* The Design panel */
+#liturgyBookModal.lb2-design-on .lb2-body { padding-right: 384px; }
+@media (max-width: 900px) { #liturgyBookModal.lb2-design-on .lb2-body { padding-right: 24px; padding-bottom: 62vh; } }
+.ldp { position: absolute; right: 0; bottom: 0; z-index: 45; display: flex; flex-direction: column; width: 372px; background: #fff; border-left: 1px solid #e2ddcf; box-shadow: -8px 0 28px rgba(0,0,0,0.12); font: 14px/1.4 'Poppins', Helvetica, Arial, sans-serif; color: #1f2933; }
+@media (max-width: 900px) { .ldp { top: auto !important; left: 0; width: auto; height: 60vh; border-left: 0; border-top: 1px solid #e2ddcf; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 28px rgba(0,0,0,0.16); } }
+.ldp-hd { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px; border-bottom: 1px solid #eee8da; }
+.ldp-hd > i { color: #c9a227; }
+.ldp-hd b { font-size: 16px; }
+.ldp-hd span { flex: 1 1 auto; min-width: 0; font-size: 11.5px; color: #7a7262; }
+.ldp-x { width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; color: #555; font-size: 17px; cursor: pointer; }
+.ldp-x:hover { background: #f3efe4; }
+.ldp-tabs { display: flex; gap: 2px; padding: 6px 8px; border-bottom: 1px solid #eee8da; overflow-x: auto; scrollbar-width: none; }
+.ldp-tab { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; min-width: 54px; padding: 6px 6px 5px; border: 0; border-radius: 8px; background: none; color: #6b6350; font: 600 11px/1.1 'Poppins', Helvetica, Arial, sans-serif; cursor: pointer; }
+.ldp-tab i { font-size: 15px; }
+.ldp-tab.is-on { background: #1b1e22; color: #fff; }
+.ldp-tab.is-on i { color: #e3c25b; }
+.ldp-body { flex: 1 1 auto; overflow-y: auto; padding: 12px 16px 28px; overscroll-behavior: contain; }
+.ldp-hint { margin: 4px 0 12px; font-size: 12px; color: #6f6857; line-height: 1.45; }
+.ldp-sub { margin: 16px 0 8px; font-weight: 700; font-size: 13px; color: #1f2933; }
+.ldp-sub:first-child { margin-top: 2px; }
+.ldp-row { margin: 0 0 14px; }
+.ldp-row--line { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 0; border-top: 1px solid #f1ede2; }
+.ldp-l { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #4a4434; }
+.ldp-l b { float: right; font-weight: 700; color: #1f2933; }
+.ldp-chips, .ldp-tgs { display: flex; flex-wrap: wrap; gap: 6px; }
+.ldp-chips { margin: 0 0 14px; }
+.ldp-chip { min-height: 32px; padding: 0 11px; border: 1.5px solid #e2ddcf; border-radius: 999px; background: #fff; color: #3f3a2e; font: 600 12px/1 'Poppins', Helvetica, Arial, sans-serif; cursor: pointer; }
+.ldp-chip:hover { border-color: #c9b98d; }
+.ldp-chip.is-on { border-color: #1b1e22; background: #1b1e22; color: #fff; }
+.ldp-sel { width: 100%; height: 40px; padding: 0 10px; border: 1.5px solid #e2ddcf; border-radius: 9px; background: #fff; font-size: 15px; color: #1f2933; }
+.ldp-step { display: inline-flex; align-items: center; gap: 6px; }
+.ldp-step button { width: 36px; height: 36px; border: 1.5px solid #e2ddcf; border-radius: 9px; background: #fff; color: #3f3a2e; cursor: pointer; }
+.ldp-num { width: 70px; height: 36px; padding: 0 8px; border: 1.5px solid #e2ddcf; border-radius: 9px; font-size: 15px; text-align: center; }
+.ldp-sw { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ldp-swb { width: 26px; height: 26px; padding: 0; border: 1px solid rgba(0,0,0,0.18); border-radius: 50%; cursor: pointer; }
+.ldp-swb.is-on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1b1e22; }
+.ldp-swc { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1.5px dashed #c9c2ad; border-radius: 50%; color: #6b6350; cursor: pointer; overflow: hidden; }
+.ldp-swc input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.ldp-range { width: 100%; accent-color: #1b1e22; }
+.ldp-switch { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; color: #3f3a2e; cursor: pointer; }
+.ldp-switch input { width: 18px; height: 18px; accent-color: #1b1e22; }
+.ldp-themes { display: grid; gap: 8px; }
+.ldp-theme { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1.5px solid #e2ddcf; border-radius: 12px; background: #fff; text-align: left; cursor: pointer; }
+.ldp-theme:hover { border-color: #c9b98d; background: #fffdf6; }
+.ldp-theme.is-on { border-color: #1b1e22; box-shadow: 0 0 0 1px #1b1e22; }
+.ldp-theme-s { flex: 0 0 auto; width: 46px; font-size: 27px; line-height: 1; text-align: center; }
+.ldp-theme-t b { display: block; font-size: 14px; color: #1f2933; }
+.ldp-theme-t small { display: block; font-size: 11.5px; color: #7a7262; }
+.ldp-pbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.ldp-pb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px 6px; border: 1.5px solid #e2ddcf; border-radius: 10px; background: #fff; cursor: pointer; --ld-fc: #8a6d1c; --ld-fw: 1px; }
+.ldp-pb.is-on { border-color: #1b1e22; box-shadow: 0 0 0 1px #1b1e22; }
+.ldp-pb small { font-size: 10.5px; font-weight: 600; color: #4a4434; text-align: center; line-height: 1.15; }
+.ldp-pb-s { position: relative; display: block; width: 30px; height: 38px; border: 0; background: #fbfaf6; }
+.ldp-pb-s.ldoc-frame--line, .ldp-pb-s.ldoc-frame--dashed, .ldp-pb-s.ldoc-frame--dotted, .ldp-pb-s.ldoc-frame--frame { border: 1.5px solid #8a6d1c; }
+.ldp-pb-s.ldoc-frame--double { border: 4px double #8a6d1c; }
+.ldp-pb-s.ldoc-frame--thickthin { border: 3px solid #8a6d1c; outline: 1px solid #8a6d1c; outline-offset: -7px; }
+.ldp-pb-s.ldoc-frame--dashed { border-style: dashed; }
+.ldp-pb-s.ldoc-frame--dotted { border-style: dotted; border-width: 2px; }
+.ldp-pb-s.ldoc-frame--frame { box-shadow: inset 0 0 0 3px #fbfaf6, inset 0 0 0 4.5px #8a6d1c; }
+.ldp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 13px; border: 1.5px solid #e2ddcf; border-radius: 10px; background: #fff; color: #1f2933; font: 600 13px/1 'Poppins', Helvetica, Arial, sans-serif; cursor: pointer; }
+.ldp-btn:hover { background: #faf6ea; }
+.ldp-btn.is-danger { color: #b91c1c; }
+.ldp-btn--add { width: 100%; border-style: dashed; color: #6b5414; background: #fffdf6; }
+.ldp-btn--main { background: #1b1e22; border-color: #1b1e22; color: #fff; }
+.ldp-btn--main:hover { background: #2e3339; }
+.ldp-acts { display: grid; gap: 8px; margin: 6px 0 18px; }
+.ldp-reset { width: 100%; }
+.ldp-img { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.ldp-img img { width: 84px; height: 64px; object-fit: contain; border: 1px solid #eee8da; border-radius: 8px; background: #fbfaf6; }
+.ldp-img > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.ldp-pics { display: grid; gap: 6px; }
+.ldp-pic { display: flex; align-items: center; gap: 10px; padding: 6px; border: 1px solid #eee8da; border-radius: 10px; }
+.ldp-pic img { width: 44px; height: 36px; object-fit: cover; border-radius: 6px; }
+.ldp-pic span { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: #4a4434; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldp-pic .ldp-btn { min-height: 32px; padding: 0 10px; }
+
+/* Preview: the pages as they will print */
+.ldoc-prev { position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #3a3d42; }
+.ldoc-prev-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #1b1e22; border-bottom: 2px solid #c9a227; color: #fff; }
+.ldoc-prev-t { flex: 1 1 auto; min-width: 0; font: 600 13px/1.3 'Poppins', Helvetica, Arial, sans-serif; }
+.ldoc-prev-b { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 13px; border: 0; border-radius: 10px; background: #fff; color: #1b1e22; font: 600 13px/1 'Poppins', Helvetica, Arial, sans-serif; cursor: pointer; }
+.ldoc-prev-x { min-width: 38px; padding: 0; justify-content: center; background: rgba(255,255,255,0.14); color: #fff; }
+@media (max-width: 600px) { .ldoc-prev-b span { display: none; } .ldoc-prev-b { min-width: 40px; justify-content: center; padding: 0; } }
+.ldoc-prev-pages { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 18px 12px 40px; overflow-y: auto; }
+.ldoc-prev-pg { position: relative; flex: 0 0 auto; overflow: hidden; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,0.35); }
+.ldoc-prev-pg > .ldoc-pg { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+
+/* The Builder's page in the order's design: its fonts, colours and weights
+   (gotcha 146); a phone keeps the Builder's own sizes. */
+.lbw-page[data-ld] { font-family: var(--ld-words-f); color: var(--ld-words-c); }
+.lbw-page[data-ld] .lbw-doc-kicker { font-family: var(--ld-kicker-f); color: var(--ld-kicker-c); font-weight: var(--ld-kicker-w); font-style: var(--ld-kicker-i); text-decoration: var(--ld-kicker-u); text-transform: var(--ld-kicker-t); }
+.lbw-page[data-ld] .lbw-doc-title { font-family: var(--ld-title-f); color: var(--ld-title-c); font-weight: var(--ld-title-w); font-style: var(--ld-title-i); text-decoration: var(--ld-title-u); text-transform: var(--ld-title-t); text-align: var(--ld-title-a); }
+.lbw-page[data-ld] .lbw-doc-sub { font-family: var(--ld-sub-f); color: var(--ld-sub-c); font-weight: var(--ld-sub-w); font-style: var(--ld-sub-i); text-decoration: var(--ld-sub-u); text-transform: var(--ld-sub-t); text-align: var(--ld-sub-a); }
+.lbw-page[data-ld] .lbw-doc-rule { border-top-color: var(--ld-rule); }
+.lbw-page[data-ld] .lbw-ov-t { font-family: var(--ld-ovh-f); color: var(--ld-ovh-c); font-weight: var(--ld-ovh-w); font-style: var(--ld-ovh-i); text-decoration: var(--ld-ovh-u); text-transform: var(--ld-ovh-t); border-bottom-color: var(--ld-hb); }
+.lbw .lbw-page[data-ld] .lbw-ov-row { font-family: var(--ld-ov-f); color: var(--ld-ov-c); border-bottom-color: var(--ld-ovl); }
+.lbw-page[data-ld] .lbw-ov-n { color: var(--ld-head-c); }
+.lbw-page[data-ld] .lbw-ov-parts { color: var(--ld-note-c); }
+.lbw-page[data-ld] .lbw-h { border-bottom-color: var(--ld-hb); }
+.lbw-page[data-ld] .lbw-h-num, .lbw-page[data-ld] .lbw-h-title { font-family: var(--ld-head-f); color: var(--ld-head-c); font-weight: var(--ld-head-w); font-style: var(--ld-head-i); text-decoration: var(--ld-head-u); text-transform: var(--ld-head-t); }
+.lbw-page[data-ld] .lbw-kind { font-family: var(--ld-kind-f); color: var(--ld-kind-c); font-weight: var(--ld-kind-w); font-style: var(--ld-kind-i); text-decoration: var(--ld-kind-u); text-transform: var(--ld-kind-t); }
+.lbw-page[data-ld] .lbw-el-title { font-family: var(--ld-part-f); color: var(--ld-part-c); font-weight: var(--ld-part-w); font-style: var(--ld-part-i); text-decoration: var(--ld-part-u); text-transform: var(--ld-part-t); }
+.lbw-page[data-ld] .lbw-el-meta { font-family: var(--ld-meta-f); color: var(--ld-meta-c); font-weight: var(--ld-meta-w); font-style: var(--ld-meta-i); text-decoration: var(--ld-meta-u); text-transform: var(--ld-meta-t); }
+.lbw-page[data-ld] .lbw-text, .lbw-page[data-ld] .lbw-slides, .lbw-page[data-ld] .lbw-sw { font-family: var(--ld-words-f); color: var(--ld-words-c); }
+.lbw-page[data-ld] .lbw-spk { font-family: var(--ld-spk-f); color: var(--ld-spk-c); font-weight: var(--ld-spk-w); font-style: var(--ld-spk-i); text-decoration: var(--ld-spk-u); text-transform: var(--ld-spk-t); }
+.lbw-page[data-ld] .lbw-ln.is-ppl { font-family: var(--ld-ppl-f); color: var(--ld-ppl-c); font-weight: var(--ld-ppl-w); font-style: var(--ld-ppl-i); text-decoration: var(--ld-ppl-u); text-transform: var(--ld-ppl-t); }
+.lbw-page[data-ld] .lbw-sw-label { font-family: var(--ld-label-f); color: var(--ld-label-c); font-weight: var(--ld-label-w); font-style: var(--ld-label-i); text-decoration: var(--ld-label-u); text-transform: var(--ld-label-t); }
+.lbw-page[data-ld] .lbw-note { font-family: var(--ld-note-f); color: var(--ld-note-c); font-weight: var(--ld-note-w); font-style: var(--ld-note-i); text-decoration: var(--ld-note-u); text-transform: var(--ld-note-t); }
+.lbw-page[data-ld] .lbw-note::before { background: var(--ld-gold); }
+.lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-doc-kicker { font-size: var(--ld-kicker-s); }
+.lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-doc-title { font-size: var(--ld-title-s); }
+.lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-doc-sub { font-size: var(--ld-sub-s); }
+.lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-h-num, .lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-h-title { font-size: var(--ld-head-s); }
+.lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-el-title { font-size: var(--ld-part-s); }
+.lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-kind { font-size: var(--ld-kind-s); }
+.lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-text, .lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-slides, .lbw:not(.lbw--sm) .lbw-page[data-ld] .lbw-sw { font-size: var(--ld-words-s); }
+</style>
 
 <style id="sb-conductor-notebook-css">
 #songbookLiveModal{--sb-navy:#0b1930;--sb-teal:#2dd4bf;--sb-ivory:#fffdf5;--sb-gold:#d4a853;background:#071427;font-family:'Poppins',sans-serif}
@@ -154375,10 +155726,12 @@ window.LHC_Offline = (function () {
   #liturgyBookModal .lb2-tool-group + .lb2-tool-group { border-left: 0; padding-left: 0; margin-left: 0; }
   #liturgyBookModal .lb2-tool-btn--fs, #liturgyBookModal .lb2-tool-btn--pdf, #liturgyBookModal .lb2-tool-btn--wa { min-height: 38px; gap: 4px; padding: 0 7px; font-size: 0.7rem; }
   #liturgyBookModal .lb2-tool-btn--pdf .lb2-l-x { display: none; }
+  #liturgyBookModal .lb2-tool-btn--design { min-height: 38px; padding: 0 9px; }
   #liturgyBookModal .lb2-zoom-btn { width: 28px; }
   #liturgyBookModal .lb2-zoom-lbl { min-width: 38px; }
 }
-@media (max-width: 360px) {
+/* Design (2026-12-11) took the room WhatsApp's word had up to 420px. */
+@media (max-width: 420px) {
   #liturgyBookModal .lb2-tool-btn--wa span { display: none; }
 }
 

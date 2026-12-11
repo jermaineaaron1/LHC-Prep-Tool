@@ -936,21 +936,24 @@ try {
   // As a Word document too (the operator, 2026-12-09: "please allow to export
   // it to word doc also"): the same export, its .docx, run against stand-ins.
   try {
-    const runLib = async (kind, share, shareErr) => {
+    const runLib = async (kind, share, shareErr, designed) => {
       const got = { downloads: [], shared: [] };
       const nav = { canShare: () => true, share: share ? (o => { got.shared.push(o.files[0]); return shareErr ? Promise.reject(Object.assign(new Error('no'), { name: shareErr })) : Promise.resolve(); }) : undefined };
       function FileStub(parts, name, o) { this.blob = parts[0]; this.name = name; this.type = o.type; }
-      const L = new Function('navigator', 'File', '_woLibExportModel', '_lbdExportPdf', '_lbdExportDocx', '_lbdDownload', fn('_woLibPdf') + '\nreturn _woLibPdf;')(
+      // The designed PDF (gotcha 146) when it can be drawn, the plain one when not.
+      const L = new Function('navigator', 'File', '_woLibExportModel', '_lbdExportPdf', '_lbdExportDocx', '_lbdDownload', '_ldocPdfBlob', 'console', fn('_woLibPdf') + '\nreturn _woLibPdf;')(
         nav, FileStub, () => ({ service: 'Service - 24 Dec 2026', sections: [] }), () => ({ output: () => 'PDF-BLOB' }),
-        () => Promise.resolve('DOCX-BLOB'), (b, n) => got.downloads.push(b + ' ' + n));
+        () => Promise.resolve('DOCX-BLOB'), (b, n) => got.downloads.push(b + ' ' + n),
+        () => (designed ? Promise.resolve('DESIGNED-BLOB') : Promise.reject(new Error('no picture library'))), { warn() {} });
       got.how = await L('o1', {}, [], { name: '24 December 2026 - Christmas Eve', text: 'The liturgy' }, share, kind);
       return got;
     };
-    const w1 = await runLib('docx', false), w2 = await runLib('docx', true), w3 = await runLib('docx', true, 'NotAllowedError'), p1 = await runLib('pdf', false);
+    const w1 = await runLib('docx', false), w2 = await runLib('docx', true), w3 = await runLib('docx', true, 'NotAllowedError'), p1 = await runLib('pdf', false), p2 = await runLib('pdf', false, null, true);
     check('the service page exports the liturgy as a Word document too: the Builder\'s own .docx, named for the service',
       w1.how === 'downloaded' && w1.downloads.join() === 'DOCX-BLOB 24 December 2026 - Christmas Eve - Liturgy.docx' &&
-      p1.downloads.join() === 'PDF-BLOB 24 December 2026 - Christmas Eve - Liturgy.pdf',
-      JSON.stringify([w1, p1]));
+      p1.downloads.join() === 'PDF-BLOB 24 December 2026 - Christmas Eve - Liturgy.pdf' &&
+      p2.downloads.join() === 'DESIGNED-BLOB 24 December 2026 - Christmas Eve - Liturgy.pdf',
+      JSON.stringify([w1, p1, p2]));
     check('...Share hands the .docx to the phone\'s share sheet as a Word file, and a sheet the browser refuses (it is zipped after the tap) is a download',
       w2.how === 'shared' && w2.shared.length === 1 && w2.shared[0].name === '24 December 2026 - Christmas Eve - Liturgy.docx' &&
       w2.shared[0].type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && w2.shared[0].blob === 'DOCX-BLOB' &&
