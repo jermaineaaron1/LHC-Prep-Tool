@@ -144,14 +144,16 @@ check('the playlist plays a video once, however many copies carry it',
   has(/function sbOpenPlaylist\(\) \{\r?\n\s*var items = _sbCurrentPlaylistItems\(\);/));
 
 console.log('\nA copy\'s library links follow the library');
-const syncFns = ['function _woLinkList(', 'function _woSyncLibLinks('].map(extract);
+const syncFns = ['function _woLinkList(', 'function _woSyncLibLinks(', 'function _woLibFollowsWords(', 'function _woLibFollow(', 'function _woLibTake(', 'function _svlOwnWords('].map(extract);
 check('the library\'s links are taken by a function of their own', syncFns.every(Boolean));
 if (syncFns.every(Boolean)) {
   const W = { LHC_STATE: { songs: [
     { id: 'song_wpy', youtube: ['https://www.youtube.com/watch?v=NEW'], attachments: [{ url: 'https://x/new.pdf', name: 'Chart' }] },
     { id: 'song_str', youtube: 'https://youtu.be/A, https://youtu.be/B', attachments: [] }
   ] } };
-  const S = new Function('window', 'var songOrderSections = [];\n' + syncFns.join('\n') + '\nreturn function(songs) { return _woSyncLibLinks(songs); };')(W);
+  const S = new Function('window', 'var songOrderSections = [], currentOrderData = null, _sbStandaloneId = null, _woLibFollowed = 0;\n' +
+    'function _woOrderIsUpcoming() { return false; } function autoSaveOrder() {} function _woWordsFollow() {} function $() { return null; } function _lcdRecordSongbookEdit() {}\n' +
+    syncFns.join('\n') + '\nreturn function(songs) { return _woSyncLibLinks(songs); };')(W);
   const copy = { id: 'c1', songId: 'song_wpy', youtube: ['https://www.youtube.com/watch?v=OLD'], attachments: [],
                  customYoutube: ['https://youtu.be/MINE'], removedLibraryYoutubeUrls: ['https://www.youtube.com/watch?v=OLD'] };
   const other = { id: 'c2', songId: 'song_str', youtube: [], attachments: [] };
@@ -171,7 +173,7 @@ if (syncFns.every(Boolean)) {
   check('with the library not loaded yet it waits, rather than emptying every copy', S([copy]) === 0 && copy.youtube[0] === 'x');
 }
 check('it runs as an order opens, as the Songbook opens and redraws, and as the library reloads',
-  has(/\/\/ The library's links as the library has them now\.\r?\n\s*_woSyncLibLinks\(\);/) &&
+  has(/\/\/ The library's titles, words and links as the library has them now\r?\n\s*\/\/ \(gotcha 149\)\.\r?\n\s*_woSyncLibLinks\(\);/) &&
   has(/\/\/ Each song's library links as the library has them now\.\r?\n\s*_woSyncLibLinks\(\);/) &&
   has(/function renderSongbookLive\(\) \{\r?\n(\s*\/\/[^\n]*\r?\n)*\s*_woSyncLibLinks\(\);/) &&
   has(/lcdRefreshLibrary: function\(\) \{\r?\n(\s*\/\/[^\n]*\r?\n)*\s*if \(_woSyncLibLinks\(\) && _sbmBookOpen\(\)\) renderSongbookLive\(\);/));
