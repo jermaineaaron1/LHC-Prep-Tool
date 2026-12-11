@@ -8943,6 +8943,110 @@ the anon key -- verify as `postgres`, not as the app.
     the overview's rows and their drag against stand-ins, with 16 mutation
     cases.
 
+150. **The book's objects are picked, changed and stacked as Canva's are,
+    in the book and the builder; the builder takes the design too.** From
+    the operator (2026-12-11), on a screenshot of the Liturgy Book: a box
+    behind the words that could not be clicked again ("Allow to select
+    previously added objects"), "In front of the words" that "Doesn't do
+    anything", colours named as codes, and: "resemble that of canva ...
+    give the colour and a rough name in simple english ... move back or move
+    forward"; and of the builder: "allow the builder to be styled - font,
+    size, colour, borderlines, shapes, add text in shapes, arrows, pictures.
+    Including the overview page. The content and the header".
+    - **An object behind the words could not be pressed**: it sat under
+      them, and the words took the press. Every press on the page is looked
+      at first (`_ldocFlDown`, a capture listener on the book's body and the
+      builder's host) and `_ldocFlHitAt` decides: an object in front of the
+      words wins where it is; then a press on a WORD (a text node's own
+      rectangles, `_ldocOnText`) is the words'; only then an object behind
+      them. So a box behind a paragraph is picked by its edge or a gap
+      between lines, and a press on a word still puts the cursor there.
+      `_ldocFlPick` (pure) takes the one on top, a line only within about
+      7px of its stroke (`_ldocFlSegDist`). The click a press on an object
+      ends in is swallowed (`_ldocFlEatClick`, 700ms), or it reached the
+      words under it.
+    - **The stack is the order of `template.docFloats`**, bottom first,
+      within each layer (`z`: back | front); the words lie between the two.
+      `_ldocFloatsOf` gives each its place (`o`, its index after the ones
+      dropped) and the screen draws it there (`_ldocFlZ`: behind the words
+      -1000 + o, at most -1; in front 10 + o) -- so ".ldoc-in" and the
+      builder's page (`position: relative; isolation: isolate`) must be the
+      stacking context, or an object behind the words falls behind the page.
+      `_ldocFlRestack(fs, id, how, ov)` (pure) is Canva's Position:
+      `forward` / `backward` step past the next object that OVERLAPS it --
+      or the words, which cover everything -- `front` / `back` go all the
+      way, `behind` / `infront` cross the words and stop; it answers null
+      when nothing would change (the window greys those) and `crossed` when
+      it went through the words (the toast says so). Paper and Word follow
+      the same order (`_ldocPages` sorts by `o`; Word's `relativeHeight` is
+      base + 2o + 2). "In front of the words" did nothing before because the
+      old toggle wrote `z` and the screen drew every object at one z-index.
+    - **The picked object's frame is a sibling, not a class**: `.ldoc-flsel`
+      (z-index 3000, purple, the handles) drawn over everything at the
+      object's place (`_ldocFlSelHtml`), while the object stays where it is
+      in the stack -- raising the object itself to show its handles is what
+      made "behind the words" look like "in front". Dragging moves both
+      (`_ldocFlMove`). The tools are at 3200, an object being typed in 3100.
+    - **The bar is Canva's** (`_ldocFlBarSync`, white, fixed at the foot in
+      the builder): a shape's Shape, Colour, Border colour, Border, Add text /
+      Edit text, Text style; a picture's Replace, Keeps its shape, Border; a
+      line's Colour, Line style, Ends, Direction; then Position,
+      Transparency, Copy, Delete, Done. Each opens a pop-up (`_ldocPop`,
+      on the bar's mount, closed by Escape, a press away or a resize): the
+      colours are named swatches (`_LDOC_PAL`, 28, "Light blue", "Forest
+      green"; any other colour called by the nearest name, `_ldocColourName`,
+      redmean distance over `_LDOC_CNAMES`) -- no code is shown anywhere,
+      More colours is the browser's picker; Border is None / Solid / Dashed /
+      Dotted, Thickness and Corner rounding; Ends is None / Arrow / Dot at
+      each end; Position is the six moves and the Layers, top first, with
+      "The words of the liturgy" among them, a layer pressed picking that
+      object. Keys: Delete, Escape, arrows (Shift: further), Enter to type,
+      Ctrl+] / Ctrl+[ forward / backward (Shift or Alt: all the way, read by
+      `e.code` too, since Shift makes them braces), Ctrl+D a copy. Delete
+      has Undo on its toast.
+    - **Words in a shape** (`t`, set by `tf` font, `ts` size 6-72pt, `tc`,
+      `ta` line-up, `tv` top / middle / bottom, `tb`, `ti`): a double press on
+      a shape, Enter, or Add text types in it (`_ldocFlTypeStart`), the bar
+      then the words' own (Text style, Bold, Italic, Text colour, Done
+      typing). Escape or Ctrl+Enter or a press away ends it
+      (`_ldocFlTypeEnd`), which takes the editable off the box -- or the book,
+      which never draws under a focused editable, stayed in typing -- and
+      takes an empty TEXT BOX away (a rect with no fill and no border,
+      `_ldocFlKind`). Its keys never reach the book's or the builder's own
+      (`stopPropagation`); a paste is plain words. A redraw while typing
+      holds the words and types on (`_ldocFlTyHold` / `_ldocFlTyResume`, in
+      `lbdRender` and `renderLiturgyBookLive`). The words are drawn after the
+      fill, never see-through with it. Word writes them as a text box
+      (`_ldocDocxFlText`: `wps:txbx` after `wps:spPr` and before
+      `wps:bodyPr`, whose `anchor` is the place; a paragraph a line, `w:jc`
+      after `w:spacing`, the run's `rFonts, b, i, color, sz, szCs` in the
+      schema's order).
+    - **Elements**: a Text box (typed in at once, in front), Box, Rounded
+      box, Circle, Line, Arrow (a line with `a2: 'arrow'`; `a1`/`a2` are
+      lines' only, drawn as CSS triangles or dots on the line and turned with
+      it, `_ldocFlEnd`; Word's `headEnd` / `tailEnd`), Picture. The book's
+      Design panel's Elements tab and its headings' menu, the builder's
+      ribbon (Elements) and More.
+    - **The builder takes the design**: its page carries the design's
+      variables (`_ldocBuilderAttr`, `data-ld`) -- fonts, sizes, colours of
+      the head, overview, headings, parts, speakers and words -- its page
+      picture and border (`_lbdDesignBackHtml`), the logo in its head, the
+      pictures in the words, and every object, mounted after each render
+      into holders the column's width at the top of what each is pinned to
+      (`_lbdFlMount`, `_lbdFlAnchor`: 'h' the head's column, 's:' a
+      section's heading, 'p:sec|part' the part's box, offset by
+      `--lbw-flx` to the column's edge) -- so the book's places are the
+      page's and one object is in the same place in both. `_ldocFlHost`
+      says which is in hand: the book while it is open, else the builder
+      (zoom 1, its own Undo, `document.body` for the bar). Design (the
+      ribbon, `lbdDesign`) opens the book's own panel over the builder
+      (`ldp--page`; beside the page from 1280px, over it below), and the
+      page follows a slider as it moves. `lbdRender` waits while an object
+      is dragged.
+    `tools/objects-canva-harness.js` checks it, running the names, the
+    reader, the stack, the picking, the drawing, Word and the end of typing
+    against stand-ins, with 26 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
