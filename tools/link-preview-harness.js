@@ -255,8 +255,12 @@ async function pageChecks() {
   r = await page(S + '/?sb=order-order_test_1&sbSong=i_c', WHATSAPP);
   fixPresent('a songbook link says it is the songbook, opening at its song', tag(r.html, 'og:title') === 'Quiet Hills · Songbook: Service - 24 Dec 2026');
   fixPresent('...that it holds every song with its key and chords',
-    /5 songs with their keys and chords: Opening Song, Bright Star Song \(A\), River Hymn \(B\), Quiet Hills \(Fm\), Waiting Carol \(C\)\./.test(tag(r.html, 'og:description') || ''));
+    /5 songs with their keys and chords: Opening Song, Bright Star Song, River Hymn, Quiet Hills, Waiting Carol\./.test(tag(r.html, 'og:description') || ''));
+  fixPresent('...read in one round: not the library\'s keys (the picture shows them)', r.fetched.length === 3 && !r.fetched.some((u) => /\/songs\?/.test(u)));
   fixPresent('...and its picture is the songbook\'s', /\/api\/og\?sb=order-order_test_1&sbSong=i_c&v=/.test(tag(r.html, 'og:image') || ''));
+  r = await page(S + '/?order=order_test_1&view=liturgy', WHATSAPP, '', fetchStub({ order: Object.assign({}, ORDER, { occasion: 'Candlelight Service' }) }));
+  fixPresent('an order that names its own day is read in one round, without the roster',
+    r.fetched.length === 2 && !r.fetched.some((u) => /\/roster\?/.test(u)) && /— 18 sections/.test(tag(r.html, 'og:description') || '') && /Candlelight Service/.test(tag(r.html, 'og:description') || ''));
   r = await page(S + '/?sb=sb-sb_test_1', 'TelegramBot (like TwitterBot)');
   fixPresent('a standalone songbook too, for another app\'s fetcher', tag(r.html, 'og:title') === 'Songbook: Carols on the Lawn');
   r = await page(S + '/?order=order_test_1&view=songs', WHATSAPP);
@@ -378,6 +382,9 @@ async function libChecks() {
   rest = restStub();
   got = await L.loadTarget(rest, T('sb=order-order_test_1'));
   check('...the library\'s keys for a songbook', [got && got.kind, got && got.model.songs[1].key], ['songbook', 'A']);
+  rest = restStub();
+  got = await L.loadTarget(rest, T('sb=order-order_test_1'), undefined, { lite: true });
+  check('...but not when lite (the page\'s tags): no keys, and the roster only for an order with no day', [got && got.model.songs[1].key, rest.log.some((p) => /^songs/.test(p)), rest.log.some((p) => /^roster/.test(p))], ['', false, true]);
   got = await L.loadTarget(restStub({ fail: /^roster|^songs/ }), T('sb=order-order_test_1'));
   check('the roster or the library not answering is not the order not answering', got && got.model.songs.length, 5);
   check('the order not answering is nothing', await L.loadTarget(restStub({ fail: /^orders/ }), T('order=order_test_1')), null);

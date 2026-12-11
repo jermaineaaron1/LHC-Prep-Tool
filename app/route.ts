@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
   let loaded: Loaded = null;
   if (fetcher && target.kind !== 'app') {
     const cfg = supabaseConfig(process.env);
-    loaded = await within(loadTarget(supabaseRest(cfg.url, cfg.key, 2500), target), 4000, null);
+    loaded = await within(loadTarget(supabaseRest(cfg.url, cfg.key, 2500), target, undefined, { lite: true }), 4000, null);
   }
   const meta = pageMeta({ origin, href, target, loaded, shape, bypass, playlistName: searchParams.get('name') || '' });
 

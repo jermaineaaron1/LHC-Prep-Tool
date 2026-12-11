@@ -8789,7 +8789,7 @@ the anon key -- verify as `postgres`, not as the app.
       address (`&x=2`). `tools/link-preview-harness.js` runs both routes and
       the library against stubs (`--root` for a copy; `--expect-broken`
       against master's route), and `tools/link-preview-mutations.js` breaks
-      32 things in a copy of the five files, every one caught; its case 0
+      35 things in a copy of the five files, every one caught; its case 0
       checks that the harness reads the copy at all.
 
 ## Quick Commands for Claude Code

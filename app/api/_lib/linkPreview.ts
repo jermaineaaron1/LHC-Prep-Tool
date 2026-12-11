@@ -548,7 +548,11 @@ export type Loaded =
 // database not answering, a link that names nothing: the caller draws the
 // app's own card then. Only the order or the book must be read; the
 // roster's day and the library's keys are extras that may fail alone.
-export async function loadTarget(rest: Rest, t: Target, now?: Date): Promise<Loaded> {
+// lite: for the page's tags alone, one round to the database where it can
+// be -- the roster only when the order names no day of its own, never the
+// library's keys (the picture shows them). The function runs in the US and
+// the database does not: each round is about 0.6 s, measured 2026-12-11.
+export async function loadTarget(rest: Rest, t: Target, now?: Date, opts: { lite?: boolean } = {}): Promise<Loaded> {
   if (t.kind === 'app') return null;
   try {
     if (t.kind === 'liturgy' || (t.kind === 'songbook' && t.book === 'order')) {
@@ -558,9 +562,11 @@ export async function loadTarget(rest: Rest, t: Target, now?: Date): Promise<Loa
       ]);
       const o = orders[0] as OrderRow | undefined;
       if (!o) return null;
-      // The library's keys only for a songbook: the liturgy's overview names songs alone.
-      const songIds = t.kind === 'songbook' ? (items as ItemRow[]).filter((it) => it.item_type === 'song').map((it) => String(it.source_id || '')).filter(Boolean) : [];
-      const [lit, lib] = await Promise.all([litFor(rest, o, now), libFor(rest, songIds)]);
+      // The library's keys only for a songbook's picture: the liturgy's
+      // overview names songs alone.
+      const songIds = t.kind === 'songbook' && !opts.lite ? (items as ItemRow[]).filter((it) => it.item_type === 'song').map((it) => String(it.source_id || '')).filter(Boolean) : [];
+      const needDay = !opts.lite || !plain(o.occasion);
+      const [lit, lib] = await Promise.all([needDay ? litFor(rest, o, now) : Promise.resolve(null), libFor(rest, songIds)]);
       const version = String(Date.parse(String(o.last_edited || '')) || '');
       if (t.kind === 'liturgy') return { kind: 'liturgy', model: liturgyModel(o, items as ItemRow[], lit, t.view, now), version };
       return { kind: 'songbook', model: songbookFromOrder(o, items as ItemRow[], lib, lit, t.song, now), version };
@@ -568,6 +574,7 @@ export async function loadTarget(rest: Rest, t: Target, now?: Date): Promise<Loa
     const books = await rest('songbooks?select=id,name,song_ids,items,created_date&id=eq.' + enc(t.id) + '&limit=1');
     const b = books[0] as BookRow | undefined;
     if (!b) return null;
+    // A standalone book's song names are the library's: read even when lite.
     const lib = await libFor(rest, (b.song_ids || []).map(String));
     const sig = (b.song_ids || []).join(',') + '|' + (b.items || []).map((x: any) => (x && x.songId) + ':' + (x && x.transposeSteps)).join(',');
     let h = 0;
