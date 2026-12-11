@@ -181,6 +181,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
   builder green, the Songbook blue, LCD Projection a light red:
   1. **Liturgy Builder** (order of worship) -- the sections, and in each the
      songs, liturgy, readings and the liturgist's notes, as a word processor.
+     Its page is laid out as the exported PDF and is typed on as it is: the
+     service's name, a live overview, Times, who speaks in a column of their
+     own, the people's lines bold, a song's words under it (gotcha 145).
      On a desk, three columns: the Order Outline (numbered sections, drag
      to reorder), the page under a formatting bar (Speaker L:/P:/C:/All:,
      size, bold, italic, underline, colour), and Add to Order (the library by
@@ -8507,6 +8510,82 @@ the anon key -- verify as `postgres`, not as the app.
     no copyrighted words; the real capture stays on the machine it was taken
     on, where this was checked -- and checks the chart line for line and each
     rule on its own, with 17 mutation cases.
+
+145. **The builder's page is the exported document, and is typed on as it
+    is.** From the operator (2026-12-11), the 24 Dec builder beside two pages
+    of its PDF: "resembles the format, spacing, padding, structure, layout of
+    the exported PDF/Word output ... editable and yet look the same ... retain
+    the function of adding, drag and drop components". Asked: a song's words
+    shown, as the PDF; a live overview; a slide break a faint line named on
+    hover; the tools on hover, or on the tapped section on a phone.
+    - **The look is CSS over the builder's markup** (`<style
+      id="lbw-doc-look-css">`, after the builder's own sheet so it wins): the
+      PDF's measures x 4/3 -- an A4 page of 794px, margins of 64pt (85px),
+      Times 18px on a 25.3px lead, green headings over a gold rule, a part's
+      kind small grey Helvetica and its name bold. The app's `.lbw button`
+      face (0,1,1) beats one class, so a button set in the page's face is
+      `.lbw .x` (the overview's rows were Lato until it was).
+    - **The head** (`_lbdDocHeadHtml`): ORDER OF WORSHIP, the service's name
+      (the export's `service`), its date and occasion, a gold rule. **The
+      overview** (`_lbdOverviewHtml`, `_lbdOvRowsHtml`) is drawn from the
+      export's own model (`_lbdExportModel`, `_lbdOvLabel`), so the two say
+      the same. Its rows carry `data-ov-sec`, never `data-sec` (`_lbdCtx`
+      and the drags find sections by it); a row goes there (`ov-go`), the
+      overview folds (`ov-fold`, kept as `ov` in `lhc_lbd_view`), and its
+      rows are drawn again 0.4s after a part is renamed (`_lbdOvSoon`).
+    - **A slide's words are blocks, one a line** (`_lbdSlidesDoc` ->
+      `_lbdSlideLinesHtml`). `_lbdHtmlLines` cuts a slide's HTML at its
+      `<br>`s, closing its formatting at a line's end and opening it again on
+      the next. `_lbdLineRoles` says who speaks each line by the export's own
+      rule (`_lbdExportParas`: a name carries over blank lines and into the
+      next slide until another is named, a slide naming its own starts
+      afresh, "C :" carries nothing) -- the harness holds the two line for
+      line. A spoken line's name is a `span.lbw-spk` in its column, hanging
+      (`padding-left` and a negative `text-indent` by `--lbw-col`, set on
+      `.lbw-slides` by `_lbdColCss`: 2.5em at least, the widest name, 30% of
+      the line at most, a phone's 20%); the people's lines are `is-ppl`
+      (bold); a blank line is `is-gap` (8px, the export's gap between
+      paragraphs); a reading's `[18]` a small raised `span.lbw-vn`, still as
+      typed. **None of it is formatting**: the spans carry no style, so
+      `_lbdRichOf` unwraps them and `_lbdTextOf` reads a block as a line; a
+      slide reads back as the very words it holds, and `_lbdRichPair` keeps
+      no rich HTML for it. A formatted slide reads back tag for tag.
+    - **The cursor counts a block as `_lbdTextOf` does.** `_lbdPosAt` (and
+      `_lbdPlaceCaret`, which now goes through it) counted only `<br>`s; with
+      a block a line, every cursor put back by a redraw, a split (Shift+Enter)
+      or a join (Backspace) landed one place further on for every line above
+      it. A block that starts after words not ending in a line is one place;
+      past the end is the end of the last line, inside its block. Chrome types
+      Enter in these pre-wrap slides as "\n" in the text, which the walk
+      counts as well.
+    - **Set again once the cursor has left** (`_lbdOnFocusOut` ->
+      `_lbdRelayItem`, a tick later): every slide of the part but the one the
+      cursor is in, since a name typed on one slide carries into the next.
+      Never under the cursor. A blank line typed on loses `is-gap` at once
+      (`_lbdLineTidy`).
+    - **A song in Full text shows its words** as the export prints them
+      (`_lbdSongWordsHtml` over `_lbdSongWordsOf`, the export's words, through
+      `_lbdExportParas(..., { song: true })`: chords out, sections as
+      labels), read only -- a double tap opens the Songbook, where they
+      change. Its line says "Key X" and its writer, as the export.
+    - **The tools** show on hover, or on the current section and part; a
+      phone shows only the tapped ones (`display: none` for the rest). Showing
+      them moves what is under them, the browser scrolls a few pixels to keep
+      its place, and a phone's follow-the-scroll (`_lbdOnScroll`, gotcha 45)
+      handed "current" straight back to the section at the top: a tap notes
+      `_lbdTapY`, and the scroll is followed again only past 60px. Where the
+      page has room (`:not(.lbw--sm)`) a section's grip and fold, and a
+      part's grip, sit in the margin, so a number starts where the words do.
+    - **A slide break** is a faint dotted line, "Slide 2" and its join shown
+      on hover of the part, always on a touch screen. **Notes** are as the
+      export prints them, in italics by a gold bar under their heading: the
+      margin column the page had from 820px is turned off.
+    - **Full text once**: `lhc_lbd_view` carries `docV: 1`; a device without
+      it starts on Full text whatever it was left on, then keeps its own.
+    `tools/builder-doc-look-harness.js` checks it (50 checks: the line
+    cutting, the roles against the export's, the read-back and every cursor
+    place over a small DOM with text nodes, the overview and a song's words
+    against stand-ins, the wiring and the look), with 14 mutation cases.
 
 ## Quick Commands for Claude Code
 
