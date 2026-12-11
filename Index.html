@@ -19912,12 +19912,13 @@ function _asReadPdf(file) {
     // already open for the page count, so this is one call per page and no
     // further fetch. It is stored, never applied: the form offers it beside
     // the model's reading and the operator picks (their call, 2026-11-30).
-    var want = [];
+    var want = [], items = [];
     for (var p = 1; p <= pages; p++) want.push(p);
     return want.reduce(function(chain, n) {
       return chain.then(function(acc) {
         return pdf.getPage(n).then(function(pg) { return pg.getTextContent(); })
           .then(function(tc) {
+            items.push(tc.items || []);
             var grid = window.lhcSheetGrid(tc.items || []);
             return acc.concat(acc.length && grid.lines.length ? [''] : [], grid.lines);
           });
@@ -19925,8 +19926,18 @@ function _asReadPdf(file) {
     }, Promise.resolve([])).then(function(lines) {
       var j = _asPages.indexOf(file);
       if (j >= 0 && _asMeta[j]) {
-        var fit = window.lhcSheetUsable({ lines: lines }, isChordLineGlobal);
-        _asMeta[j].sheet = { lines: lines, ok: fit.ok, why: fit.why };
+        // An engraved score (chords over a staff, the verses stacked under
+        // it) is read as one, in the order it is sung. Read as a chord sheet
+        // it put the copyright notice and the bar numbers on the page as
+        // lines of the song (gotcha 144).
+        var score = window.lhcScoreRead(items, {});
+        if (score.ok) {
+          _asMeta[j].items = items;
+          _asMeta[j].sheet = { lines: score.lines, ok: true, why: '', score: true };
+        } else {
+          var fit = window.lhcSheetUsable({ lines: lines }, isChordLineGlobal);
+          _asMeta[j].sheet = { lines: lines, ok: fit.ok, why: fit.why };
+        }
       }
       return pdf;
     })['catch'](function() { return pdf; });
@@ -19982,10 +19993,25 @@ function _asExactRead(meta) {
   for (i = 0; i < _asPages.length; i++) {
     m = _asMeta[i];
     if (!m || !m.sheet || !m.sheet.ok || !m.sheet.lines.length) return '';
-    lines = lines.concat(lines.length ? [''] : [], m.sheet.lines);
+    var got = m.sheet.lines;
+    if (m.sheet.score && m.items && info.key) {
+      var again = window.lhcScoreRead(m.items, { key: info.key });
+      if (again.ok) got = again.lines;
+    }
+    lines = lines.concat(lines.length ? [''] : [], got);
   }
   if (!lines.length) return '';
   return window.lhcSheetTidy(lines, info);
+}
+
+// Was every page read as a score? The banner says so in other words.
+function _asExactIsScore() {
+  if (!_asPages.length) return false;
+  for (var i = 0; i < _asPages.length; i++) {
+    var m = _asMeta[i];
+    if (!m || !m.sheet || !m.sheet.score) return false;
+  }
+  return true;
 }
 
 // Why the file could not be read exactly, for the form to say out loud.
@@ -20341,6 +20367,7 @@ window.asRunScan = function() {
     // so the title and artist lines can be told from the words. Both readings
     // travel: the form offers them side by side and the operator picks.
     out.body.__exactLyrics = _asExactRead(out.body);
+    out.body.__exactScore = !!out.body.__exactLyrics && _asExactIsScore();
     if (!out.body.__exactLyrics) out.body.__exactWhy = _asExactWhy();
     var kinds = {};
     for (var q = 0; q < _asPages.length; q++) {
@@ -20464,7 +20491,7 @@ function _asmSourceSaid() {
 function _docMode0(d) { return !!d && d.__scanMode === 'document'; }
 
 // The two readings of a scanned page, and which one the form is showing.
-var _asmReadings = { exact: '', ai: '', why: '', which: 'ai' };
+var _asmReadings = { exact: '', ai: '', why: '', which: 'ai', score: false };
 
 // Switching is only ever the lyrics field: every other field came from the
 // model either way, because reading a page exactly says nothing about what
@@ -20496,7 +20523,9 @@ function _asmReadingHtml() {
   return '<span class="asm-read-pick">' +
     '<b>Words read from:</b> ' + btn('exact', 'The file') + btn('ai', 'AI') +
     '<span class="asm-read-note">' + (on
-      ? 'Straight out of the file \u2014 every line and chord column exactly as the page sets them.'
+      ? (_asmReadings.score
+        ? 'Straight out of the score \u2014 each chord over the syllable it is sung on, the verses and choruses in the order they are sung.'
+        : 'Straight out of the file \u2014 every line and chord column exactly as the page sets them.')
       : 'The AI\u2019s reading. The file\u2019s own text is available above and is exact.') +
     '</span></span>';
 }
@@ -20782,7 +20811,8 @@ function _asmApplyScan(d) {
     exact: d.__exactLyrics || '',
     ai: d.lyrics || '',
     why: d.__exactWhy || '',
-    which: d.__exactLyrics ? 'exact' : 'ai'
+    which: d.__exactLyrics ? 'exact' : 'ai',
+    score: !!d.__exactScore
   };
   if (_asmReadings.exact || d.lyrics) {
     _asmSetNewLyrics(_asmReadings.which === 'exact' ? _asmReadings.exact : _asmReadings.ai);
@@ -21744,21 +21774,27 @@ function _lyrFromLines(lines, meta) {
 }
 
 // A digital PDF's lines as its pages set them (lhcSheetGrid, the scanner's
-// exact reader), a blank line between pages.
+// exact reader), a blank line between pages -- or, for an engraved score, the
+// chart lhcScoreRead makes of it, as the scanner does.
 function _lyrPdfLines(file) {
   return _asPdfLib().then(function(lib) {
     return file.arrayBuffer().then(function(ab) { return lib.getDocument({ data: ab }).promise; });
   }).then(function(pdf) {
-    var want = [];
+    var want = [], items = [];
     for (var p = 1; p <= (pdf.numPages || 1); p++) want.push(p);
     return want.reduce(function(chain, n) {
       return chain.then(function(acc) {
         return pdf.getPage(n).then(function(pg) { return pg.getTextContent(); }).then(function(tc) {
+          items.push(tc.items || []);
           var grid = window.lhcSheetGrid(tc.items || []);
           return acc.concat(acc.length && grid.lines.length ? [''] : [], grid.lines);
         });
       });
-    }, Promise.resolve([]));
+    }, Promise.resolve([])).then(function(lines) {
+      var key = (document.getElementById('editSongKey') || document.getElementById('newSongKey') || {}).value || '';
+      var score = window.lhcScoreRead(items, { key: key });
+      return score.ok ? score.lines : lines;
+    });
   });
 }
 
@@ -23886,6 +23922,729 @@ function lhcSheetTidy(lines, meta) {
   return out.join('\n');
 }
 window.lhcSheetTidy = lhcSheetTidy;
+
+// ---------------------------------------------------------------------------
+// READING AN ENGRAVED SCORE OUT OF ITS TEXT LAYER
+//
+// A piano / vocal / guitar score (Musicnotes and the like) has a text layer
+// too, but it is not a chord sheet, and reading it as one -- lhcSheetGrid --
+// put the copyright notice, the bar numbers and two verses stacked under one
+// staff on the page as if they were lines of a song (a publisher's piano /
+// vocal PDF the operator scanned, 2026-12-10). What a score's text layer
+// holds, measured on that file through pdf.js 3.11.174:
+//
+//   * a SYSTEM is a row of chord names above the staves, and under the vocal
+//     staff one row of syllables per verse ("1. Lamps are lit on Lan - tern"
+//     over "(2.) lit for the trav -"), each syllable centred under its note;
+//   * a chord name is centred over the note it changes on, so a chord belongs
+//     to the syllable whose CENTRE is under its centre -- and a chord whose
+//     centre lies under no syllable changes while a note is held;
+//   * the sharps are not in the text at all. "F#m7" arrives as "F", a 4pt gap
+//     and "m7"; "D2(#4)" as "D2(", a gap, "4)". A trailing sharp ("D/F#")
+//     leaves no gap to see, so a slash bass is spelt as the chord tone it is;
+//   * a word sung on two notes is two items with a "-" item between them;
+//   * a syllable sung by every verse sits between the verse rows ("O", the
+//     chorus's pickup), and a verse whose pickup is printed elsewhere is
+//     labelled "(2.)";
+//   * repeats are text: "1." and "2." over the endings, "To Coda", "D.S. al
+//     Coda" and "Coda" over the systems they belong to.
+//
+// From that, a chord chart in the order it is sung: the intro, each verse
+// with the chorus after it (first and second endings taken in turn), what
+// follows, the chorus again to "To Coda", and the coda. A chord goes over the
+// syllable it is sung on, and over the gap after a word when it changes on a
+// held note; the line breaks fall where the words' sentences do.
+//
+// Pure, and global, so tools/score-read-harness.js runs it over items rather
+// than matching its source.
+// ---------------------------------------------------------------------------
+
+var _LHC_SC_GAP = '\u0001';    // where the text layer left a hole for a # or b
+var _LHC_SC_NAT = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+var _LHC_SC_LETTERS = 'CDEFGAB';
+var _LHC_SC_MAJOR = [0, 2, 4, 5, 7, 9, 11];
+// A chord name, once its holes are filled. Lyrics never pass it: a word needs
+// letters this does not allow ("Lamp", "Bell"), and "Am"-like words are only
+// ever one token in a row of words.
+var _LHC_SC_CHORD = /^[A-G][#b]?(?:maj|min|m|M|dim|aug|sus|add|alt|\+|\u00b0|\u00f8|-|\d|\(|\)|[#b](?=\d))*(?:\/[A-G][#b]?)?$/;
+var _LHC_SC_FOOTER = /copyright|\u00a9|rights reserved|used by permission|musicnotes|authorized for use|compliments of|ccli|www\.|\.com\b|licen[cs]e/i;
+var _LHC_SC_EXPR = /^(rit|rall|ritard|a|tempo|freely|dim|cresc|decresc|sub|ten|poco|molto|accel|rubato|fine|d\.s|d\.c|al|coda|to|segno|simile|loco|8va|mf|mp|ff|pp|sfz|f|p)\.?$/i;
+
+// pdf.js items -> tokens, one per run of non-space characters. A run's x is
+// estimated from its place in the item: pdf.js hands back "m7 Dmaj7" as one
+// item, and both chords need positions of their own.
+function _lhcScTokens(items, page, out) {
+  for (var i = 0; i < (items || []).length; i++) {
+    var it = items[i], str, x, y, w, h;
+    if (!it) continue;
+    if (Object.prototype.toString.call(it) === '[object Array]') {
+      str = it[0]; x = it[1]; y = it[2]; w = +it[3] || 0; h = 0;   // [str, x, y, width, ...]
+    } else {
+      str = it.str; w = +it.width || 0;
+      if (it.transform) { x = it.transform[4]; y = it.transform[5]; h = Math.abs(it.transform[3]) || +it.height || 0; }
+      else { x = it.x; y = it.y; h = +it.height || +it.h || 0; }
+    }
+    if (typeof str !== 'string' || !/\S/.test(str) || typeof x !== 'number' || typeof y !== 'number') continue;
+    var cw = str.length ? w / str.length : 0, re = /\S+/g, m;
+    while ((m = re.exec(str))) {
+      out.push({ s: m[0], x: x + m.index * cw, w: m[0].length * cw, y: y, h: h, p: page });
+    }
+  }
+}
+
+// One page's tokens -> rows, top of the page first. A row is anything on one
+// baseline (pdf.js wobbles 0.12pt inside one); the stacked "6" over "9" of a
+// D6/9, 4pt either side of its chord row, are rows of their own.
+function _lhcScRows(toks) {
+  var t = toks.slice().sort(function(a, b) { return b.y - a.y || a.x - b.x; });
+  var rows = [], cur = null;
+  for (var i = 0; i < t.length; i++) {
+    if (!cur || Math.abs(t[i].y - cur.y) > 1.5) { cur = { y: t[i].y, p: t[i].p, toks: [] }; rows.push(cur); }
+    cur.toks.push(t[i]);
+  }
+  for (var r = 0; r < rows.length; r++) {
+    rows[r].toks.sort(function(a, b) { return a.x - b.x; });
+    var hs = {}, best = 0;
+    for (var k = 0; k < rows[r].toks.length; k++) {
+      var key = rows[r].toks[k].h.toFixed(1);
+      hs[key] = (hs[key] || 0) + rows[r].toks[k].s.length;
+      if (hs[key] > best) { best = hs[key]; rows[r].h = rows[r].toks[k].h; }
+    }
+  }
+  return rows;
+}
+
+// A chord row's pieces put back together. A hole the width of a sharp between
+// a root and what follows it ("F" | "m7"), or between "(" and a number
+// ("D2(" | "4)"), is a missing accidental, marked to be filled once the key
+// is known. Anything wider is the space between two chords.
+function _lhcScChordToks(row) {
+  var out = [], h = row.h || 9;
+  for (var i = 0; i < row.toks.length; i++) {
+    var t = row.toks[i], prev = out[out.length - 1];
+    if (prev) {
+      var gap = t.x - (prev.x + prev.w);
+      var hole = gap >= 0.8 && gap <= 0.65 * h;
+      if (hole && ((/^[A-G]$/.test(prev.s) && /^[a-z0-9(+\u00b0\u00f8\/]/.test(t.s)) ||
+                   (/\($/.test(prev.s) && /^\d/.test(t.s)))) {
+        prev.s += _LHC_SC_GAP + t.s;
+        prev.w = t.x + t.w - prev.x;
+        continue;
+      }
+    }
+    out.push({ s: t.s, x: t.x, w: t.w });
+  }
+  return out;
+}
+
+function _lhcScIsChord(s) {
+  return _LHC_SC_CHORD.test(String(s).split(_LHC_SC_GAP).join('#').replace(/\u266f/g, '#').replace(/\u266d/g, 'b'));
+}
+
+// A lyric row's tokens -> syllables. A "-" between two items joins them into
+// one word; "1." / "(2.)" in front is the verse's number, kept as a label.
+function _lhcScSyllables(row) {
+  var syls = [], label = null;
+  for (var i = 0; i < row.toks.length; i++) {
+    var t = row.toks[i], s = t.s, x = t.x, cw = s.length ? t.w / s.length : 0;
+    var lab = /^\((\d{1,2})\.?\)$|^(\d{1,2})\.$/.exec(s);
+    if (lab) { label = { n: parseInt(lab[1] || lab[2], 10), paren: s.charAt(0) === '(' }; continue; }
+    if (/^[-\u2013\u2014]+$/.test(s)) { if (syls.length) syls[syls.length - 1].join = true; continue; }
+    if (/^_+$/.test(s)) continue;
+    var lead = /^[-\u2013\u2014]+/.exec(s);
+    if (lead) {
+      if (syls.length) syls[syls.length - 1].join = true;
+      s = s.slice(lead[0].length); x += lead[0].length * cw;
+    }
+    // "reach-ing" printed as one item: two syllables of one word. Split by
+    // hand -- a lookbehind would be a SyntaxError on Safari before 16.4.
+    var parts = s.split('-'), off = 0;
+    for (var k = 0; k < parts.length; k++) {
+      var part = parts[k];
+      if (part.length) {
+        var syl = { t: part, x: x + off * cw, w: part.length * cw, join: k < parts.length - 1, label: label };
+        label = null;
+        syls.push(syl);
+      } else if (k === parts.length - 1 && syls.length) {
+        syls[syls.length - 1].join = true;        // "Can-": the word goes on
+      }
+      off += part.length + 1;
+    }
+  }
+  return syls;
+}
+
+// The middle of a syllable's letters: a trailing comma or stop does not move
+// the note it is centred under.
+function _lhcScMid(s) {
+  var core = s.t.replace(/[^A-Za-z0-9\u00c0-\u024f]+$/, '');
+  var w = s.t.length ? s.w * (core.length || s.t.length) / s.t.length : s.w;
+  return s.x + w / 2;
+}
+
+// One stream's events (chords and syllables, system by system, left to right)
+// -> syllables carrying their chords. `on` is sung on that syllable; `after`
+// changes while it is held. Chords before the first syllable are `lead`.
+function _lhcScAttach(events) {
+  var syls = [], lead = [], i = 0;
+  while (i < events.length) {
+    var k = events[i].k, chords = [], here = [], first = syls.length;
+    while (i < events.length && events[i].k === k) {
+      if (events[i].c) chords.push(events[i]);
+      else {
+        var s = events[i].s;
+        var copy = { t: s.t, x: s.x, w: s.w, join: s.join, label: s.label, on: [], after: [] };
+        syls.push(copy); here.push(copy);
+      }
+      i++;
+    }
+    for (var c = 0; c < chords.length; c++) {
+      var ch = chords[c], mid = ch.x + ch.w / 2, best = null, bestD = Infinity;
+      for (var j = 0; j < here.length; j++) {
+        var d = Math.abs(mid - _lhcScMid(here[j]));
+        if (d <= Math.max(8, here[j].w * 0.4) && d < bestD) { best = here[j]; bestD = d; }
+      }
+      if (best) { best.on.push(ch.name); continue; }
+      var to = null;
+      for (j = here.length - 1; j >= 0; j--) if (here[j].x < ch.x) { to = here[j]; break; }
+      if (!to && first > 0) to = syls[first - 1];
+      if (to) to.after.push({ name: ch.name, k: k });
+      else lead.push({ name: ch.name, k: k });
+    }
+  }
+  return { syls: syls, lead: lead };
+}
+
+// Accidentals the text layer dropped, put back: a root's from whichever of #
+// and b makes the song's roots sit in one key (or the key given), a hole
+// before a number by what that number always takes (#4, #11, b5 in a minor
+// seventh, b9, b13), and a slash bass spelt as the chord tone it is -- D/F is
+// D/F#, A/C is A/C#, F#m/E stays E (the seventh), Bm7(b5)/F stays F.
+function _lhcScSpell(chords, keyHint) {
+  var explicit = false, holes = 0, i;
+  for (i = 0; i < chords.length; i++) {
+    if (chords[i].name.indexOf(_LHC_SC_GAP) >= 0) holes++;
+    if (/[#\u266f\u266d]/.test(chords[i].name)) explicit = true;
+  }
+  var pc = function(letter, acc) { return (_LHC_SC_NAT[letter] + (acc === '#' ? 1 : acc === 'b' ? -1 : 0) + 12) % 12; };
+  // A tie between keys (A major and D major hold the same six roots) goes to
+  // the key the song ends in, then the one it starts in. A hole spelt E#, B#,
+  // Fb or Cb counts against its accidental: those are nobody's first choice.
+  var rootPc = function(at, acc) {
+    var m = chords[at] && /^([A-G])([#b]|\u0001)?/.exec(chords[at].name);
+    return m ? pc(m[1], m[2] === _LHC_SC_GAP ? acc : (m[2] || '')) : null;
+  };
+  var fit = function(acc) {
+    var last = rootPc(chords.length - 1, acc), first = rootPc(0, acc), odd = 0;
+    for (var o = 0; o < chords.length; o++) {
+      if (/^[EB]\u0001/.test(chords[o].name) && acc === '#') odd++;
+      if (/^[FC]\u0001/.test(chords[o].name) && acc === 'b') odd++;
+    }
+    var best = { score: -1, key: 0, rank: -1 };
+    for (var key = 0; key < 12; key++) {
+      var score = 0;
+      for (var j = 0; j < chords.length; j++) {
+        var m = /^([A-G])([#b]|\u0001)?/.exec(chords[j].name);
+        if (!m) continue;
+        var a = m[2] === _LHC_SC_GAP ? acc : (m[2] || '');
+        if (_LHC_SC_MAJOR.indexOf((pc(m[1], a) - key + 12) % 12) >= 0) score++;
+      }
+      var rank = score * 4 + (key === last ? 2 : 0) + (key === first ? 1 : 0);
+      if (rank > best.rank) best = { score: score - odd, key: key, rank: rank };
+    }
+    return best;
+  };
+  var hint = String(keyHint || '').trim(), acc = null, key = null;
+  var hm = /^([A-G])([#b\u266f\u266d]?)\s*(m(?!aj)|min)?/i.exec(hint);
+  if (hm) {
+    var root = hm[1].toUpperCase(), ha = hm[2] === '\u266f' ? '#' : hm[2] === '\u266d' ? 'b' : hm[2];
+    key = pc(root, ha);
+    if (hm[3]) key = (key + 3) % 12;               // a minor key: its relative major
+    var sharpKeys = [7, 2, 9, 4, 11, 6, 1], flatKeys = [5, 10, 3, 8, 1, 6, 11];
+    acc = ha === 'b' ? 'b' : ha === '#' ? '#' : (flatKeys.indexOf(key) >= 0 && sharpKeys.indexOf(key) < 0 ? 'b' : '#');
+  }
+  if (!acc) {
+    var s = fit('#'), f = fit('b');
+    acc = f.score > s.score ? 'b' : '#';
+    key = (acc === 'b' ? f : s).key;
+  }
+  var scale = _LHC_SC_MAJOR.map(function(n) { return (n + key) % 12; });
+  var spellIn = function(letter, want) {
+    var d = ((want - _LHC_SC_NAT[letter]) % 12 + 12) % 12;
+    return d === 0 ? letter : d === 1 ? letter + '#' : d === 11 ? letter + 'b' : null;
+  };
+  var keyAcc = function(letter) {
+    for (var n = 0; n < scale.length; n++) { var sp = spellIn(letter, scale[n]); if (sp) return sp; }
+    return letter;
+  };
+  var fill = function(name) {
+    var out = '';
+    for (var j = 0; j < name.length; j++) {
+      var ch = name.charAt(j);
+      if (ch !== _LHC_SC_GAP) { out += ch; continue; }
+      if (j === 1) { out += acc; continue; }                // straight after the root
+      var num = parseInt(name.slice(j + 1), 10);
+      var minor7 = /^[A-G].?m(?!aj)/.test(name) && /7/.test(name);
+      out += (num === 4 || num === 11) ? '#' : (num === 5 ? (minor7 ? 'b' : '#') : 'b');
+    }
+    return out;
+  };
+  var bass = function(name) {
+    var m = /^([A-G][#b]?)(.*)\/([A-G])$/.exec(name);
+    if (!m) return name;
+    var r = m[1], q = m[2], rootPc = pc(r.charAt(0), r.charAt(1)), tones = {};
+    var minor = /^(m(?!aj)|min|-)/.test(q) || /dim|\u00b0|\u00f8/.test(q);
+    var sus = /sus/.test(q);
+    if (!sus) tones[2] = rootPc + (minor ? 3 : 4);
+    tones[4] = rootPc + (/dim|\u00b0|\u00f8|b5|-5/.test(q) ? 6 : /aug|\+|#5/.test(q) ? 8 : 7);
+    tones[6] = rootPc + (/maj7|M7|\u0394/.test(q) ? 11 : /dim7|\u00b07/.test(q) ? 9 : 10);
+    if (/sus2|(^|[^1])2|9/.test(q)) tones[1] = rootPc + (/b9/.test(q) ? 1 : /#9/.test(q) ? 3 : 2);
+    if (/sus4?|4|11/.test(q)) tones[3] = rootPc + (/#4|#11/.test(q) ? 6 : 5);
+    if (/6|13/.test(q)) tones[5] = rootPc + (/b13/.test(q) ? 8 : 9);
+    var off = (_LHC_SC_LETTERS.indexOf(m[3]) - _LHC_SC_LETTERS.indexOf(r.charAt(0)) + 7) % 7;
+    var sp = tones[off] != null ? spellIn(m[3], tones[off] % 12) : keyAcc(m[3]);
+    return r + q + '/' + (sp || m[3]);
+  };
+  for (i = 0; i < chords.length; i++) {
+    var name = fill(chords[i].name);
+    if (holes && !explicit) name = bass(name);
+    chords[i].name = name;
+  }
+  return { acc: acc, key: key, holes: holes };
+}
+
+// A run of syllables -> words (a word is syllables joined by "-").
+function _lhcScWords(syls) {
+  var words = [], cur = null;
+  for (var i = 0; i < syls.length; i++) {
+    if (!cur) { cur = { syls: [], text: '' }; words.push(cur); }
+    cur.syls.push(syls[i]); cur.text += syls[i].t;
+    if (!syls[i].join) cur = null;
+  }
+  return words;
+}
+
+// Words -> lines where the sentences break: a full stop, ! ? or ; ends one, a
+// comma when the line already has some length; a line still too long is
+// halved at the word nearest its middle. A long instrumental stretch after a
+// word ends a line too.
+function _lhcScBreak(words) {
+  var lines = [], cur = [], len = 0, i;
+  var lenOf = function(ws) { var n = 0; for (var j = 0; j < ws.length; j++) n += (j ? 1 : 0) + ws[j].text.length; return n; };
+  for (i = 0; i < words.length; i++) {
+    var w = words[i];
+    cur.push(w); len = lenOf(cur);
+    var last = w.syls[w.syls.length - 1];
+    var stop = /[.!?;]["'\u2019\u201d)\]]*$/.test(w.text);
+    var comma = /[,:]["'\u2019\u201d)\]]*$/.test(w.text) && len >= 16;
+    if (stop || comma || last.after.length > 3) { lines.push(cur); cur = []; }
+  }
+  if (cur.length) lines.push(cur);
+  var out = [];
+  var halve = function(ws) {
+    var total = lenOf(ws);
+    if (total <= 44 || ws.length < 2) { out.push(ws); return; }
+    var bestAt = -1, bestD = Infinity;
+    for (var j = 1; j < ws.length; j++) {
+      var left = lenOf(ws.slice(0, j)), right = lenOf(ws.slice(j));
+      if (left < 10 || right < 10) continue;
+      var d = Math.abs(left - total / 2);
+      if (d < bestD) { bestD = d; bestAt = j; }
+    }
+    if (bestAt < 0) { out.push(ws); return; }
+    halve(ws.slice(0, bestAt)); halve(ws.slice(bestAt));
+  };
+  for (i = 0; i < lines.length; i++) halve(lines[i]);
+  return out;
+}
+
+// Chords with no words under them, a line per system, wrapped if long.
+function _lhcScChordOnly(list) {
+  var out = [], line = '', k = null;
+  for (var i = 0; i < list.length; i++) {
+    var nm = list[i].name;
+    if (line && (list[i].k !== k || line.length + 3 + nm.length > 48)) { out.push(line); line = ''; }
+    line += (line ? '   ' : '') + nm;
+    k = list[i].k;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+// One line of words -> its chord line and lyric line. A syllable's chords
+// start over it. A chord that changes while a note is held goes over the gap
+// after that word, and the next word moves along to make room, so no chord
+// ever sits over a syllable it is not sung on. (The slides close those gaps
+// up again: parseLyricsIntoSlides.) Inside a word there is nowhere to move
+// to, so in a busy word a chord may sit a little right of its syllable. Two
+// chords never touch.
+function _lhcScLayout(ws) {
+  var lyric = '', chord = [], end = 0, tail = [], i, j, c;
+  var put = function(name, at) {
+    at = Math.max(at, end);
+    while (chord.length < at) chord.push(' ');
+    for (var n = 0; n < name.length; n++) chord[at + n] = name.charAt(n);
+    end = at + name.length + 1;
+  };
+  for (i = 0; i < ws.length; i++) {
+    var w = ws[i];
+    var start = lyric.length + (i ? 1 : 0);
+    // A chord so far covers the column this word would start in (a held
+    // note, a long chord on a short word, or a busy word whose last chord was
+    // pushed right), or this word starts on a chord: either way it starts
+    // clear of them. (end is one past the last chord's trailing space.)
+    if (end >= lyric.length + 3 || w.syls[0].on.length) start = Math.max(start, end);
+    while (lyric.length < start) lyric += ' ';
+    for (j = 0; j < w.syls.length; j++) {
+      var s = w.syls[j], wordEnd = j === w.syls.length - 1;
+      var lastOfLine = i === ws.length - 1 && wordEnd;
+      for (c = 0; c < s.on.length; c++) put(s.on[c], lyric.length);
+      lyric += s.t;
+      if (lastOfLine && s.after.length > 3) { tail = s.after; continue; }
+      for (c = 0; c < s.after.length; c++) put(s.after[c].name, lyric.length + (wordEnd ? 1 : 0));
+    }
+  }
+  return { chord: chord.join('').replace(/\s+$/, ''), lyric: lyric, tail: tail };
+}
+
+// A section's syllables -> its lines of text.
+function _lhcScRender(att, withLead) {
+  var out = [];
+  if (withLead && att.lead.length) out = out.concat(_lhcScChordOnly(att.lead));
+  var lines = _lhcScBreak(_lhcScWords(att.syls)), run = 0;
+  for (var i = 0; i < lines.length; i++) {
+    var l = _lhcScLayout(lines[i]);
+    if (l.chord) out.push(l.chord);
+    out.push(l.lyric);
+    if (l.tail.length) out = out.concat(_lhcScChordOnly(l.tail));
+    // A blank line is a new slide. A verse of eight lines is two slides,
+    // broken where a sentence ends: four lines is what fits the wall at the
+    // projected size (gotcha 75).
+    run++;
+    var more = lines.length - i - 1;
+    if (more >= 2 && lines.length > 4 && ((run >= 3 && /[.!?]["'\u2019\u201d)\]]*$/.test(l.lyric)) || run >= 5)) {
+      out.push(''); run = 0;
+    }
+  }
+  return out;
+}
+
+function _lhcScNorm(syls) {
+  return syls.map(function(s) { return s.t; }).join(' ').toLowerCase().replace(/[^a-z0-9 ]+/g, '');
+}
+
+// The syllables after a verse's last full stop -- the pickup into the chorus
+// ("dawn. O" / "Shine on") -- or -1.
+function _lhcScPickupAt(syls) {
+  for (var i = syls.length - 1; i >= 0; i--) {
+    if (/[.!?]["'\u2019\u201d)\]]*$/.test(syls[i].t) && !syls[i].join) {
+      var n = syls.length - 1 - i;
+      return n >= 1 && n <= 4 ? i + 1 : -1;
+    }
+  }
+  return -1;
+}
+
+// The first ending's pickup into the next verse ("2. Lamps are") comes out of
+// the chorus: that verse sings it. The chord sung on it goes too -- the verse
+// carries it -- and any chord after it stays where it was.
+function _lhcScCutPickup(att, from) {
+  for (var i = from; i < att.syls.length; i++) {
+    if (!att.syls[i].label) continue;
+    var gone = att.syls.slice(i), keep = att.syls.slice(0, i);
+    var later = [];
+    gone.forEach(function(s) { later = later.concat(s.after); });
+    if (keep.length) keep[keep.length - 1].after = keep[keep.length - 1].after.concat(later);
+    return { syls: keep, lead: keep.length ? att.lead : att.lead.concat(later) };
+  }
+  return att;
+}
+
+function lhcScoreRead(pages, opts) {
+  var o = opts || {}, p, i, j, r;
+  var no = function(why) { return { ok: false, why: why, lines: [] }; };
+
+  // 1. Rows, page by page; chord rows found and their pieces joined.
+  var pageRows = [];
+  for (p = 0; p < (pages || []).length; p++) {
+    var toks = [];
+    _lhcScTokens(pages[p], p, toks);
+    var rows = _lhcScRows(toks);
+    for (r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      if (row.toks.length <= 3 && row.toks.every(function(t) { return /^\d{1,2}\.$/.test(t.s); })) { row.kind = 'ending'; continue; }
+      var ct = _lhcScChordToks(row), nc = 0, words = 0;
+      for (j = 0; j < ct.length; j++) {
+        if (_lhcScIsChord(ct[j].s)) nc++;
+        else if (/[a-z]{3,}/.test(ct[j].s)) words++;
+      }
+      if (nc && !words && nc >= ct.length * 0.75) { row.kind = 'chord'; row.chords = ct; }
+    }
+    pageRows.push(rows);
+  }
+
+  // 2. Systems: a chord row, what is printed just above it (endings, "To
+  // Coda", "Coda"), and the rows under it down to the next system.
+  var systems = [];
+  for (p = 0; p < pageRows.length; p++) {
+    var rs = pageRows[p], chordRows = rs.filter(function(x) { return x.kind === 'chord'; });
+    for (i = 0; i < chordRows.length; i++) {
+      var cr = chordRows[i], below = chordRows[i + 1] ? chordRows[i + 1].y : -Infinity;
+      var above = chordRows[i - 1] ? chordRows[i - 1].y : Infinity;
+      var sys = { p: p, y: cr.y, h: cr.h, chordRow: cr, head: [], band: [], endings: [] };
+      for (r = 0; r < rs.length; r++) {
+        var x = rs[r];
+        if (x === cr || x.kind === 'chord') continue;
+        // The stacked figures of a D6/9: small, within a line of the chords,
+        // just right of one of them.
+        if (Math.abs(x.y - cr.y) <= cr.h * 0.7 && x.h < cr.h * 0.97 && x.toks.every(function(t) { return /^[\d#b]{1,2}$/.test(t.s); })) {
+          x.kind = 'sup'; x.sys = sys;
+          continue;
+        }
+        if (x.y > cr.y && x.y <= cr.y + Math.max(26, cr.h * 2.8) && x.y < above) { sys.head.push(x); continue; }
+        if (x.y < cr.y && x.y > below + Math.max(26, cr.h * 2.8)) sys.band.push(x);
+      }
+      systems.push(sys);
+    }
+  }
+  if (systems.length < 2) return no('no systems of chords over a staff were found');
+
+  // The stacked figures go onto their chord: "D" + "6" over "9" is D6(9).
+  for (p = 0; p < pageRows.length; p++) {
+    var sups = pageRows[p].filter(function(x) { return x.kind === 'sup'; });
+    for (i = 0; i < systems.length; i++) {
+      var sy = systems[i];
+      if (sy.p !== p) continue;
+      var top = {}, bottom = {};
+      sups.forEach(function(x) {
+        if (x.sys !== sy) return;
+        x.toks.forEach(function(t) {
+          for (var q = 0; q < sy.chordRow.chords.length; q++) {
+            var ch = sy.chordRow.chords[q], right = ch.x + ch.w;
+            if (t.x >= right - 2 && t.x <= right + 4) {
+              if (x.y > sy.y) top[q] = t.s; else bottom[q] = t.s;
+            }
+          }
+        });
+      });
+      sy.chordRow.chords.forEach(function(ch, q) {
+        if (top[q] != null && bottom[q] != null) ch.s += top[q] + '(' + bottom[q] + ')';
+        else if (top[q] != null || bottom[q] != null) ch.s += (top[q] != null ? top[q] : bottom[q]);
+      });
+    }
+  }
+
+  // 3. The lyric size: what most of the letters under the chord rows are set
+  // in. Expression marks, bar numbers, footers and the like are other sizes.
+  var tally = {}, best = 0, lyricH = 0;
+  systems.forEach(function(sy) {
+    sy.band.forEach(function(x) {
+      var text = x.toks.map(function(t) { return t.s; }).join(' ');
+      if (_LHC_SC_FOOTER.test(text)) return;
+      var n = text.replace(/[^A-Za-z]/g, '').length, key = x.h.toFixed(1);
+      tally[key] = (tally[key] || 0) + n;
+      if (tally[key] > best) { best = tally[key]; lyricH = x.h; }
+    });
+  });
+  // Without the sizes there is no telling a lyric from a footer or a staff
+  // from a line break, so a file that does not say them is not read as one.
+  if (!lyricH) return no('the file does not say how its text is sized');
+
+  // The rows of words in each system, and how far apart the verses are set.
+  var spacings = [];
+  systems.forEach(function(sy) {
+    sy.lyr = sy.band.filter(function(x) {
+      if (Math.abs(x.h - lyricH) > 0.45) return false;
+      var text = x.toks.map(function(t) { return t.s; }).join(' ');
+      if (!/[A-Za-z]/.test(text) || _LHC_SC_FOOTER.test(text)) return false;
+      return !x.toks.every(function(t) { return _LHC_SC_EXPR.test(t.s); });
+    });
+    for (var q = 1; q < sy.lyr.length; q++) {
+      var g = sy.lyr[q - 1].y - sy.lyr[q].y;
+      if (g >= lyricH * 0.9) spacings.push(g);
+    }
+  });
+  spacings.sort(function(a, b) { return a - b; });
+  var verseGap = spacings.length ? spacings[Math.floor(spacings.length / 2)] : lyricH * 1.2;
+
+  // A score, not a chord sheet: on a chord sheet the words sit a line under
+  // their chords; here the staff is between them.
+  var staffed = 0;
+  systems.forEach(function(sy) { if (sy.lyr.length && sy.y - sy.lyr[0].y > lyricH * 2.5) staffed++; });
+  if (staffed < 2) return no('this is not a score with words under a staff');
+
+  // 4. Each system: its chords, its verse rows, the words every verse sings,
+  // its endings and its marks.
+  systems.forEach(function(sy, idx) {
+    sy.k = idx;
+    sy.chords = sy.chordRow.chords.filter(function(c) { return _lhcScIsChord(c.s); })
+      .map(function(c) { return { c: true, name: c.s, x: c.x, w: c.w, k: idx }; });
+    var shared = [], rowsV = [];
+    for (var q = 0; q < sy.lyr.length; q++) {
+      var up = q > 0 ? sy.lyr[q - 1].y - sy.lyr[q].y : Infinity;
+      var down = q < sy.lyr.length - 1 ? sy.lyr[q].y - sy.lyr[q + 1].y : Infinity;
+      if (sy.lyr[q].toks.length <= 3 && up < verseGap * 0.75 && down < verseGap * 0.75) shared.push(sy.lyr[q]);
+      else rowsV.push(sy.lyr[q]);
+    }
+    sy.rows = rowsV.map(_lhcScSyllables);
+    sy.shared = [];
+    shared.forEach(function(x) { sy.shared = sy.shared.concat(_lhcScSyllables(x)); });
+    var headText = sy.head.map(function(x) { return x.toks.map(function(t) { return t.s; }).join(' '); }).join(' ');
+    sy.toCoda = /\bto\s+coda\b/i.test(headText);
+    sy.ds = /\bd\.\s?s\./i.test(headText) || /\bd\.\s?c\./i.test(headText);
+    sy.coda = /(^|\s)coda\b/i.test(headText.replace(/\b(to|al)\s+coda\b/ig, ''));
+    sy.head.forEach(function(x) {
+      if (x.kind !== 'ending') return;
+      x.toks.forEach(function(t) { sy.endings.push({ n: parseInt(t.s, 10), x: t.x, k: idx }); });
+    });
+  });
+
+  // 5. Sections: systems with the same number of verse rows, broken where a
+  // coda starts or after a second ending or a D.S.
+  var secs = [], cur = null, intro = [];
+  systems.forEach(function(sy) {
+    var n = sy.rows.length;
+    if (!n) {
+      if (!cur) intro = intro.concat(sy.chords);
+      else (cur.extra = cur.extra || []).push(sy);
+      return;
+    }
+    if (!cur || cur.n !== n || sy.coda || cur.closed) { cur = { n: n, systems: [], coda: sy.coda }; secs.push(cur); }
+    cur.systems.push(sy);
+    if (sy.endings.some(function(e) { return e.n >= 2; }) || sy.ds) cur.closed = true;
+    if (sy.ds) cur.ds = true;
+  });
+  if (!secs.length) return no('no words were found under the chords');
+
+  var events = function(sec, rowAt) {
+    var ev = [];
+    sec.systems.forEach(function(sy) {
+      var syls = (sy.rows[rowAt] || sy.rows[0]).concat(sy.shared);
+      var list = sy.chords.slice();
+      syls.forEach(function(s) { list.push({ s: s, x: s.x, k: sy.k }); });
+      list.sort(function(a, b) { return a.x - b.x; });
+      ev = ev.concat(list);
+    });
+    return ev;
+  };
+
+  // Every chord, to put the dropped accidentals back across the whole song.
+  var all = intro.slice();
+  systems.forEach(function(sy) { all = all.concat(sy.chords); });
+  var spell = _lhcScSpell(all, o.key);
+
+  // 6. Names, and what each section sings.
+  var verseNo = 0, chorus = null, prevStack = false;
+  secs.forEach(function(sec) {
+    if (sec.coda) { sec.name = 'Coda'; prevStack = false; }
+    else if (sec.n >= 2) { sec.verses = []; for (var q = 0; q < sec.n; q++) sec.verses.push(++verseNo); prevStack = true; }
+    else if (prevStack && !chorus) { sec.name = 'Chorus'; chorus = sec; prevStack = false; }
+    else {
+      var lab = sec.systems[0].rows[0][0] && sec.systems[0].rows[0][0].label;
+      verseNo = lab && lab.n > verseNo ? lab.n : verseNo + 1;
+      sec.name = 'Verse ' + verseNo; prevStack = false;
+    }
+  });
+
+  // A stacked verse whose pickup is printed elsewhere ("(2.)") sings the
+  // first verse's pickup.
+  secs.forEach(function(sec) {
+    if (sec.n < 2) return;
+    var first = sec.systems[0];
+    for (var q = 1; q < first.rows.length; q++) {
+      var head = first.rows[q][0];
+      if (!head || !head.label || !head.label.paren) continue;
+      var borrowed = first.rows[0].filter(function(s) { return s.x < head.x - 2; })
+        .map(function(s) { return { t: s.t, x: s.x, w: s.w, join: s.join, label: null }; });
+      first.rows[q] = borrowed.concat(first.rows[q]);
+    }
+  });
+
+  // The chorus as each pass sings it: up to the first ending, then that
+  // ending -- the first time without the pickup into the next verse, which
+  // the verse already has -- or the second ending. The last pass, after a
+  // D.S., stops where "To Coda" says.
+  if (chorus) {
+    var ev = events(chorus, 0);
+    var e1 = null, e2 = null;
+    chorus.systems.forEach(function(sy) {
+      sy.endings.forEach(function(e) { if (e.n === 1 && !e1) e1 = e; if (e.n >= 2 && !e2) e2 = e; });
+    });
+    var before = function(e, x) { return x.k < e.k || (x.k === e.k && x.x < e.x - 4); };
+    if (e1 && e2) {
+      var common = ev.filter(function(x) { return before(e1, x); });
+      var end1 = ev.filter(function(x) { return !before(e1, x) && before(e2, x); });
+      chorus.passes = [_lhcScCutPickup(_lhcScAttach(common.concat(end1)), common.filter(function(x) { return !x.c; }).length),
+        _lhcScAttach(common.concat(ev.filter(function(x) { return !before(e2, x); })))];
+    } else {
+      chorus.passes = [_lhcScAttach(ev)];
+    }
+    var codaAt = null;
+    chorus.systems.forEach(function(sy) { if (sy.toCoda && codaAt == null) codaAt = sy.k; });
+    chorus.last = codaAt == null ? chorus.passes[chorus.passes.length - 1]
+      : _lhcScAttach((e1 ? ev.filter(function(x) { return before(e1, x); }) : ev).filter(function(x) { return x.k <= codaAt; }));
+  }
+
+  // 7. The chart, in the order it is sung.
+  var out = [], pickup = null;
+  var section = function(name, lines) {
+    if (!lines.length) return;
+    if (out.length) out.push('');
+    out.push('[' + name + ']');
+    out = out.concat(lines);
+  };
+  var withPickup = function(att) {
+    if (!pickup) return att;
+    var syls = pickup.map(function(s) { return { t: s.t, x: s.x, w: s.w, join: s.join, label: null, on: s.on.slice(), after: s.after.slice() }; });
+    if (_lhcScNorm(att.syls.slice(0, syls.length)) === _lhcScNorm(syls)) return att;
+    if (att.lead.length && syls.length) syls[syls.length - 1].after = syls[syls.length - 1].after.concat(att.lead);
+    return { syls: syls.concat(att.syls), lead: [] };
+  };
+  // A verse's pickup into the chorus belongs to the chorus: moved there from
+  // the first verse, and dropped from the others, which sing the same words.
+  var verseInto = function(att) {
+    if (!chorus) return att;
+    var at = _lhcScPickupAt(att.syls);
+    if (at < 0) return att;
+    var tail = att.syls.slice(at);
+    if (!pickup) pickup = tail;
+    else if (_lhcScNorm(tail) !== _lhcScNorm(pickup)) return att;
+    return { syls: att.syls.slice(0, at), lead: att.lead };
+  };
+
+  var introLines = _lhcScChordOnly(intro);
+  var firstLead = true;
+  var sung = [];
+  for (i = 0; i < secs.length; i++) {
+    var sec = secs[i];
+    if (sec === chorus && sung.indexOf(sec) >= 0) continue;
+    if (sec.n >= 2) {
+      var follows = secs[i + 1] === chorus ? chorus : null;
+      for (r = 0; r < sec.n; r++) {
+        var att = _lhcScAttach(events(sec, r));
+        if (firstLead) { introLines = introLines.concat(_lhcScChordOnly(att.lead)); firstLead = false; }
+        att = follows ? verseInto(att) : att;
+        section('Verse ' + sec.verses[r], _lhcScRender(att, false));
+        if (follows) {
+          var pass = follows.passes[r < sec.n - 1 ? 0 : follows.passes.length - 1];
+          section('Chorus', _lhcScRender(withPickup(pass), true));
+        }
+      }
+      if (follows) { sung.push(follows); i++; }
+      continue;
+    }
+    var one = sec === chorus ? sec.passes[0] : _lhcScAttach(events(sec, 0));
+    if (firstLead) { introLines = introLines.concat(_lhcScChordOnly(one.lead)); one = { syls: one.syls, lead: [] }; firstLead = false; }
+    if (sec.ds && chorus) one = verseInto(one);
+    section(sec.name, _lhcScRender(sec === chorus ? withPickup(one) : one, true));
+    if (sec.extra) section('Interlude', _lhcScChordOnly([].concat.apply([], sec.extra.map(function(sy) { return sy.chords; }))));
+    if (sec.ds && chorus) section('Chorus', _lhcScRender(withPickup(chorus.last), true));
+  }
+  if (introLines.length) out = ['[Intro]'].concat(introLines, out.length ? [''] : [], out);
+  if (!out.length) return no('no words were found under the chords');
+  return { ok: true, why: '', lines: out, key: spell.key, acc: spell.acc, systems: systems.length };
+}
+window.lhcScoreRead = lhcScoreRead;
 
 function lhcChordAscii(text) {
   return String(text == null ? '' : text).replace(/\u266f/g, '#').replace(/\u266d/g, 'b');
@@ -103712,6 +104471,7 @@ var WO = (function() {
     var lines = text.split('\n');
     var slides = [];
     var currentSlide = { header: '', lines: [] };
+    var underChords = false;
 
     // Chord detection
     var isChordLine = isChordLineGlobal;
@@ -103726,6 +104486,8 @@ var WO = (function() {
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i];
       var trimmed = line.trim();
+      var wasUnder = underChords;      // the line just above was chords
+      underChords = false;
 
       // Section header with brackets [Verse], [Chorus], etc.
       var headerMatch = trimmed.match(/^\[(.+)\]$/);
@@ -103760,10 +104522,14 @@ var WO = (function() {
       }
 
       // Skip chord lines in presentation
-      if (isChordLine(line)) continue;
+      if (isChordLine(line)) { underChords = true; continue; }
 
-      // Add lyric line to current slide
-      currentSlide.lines.push(trimmed);
+      // Add lyric line to current slide. A line set under a chord line may
+      // have been spaced out so each chord sits over its syllable (a score
+      // read by lhcScoreRead does this, and so do hand-made charts); on the
+      // wall that room is just a gap, so it is closed up. Spacing in a line
+      // with no chords over it is somebody's own, and stays (gotcha 144).
+      currentSlide.lines.push(wasUnder ? trimmed.replace(/[ \t]{2,}/g, ' ') : trimmed);
     }
 
     // Push final slide if it has content
