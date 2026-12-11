@@ -92,7 +92,7 @@ check('the page is the screen\'s width, at most 860px -- no A4 width left on the
 // laid out at A4 off the screen from the print renderer (no zoom, no tools).
 check('print and the PDF stay A4 at 100%, without the editing furniture',
   /var W = 794, H = 1123/.test(fn('_ldocPages')) && /var built = _ldocPrintHtml\(m\)/.test(fn('_ldocPages')) &&
-  /_ldocBodyHtml\(m, D, pics, \{ edit: false, live: !!m\.live \}\)/.test(fn('_ldocPrintHtml')) &&
+  /_ldocBodyHtml\(m, D, pics, \{ edit: false, live: !!m\.live, fl: fl \}\)/.test(fn('_ldocPrintHtml')) &&
   /@page\{size:A4;margin:0\}/.test(fn('_ldocPrint')) && !/lb2-idx-grip|lb2-idx-ren|lb2-song-bar/.test(fn('_ldocOvHtml') + fn('_ldocPrintHtml')) &&
   /_ldocOut\('print'\)/.test(fn('lb2PrintPDF')) && /_ldocOut\('pdf'\)/.test(fn('lb2PrintPDF')));
 check('opening fits it (or uses the size chosen), and a resize refits unless a size was chosen; the % fits again',
@@ -340,7 +340,7 @@ try {
 } catch (e) { check('the song pieces could be built', false, e.message); }
 const R6 = fn('renderLiturgyBookLive');
 check('the book draws each song through them: no slide boxes to type in, no "Editable" badge',
-  /_ldocBodyHtml\(m, D, pics, \{ edit: true, live: true \}\)/.test(R6) && /var song = e, _sView = _lb2SongViewOf\(song\);\s*h \+= _lb2SongBarHtml\(song, _sView\);/.test(fn('_ldocPartHtml')) &&
+  /_ldocBodyHtml\(m, D, pics, \{ edit: true, live: true, fl: fl \}\)/.test(R6) && /var song = e, _sView = _lb2SongViewOf\(song\);\s*h \+= _lb2SongBarHtml\(song, _sView\);/.test(fn('_ldocPartHtml')) &&
   /_lb2SongWordsHtml\(song, _sView\)/.test(fn('_ldocPartHtml')) &&
   !/lb2-song-slide-edit/.test(R6 + fn('_ldocPartHtml')) && !/Editable<\/span>/.test(R6 + fn('_ldocPartHtml')));
 const back = new Function('o',

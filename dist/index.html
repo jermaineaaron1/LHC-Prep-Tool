@@ -83111,7 +83111,8 @@ var WO = (function() {
       // reference: it is replaced, never changed, so a copy is not needed.
       ub: (o.template && o.template.useBefore) || null,
       // The printed design (gotcha 146), by value: Undo takes it back too.
-      doc: JSON.stringify({ d: (o.template && o.template.docDesign) || null, p: (o.template && o.template.docPics) || null, t: (o.template && o.template.docText) || null }),
+      doc: JSON.stringify({ d: (o.template && o.template.docDesign) || null, p: (o.template && o.template.docPics) || null, t: (o.template && o.template.docText) || null,
+        f: (o.template && o.template.docFloats) || null }),
       type: o.type || '',
       songs: songOrderSections.slice(),
       words: songOrderSections.map(_lbdWordsOf),
@@ -83138,7 +83139,7 @@ var WO = (function() {
     if ('ub' in snap) { if (snap.ub) currentOrderData.template.useBefore = snap.ub; else delete currentOrderData.template.useBefore; }
     if (snap.doc != null) {
       var dz = JSON.parse(snap.doc);
-      [['docDesign', 'd'], ['docPics', 'p'], ['docText', 't']].forEach(function(kv) {
+      [['docDesign', 'd'], ['docPics', 'p'], ['docText', 't'], ['docFloats', 'f']].forEach(function(kv) {
         if (dz[kv[1]]) currentOrderData.template[kv[0]] = dz[kv[1]]; else delete currentOrderData.template[kv[0]];
       });
     }
@@ -87779,6 +87780,7 @@ var WO = (function() {
       date: meta.date || _lbdLongDate(order), occasion: meta.occasion || '',
       notes: String(tpl.serviceNotes || '').trim(),
       design: tpl.docDesign || null, pics: Array.isArray(tpl.docPics) ? tpl.docPics : [], live: false,
+      floats: Array.isArray(tpl.docFloats) ? tpl.docFloats : [],
       sections: _woSectionsOf(order).map(function(sec, i) {
         var parts = [];
         list.filter(function(it) { return it.itemType === 'song'; }).forEach(function(it) {
@@ -89219,6 +89221,7 @@ var WO = (function() {
       notes: String((o.template && o.template.serviceNotes) || '').trim(),
       // The printed design and what the page needs to draw it (gotcha 146).
       design: tpl.docDesign || null, pics: Array.isArray(tpl.docPics) ? tpl.docPics : [], live: true,
+      floats: Array.isArray(tpl.docFloats) ? tpl.docFloats : [],
       sections: list.map(function(sec, i) {
         var so = _lbdSecOrder(sec, list), parts = [];
         _woUnits(_woRunWithMedleys(so.songs, md), md).forEach(function(u) {
@@ -89729,7 +89732,7 @@ var WO = (function() {
     m.sections.forEach(function(sec) { hTab = Math.max(hTab, Math.ceil((_lbdDocxPt(sec.num + '.', 17) + 8) * 20)); });
     var hX = '<w:tabs><w:tab w:val="left" w:pos="' + hTab + '"/></w:tabs>';
     if (X && X.logoXml) body += X.logoXml;
-    body += P('LbdKicker', Rn('Order of Worship'));
+    body += P('LbdKicker', Rn('Order of Worship') + (X && X.flAt ? X.flAt('h') : ''));
     body += P('Title', Rn(m.service));
     var sub = [m.date, m.occasion].filter(Boolean).join('  ·  ');
     if (sub) body += P('Subtitle', Rn(sub));
@@ -89737,16 +89740,19 @@ var WO = (function() {
     if (m.notes) body += P('LbdNote', Rn('Service notes: ', { b: true }) + Rn(m.notes));
     m.sections.forEach(function(sec) {
       if (brk('s:' + sec.id)) body += PB;
-      body += P('Heading1', Rn(sec.num + '.', {}) + Rn('', { tab: true }) + Rn(sec.title), hX);
+      body += P('Heading1', Rn(sec.num + '.', {}) + Rn('', { tab: true }) + Rn(sec.title) + (X && X.flAt ? X.flAt('s:' + sec.id) : ''), hX);
       if (sec.notes) body += P('LbdNote', Rn('Note: ', { b: true }) + Rn(sec.notes));
       if (X && X.picAt) body += X.picAt(sec.id, '');
       sec.parts.forEach(function(p) {
         if (brk('p:' + p.id)) body += PB;
+        // A part's floating objects ride in its first paragraph (gotcha 147).
+        var flp = X && X.flAt ? X.flAt('p:' + sec.id + '|' + p.id) : '';
         if (p.kind !== 'Text' || p.title) {
           var head = Rn(p.kind, (X && X.kind) || { font: 'Arial', b: true, caps: true, sz: 19, color: '6B7280', spacing: 20 }) + Rn('   ');
           if (p.title) head += Rn(p.title);
           if (p.meta) head += Rn('   ' + p.meta, (X && X.meta) || { b: false, i: true, sz: 24, color: '6B7280' });
-          body += P('Heading2', head);
+          body += P('Heading2', head + flp);
+          flp = '';
         }
         if (p.notes) body += P('LbdNote', Rn('Note: ', { b: true }) + Rn(p.notes));
         var partCol = _lbdExportCol(p), ws = [];
@@ -89772,6 +89778,7 @@ var WO = (function() {
               _lbdDocxLines(ln.text, BODY, 9412 - (hasCol ? Math.max(tw, 680) : 0)) + (own ? 1 : 0)]);
           });
         });
+        if (flp) { if (ps.length) ps[0][1] = flp + ps[0][1]; else body += P('LbdBody', flp); }
         var keeps = _lbdDocxKeeps(ps.map(function(x) { return x[3]; }));
         ps.forEach(function(x, i) { body += P(x[0], x[1], (keeps[i] ? '<w:keepNext/>' : '') + x[2]); });
         if (X && X.picAt) body += X.picAt(sec.id, p.id);
@@ -89833,12 +89840,50 @@ var WO = (function() {
   var _LDOC_PGB = { line: 'single', double: 'double', thickthin: 'thickThinMediumGap', dashed: 'dashed', dotted: 'dotted', frame: 'thinThickThinSmallGap' };
   // A picture in the text (inline), or behind it (anchored to the page, as
   // a watermark or a full-page picture is), cx x cy in EMU.
+  // A picture's graphic: its file, how see-through, a border (an a:ln).
+  function _ldocDocxPic(rid, cx, cy, n, alpha, ln) {
+    return '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="' + n + '" name="Picture ' + n + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
+      '<pic:blipFill><a:blip r:embed="' + rid + '">' + (alpha != null && alpha < 1 ? '<a:alphaModFix amt="' + Math.round(alpha * 100000) + '"/>' : '') + '</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>' + (ln || '') + '</pic:spPr></pic:pic></a:graphicData></a:graphic>';
+  }
+  // A floating object as Word has it (gotcha 147): anchored to the paragraph
+  // of what it is pinned to (the head's to the top margin), across from the
+  // column, behind the words or in front, nothing wrapped round it. A shape
+  // is a Word shape -- a rectangle, a rounded one, an ellipse, a line.
+  function _ldocDocxFloat(f, CW, relV, n, media) {
+    var E = function(v) { return Math.round(v * CW); };
+    var x = f.x, y = f.y, w = f.w, h = f.h, flip = '', g;
+    if (f.k === 'line') {
+      if (f.dir === 'h') { y += h / 2; h = 0; }
+      else if (f.dir === 'v') { x += w / 2; w = 0; }
+      else if (f.dir === 'd2') flip = ' flipV="1"';
+    }
+    var cx = E(w), cy = E(h);
+    var alpha = function(op) { return op < 1 ? '<a:alpha val="' + Math.round(op * 100000) + '"/>' : ''; };
+    var ln = f.line && f.lw > 0 ? '<a:ln w="' + Math.round(f.lw * 9525) + '"><a:solidFill><a:srgbClr val="' + _ldocHex(f.line) + '">' + (f.k === 'line' ? alpha(f.op) : '') + '</a:srgbClr></a:solidFill>' +
+      (f.ls === 'dashed' ? '<a:prstDash val="dash"/>' : f.ls === 'dotted' ? '<a:prstDash val="sysDot"/>' : '') + '</a:ln>' : '';
+    if (f.k === 'pic') {
+      var im = media(f.url);
+      if (!im) return '';
+      g = _ldocDocxPic(im.rid, cx, cy, n, f.op, ln);
+    } else {
+      var prst = { rect: 'rect', round: 'roundRect', oval: 'ellipse', line: 'line' }[f.k];
+      var av = f.k === 'round' ? '<a:gd name="adj" fmla="val ' + Math.min(50000, Math.round(f.r / Math.max(0.0001, Math.min(f.w, f.h)) * 100000)) + '"/>' : '';
+      var fill = f.k !== 'line' && f.fill ? '<a:solidFill><a:srgbClr val="' + _ldocHex(f.fill) + '">' + alpha(f.op) + '</a:srgbClr></a:solidFill>' : '<a:noFill/>';
+      g = '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+        '<wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm' + flip + '><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm>' +
+        '<a:prstGeom prst="' + prst + '"><a:avLst>' + av + '</a:avLst></a:prstGeom>' + fill + (ln || '<a:ln><a:noFill/></a:ln>') + '</wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>';
+    }
+    return '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="' + ((f.z === 'back' ? 1024 : 251659264) + n) + '" behindDoc="' + (f.z === 'back' ? 1 : 0) + '" locked="0" layoutInCell="1" allowOverlap="1">' +
+      '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>' + E(x) + '</wp:posOffset></wp:positionH>' +
+      '<wp:positionV relativeFrom="' + relV + '"><wp:posOffset>' + E(y) + '</wp:posOffset></wp:positionV>' +
+      '<wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>' +
+      '<wp:docPr id="' + n + '" name="' + (f.k === 'pic' ? 'Picture ' : 'Shape ') + n + '"/><wp:cNvGraphicFramePr/>' + g + '</wp:anchor></w:drawing></w:r>';
+  }
   function _ldocDocxDrawing(rid, cx, cy, n, o) {
     o = o || {};
-    var pic = '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
-      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="' + n + '" name="Picture ' + n + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
-      '<pic:blipFill><a:blip r:embed="' + rid + '">' + (o.alpha != null && o.alpha < 1 ? '<a:alphaModFix amt="' + Math.round(o.alpha * 100000) + '"/>' : '') + '</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
-      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>';
+    var pic = _ldocDocxPic(rid, cx, cy, n, o.alpha);
     if (o.anchor) {
       return '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1">' +
         '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="page"><wp:align>center</wp:align></wp:positionV>' +
@@ -89854,6 +89899,7 @@ var WO = (function() {
     if (D.logo) urls.push(D.logo.url);
     if (D.bg && urls.indexOf(D.bg.url) < 0) urls.push(D.bg.url);
     _ldocPicsOf({ docPics: m.pics }).forEach(function(p) { if (urls.indexOf(p.url) < 0) urls.push(p.url); });
+    _ldocFloatsOf({ docFloats: m.floats }).forEach(function(f) { if (f.k === 'pic' && urls.indexOf(f.url) < 0) urls.push(f.url); });
     return Promise.all(urls.map(function(u) {
       return fetch(u).then(function(r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function(bl) {
         return new Promise(function(res) {
@@ -89937,7 +89983,12 @@ var WO = (function() {
             _lbdDocxRun(p.cap, { font: (_ldocFont(S.cap.f) || _LDOC_FONTS[0]).w, b: S.cap.b, i: S.cap.i, sz: Math.round(S.cap.s * 2), color: _ldocHex(S.cap.c) }) + '</w:p>' : '');
       }).join('');
     };
-    X.ns = ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
+    // The floating objects, by what they are pinned to (gotcha 147).
+    var flAt = _ldocFloatPlace(m, _ldocFloatsOf({ docFloats: m.floats }));
+    X.flAt = function(key) {
+      return (flAt[key] || []).map(function(f) { return _ldocDocxFloat(f, CW, key === 'h' ? 'margin' : 'paragraph', ++X.n, media); }).join('');
+    };
+    X.ns = ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"';
     return X;
   }
   function _lbdExportDocx(m) {
@@ -89945,7 +89996,7 @@ var WO = (function() {
     if (!Z) { showToast('The Word maker has not loaded yet. Check the connection and try again.', 'error'); return null; }
     // An order with a design of its own (gotcha 146) carries it into Word:
     // its pictures are read first.
-    var designed = !!(m && (m.design || (Array.isArray(m.pics) && m.pics.length)));
+    var designed = !!(m && (m.design || (Array.isArray(m.pics) && m.pics.length) || (Array.isArray(m.floats) && m.floats.length)));
     var D = designed ? _ldocDesign({ docDesign: m.design }) : null;
     return (designed ? _ldocDocxImages(m, D) : Promise.resolve({})).then(function(imgs) {
       var X = designed ? _ldocDocxSpec(m, D, imgs) : null, mm = X && D.ov === 'off' ? Object.assign({}, m, { overview: false }) : m;
@@ -92614,6 +92665,9 @@ var WO = (function() {
     ldocPanelClose();
     ldocPreviewClose();
     var fmt = $('ldocFmt'); if (fmt) fmt.classList.remove('is-on');
+    _ldocFlStop();
+    _ldocFlSel = '';
+    var flb = $('ldocFlBar'); if (flb) flb.classList.remove('is-on');
     var modal = $('liturgyBookModal');
     if (modal) modal.style.display = 'none';
     if (_lb2ResizeHandler) { window.removeEventListener('resize', _lb2ResizeHandler); _lb2ResizeHandler = null; }
@@ -93627,6 +93681,10 @@ var WO = (function() {
     body.addEventListener('keydown', _lb2OnKey);
     // The design's tools on the page; the bar for words selected (gotcha 146).
     body.addEventListener('click', _ldocOnClick);
+    // Floating objects (gotcha 147): picked and dragged before anything else
+    // in the book hears the press; the keys move the one picked.
+    body.addEventListener('pointerdown', _ldocFlDown, true);
+    document.addEventListener('keydown', _ldocFlKey, true);
     body.addEventListener('focusin', function() { _ldocFmtShow(); });
     body.addEventListener('focusout', function() { setTimeout(_ldocFmtShow, 0); });
     if (window.visualViewport) window.visualViewport.addEventListener('resize', function() { if (_lb2Open()) _ldocFmtShow(); });
@@ -94110,6 +94168,9 @@ var WO = (function() {
   //   docDesign  the styles, spacing, borders, logo, background, page breaks
   //   docPics    pictures between parts: { id, url, path, sec, after, w, al, cap }
   //   docText    words formatted in the book, per slide: { 'item#n': { t, h } }
+  //   docFloats  pictures and shapes floating over the page (gotcha 147):
+  //              { id, k, url, path, at, sec, x, y, w, h, fill, line, lw, ls,
+  //                op, r, z, keep, dir }, placed in widths of the column
   //              -- for the document only; LCD Projection never reads it, and
   //              it is shown only while the slide's words are still t.
   var _LDOC_FONTS = [
@@ -94237,6 +94298,140 @@ var WO = (function() {
                w: _ldocNum(p.w, 10, 100, 60), al: /^(left|center|right)$/.test(p.al) ? p.al : 'center', cap: String(p.cap || '').slice(0, 300) };
     });
   }
+  // ── Objects that float over the page (the operator, 2026-12-11) ───────
+  // "a floating object that I can adjust the shape height width length": a
+  // picture or a shape -- a box, a rounded box, a circle, a line -- dragged
+  // anywhere on the page and sized by its handles, pinned to what it lies
+  // beside (a part, a section's heading, the head) so it moves with the
+  // words. Its place and size are in widths of the column -- x across from
+  // the column's left, y down from the top of what it is pinned to -- so the
+  // screen, the PDF and Word set it alike at any width (gotcha 147).
+  var _LDOC_FL = [['pic', 'Picture', 'fa-regular fa-image'], ['rect', 'Box', 'fa-regular fa-square'], ['round', 'Rounded box', 'fa-regular fa-note-sticky'],
+    ['oval', 'Circle', 'fa-regular fa-circle'], ['line', 'Line', 'fa-solid fa-minus']];
+  // A number in widths of the column, held between its limits, to 1/10000.
+  function _ldocFr(v, lo, hi, d) { var n = parseFloat(v); return isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n * 10000) / 10000)) : d; }
+  // The floating objects (pure), checked: a kind not offered, a picture not
+  // from an https address, are dropped; every number is held, every colour
+  // is one, what is not given is the kind's own.
+  function _ldocFloatsOf(tpl) {
+    var K = {};
+    _LDOC_FL.forEach(function(k) { K[k[0]] = 1; });
+    return (tpl && Array.isArray(tpl.docFloats) ? tpl.docFloats : []).filter(function(f) {
+      return f && typeof f === 'object' && f.id && K[f.k] && (f.k !== 'pic' || _ldocUrl(f.url));
+    }).map(function(f) {
+      var pic = f.k === 'pic', ln = f.k === 'line';
+      return {
+        id: String(f.id).slice(0, 80), k: f.k, url: pic ? _ldocUrl(f.url) : '', path: pic ? String(f.path || '').slice(0, 300) : '',
+        at: typeof f.at === 'string' && /^(h|[sp]:.+)$/.test(f.at) ? f.at.slice(0, 240) : 'h', sec: String(f.sec || '').slice(0, 200),
+        x: _ldocFr(f.x, -0.3, 1.3, 0.3), y: _ldocFr(f.y, -3, 12, 0),
+        w: _ldocFr(f.w, 0.02, 1.6, ln ? 0.5 : 0.4), h: _ldocFr(f.h, ln ? 0.005 : 0.02, 3, ln ? 0.02 : 0.15),
+        fill: pic || ln || f.fill === '' ? '' : _ldocColour(f.fill, '#f7efdc'),
+        line: ln ? _ldocColour(f.line, '#b88e2f') : f.line === '' || (f.line == null && pic) ? '' : _ldocColour(f.line, '#b88e2f'),
+        lw: _ldocNum(f.lw, ln ? 0.5 : 0, 12, pic ? 0 : (ln ? 2 : 1.5)),
+        ls: /^(solid|dashed|dotted)$/.test(f.ls) ? f.ls : 'solid',
+        op: _ldocNum(f.op, 0.05, 1, 1), r: _ldocFr(f.r, 0, 0.3, 0.03),
+        z: f.z === 'back' || f.z === 'front' ? f.z : (pic ? 'front' : 'back'),
+        keep: f.keep != null ? !!f.keep : pic,
+        dir: /^(h|v|d1|d2)$/.test(f.dir) ? f.dir : 'h'
+      };
+    });
+  }
+  // What each object is drawn in (pure), by key: 'h' the head, 's:<section>'
+  // a section's heading, 'p:<section>|<part>' a part. Pinned to a part that
+  // has gone, it falls back to its section's heading, then to the head.
+  function _ldocFloatPlace(m, floats) {
+    var secs = (m && m.sections) || [], out = {};
+    var secOf = function(id) { return secs.filter(function(s) { return s.id === id; })[0] || null; };
+    (floats || []).forEach(function(f) {
+      var key = 'h', id = f.at.slice(2), own = secOf(f.sec);
+      if (f.at.charAt(0) === 'p') {
+        var hasIt = function(s) { return (s.parts || []).some(function(p) { return p.id === id; }); };
+        var s = own && hasIt(own) ? own : secs.filter(hasIt)[0];
+        key = s ? 'p:' + s.id + '|' + id : own ? 's:' + own.id : 'h';
+      } else if (f.at.charAt(0) === 's') key = secOf(id) ? 's:' + id : own ? 's:' + own.id : 'h';
+      (out[key] = out[key] || []).push(f);
+    });
+    return out;
+  }
+  // What one object holds (pure): its picture or its shape. A line is a
+  // border turned to its angle: the box's width and height are both in
+  // widths of the column, so its angle is the same at any width.
+  function _ldocFloatInner(f, edit) {
+    var pc = function(v) { return (Math.round(v * 1e6) / 1e4) + '%'; };
+    var bd = f.line && f.lw > 0 ? 'border:' + f.lw + 'px ' + f.ls + ' ' + f.line + ';' : '', h;
+    if (f.k === 'pic') h = '<div class="ldoc-fl-in" style="opacity:' + f.op + ';' + bd + '"><img src="' + _ldocEsc(f.url) + '" alt="" crossorigin="anonymous" draggable="false"></div>';
+    else if (f.k === 'line') {
+      var a = Math.atan2(f.h, f.w) * 180 / Math.PI, len = Math.sqrt(f.w * f.w + f.h * f.h) / f.w;
+      var g = { h: [0, 50, 0, 1], v: [50, 0, 90, f.h / f.w], d1: [0, 0, a, len], d2: [0, 100, -a, len] }[f.dir];
+      h = '<div class="ldoc-fl-in" style="opacity:' + f.op + '"><div class="ldoc-fl-ln" style="left:' + g[0] + '%;top:' + g[1] + '%;width:' + pc(g[3]) + ';' +
+        'border-top:' + f.lw + 'px ' + f.ls + ' ' + f.line + ';margin-top:' + (-f.lw / 2) + 'px;transform-origin:0 ' + (f.lw / 2) + 'px;transform:rotate(' + (Math.round(g[2] * 100) / 100) + 'deg)"></div></div>';
+    } else {
+      var rad = f.k === 'oval' ? '50%' : f.k === 'round' ? pc(Math.min(0.5, f.r / f.w)) + '/' + pc(Math.min(0.5, f.r / f.h)) : '0';
+      h = '<div class="ldoc-fl-in" style="opacity:' + f.op + ';background:' + (f.fill || 'transparent') + ';' + bd + 'border-radius:' + rad + '"></div>';
+    }
+    if (edit) {
+      // The handles: a line's two ends, a picture kept to its shape its
+      // corners, anything else its corners and its sides.
+      var H = f.k === 'line' ? { h: ['w', 'e'], v: ['n', 's'], d1: ['nw', 'se'], d2: ['sw', 'ne'] }[f.dir]
+        : f.keep ? ['nw', 'ne', 'se', 'sw'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+      h += H.map(function(x) { return '<span class="ldoc-flh ldoc-flh--' + x + '" data-h="' + x + '" aria-hidden="true"></span>'; }).join('');
+    }
+    return h;
+  }
+  // One object, placed in widths of what holds it: a margin's and a
+  // padding's percentages are of the width, so its top and its height are
+  // too. o.edit: the book on the screen (its handles); o.sel: picked.
+  function _ldocFloatHtml(f, o) {
+    o = o || {};
+    var pc = function(v) { return (Math.round(v * 1e6) / 1e4) + '%'; };
+    var name = (_LDOC_FL.filter(function(k) { return k[0] === f.k; })[0] || [0, 'Object'])[1];
+    return '<div class="ldoc-fl ldoc-fl--' + f.k + ' ldoc-fl--' + f.z + (o.sel ? ' is-sel' : '') + '" data-fl="' + _ldocEsc(f.id) + '"' +
+      ' style="left:' + pc(f.x) + ';margin-top:' + pc(f.y) + ';width:' + pc(f.w) + ';padding-top:' + pc(f.h) + '"' +
+      (o.edit ? ' title="' + name + ': drag it to move it, drag a handle to size it"' : ' aria-hidden="true"') + '>' + _ldocFloatInner(f, o.edit) + '</div>';
+  }
+  // Every object's HTML, by what it is drawn in (pure). o.edit, o.sel (the
+  // id picked).
+  function _ldocFloatsHtml(m, floats, o) {
+    o = o || {};
+    var at = _ldocFloatPlace(m, floats), out = {};
+    Object.keys(at).forEach(function(k) {
+      out[k] = at[k].map(function(f) { return _ldocFloatHtml(f, { edit: o.edit, sel: !!o.sel && o.sel === f.id }); }).join('');
+    });
+    return out;
+  }
+  // An object moved or sized (pure): f0 its place and size before, mode
+  // 'move' or the handle held (n, ne, e, se, s, sw, w, nw), dx and dy how far,
+  // in widths of the column. A corner keeps the shape when o.keep (a
+  // picture's does); a side never passes the side across from it.
+  function _ldocFlDrag(f0, mode, dx, dy, o) {
+    o = o || {};
+    var minW = 0.02, minH = o.line ? 0.005 : 0.02, x = f0.x, y = f0.y, w = f0.w, h = f0.h;
+    var cl = function(v, lo, hi) { return Math.min(hi, Math.max(lo, Math.round(v * 10000) / 10000)); };
+    if (mode === 'move') { x += dx; y += dy; }
+    else {
+      var E = /e/.test(mode), W = /w/.test(mode), N = /n/.test(mode), S = /s/.test(mode);
+      if (o.keep && (E || W) && (N || S) && f0.w > 0 && f0.h > 0) {
+        // As far as the corner went, along whichever of the two went further.
+        var r = f0.h / f0.w, sx = (E ? dx : -dx) / f0.w, sy = (S ? dy : -dy) / f0.h, sc = Math.abs(sx) > Math.abs(sy) ? sx : sy;
+        w = Math.min(1.6, 3 / r, Math.max(minW, minH / r, f0.w * (1 + sc)));
+        h = w * r;
+      } else {
+        if (E) w = cl(f0.w + dx, minW, 1.6);
+        if (W) w = cl(f0.w - dx, minW, 1.6);
+        if (S) h = cl(f0.h + dy, minH, 3);
+        if (N) h = cl(f0.h - dy, minH, 3);
+      }
+      if (W) x = f0.x + f0.w - w;
+      if (N) y = f0.y + f0.h - h;
+    }
+    return { x: cl(x, -0.3, 1.3), y: cl(y, -3, 12), w: cl(w, minW, 1.6), h: cl(h, minH, 3) };
+  }
+  // The page an object is drawn on (pure): the one its top falls on.
+  function _ldocFloatPage(cuts, t) {
+    var i = 0;
+    (cuts || []).forEach(function(c, n) { if (c[0] <= t + 0.5) i = n; });
+    return i;
+  }
   // A slide's words for the document (pure): the words formatted in the
   // book while they are still those words, else the LCD's formatting, else
   // the words. A content part without slides is its text.
@@ -94317,14 +94512,14 @@ var WO = (function() {
   function _ldocEsc(s) { return _lbdEsc(String(s == null ? '' : s)); }
 
   // ── The document's HTML: one renderer for the book, the pages and Print ──
-  function _ldocHeadHtml(m, D) {
+  function _ldocHeadHtml(m, D, fl) {
     var lg = D.logo ? '<img class="ldoc-logo" src="' + _ldocEsc(D.logo.url) + '" alt="" crossorigin="anonymous" style="height:' + D.logo.h + 'px">' : '';
     var pos = D.logo ? D.logo.pos : 'none', sub = [m.date, m.occasion].filter(Boolean);
     return '<header class="ldoc-head ldoc-b ldoc-head--' + pos + '">' + (pos === 'right' ? '' : lg) +
       '<div class="ldoc-head-t"><div class="ldoc-kicker">Order of Worship</div>' +
       '<h1 class="ldoc-title">' + _ldocEsc(m.service) + '</h1>' +
       (sub.length ? '<div class="ldoc-sub">' + sub.map(_ldocEsc).join('<span class="ldoc-dot">  ·  </span>') + '</div>' : '') +
-      '</div>' + (pos === 'right' ? lg : '') + '</header><div class="ldoc-rule"></div>';
+      '</div>' + (pos === 'right' ? lg : '') + (fl || '') + '</header><div class="ldoc-rule"></div>';
   }
   // The overview, as the PDF's first page: every section numbered, what is in
   // it beside it. (The book draws its own, which also moves and renames.)
@@ -94379,6 +94574,7 @@ var WO = (function() {
   function _ldocToolsHtml(sec, after, key, has) {
     return '<span class="ldoc-tools" role="toolbar" aria-label="Design">' +
       '<button type="button" class="ldoc-tool" data-ldoc="pic" data-sec="' + _ldocEsc(sec) + '" data-after="' + _ldocEsc(after) + '" title="Add a picture here"><i class="fa-regular fa-image"></i><span>Picture</span></button>' +
+      '<button type="button" class="ldoc-tool" data-ldoc="fl" data-sec="' + _ldocEsc(sec) + '" data-after="' + _ldocEsc(after) + '" title="A floating picture or shape here" aria-haspopup="menu"><i class="fa-solid fa-shapes"></i><span>Shape</span></button>' +
       '<button type="button" class="ldoc-tool' + (has ? ' is-on' : '') + '" data-ldoc="brk" data-key="' + _ldocEsc(key) + '" title="' + (has ? 'Take the page break out' : 'Start a new page here') + '"><i class="fa-solid fa-file-circle-plus"></i><span>' + (has ? 'No page break' : 'Page break') + '</span></button></span>';
   }
   // One part of a section. o.edit: the book on the screen (words typed on,
@@ -94416,7 +94612,7 @@ var WO = (function() {
       });
       h += '</div>';
     }
-    return h + '</div>';
+    return h + ((o.fl && o.fl['p:' + sec.id + '|' + p.id]) || '') + '</div>';
   }
   // The sections and their parts, the pictures among them, the page breaks.
   function _ldocBodyHtml(m, D, pics, o) {
@@ -94430,7 +94626,7 @@ var WO = (function() {
       out += '<section class="ldoc-sec" data-sec="' + _ldocEsc(sec.id) + '" id="lb2Sec-' + _ldocEsc(String(sec.id || '').replace(/['"><&]/g, '')) + '">';
       if (D.brk.indexOf(sk) >= 0) out += _ldocBrkHtml(sk, o.edit);
       out += '<h2 class="ldoc-h ldoc-b ldoc-keep"><span class="ldoc-h-num">' + sec.num + '.</span><span class="ldoc-h-name">' + _ldocEsc(sec.title) + '</span>' +
-        (o.edit ? _ldocToolsHtml(sec.id, '', sk, D.brk.indexOf(sk) >= 0) : '') + '</h2>';
+        (o.edit ? _ldocToolsHtml(sec.id, '', sk, D.brk.indexOf(sk) >= 0) : '') + ((o.fl && o.fl[sk]) || '') + '</h2>';
       if (sec.notes) out += '<div class="ldoc-note ldoc-b ldoc-keep"><b>Note:</b> ' + _ldocEsc(sec.notes) + '</div>';
       out += at(sec.id, '');
       sec.parts.forEach(function(p) {
@@ -94450,13 +94646,14 @@ var WO = (function() {
   // the overview (on a page of its own, running on, or left out), the
   // service notes and the sections.
   function _ldocPrintHtml(m) {
-    var D = _ldocDesign({ docDesign: m.design }), pics = _ldocPicsOf({ docPics: m.pics }), h = _ldocHeadHtml(m, D);
+    var D = _ldocDesign({ docDesign: m.design }), pics = _ldocPicsOf({ docPics: m.pics });
+    var fl = _ldocFloatsHtml(m, _ldocFloatsOf({ docFloats: m.floats }), {}), h = _ldocHeadHtml(m, D, fl.h);
     if (D.ov !== 'off' && m.sections.length) {
       h += _ldocOvHtml(m);
       if (D.ov === 'page') h += '<div class="ldoc-pbreak ldoc-force"></div>';
     }
     if (m.notes) h += '<div class="ldoc-note ldoc-b"><b>Service notes:</b> ' + _ldocEsc(m.notes) + '</div>';
-    h += _ldocBodyHtml(m, D, pics, { edit: false, live: !!m.live });
+    h += _ldocBodyHtml(m, D, pics, { edit: false, live: !!m.live, fl: fl });
     _ldocXf(D, h);
     return { D: D, html: h };
   }
@@ -94470,7 +94667,10 @@ var WO = (function() {
   // block marks (a picture taller than a page) is cut where the page ends.
   function _ldocCuts(blocks, H, total) {
     var bl = (blocks || []).slice().sort(function(a, b) { return a.t - b.t; }), n = bl.length, cuts = [], y0 = 0, i = 0, guard = 0;
-    var end = Math.max(total || 0, n ? bl[n - 1].b : 0);
+    // A floating object (fl, gotcha 147) is no part of the flow: the flow
+    // ends where its words do.
+    var end = total || 0;
+    bl.forEach(function(x) { if (!x.fl && x.b > end) end = x.b; });
     if (!(H > 0)) return [[0, end]];
     while (y0 < end - 0.5 && guard++ < 500) {
       while (i < n && bl[i].t < y0 - 0.5) i++;
@@ -94481,15 +94681,31 @@ var WO = (function() {
       }
       if (cut == null) {
         if (j >= n) cut = Math.min(end, lim);
+        // A floating object taller than a page is let go: drawn on its page,
+        // whole, it is cut by the page's edge, never the words by it.
+        else if (bl[j].fl && bl[j].b - bl[j].t > H) { bl.splice(j, 1); n--; continue; }
         // A block taller than a page is cut where the page ends: carrying it
         // (or the headings over it) on to the next page gains nothing.
         else if (bl[j].b - bl[j].t > H) cut = lim;
         else {
           var k = j;
+          // A floating object that does not fit takes the page break above
+          // it -- above the line it starts beside, never through that line.
+          if (bl[j].fl) {
+            for (var q = j - 1; q >= i; q--) {
+              if (bl[q].fl) continue;
+              if (bl[q].b > bl[j].t + 0.5) k = q;
+              break;
+            }
+          }
           while (k - 1 > i && bl[k - 1].keep) k--;
           cut = bl[k].t;
           if (cut > lim) cut = lim;
-          if (cut <= y0 + 0.5) cut = bl[j].t > y0 + 0.5 && bl[j].t <= lim ? bl[j].t : lim;
+          if (cut <= y0 + 0.5) {
+            // ...and when that would leave the page empty, it is let go.
+            if (bl[j].fl) { bl.splice(j, 1); n--; continue; }
+            cut = bl[j].t > y0 + 0.5 && bl[j].t <= lim ? bl[j].t : lim;
+          }
         }
       }
       if (cut <= y0 + 0.5) cut = lim;
@@ -94574,16 +94790,32 @@ var WO = (function() {
     }).then(function() {
       var flow = stage.firstChild;
       _ldocFitOverview(flow, D, ch);
-      var html = flow.innerHTML, total = flow.getBoundingClientRect().height;
-      var cuts = _ldocCuts(_ldocBlocksOf(flow), ch, total);
+      var fr = flow.getBoundingClientRect(), total = fr.height;
+      // The floating objects (gotcha 147): measured where they lie, then
+      // taken out of the flow and drawn on the page their top falls on,
+      // whole -- behind the words or in front of them.
+      var fls = Array.prototype.map.call(flow.querySelectorAll('.ldoc-fl'), function(el) {
+        var r = el.getBoundingClientRect();
+        return { el: el, t: r.top - fr.top, l: r.left - fr.left, w: r.width, h: r.height, back: el.classList.contains('ldoc-fl--back') };
+      });
+      var cuts = _ldocCuts(_ldocBlocksOf(flow).concat(fls.map(function(f) { return { t: f.t, b: f.t + f.h, keep: false, force: false, fl: true }; })), ch, total);
+      fls.forEach(function(f) {
+        f.pg = _ldocFloatPage(cuts, f.t);
+        f.el.style.cssText = 'left:' + Math.round((mar[0] + f.l) * 100) / 100 + 'px;top:' + Math.round((mar[1] + f.t - cuts[f.pg][0]) * 100) / 100 + 'px;' +
+          'width:' + Math.round(f.w * 100) / 100 + 'px;height:' + Math.round(f.h * 100) / 100 + 'px;margin:0;padding:0;';
+        f.html = f.el.outerHTML;
+        if (f.el.parentNode) f.el.parentNode.removeChild(f.el);
+      });
+      var html = flow.innerHTML;
       flow.parentNode.removeChild(flow);
       var pages = cuts.map(function(c, i) {
         var pg = document.createElement('div');
         pg.className = 'ldoc-pg';
         pg.style.cssText = vars + 'width:' + W + 'px;height:' + H + 'px;';
-        pg.innerHTML = _ldocBgHtml(D) + _ldocFrameHtml(D) +
+        var mine = function(back) { return fls.filter(function(f) { return f.pg === i && f.back === back; }).map(function(f) { return f.html; }).join(''); };
+        pg.innerHTML = _ldocBgHtml(D) + _ldocFrameHtml(D) + mine(true) +
           '<div class="ldoc-pg-clip" style="left:' + mar[0] + 'px;top:' + mar[1] + 'px;width:' + cw + 'px;height:' + Math.ceil(c[1] - c[0]) + 'px">' +
-            '<div class="' + cls + '" style="' + vars + 'width:' + cw + 'px;margin-top:' + (-c[0]) + 'px">' + html + '</div></div>' +
+            '<div class="' + cls + '" style="' + vars + 'width:' + cw + 'px;margin-top:' + (-c[0]) + 'px">' + html + '</div></div>' + mine(false) +
           (D.foot ? '<div class="ldoc-pg-foot" style="bottom:' + Math.round(mar[2] * 0.42) + 'px">' + _ldocEsc(m.service) + '  ·  Order of Worship  ·  Page ' + (i + 1) + ' of ' + cuts.length + '</div>' : '');
         stage.appendChild(pg);
         _ldocPrune(pg, c);
@@ -94768,6 +95000,15 @@ var WO = (function() {
       if (cur.length) tpl.docPics = cur; else delete tpl.docPics;
     });
   }
+  function _ldocFloatsCommit(fn) {
+    if (!currentOrderData) return false;
+    var tpl = _ldocTpl(), cur = _ldocClone(Array.isArray(tpl.docFloats) ? tpl.docFloats : []);
+    return _lbdChange(function() {
+      if (fn(cur) === false) return false;
+      if (JSON.stringify(cur) === JSON.stringify(tpl.docFloats || [])) return false;
+      if (cur.length) tpl.docFloats = cur; else delete tpl.docFloats;
+    });
+  }
   // A slide's words as formatted in the book, for the document only. Kept
   // when they carry formatting the LCD's own (or the words) do not; let go
   // when they do not -- or their slide has gone. Answers whether it changed.
@@ -94834,6 +95075,10 @@ var WO = (function() {
         _ldocPicsCommit(function(ps) { ps.push({ id: _ldocUid(), url: img.url, path: img.path, sec: sec, after: after, w: 60, al: 'center', cap: '' }); });
         showToast('Picture added. Tap it to size it, place it or give it a caption.', 'success', { action: 'Undo', duration: 6000, onAction: lb2Undo });
       });
+    } else if (k === 'fl') {
+      var fsec = b.getAttribute('data-sec') || '', fafter = b.getAttribute('data-after') || '';
+      var where = { at: fafter ? 'p:' + fafter : 's:' + fsec, sec: fsec };
+      _lbdOpenMenu(b, 'Float over the page', _LDOC_FL.map(function(x) { return { label: x[1], icon: x[2], run: function() { _ldocFlAdd(x[0], where); } }; }));
     } else if (k === 'brk' || k === 'unbrk') {
       var key = b.getAttribute('data-key') || '';
       _ldocCommit(function(d) {
@@ -94868,6 +95113,304 @@ var WO = (function() {
     } else if (pid && k === 'prm') {
       _ldocPicsCommit(function(ps) { var i = -1; ps.forEach(function(x, n) { if (x.id === pid) i = n; }); if (i < 0) return false; ps.splice(i, 1); });
       showToast('Picture taken out', 'success', { action: 'Undo', duration: 6000, onAction: lb2Undo });
+    }
+  }
+
+
+  // ── Floating objects on the screen: picked, dragged, sized (gotcha 147) ─
+  var _ldocFlSel = '', _ldocFlD = null, _ldocFlNudge = null;
+  function _ldocFlFind(id) { return id ? _ldocFloatsOf(_ldocTpl()).filter(function(f) { return f.id === id; })[0] || null : null; }
+  function _ldocFlEl(id) { var b = $('lb2Body'); return b && id ? b.querySelector('.ldoc-fl[data-fl="' + _lbdCssId(id) + '"]') : null; }
+  function _ldocFlStyle(el, g) {
+    var pc = function(v) { return (Math.round(v * 1e6) / 1e4) + '%'; };
+    el.style.left = pc(g.x); el.style.marginTop = pc(g.y); el.style.width = pc(g.w); el.style.paddingTop = pc(g.h);
+  }
+  // One object picked (or none): its handles, and the bar of its colours.
+  function _ldocFlSelect(id) {
+    if (id && id !== _ldocFlSel) _lb2Blur();
+    _ldocFlSel = id || '';
+    var body = $('lb2Body');
+    if (body) Array.prototype.forEach.call(body.querySelectorAll('.ldoc-fl'), function(el) { el.classList.toggle('is-sel', !!_ldocFlSel && el.getAttribute('data-fl') === _ldocFlSel); });
+    _ldocFlBarSync();
+    _ldocPanelSync();
+  }
+  // A press in the book: on an object, it is picked (a finger's first tap
+  // only picks it, so a swipe over it still scrolls) and dragged by itself
+  // or by a handle; anywhere else, the object picked is let go.
+  function _ldocFlDown(e) {
+    if (e.button > 0) return;
+    var t = e.target, el = !_lb2Locked && t.closest && t.closest('.ldoc--edit .ldoc-fl[data-fl]');
+    if (!el) {
+      // ...but not a press on the book's own scrollbar.
+      var bd = e.currentTarget, br = bd && bd.getBoundingClientRect ? bd.getBoundingClientRect() : null;
+      var onBar = !!br && t === bd && (e.clientX >= br.left + bd.clientLeft + bd.clientWidth || e.clientY >= br.top + bd.clientTop + bd.clientHeight);
+      if (_ldocFlSel && !_ldocFlD && !onBar) _ldocFlSelect('');
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    var id = el.getAttribute('data-fl'), f = _ldocFlFind(id);
+    if (!f) return;
+    var was = _ldocFlSel === id, hd = t.closest('.ldoc-flh');
+    if (!was) _ldocFlSelect(id);
+    if (!was && e.pointerType && e.pointerType !== 'mouse') return;
+    // How wide the column is on the screen: its own width (before the
+    // book's zoom, gotcha 71) times the zoom.
+    var anc = el.parentNode;
+    _ldocFlD = { id: id, el: el, f: f, f0: { x: f.x, y: f.y, w: f.w, h: f.h }, mode: hd ? hd.getAttribute('data-h') : 'move',
+      sx: e.clientX, sy: e.clientY, aw: Math.max(1, ((anc && anc.offsetWidth) || 1) * (_lb2Zoom || 1)), g: null };
+    document.addEventListener('pointermove', _ldocFlMove, true);
+    document.addEventListener('pointerup', _ldocFlUp, true);
+    document.addEventListener('pointercancel', _ldocFlCancel, true);
+  }
+  function _ldocFlMove(e) {
+    var d = _ldocFlD;
+    if (!d) return;
+    e.preventDefault();
+    var px = e.clientX - d.sx, py = e.clientY - d.sy;
+    if (!d.g && Math.abs(px) + Math.abs(py) < 3) return;
+    // Shift turns keeping the shape over, as in Word.
+    d.g = _ldocFlDrag(d.f0, d.mode, px / d.aw, py / d.aw, { keep: d.f.keep ? !e.shiftKey : e.shiftKey, line: d.f.k === 'line' });
+    _ldocFlStyle(d.el, d.g);
+    // A line's angle and a rounded box's corners follow the size.
+    if (d.mode !== 'move' && (d.f.k === 'line' || d.f.k === 'round')) d.el.innerHTML = _ldocFloatInner(Object.assign({}, d.f, d.g), true);
+    d.el.classList.add('is-moving');
+  }
+  function _ldocFlStop() {
+    _ldocFlD = null;
+    document.removeEventListener('pointermove', _ldocFlMove, true);
+    document.removeEventListener('pointerup', _ldocFlUp, true);
+    document.removeEventListener('pointercancel', _ldocFlCancel, true);
+  }
+  function _ldocFlCancel() {
+    var d = _ldocFlD;
+    _ldocFlStop();
+    if (d && d.g) { _ldocFlStyle(d.el, d.f0); d.el.classList.remove('is-moving'); if (d.mode !== 'move') d.el.innerHTML = _ldocFloatInner(d.f, true); }
+  }
+  // Let go: kept, one Undo. Moved, it is pinned again to what it now lies
+  // beside, so it goes on moving with those words.
+  function _ldocFlUp() {
+    var d = _ldocFlD;
+    _ldocFlStop();
+    if (!d || !d.g) return;
+    var g = d.g, re = d.mode === 'move' ? _ldocFlAnchorAt(d.el) : null;
+    _ldocFloatsCommit(function(fs) {
+      var f = fs.filter(function(x) { return x && x.id === d.id; })[0];
+      if (!f) return false;
+      f.x = g.x; f.y = g.y; f.w = g.w; f.h = g.h;
+      if (re) { f.at = re.at; f.sec = re.sec; f.y = re.y; }
+    });
+  }
+  // What an object lying here is pinned to: the last of the head, the
+  // section headings and the parts whose top is at or above its top, and
+  // how far below that top it lies.
+  var _LDOC_FL_ANCHORS = '.ldoc-in .ldoc-head, .ldoc-in .ldoc-sec > .ldoc-h, .ldoc-in .ldoc-part[data-part]';
+  function _ldocFlAnchorAt(el) {
+    var body = $('lb2Body');
+    if (!body || !el) return null;
+    var r = el.getBoundingClientRect(), cands = body.querySelectorAll(_LDOC_FL_ANCHORS), best = null;
+    for (var i = 0; i < cands.length; i++) {
+      var ar = cands[i].getBoundingClientRect();
+      if (!best || ar.top <= r.top + 1) best = { a: cands[i], r: ar }; else break;
+    }
+    if (!best || !(best.r.width > 0)) return null;
+    return Object.assign(_ldocFlKeyOf(best.a), { y: Math.round((r.top - best.r.top) / best.r.width * 10000) / 10000 });
+  }
+  function _ldocFlKeyOf(a) {
+    var sec = a.closest('.ldoc-sec'), sid = sec ? sec.getAttribute('data-sec') || '' : '';
+    return { at: a.classList.contains('ldoc-head') ? 'h' : a.classList.contains('ldoc-h') ? 's:' + sid : 'p:' + a.getAttribute('data-part'), sec: sid };
+  }
+  // Where a new object goes: the part or heading in hand (the one tapped),
+  // else the first in sight.
+  function _ldocFlHere() {
+    var body = $('lb2Body');
+    if (!body) return { at: 'h', sec: '' };
+    var cur = body.querySelector('.ldoc-in .is-cur'), a = cur && (cur.classList.contains('ldoc-h') ? cur : cur.closest('.ldoc-part[data-part]'));
+    if (!a) {
+      var top = body.getBoundingClientRect().top + 40, cands = body.querySelectorAll(_LDOC_FL_ANCHORS);
+      for (var i = 0; i < cands.length && !a; i++) if (cands[i].getBoundingClientRect().bottom > top) a = cands[i];
+    }
+    return a ? _ldocFlKeyOf(a) : { at: 'h', sec: '' };
+  }
+  // A new object: a picture (chosen from the device, kept to its shape) or
+  // a shape, across the middle of the column at the top of where it goes.
+  var _LDOC_FL_NEW = { rect: { w: 0.4, h: 0.15 }, round: { w: 0.4, h: 0.15, r: 0.03 }, oval: { w: 0.2, h: 0.2 }, line: { w: 0.5, h: 0.02, dir: 'h' } };
+  function _ldocFlAdd(k, where) {
+    if (!currentOrderData || _lb2Locked) return;
+    where = where || _ldocFlHere();
+    var make = function(extra) {
+      var f = Object.assign({ id: 'fl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), k: k, at: where.at, sec: where.sec, y: 0 }, extra);
+      f.x = Math.round((1 - f.w) / 2 * 10000) / 10000;
+      _lb2Blur();
+      var was = _ldocFlSel;
+      _ldocFlSel = f.id;
+      if (!_ldocFloatsCommit(function(fs) { fs.push(f); })) { _ldocFlSel = was; return; }
+      showToast('Drag it where you want it; drag a handle to size it. Tap it for its colours.', 'success', { action: 'Undo', duration: 6000, onAction: lb2Undo });
+      setTimeout(function() { var el = _ldocFlEl(f.id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); _ldocFlBarSync(); }, 60);
+    };
+    if (k !== 'pic') { make(_ldocClone(_LDOC_FL_NEW[k] || _LDOC_FL_NEW.rect)); return; }
+    _ldocPickPicture(function(img) {
+      _ldocFlRatio(img.url, function(r) { make({ url: img.url, path: img.path, w: 0.4, h: Math.round(0.4 * r * 10000) / 10000, keep: true }); });
+    });
+  }
+  // A picture's height for its width, once it has loaded (3:4 if it will not).
+  function _ldocFlRatio(url, then) {
+    var im = new Image(), done = false;
+    var go = function(r) { if (done) return; done = true; then(r > 0 && isFinite(r) ? r : 0.75); };
+    im.onload = function() { go(im.naturalWidth ? im.naturalHeight / im.naturalWidth : 0.75); };
+    im.onerror = function() { go(0.75); };
+    setTimeout(function() { go(0.75); }, 8000);
+    im.src = url;
+  }
+  function _ldocFlSet(id, patch) {
+    return _ldocFloatsCommit(function(fs) {
+      var f = fs.filter(function(x) { return x && x.id === id; })[0];
+      if (!f) return false;
+      Object.keys(patch).forEach(function(k) { f[k] = patch[k]; });
+    });
+  }
+  function _ldocFlRemove(id) {
+    var gone = _ldocFloatsCommit(function(fs) { var i = -1; fs.forEach(function(x, n) { if (x && x.id === id) i = n; }); if (i < 0) return false; fs.splice(i, 1); });
+    if (!gone) return;
+    _ldocFlSelect('');
+    showToast('Taken out', 'success', { action: 'Undo', duration: 6000, onAction: lb2Undo });
+  }
+  // The arrow keys move the object picked (Shift: further), kept once they
+  // stop; Delete takes it out; Escape lets it go.
+  function _ldocFlKey(e) {
+    if (!_ldocFlSel || !_lb2Open() || _lb2Locked) return;
+    var a = document.activeElement;
+    if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    if (document.querySelector('.lbw-menu')) return;
+    var f = _ldocFlFind(_ldocFlSel);
+    if (!f) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); _ldocFlSelect(''); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); _ldocFlRemove(f.id); return; }
+    var v = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!v) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var st = e.shiftKey ? 0.05 : 0.005, n = _ldocFlNudge && _ldocFlNudge.id === f.id ? _ldocFlNudge : { id: f.id, g: { x: f.x, y: f.y, w: f.w, h: f.h }, t: 0 };
+    n.g = _ldocFlDrag(n.g, 'move', v[0] * st, v[1] * st, {});
+    _ldocFlNudge = n;
+    var el = _ldocFlEl(f.id);
+    if (el) _ldocFlStyle(el, n.g);
+    clearTimeout(n.t);
+    n.t = setTimeout(function() {
+      if (_ldocFlNudge === n) _ldocFlNudge = null;
+      _ldocFlSet(n.id, { x: n.g.x, y: n.g.y });
+    }, 500);
+  }
+  // The bar of the object picked: its colours, its border, how see-through,
+  // behind the words or in front, a copy, out.
+  function _ldocFlBar() {
+    var bar = $('ldocFlBar');
+    if (bar) return bar;
+    var modal = $('liturgyBookModal');
+    if (!modal) return null;
+    bar = document.createElement('div');
+    bar.id = 'ldocFlBar';
+    bar.className = 'ldoc-fmt ldoc-flbar';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'The floating object picked');
+    bar.addEventListener('click', function(e) {
+      var b = e.target.closest && e.target.closest('[data-flb]');
+      if (b) _ldocFlBarClick(b, b.getAttribute('data-flb'));
+    });
+    modal.appendChild(bar);
+    return bar;
+  }
+  function _ldocFlBarSync() {
+    var f = _ldocFlFind(_ldocFlSel);
+    if (_ldocFlSel && !f) _ldocFlSel = '';
+    var bar = f ? _ldocFlBar() : $('ldocFlBar');
+    if (!bar) return;
+    if (!f || _lb2Locked || !_lb2Open()) { bar.classList.remove('is-on'); return; }
+    var B = function(k, icon, label, on) {
+      return '<button type="button" data-flb="' + k + '"' + (on ? ' class="is-on"' : '') + ' title="' + label + '" aria-label="' + label + '"><i class="' + icon + '"></i><span>' + label + '</span></button>';
+    };
+    var h = f.k === 'pic' ? B('replace', 'fa-solid fa-arrows-rotate', 'Replace') + B('keep', 'fa-solid fa-lock', f.keep ? 'Keeps its shape' : 'Stretches', f.keep)
+      : B('kind', 'fa-solid fa-shapes', 'Shape');
+    if (f.k !== 'pic' && f.k !== 'line') h += B('fill', 'fa-solid fa-fill-drip', 'Fill');
+    h += B('line', 'fa-solid fa-pen', f.k === 'line' ? 'Colour' : 'Border') + B('lw', 'fa-solid fa-grip-lines', 'Thickness');
+    if (f.k === 'line') h += B('dir', 'fa-solid fa-slash', 'Direction');
+    h += B('op', 'fa-solid fa-droplet', 'See-through') + B('z', 'fa-solid fa-layer-group', f.z === 'back' ? 'Behind the words' : 'In front of the words', f.z === 'front') +
+      B('dup', 'fa-regular fa-copy', 'Copy') + B('rm', 'fa-solid fa-trash-can', 'Take out') + B('done', 'fa-solid fa-check', 'Done');
+    bar.innerHTML = h;
+    bar.classList.add('is-on');
+    var fmt = $('ldocFmt');
+    if (fmt) fmt.classList.remove('is-on');
+  }
+  // Any colour, from the device's own picker.
+  function _ldocAnyColour(cur, then) {
+    var inp = document.createElement('input');
+    inp.type = 'color';
+    inp.value = /^#[0-9a-f]{6}$/i.test(cur || '') ? cur : '#b88e2f';
+    inp.style.cssText = 'position:fixed;left:50%;top:50%;width:1px;height:1px;opacity:0;pointer-events:none;';
+    var gone = function() { if (inp.parentNode) inp.parentNode.removeChild(inp); };
+    inp.addEventListener('change', function() { then(inp.value); gone(); });
+    (document.fullscreenElement || document.webkitFullscreenElement || document.body).appendChild(inp);
+    setTimeout(gone, 120000);
+    inp.click();
+  }
+  function _ldocFlBarClick(b, k) {
+    var f = _ldocFlFind(_ldocFlSel);
+    if (!f) return;
+    var id = f.id, set = function(p) { _ldocFlSet(id, p); };
+    var colours = function(key, none) {
+      var items = _LDOC_SW.map(function(c) { var p = {}; p[key] = c; return { label: c.toUpperCase(), icon: 'fa-solid fa-circle', colour: c, run: function() { set(p); } }; });
+      items.push('-', { label: 'Any colour…', icon: 'fa-solid fa-eye-dropper', run: function() { _ldocAnyColour(f[key], function(c) { var p = {}; p[key] = c; set(p); }); } });
+      if (none) items.push({ label: none, icon: 'fa-solid fa-ban', run: function() { var p = {}; p[key] = ''; set(p); } });
+      return items;
+    };
+    if (k === 'done') _ldocFlSelect('');
+    else if (k === 'rm') _ldocFlRemove(id);
+    else if (k === 'keep') set({ keep: !f.keep });
+    else if (k === 'z') set({ z: f.z === 'back' ? 'front' : 'back' });
+    else if (k === 'dup') {
+      var nid = 'fl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), was = _ldocFlSel;
+      _ldocFlSel = nid;
+      var made = _ldocFloatsCommit(function(fs) {
+        var o = fs.filter(function(x) { return x && x.id === id; })[0];
+        if (!o) return false;
+        var c = _ldocClone(o);
+        c.id = nid; c.x = Math.min(1.3, (Number(o.x) || 0) + 0.03); c.y = (Number(o.y) || 0) + 0.03;
+        fs.push(c);
+      });
+      if (!made) _ldocFlSel = was;
+    } else if (k === 'replace') {
+      _ldocPickPicture(function(img) {
+        _ldocFlRatio(img.url, function(r) { set(f.keep ? { url: img.url, path: img.path, h: Math.min(3, Math.round(f.w * r * 10000) / 10000) } : { url: img.url, path: img.path }); });
+      });
+    } else {
+      var title = '', items = [];
+      if (k === 'kind') {
+        title = 'Shape';
+        items = _LDOC_FL.filter(function(x) { return x[0] !== 'pic'; }).map(function(x) {
+          return { label: x[1], icon: x[2], disabled: x[0] === f.k, run: function() {
+            var p = { k: x[0] };
+            if (x[0] === 'line') { p.h = 0.02; p.dir = 'h'; } else if (f.k === 'line') p.h = Math.max(f.h, 0.1);
+            set(p);
+          } };
+        });
+      } else if (k === 'fill') { title = 'Fill'; items = colours('fill', 'No fill'); }
+      else if (k === 'line') { title = f.k === 'line' ? 'Colour' : 'Border'; items = colours('line', f.k === 'line' ? '' : 'No border'); }
+      else if (k === 'lw') {
+        title = 'Thickness';
+        items = [0.5, 1, 1.5, 2, 3, 4, 6, 8].map(function(w) { return { label: w + ' px' + (w === f.lw ? '  ✓' : ''), icon: 'fa-solid fa-grip-lines', run: function() { set(f.k !== 'line' && f.k !== 'pic' && !f.line ? { lw: w, line: '#b88e2f' } : f.k === 'pic' && !f.line ? { lw: w, line: '#1f2933' } : { lw: w }); } }; })
+          .concat(['-'], [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']].map(function(x) { return { label: x[1] + (x[0] === f.ls ? '  ✓' : ''), icon: 'fa-solid fa-ellipsis', run: function() { set({ ls: x[0] }); } }; }));
+      } else if (k === 'dir') {
+        title = 'Direction';
+        items = [['h', 'Across'], ['v', 'Up and down'], ['d1', 'Down to the right'], ['d2', 'Up to the right']].map(function(x) {
+          return { label: x[1] + (x[0] === f.dir ? '  ✓' : ''), icon: 'fa-solid fa-slash', run: function() { set(x[0] === 'h' ? { dir: 'h', h: Math.min(f.h, 0.02) } : f.h < 0.05 ? { dir: x[0], h: 0.2 } : { dir: x[0] }); } };
+        });
+      } else if (k === 'op') {
+        title = 'See-through';
+        items = [[1, 'Not at all'], [0.8, 'A little (80%)'], [0.6, 'Some (60%)'], [0.4, 'Half and more (40%)'], [0.2, 'Mostly (20%)']].map(function(x) {
+          return { label: x[1] + (x[0] === f.op ? '  ✓' : ''), icon: 'fa-solid fa-droplet', run: function() { set({ op: x[0] }); } };
+        });
+      }
+      if (items.length) _lbdOpenMenu(b, title, items.filter(function(x) { return x === '-' || x.label; }));
     }
   }
 
@@ -94944,6 +95487,7 @@ var WO = (function() {
     var bar = _ldocFmtBar();
     if (!bar) return;
     var on = !!_ldocFmtTarget() && !_lb2Locked;
+    if (on && _ldocFlSel) _ldocFlSelect('');
     bar.classList.toggle('is-on', on);
     var vv = window.visualViewport;
     if (on && vv && window.innerWidth <= 700) {
@@ -95061,6 +95605,18 @@ var WO = (function() {
       h += '<div class="ldp-sub">Pictures in the liturgy</div><p class="ldp-hint">Point at (or tap) any part or section heading in the book and choose <b>Picture</b>: it goes in after it. Tap a picture to size it, move it or give it a caption.</p>' +
         (pics.length ? '<div class="ldp-pics">' + pics.map(function(p) { return '<div class="ldp-pic"><img src="' + _ldocEsc(p.url) + '" alt=""><span>' + _ldocEsc(p.cap || 'Picture') + '</span>' +
           '<button type="button" class="ldp-btn is-danger" data-dp="pic-rm" data-v="' + _ldocEsc(p.id) + '" aria-label="Take it out"><i class="fa-solid fa-trash-can"></i></button></div>'; }).join('') + '</div>' : '');
+      var fls = _ldocFloatsOf(_ldocTpl()), seen = {};
+      h += '<div class="ldp-sub">Floating pictures and shapes</div><p class="ldp-hint">They lie over the page wherever you drag them and move with the part beside them. ' +
+        'Drag one to move it, a handle to size it; tap it for its colours and borders. They go with the part you last tapped.</p><div class="ldp-tgs">' +
+        _LDOC_FL.map(function(x) { return '<button type="button" class="ldp-chip" data-dp="fl-add" data-v="' + x[0] + '"><i class="' + x[2] + '"></i> ' + x[1] + '</button>'; }).join('') + '</div>' +
+        (fls.length ? '<div class="ldp-pics">' + fls.map(function(f) {
+          var kn = _LDOC_FL.filter(function(x) { return x[0] === f.k; })[0];
+          seen[f.k] = (seen[f.k] || 0) + 1;
+          return '<div class="ldp-pic' + (f.id === _ldocFlSel ? ' is-on' : '') + '">' + (f.k === 'pic' ? '<img src="' + _ldocEsc(f.url) + '" alt="">' : '<span class="ldp-flk"><i class="' + kn[2] + '"></i></span>') +
+            '<span>' + kn[1] + ' ' + seen[f.k] + (f.z === 'back' ? ' · behind' : '') + '</span>' +
+            '<button type="button" class="ldp-btn" data-dp="fl-sel" data-v="' + _ldocEsc(f.id) + '" aria-label="Show it" title="Show it"><i class="fa-solid fa-crosshairs"></i></button>' +
+            '<button type="button" class="ldp-btn is-danger" data-dp="fl-rm" data-v="' + _ldocEsc(f.id) + '" aria-label="Take it out" title="Take it out"><i class="fa-solid fa-trash-can"></i></button></div>';
+        }).join('') + '</div>' : '');
     } else if (u.tab === 'page') {
       h += '<div class="ldp-row"><label class="ldp-l">The overview</label><div class="ldp-tgs">' + _ldocChip('ov', 'page', 'On a page of its own', D.ov === 'page') +
         _ldocChip('ov', 'flow', 'The liturgy follows it', D.ov === 'flow') + _ldocChip('ov', 'off', 'Leave it out', D.ov === 'off') + '</div></div>';
@@ -95124,6 +95680,9 @@ var WO = (function() {
     else if (k === 'bg-rm') _ldocCommit(function(d) { if (!d.bg) return false; delete d.bg; });
     else if (k === 'logo-pos') _ldocCommit(function(d) { if (!d.logo) return false; d.logo = Object.assign({}, d.logo, { pos: v }); });
     else if (k === 'bg-mode') _ldocCommit(function(d) { if (!d.bg) return false; d.bg = Object.assign({}, d.bg, { mode: v, op: v === 'full' ? 1 : 0.12 }); });
+    else if (k === 'fl-add') _ldocFlAdd(v);
+    else if (k === 'fl-sel') { _ldocFlSelect(v); var fel = _ldocFlEl(v); if (fel && fel.scrollIntoView) fel.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    else if (k === 'fl-rm') _ldocFlRemove(v);
     else if (k === 'pic-rm') _ldocPicsCommit(function(ps) { var i = -1; ps.forEach(function(x, n) { if (x.id === v) i = n; }); if (i < 0) return false; ps.splice(i, 1); });
     else if (k === 'ov') _ldocCommit(function(d) { if (v === 'page') delete d.ov; else d.ov = v; });
     else if (k === 'brk-clear') _ldocCommit(function(d) { if (!d.brk) return false; delete d.brk; });
@@ -95196,6 +95755,7 @@ var WO = (function() {
     var _safeId = _lb2SafeId;
     var tpl = currentOrderData.template || {};
     var m = _lbdExportModel(), D = _ldocDesign(tpl), pics = _ldocPicsOf(tpl);
+    var fl = _ldocFloatsHtml(m, _ldocFloatsOf(tpl), { edit: true, sel: _ldocFlSel });
     // The order's sections read the way every view reads them
     // (_woSectionList); the model's parts are the export's, in its order.
     var sectionList = _woSectionList();
@@ -95235,10 +95795,10 @@ var WO = (function() {
     html += '</tbody></table></div>';
     if (D.ov === 'page') html += '<div class="ldoc-pbreak ldoc-pbreak--fixed"><span>The liturgy starts on a new page</span></div>';
     if (m.notes) html += '<div class="ldoc-note ldoc-b"><b>Service notes:</b> ' + escapeHtml(m.notes) + '</div>';
-    html += _ldocBodyHtml(m, D, pics, { edit: true, live: true });
+    html += _ldocBodyHtml(m, D, pics, { edit: true, live: true, fl: fl });
 
     var page = '<div class="lb2-page lb2-doc ldoc ldoc--edit' + (m.sections.length > 9 ? ' ldoc--n10' : '') + '" style="' + _ldocVars(D) + '">' +
-      _ldocBgHtml(D) + _ldocFrameHtml(D) + '<div class="ldoc-in">' + _ldocHeadHtml(m, D) + html + '</div></div>';
+      _ldocBgHtml(D) + _ldocFrameHtml(D) + '<div class="ldoc-in">' + _ldocHeadHtml(m, D, fl.h) + html + '</div></div>';
     body.innerHTML = '<div id="lb2ZoomWrap" style="display:flex;flex-direction:column;align-items:center;gap:0;transform-origin:top center;width:100%;">' + page + '</div>';
     // Reapply persistent display state
     body.classList.toggle('lb2-two-col', !!_lb2TwoCol);
@@ -95246,6 +95806,7 @@ var WO = (function() {
     _lb2ApplyLock();
     _ldocFontLoad(_ldocXf(D, html));
     _ldocPanelSync();
+    _ldocFlBarSync();
   }
   // The other slides of a part set again as the export sets them, once the
   // words typed in one have been kept (a name typed carries on).
@@ -141575,7 +142136,7 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .ldoc--edit .ldoc-tool.is-on { color: #b45309; }
 @media (max-width: 700px) { .ldoc--edit .ldoc-tool span { display: none; } .ldoc--edit .ldoc-tool { min-width: 34px; justify-content: center; }
   /* No margin to put them in: the heading tapped makes room for them. */
-  .ldoc--edit .ldoc-h.is-cur, .ldoc--edit .is-cur > .ldoc-ph:not(.ldoc-ph--bare) { padding-right: 80px; } }
+  .ldoc--edit .ldoc-h.is-cur, .ldoc--edit .is-cur > .ldoc-ph:not(.ldoc-ph--bare) { padding-right: 116px; } }
 /* Where the page has a margin the tools stand in it, clear of the words. */
 @media (min-width: 701px) {
   .ldoc--edit .ldoc-tools { right: auto; left: 100%; top: 0; margin-left: 10px; flex-direction: column; transform: none; }
@@ -141593,6 +142154,39 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .ldoc--edit .ldoc-pic-tools button { width: 32px; height: 30px; border: 0; border-radius: 6px; background: none; color: #3f3a2e; cursor: pointer; }
 .ldoc--edit .ldoc-pic-tools button:hover { background: #f3efe4; }
 .ldoc--edit .ldoc-pic-tools button.is-danger { color: #b91c1c; }
+/* Pictures and shapes floating over the page (gotcha 147): placed in widths
+   of what holds them -- left, margin-top, width and padding-top are all
+   percentages of its width -- behind the words or in front of them. */
+.ldoc .ldoc-head, .ldoc .ldoc-sec { position: relative; }
+.ldoc-fl { position: absolute; top: 0; height: 0; margin: 0; box-sizing: border-box; }
+.ldoc .ldoc-fl { z-index: 2; }
+.ldoc .ldoc-fl--back { z-index: -1; }
+.ldoc-pg > .ldoc-fl { z-index: 1; }
+.ldoc-fl-in { position: absolute; left: 0; top: 0; right: 0; bottom: 0; box-sizing: border-box; overflow: hidden; }
+.ldoc-fl--line .ldoc-fl-in { overflow: visible; }
+.ldoc-fl-in > img { display: block; width: 100%; height: 100%; max-width: none; object-fit: fill; }
+.ldoc-fl-ln { position: absolute; height: 0; box-sizing: content-box; }
+.ldoc--edit .ldoc-fl { cursor: move; -webkit-user-select: none; user-select: none; }
+.ldoc--edit .ldoc-fl:hover { outline: 1px dashed rgba(184, 142, 47, 0.8); outline-offset: 2px; }
+.ldoc--edit .ldoc-fl.is-sel { z-index: 6; outline: 2px solid #c9a227; outline-offset: 2px; touch-action: none; }
+.ldoc--edit .ldoc-fl.is-moving { opacity: 0.85; }
+.ldoc-flh { position: absolute; z-index: 2; display: none; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #b88e2f; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); touch-action: none; }
+.ldoc--edit .ldoc-fl.is-sel .ldoc-flh { display: block; }
+@media (pointer: coarse) { .ldoc-flh { width: 24px; height: 24px; margin: -12px 0 0 -12px; } }
+.ldoc-flh--nw { left: 0; top: 0; cursor: nwse-resize; }
+.ldoc-flh--n { left: 50%; top: 0; cursor: ns-resize; }
+.ldoc-flh--ne { left: 100%; top: 0; cursor: nesw-resize; }
+.ldoc-flh--e { left: 100%; top: 50%; cursor: ew-resize; }
+.ldoc-flh--se { left: 100%; top: 100%; cursor: nwse-resize; }
+.ldoc-flh--s { left: 50%; top: 100%; cursor: ns-resize; }
+.ldoc-flh--sw { left: 0; top: 100%; cursor: nesw-resize; }
+.ldoc-flh--w { left: 0; top: 50%; cursor: ew-resize; }
+.lb2-locked .ldoc-fl { cursor: default; }
+.lb2-locked .ldoc-flh { display: none !important; }
+.lb2-locked .ldoc-fl.is-sel, .lb2-locked .ldoc-fl:hover { outline: none; }
+.ldoc-flbar button.is-on { color: #e3c25b; }
+.ldp-pic .ldp-flk { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 36px; border-radius: 6px; background: #f6f2e7; color: #8d6b1f; font-size: 17px; }
+.ldp-pic.is-on { outline: 2px solid #c9a227; outline-offset: 1px; border-radius: 8px; }
 .lb2-locked .ldoc-tools, .lb2-locked .ldoc-pic-tools, .lb2-locked .ldoc-pbreak > button { display: none !important; }
 
 /* The page as printed: a window onto the flow, its number at the foot */
