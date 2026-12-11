@@ -8521,6 +8521,26 @@ the anon key -- verify as `postgres`, not as the app.
     no copyrighted words; the real capture stays on the machine it was taken
     on, where this was checked -- and checks the chart line for line and each
     rule on its own, with 17 mutation cases.
+    - **A hymnal engraves differently** (found 2026-12-11, reading the
+      library's other score, a public-domain hymn). It prints a chord's sharp
+      RAISED, in a symbol font whose text is "m" -- 5pt up, 2.4pt right of the
+      letter -- so it read F and C for F# and C#, and the key as C for D. A
+      row of single characters at about the chords' size, a few points above
+      a chord row, each just right of a chord's letter, is that chord's
+      accidental (`acc` tokens into `_lhcScChordToks`): a literal # or b as
+      itself, anything else spelt by the key. One on a bass ("D/F") is the
+      chord tone, never a flat by the number rule. Its refrain is a stack of
+      two rows labelled "1-3." and "4." (`_lhcScLabel`: ranges and lists):
+      a stack whose every row names verses already sung is their refrain,
+      written INSIDE each verse as the church's own copy of the hymn has it,
+      a slide of its own when the two run past four lines. It writes "/G" for
+      the chord before it over a G, kept as printed -- and `transposeLine`
+      and the Songbook's `sbTransposeToken` now move a bass alone with the
+      key (they left it behind, so the church's saved hymn kept "/G" in every
+      key). A slide breaks at ; and : (a hymn's line ends) and at a comma
+      when the slide would otherwise pass four lines and no sentence end is
+      coming. The hymn's real text layer is
+      `tools/fixtures/hymn-score.pdfjs.json`; 12 more mutation cases.
 
 145. **The builder's page is the exported document, and is typed on as it
     is.** From the operator (2026-12-11), the 24 Dec builder beside two pages

@@ -24024,11 +24024,29 @@ function _lhcScRows(toks) {
 // A chord row's pieces put back together. A hole the width of a sharp between
 // a root and what follows it ("F" | "m7"), or between "(" and a number
 // ("D2(" | "4)"), is a missing accidental, marked to be filled once the key
-// is known. Anything wider is the space between two chords.
+// is known. Anything wider is the space between two chords. An accidental
+// printed raised in a font of its own (`acc`, found by lhcScoreRead) goes
+// straight onto the letter before it -- the root or the bass -- and what
+// follows it joins on.
 function _lhcScChordToks(row) {
   var out = [], h = row.h || 9;
   for (var i = 0; i < row.toks.length; i++) {
     var t = row.toks[i], prev = out[out.length - 1];
+    if (t.acc) {
+      var at = prev ? t.x - (prev.x + prev.w) : Infinity;
+      if (prev && /[A-G]$/.test(prev.s) && at >= -1.5 && at <= 4) {
+        prev.s += t.s; prev.w = t.x + t.w - prev.x; prev.accEnd = true;
+      }
+      continue;
+    }
+    if (prev && prev.accEnd) {
+      var after = t.x - (prev.x + prev.w);
+      prev.accEnd = false;
+      if (after >= -1.5 && after <= 0.65 * h && /^[a-z0-9(+\u00b0\u00f8\/]/.test(t.s)) {
+        prev.s += t.s; prev.w = t.x + t.w - prev.x;
+        continue;
+      }
+    }
     if (prev) {
       var gap = t.x - (prev.x + prev.w);
       var hole = gap >= 0.8 && gap <= 0.65 * h;
@@ -24044,18 +24062,23 @@ function _lhcScChordToks(row) {
   return out;
 }
 
+// A chord name -- or a bass alone, "/G": the chord before it held over a new
+// bass note, written as the page prints it.
 function _lhcScIsChord(s) {
-  return _LHC_SC_CHORD.test(String(s).split(_LHC_SC_GAP).join('#').replace(/\u266f/g, '#').replace(/\u266d/g, 'b'));
+  var t = lhcChordAscii(String(s).split(_LHC_SC_GAP).join('#'));
+  return _LHC_SC_CHORD.test(t) || /^\/[A-G][#b]?$/.test(t);
 }
 
 // A lyric row's tokens -> syllables. A "-" between two items joins them into
-// one word; "1." / "(2.)" in front is the verse's number, kept as a label.
+// one word; "1." / "(2.)" in front is the verse's number, kept as a label --
+// and "1-3." or "1,2." the verses a row is sung in (a hymn's refrain, one row
+// for verses 1 to 3 and another for the last), in `list`.
 function _lhcScSyllables(row) {
   var syls = [], label = null;
   for (var i = 0; i < row.toks.length; i++) {
     var t = row.toks[i], s = t.s, x = t.x, cw = s.length ? t.w / s.length : 0;
-    var lab = /^\((\d{1,2})\.?\)$|^(\d{1,2})\.$/.exec(s);
-    if (lab) { label = { n: parseInt(lab[1] || lab[2], 10), paren: s.charAt(0) === '(' }; continue; }
+    var lab = /^\((\d{1,2})\.?\)$|^(\d{1,2})((?:[-\u2013,]\d{1,2})*)\.$/.exec(s);
+    if (lab) { label = _lhcScLabel(lab[1] || lab[2], lab[3] || '', s.charAt(0) === '('); continue; }
     if (/^[-\u2013\u2014]+$/.test(s)) { if (syls.length) syls[syls.length - 1].join = true; continue; }
     if (/^_+$/.test(s)) continue;
     var lead = /^[-\u2013\u2014]+/.exec(s);
@@ -24079,6 +24102,17 @@ function _lhcScSyllables(row) {
     }
   }
   return syls;
+}
+
+// "1" + "-3" -> verses 1, 2 and 3; "1" + ",2" -> 1 and 2.
+function _lhcScLabel(first, rest, paren) {
+  var n = parseInt(first, 10), list = [n], parts = rest.match(/[-\u2013,]\d{1,2}/g) || [];
+  for (var k = 0; k < parts.length; k++) {
+    var v = parseInt(parts[k].slice(1), 10), from = list[list.length - 1];
+    if (parts[k].charAt(0) === ',' || v <= from) { list.push(v); continue; }
+    for (var w = from + 1; w <= v && w - from <= 12; w++) list.push(w);
+  }
+  return { n: n, list: list, paren: paren };
 }
 
 // The middle of a syllable's letters: a trailing comma or stop does not move
@@ -24190,6 +24224,9 @@ function _lhcScSpell(chords, keyHint) {
       var ch = name.charAt(j);
       if (ch !== _LHC_SC_GAP) { out += ch; continue; }
       if (j === 1) { out += acc; continue; }                // straight after the root
+      if (j >= 2 && name.charAt(j - 2) === '/' && /[A-G]/.test(name.charAt(j - 1))) {
+        out += ch; continue;                                // after a bass: below
+      }
       var num = parseInt(name.slice(j + 1), 10);
       var minor7 = /^[A-G].?m(?!aj)/.test(name) && /7/.test(name);
       out += (num === 4 || num === 11) ? '#' : (num === 5 ? (minor7 ? 'b' : '#') : 'b');
@@ -24212,9 +24249,20 @@ function _lhcScSpell(chords, keyHint) {
     var sp = tones[off] != null ? spellIn(m[3], tones[off] % 12) : keyAcc(m[3]);
     return r + q + '/' + (sp || m[3]);
   };
+  // An accidental printed on a bass ("D/F" with a raised sharp): the bass as
+  // the chord tone it is when that is sharp or flat, else the key's way -- a
+  // page that printed one did not mean the natural.
+  var bassAcc = function(name) {
+    var m = /^(.*)\/([A-G])\u0001$/.exec(name);
+    if (!m) return name.split(_LHC_SC_GAP).join(acc);
+    var sp = m[1] ? bass(m[1] + '/' + m[2]).split('/').pop() : keyAcc(m[2]);
+    if (sp.length < 2) sp = m[2] + acc;
+    return m[1] + '/' + sp;
+  };
   for (i = 0; i < chords.length; i++) {
     var name = fill(chords[i].name);
-    if (holes && !explicit) name = bass(name);
+    if (name.indexOf(_LHC_SC_GAP) >= 0) name = bassAcc(name);
+    else if (holes && !explicit) name = bass(name);
     chords[i].name = name;
   }
   return { acc: acc, key: key, holes: holes };
@@ -24325,11 +24373,20 @@ function _lhcScRender(att, withLead) {
     out.push(l.lyric);
     if (l.tail.length) out = out.concat(_lhcScChordOnly(l.tail));
     // A blank line is a new slide. A verse of eight lines is two slides,
-    // broken where a sentence ends: four lines is what fits the wall at the
-    // projected size (gotcha 75).
+    // broken where a sentence ends -- or a clause, at ; or :, which is how a
+    // hymn ends its lines, or at a comma when the slide would otherwise run
+    // past four lines: four lines is what fits the wall at the projected size
+    // (gotcha 75).
     run++;
     var more = lines.length - i - 1;
-    if (more >= 2 && lines.length > 4 && ((run >= 3 && /[.!?]["'\u2019\u201d)\]]*$/.test(l.lyric)) || run >= 5)) {
+    var stopRe = /[.!?;:]["'\u2019\u201d)\]]*$/;
+    var stop = stopRe.test(l.lyric), soon = false;
+    for (var k = i + 1; k < lines.length && k <= i + 4 - run; k++) {
+      var lk = lines[k];
+      if (lk.length && stopRe.test(lk[lk.length - 1].text)) soon = true;
+    }
+    var pause = /,["'\u2019\u201d)\]]*$/.test(l.lyric) && run + more > 4 && !soon;
+    if (more >= 2 && lines.length > 4 && ((run >= 3 && (stop || pause)) || run >= 5)) {
       out.push(''); run = 0;
     }
   }
@@ -24387,6 +24444,32 @@ function lhcScoreRead(pages, opts) {
       }
       if (nc && !words && nc >= ct.length * 0.75) { row.kind = 'chord'; row.chords = ct; }
     }
+    // Some engravings print a chord's sharp raised, in a symbol font whose
+    // text is any letter ("m" in one hymnal's file): a row of single
+    // characters a few points above a chord row, each just right of a
+    // chord's letter, at about the chords' size.
+    for (r = 0; r < rows.length; r++) {
+      var ax = rows[r];
+      if (ax.kind || !ax.h || !ax.toks.every(function(t) { return t.s.length === 1 && !/\d/.test(t.s); })) continue;
+      for (i = 0; i < rows.length; i++) {
+        var cr0 = rows[i];
+        if (cr0.kind !== 'chord' || !cr0.h) continue;
+        var up = ax.y - cr0.y;
+        if (up < 1 || up > cr0.h * 0.8 || ax.h < cr0.h * 0.8 || ax.h > cr0.h * 1.3) continue;
+        var hits = ax.toks.filter(function(t) {
+          return cr0.toks.some(function(c) { var e = t.x - (c.x + c.w); return e >= -1.5 && e <= 4 && /[A-G]$/.test(c.s); });
+        });
+        if (hits.length !== ax.toks.length) continue;
+        hits.forEach(function(t) {
+          var a = /^[#\u266f]$/.test(t.s) ? '#' : /^\u266d$/.test(t.s) ? 'b' : _LHC_SC_GAP;
+          cr0.toks.push({ s: a, x: t.x, w: t.w, y: cr0.y, h: cr0.h, p: cr0.p, acc: true });
+        });
+        cr0.toks.sort(function(a, b) { return a.x - b.x; });
+        cr0.chords = _lhcScChordToks(cr0);
+        ax.kind = 'acc';
+        break;
+      }
+    }
     pageRows.push(rows);
   }
 
@@ -24401,7 +24484,7 @@ function lhcScoreRead(pages, opts) {
       var sys = { p: p, y: cr.y, h: cr.h, chordRow: cr, head: [], band: [], endings: [] };
       for (r = 0; r < rs.length; r++) {
         var x = rs[r];
-        if (x === cr || x.kind === 'chord') continue;
+        if (x === cr || x.kind === 'chord' || x.kind === 'acc') continue;
         // The stacked figures of a D6/9: small, within a line of the chords,
         // just right of one of them.
         if (Math.abs(x.y - cr.y) <= cr.h * 0.7 && x.h < cr.h * 0.97 && x.toks.every(function(t) { return /^[\d#b]{1,2}$/.test(t.s); })) {
@@ -24541,9 +24624,16 @@ function lhcScoreRead(pages, opts) {
   var spell = _lhcScSpell(all, o.key);
 
   // 6. Names, and what each section sings.
+  // A stack whose every row names verses already sung ("1-3.", "4.") is
+  // those verses' refrain, sung at the end of each: it is written inside
+  // each verse, as a hymnal prints it.
   var verseNo = 0, chorus = null, prevStack = false;
   secs.forEach(function(sec) {
+    var labs = sec.n >= 2 ? sec.systems[0].rows.map(function(rw) { return rw[0] && rw[0].label; }) : [];
     if (sec.coda) { sec.name = 'Coda'; prevStack = false; }
+    else if (sec.n >= 2 && verseNo && labs.every(function(l) { return l && l.list.every(function(v) { return v <= verseNo; }); })) {
+      sec.refrainOf = labs.map(function(l) { return l.list; });
+    }
     else if (sec.n >= 2) { sec.verses = []; for (var q = 0; q < sec.n; q++) sec.verses.push(++verseNo); prevStack = true; }
     else if (prevStack && !chorus) { sec.name = 'Chorus'; chorus = sec; prevStack = false; }
     else {
@@ -24625,18 +24715,37 @@ function lhcScoreRead(pages, opts) {
   for (i = 0; i < secs.length; i++) {
     var sec = secs[i];
     if (sec === chorus && sung.indexOf(sec) >= 0) continue;
+    if (sec.refrainOf) continue;                        // written in its verses
     if (sec.n >= 2) {
-      var follows = secs[i + 1] === chorus ? chorus : null;
+      var refrain = secs[i + 1] && secs[i + 1].refrainOf ? secs[i + 1] : null;
+      var follows = secs[i + (refrain ? 2 : 1)] === chorus ? chorus : null;
       for (r = 0; r < sec.n; r++) {
-        var att = _lhcScAttach(events(sec, r));
+        var evs = events(sec, r);
+        if (refrain) {
+          var rr = 0;
+          refrain.refrainOf.forEach(function(list, q) { if (list.indexOf(sec.verses[r]) >= 0) rr = q; });
+          evs = evs.concat(events(refrain, rr));
+        }
+        var att = _lhcScAttach(evs);
         if (firstLead) { introLines = introLines.concat(_lhcScChordOnly(att.lead)); firstLead = false; }
         att = follows ? verseInto(att) : att;
-        section('Verse ' + sec.verses[r], _lhcScRender(att, false));
+        if (refrain) {
+          // The refrain starts a slide of its own when the two do not fit
+          // on one together.
+          var nv = events(sec, r).filter(function(x) { return !x.c; }).length;
+          var body = _lhcScRender({ syls: att.syls.slice(0, nv), lead: att.lead }, false);
+          var refr = _lhcScRender({ syls: att.syls.slice(nv), lead: [] }, false);
+          var counted = body.concat(refr).filter(function(l) { return l && !isChordLineGlobal(l); }).length;
+          section('Verse ' + sec.verses[r], body.concat(counted > 4 && body.length && refr.length ? [''] : [], refr));
+        } else {
+          section('Verse ' + sec.verses[r], _lhcScRender(att, false));
+        }
         if (follows) {
           var pass = follows.passes[r < sec.n - 1 ? 0 : follows.passes.length - 1];
           section('Chorus', _lhcScRender(withPickup(pass), true));
         }
       }
+      if (refrain) i++;
       if (follows) { sung.push(follows); i++; }
       continue;
     }
@@ -24745,6 +24854,9 @@ function transposeLine(line, semitones) {
     // Strip trailing punctuation
     var sm = inner.match(/^(.*?)([)\-:.]*?)$/);
     if (sm && sm[2]) { inner = sm[1]; suf = sm[2] + suf; }
+    // A bass alone ("/G": the chord before it over a new bass) moves too.
+    var bassOnly = /^\/([A-G][#b]?)$/.exec(inner);
+    if (bassOnly) return pre + '/' + transposeChord(bassOnly[1], semitones) + suf;
     // Must start with a note letter to be a chord
     if (!/^[A-G]/.test(inner)) return token;
     // Handle slash chord (e.g. G/B, Cmaj7/E) — only if bass looks like a note
@@ -74843,6 +74955,12 @@ var WO = (function() {
     var pre = '', inner = token, suf = '';
     var pm = inner.match(/^([\[(]?)(.*?)([\])]?)$/);
     if (pm) { pre = pm[1]; inner = pm[2]; suf = pm[3]; }
+    // A bass alone ("/G": the chord before it over a new bass) moves too.
+    var bo = inner.match(/^\/([A-G][#b]?)$/);
+    if (bo) {
+      var bi = SHARPS.indexOf(F2S[bo[1]] || bo[1]);
+      return bi < 0 ? token : pre + '/' + (useFlats ? FLATS : SHARPS)[((bi + semitones) % 12 + 12) % 12] + suf;
+    }
     if (!/^[A-G]/.test(inner)) return token;
     // Handle slash chord e.g. G/B, Cmaj7/E
     var slashIdx = inner.indexOf('/');
