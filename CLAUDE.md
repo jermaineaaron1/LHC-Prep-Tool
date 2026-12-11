@@ -437,7 +437,13 @@ than a bash heredoc, which quietly eats a level of backslashes.
   like Word's. All of it is the printed liturgy's alone -- LCD Projection
   keeps its own slides -- and **PDF / Print** (Download, Share, Print,
   Preview the pages, Word) is made from the designed page, as is the
-  builder's Export PDF and the service page's (gotcha 146).
+  builder's Export PDF and the service page's (gotcha 146). Pictures and
+  shapes -- a box, a rounded box, a circle, a line -- also **float** over
+  the page: dragged anywhere, sized by their handles (height and width
+  apart, or a picture kept to its shape), filled, bordered, see-through,
+  behind the words or in front, and pinned to the part beside them so they
+  move with it (a part's or heading's Shape, or Design > Pictures; gotcha
+  147).
 - The **Change log** (the ribbon's **Log**, beside Export; More in the builder
   and the book): every saved version of the liturgy, a file per person's
   sitting kept by itself and saved over, Save a copy now, and each file
@@ -8698,6 +8704,80 @@ the anon key -- verify as `postgres`, not as the app.
     design's reading, the properties, the page's formatting against a small
     DOM, the page cuts, the renderer and Word against master's fixture),
     with 16 mutation cases.
+
+147. **A floating picture or shape is pinned to what it lies beside, in widths
+    of the column.** From the operator (2026-12-11), asked what the book's
+    pictures could do: "Can it change the background? and I make a floating
+    object that I can adjust the shape height width length?" Pictures
+    already went between parts, behind every page and as a logo; this adds
+    objects that lie OVER the page where they are dragged.
+    - **`template.docFloats`** ([{ id, k: pic | rect | round | oval | line,
+      url, path, at, sec, x, y, w, h, fill, line, lw, ls, op, r, z: back |
+      front, keep, dir: h | v | d1 | d2 }]), read only through
+      `_ldocFloatsOf` (pure: a kind not offered, a picture not from https,
+      no id -- dropped; every number held, every colour one, what is not
+      given the kind's own: a shape behind the words, a picture in front and
+      kept to its shape). In the Builder's Undo snapshot with the rest of the
+      design (`doc.f`), one `_ldocFloatsCommit` a change.
+    - **Where:** `at` is 'h' (the head), 's:<section>' (its heading) or
+      'p:<part>' with `sec` its section. `_ldocFloatPlace` (pure) gives the
+      key it is drawn in -- 'h', 's:<sec>', 'p:<sec>|<part>' -- a part gone
+      falling back to its section's heading, a section gone to the head.
+      The section's anchor is its HEADING, not `.ldoc-sec`: a page break put
+      before a section is 46px on the screen and nothing on paper, and would
+      move everything pinned to the section by that much.
+    - **How far:** x across from the column's left, y down from the top of
+      what it is pinned to, w and h -- ALL in widths of the column. The
+      object is a child of what it is pinned to, absolutely placed with
+      `left`, `margin-top`, `width` and `padding-top` in per cent: a
+      margin's and a padding's percentages are of the containing block's
+      WIDTH, so its top and its height scale with the column like its left
+      and its width, on a phone, a desk, the A4 page and in Word alike, with
+      no script to measure. A line is a `border-top` turned to its angle
+      (`atan2(h, w)`: both in widths of the column, so the angle is the same
+      at any width); a rounded box's corners are `r/w` / `r/h` per cent.
+    - **Behind or in front:** `z-index: -1` inside `.ldoc-in` (a stacking
+      context of its own, z 1) paints behind the words and above the page's
+      white and its watermark; in front is z 2, picked z 6 (so it can be
+      dragged over the words).
+    - **On the screen** (`_ldocFlDown`, a capture `pointerdown` on the
+      book's body, so it is heard before the slide editors and holds): a
+      press picks it -- a finger's first tap only picks it, so a swipe over
+      one still scrolls (`touch-action: none` is on the picked one alone) --
+      and drags it, or a handle sizes it (`_ldocFlDrag`, pure: a corner, or
+      Shift, keeps the shape; a side never passes the one across). The
+      column's width on the screen is its `offsetWidth` times the book's
+      zoom (`_lb2Zoom`), never its measured box (gotcha 71). Let go
+      (`_ldocFlUp`), it is one Undo, and a MOVE pins it again
+      (`_ldocFlAnchorAt`: the last head, heading or part whose top is at or
+      above its own, y measured from it), so it keeps moving with the words
+      it now lies beside. The arrow keys nudge it (kept after half a second),
+      Delete takes it out, Escape lets it go. Its bar (`#ldocFlBar`, the
+      format bar's look) has Shape, Fill, Border / Colour, Thickness and
+      line style, Direction (a line), See-through, Behind / In front, Copy,
+      Take out, Done; a picture's has Replace and Keeps its shape. Added
+      from a part's or heading's **Shape** (beside Picture and Page break),
+      or Design > Pictures, which also lists them.
+    - **On paper** (`_ldocPages`): each object is measured where it lies in
+      the flow, cut round as a block (`fl: true`) -- a page ends above it
+      when it does not fit, above the LINE it starts beside, never through
+      that line; one taller than a page, or one that would leave a page
+      empty, is let go -- then taken OUT of the flow and drawn whole on the
+      page its top falls on (`_ldocFloatPage`), in page pixels, behind the
+      clip or in front of it. Never cut in two; cut by the page's edge if it
+      must be. The flow ends where its WORDS do: an object hanging past them
+      makes no page of its own.
+    - **In Word** (`_ldocDocxFloat`): a `wp:anchor` in the paragraph of what
+      it is pinned to (the section's heading, the part's heading or first
+      words, the head's from the top margin), across from the column,
+      `behindDoc` for behind, nothing wrapped round it; a shape a Word shape
+      (`wps:wsp`: rect, roundRect, ellipse, line -- a line up to the right
+      `flipV`), a picture a picture. `xmlns:wps` is declared on the document.
+      Not opened in Word itself yet: the XML is checked for schema order and
+      well-formedness only.
+    - Not done: rotation, and words in a shape (a text box).
+    `tools/liturgy-book-design-harness.js` section 8 checks it, running the
+    reading, the placing, the drawing, the drag, the cuts, the drop and Word.
 
 ## Quick Commands for Claude Code
 
