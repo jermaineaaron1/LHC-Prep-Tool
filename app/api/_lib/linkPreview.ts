@@ -72,10 +72,13 @@ export function linkTarget(q: URLSearchParams): Target {
   return { kind: 'app' };
 }
 
-// The fetchers that ask for a preview. Only these are worth a database read
-// before the page is served: a person opening the link gets the page at once,
-// with tags that need no read (the picture reads for itself).
-const PREVIEW_UA = /WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|Slack-ImgProxy|Discordbot|LinkedInBot|Pinterest|redditbot|Embedly|SkypeUriPreview|Iframely|vkShare|Viber|KakaoTalk-Scrap|Snapchat|Googlebot|bingbot|Applebot|DuckDuckBot|Mastodon|Bluesky|Cardyb|MicrosoftPreview|Google-PageRenderer|Synapse|Signal/i;
+// The fetchers that ask for a preview. Only these wait for a database read,
+// and only these are given the small page (previewDoc): a person opening the
+// link gets the app at once, with tags that need no read. No name here may be
+// in an app's own browser's user agent -- Pinterest's, Snapchat's, Viber's,
+// LINE's and KakaoTalk's in-app browsers carry their names -- or a person
+// would be handed the small page instead of the app.
+const PREVIEW_UA = /WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|Slack-ImgProxy|Discordbot|LinkedInBot|Pinterestbot|redditbot|Embedly|SkypeUriPreview|Iframely|vkShare|KakaoTalk-Scrap|Googlebot|bingbot|Applebot|DuckDuckBot|Mastodon|Bluesky|Cardyb|MicrosoftPreview|Google-PageRenderer/i;
 export function isPreviewFetcher(ua: string | null | undefined): boolean {
   return PREVIEW_UA.test(String(ua || ''));
 }
@@ -135,6 +138,22 @@ export function injectMeta(html: string, tags: string, title?: string): string {
   });
   if (!done) out = html.replace(/<head[^>]*>/i, (m) => { done = true; return m + '\n  ' + tags; });
   return out;
+}
+
+// What a preview fetcher is given: the tags and nothing else, about 2 KB.
+// The app is 9 MB (2.3 MB compressed, its <head> alone 319 KB), and
+// WhatsApp fetches a preview from the SENDER's phone, often on mobile data,
+// while the message is being typed: a preview that has not come by the time
+// Send is pressed is sent without one. Nothing in it runs; its link opens
+// the app (?full=1 serves the app whoever asks, should a person ever be
+// taken for a fetcher).
+export function previewDoc(tags: string, title: string, href: string): string {
+  const u = new URL(href);
+  u.searchParams.set('full', '1');
+  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8">\n' +
+    '  <meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+    '  <title>' + esc(title) + '</title>\n  ' + tags + '\n</head>\n' +
+    '<body><p><a href="' + esc(u.toString()) + '">' + esc(title) + '</a></p></body>\n</html>\n';
 }
 
 // ---------------------------------------------------------------- the rows
@@ -572,14 +591,14 @@ export function supabaseConfig(env: { [k: string]: string | undefined }): { url:
 // needs (its bypass, the shape asked for).
 export function shareUrl(href: string): string {
   const u = new URL(href);
-  ['x-vercel-protection-bypass', 'x-vercel-set-bypass-cookie', 'ogshape'].forEach((k) => u.searchParams.delete(k));
+  ['x-vercel-protection-bypass', 'x-vercel-set-bypass-cookie', 'ogshape', 'full'].forEach((k) => u.searchParams.delete(k));
   return u.toString();
 }
 
 // The tags for one request. loaded is what was read for a preview fetcher;
 // null for anybody else, or when nothing could be read -- the picture then
 // reads for itself, and draws the app's own card if it cannot either.
-export function pageMeta(i: { origin: string; href: string; target: Target; loaded: Loaded; shape: Shape; bypass?: string; playlistName?: string }): { tags: string; title?: string } {
+export function pageMeta(i: { origin: string; href: string; target: Target; loaded: Loaded; shape: Shape; bypass?: string; playlistName?: string }): { tags: string; title?: string; ogTitle: string } {
   const [width, height] = SIZES[i.shape];
   let m: { title: string; description: string; alt: string };
   let title: string | undefined;
@@ -592,7 +611,15 @@ export function pageMeta(i: { origin: string; href: string; target: Target; load
     title = m.title;
   } else m = unreadMeta(i.target);
   const image = imageUrl(i.origin, i.target, { v: i.loaded ? i.loaded.version : '', shape: i.shape, bypass: i.bypass });
-  return { tags: metaTags({ title: m.title, description: m.description, alt: m.alt, url: shareUrl(i.href), image, width, height }), title };
+  return { tags: metaTags({ title: m.title, description: m.description, alt: m.alt, url: shareUrl(i.href), image, width, height }), title, ogTitle: m.title };
+}
+
+// A promise, or the fallback once ms have gone -- with its timer cleared,
+// so nothing is left running after the answer.
+export function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: any;
+  return Promise.race([p, new Promise<T>((r) => { timer = setTimeout(() => r(fallback), ms); })])
+    .finally(() => clearTimeout(timer));
 }
 
 // ---------------------------------------------------------------- room

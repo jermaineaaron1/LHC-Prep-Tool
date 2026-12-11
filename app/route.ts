@@ -3,7 +3,7 @@ import { readFile } from 'fs/promises';
 import path from 'path';
 import {
   linkTarget, isPreviewFetcher, loadTarget, supabaseRest, supabaseConfig,
-  pageMeta, injectMeta, shapeOf, DEFAULT_SHAPE, Loaded,
+  pageMeta, injectMeta, previewDoc, shapeOf, within, DEFAULT_SHAPE, Loaded,
 } from './api/_lib/linkPreview';
 
 // Serve the LHC Worship Prep single-page app at the root, with the Open
@@ -33,19 +33,23 @@ export async function GET(request: NextRequest) {
   const shape = process.env.VERCEL_ENV === 'production' ? DEFAULT_SHAPE : shapeOf(searchParams.get('ogshape'));
   const bypass = searchParams.get('x-vercel-protection-bypass') || '';
 
-  const htmlRead = readFile(path.join(process.cwd(), 'dist', 'index.html'), 'utf8');
+  // A preview fetcher gets the tags alone (previewDoc): the app is 9 MB, and
+  // WhatsApp fetches it from the sender's phone while they type.
+  const fetcher = isPreviewFetcher(request.headers.get('user-agent')) && searchParams.get('full') !== '1';
   let loaded: Loaded = null;
-  if (target.kind !== 'app' && isPreviewFetcher(request.headers.get('user-agent'))) {
+  if (fetcher && target.kind !== 'app') {
     const cfg = supabaseConfig(process.env);
-    loaded = await Promise.race([
-      loadTarget(supabaseRest(cfg.url, cfg.key, 2500), target),
-      new Promise<Loaded>((resolve) => setTimeout(() => resolve(null), 4000)),
-    ]);
+    loaded = await within(loadTarget(supabaseRest(cfg.url, cfg.key, 2500), target), 4000, null);
   }
-
   const meta = pageMeta({ origin, href, target, loaded, shape, bypass, playlistName: searchParams.get('name') || '' });
-  const html = injectMeta(await htmlRead, meta.tags, meta.title);
 
+  if (fetcher) {
+    return new NextResponse(previewDoc(meta.tags, meta.ogTitle, href), {
+      // Never kept by Vercel's cache: a person asking next must get the app.
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store' },
+    });
+  }
+  const html = injectMeta(await readFile(path.join(process.cwd(), 'dist', 'index.html'), 'utf8'), meta.tags, meta.title);
   return new NextResponse(html, {
     headers: { 'Content-Type': 'text/html; charset=utf-8' },
   });
