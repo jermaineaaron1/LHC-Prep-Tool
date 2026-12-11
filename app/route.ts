@@ -3,7 +3,7 @@ import { readFile } from 'fs/promises';
 import path from 'path';
 import {
   linkTarget, isPreviewFetcher, loadTarget, supabaseRest, supabaseConfig,
-  pageMeta, injectMeta, previewDoc, shapeOf, within, DEFAULT_SHAPE, Loaded,
+  pageMeta, injectMeta, previewDoc, shapeOf, within, Loaded,
 } from './api/_lib/linkPreview';
 
 // Serve the LHC Worship Prep single-page app at the root, with the Open
@@ -28,9 +28,10 @@ export async function GET(request: NextRequest) {
   }
 
   const target = linkTarget(searchParams);
-  // A preview deployment may be asked for another shape, to see what an app
-  // makes of it; the live site always gives its one.
-  const shape = process.env.VERCEL_ENV === 'production' ? DEFAULT_SHAPE : shapeOf(searchParams.get('ogshape'));
+  // &ogshape= asks for another of the five shapes, to see what an app makes
+  // of it (gotcha 147: WhatsApp's own rendering can only be seen on a phone).
+  // Anything else is the default.
+  const shape = shapeOf(searchParams.get('ogshape'));
   const bypass = searchParams.get('x-vercel-protection-bypass') || '';
 
   // A preview fetcher gets the tags alone (previewDoc): the app is 9 MB, and

@@ -289,12 +289,13 @@ async function pageChecks() {
   r = await page(S + '/?order=' + encodeURIComponent('../../etc"><x'), WHATSAPP);
   check('an id that is not an id names nothing, and is never read', r.fetched.length, 0);
 
-  // A preview deployment may be asked for another shape; the live site not.
-  r = await page(S + '/?order=order_test_1&ogshape=square', CHROME, 'preview');
-  fixPresent('a preview deployment draws the shape asked for', tag(r.html, 'og:image:width') === '1080' && tag(r.html, 'og:image:height') === '1080' &&
-    /&shape=square$/.test(tag(r.html, 'og:image') || ''));
+  // &ogshape= asks for another shape, to see what an app makes of it.
   r = await page(S + '/?order=order_test_1&ogshape=square', CHROME, 'production');
-  fixPresent('...and the live site always gives its one', tag(r.html, 'og:image:height') === String(H) && !/shape=/.test(tag(r.html, 'og:image') || 'shape='));
+  fixPresent('&ogshape= draws the shape asked for', tag(r.html, 'og:image:width') === '1080' && tag(r.html, 'og:image:height') === '1080' &&
+    /&shape=square$/.test(tag(r.html, 'og:image') || ''));
+  r = await page(S + '/?order=order_test_1&ogshape=huge', CHROME, 'production');
+  fixPresent('...and anything but the five shapes is the default', tag(r.html, 'og:image:height') === String(H) && !/shape=/.test(tag(r.html, 'og:image') || 'shape='));
+  fixPresent('...and the shared address does not keep it', tag(r.html, 'og:url') === S + '/?order=order_test_1');
   r = await page(S + '/?order=order_test_1&x-vercel-protection-bypass=TOKEN', CHROME, 'preview');
   fixPresent('a protected preview hands its bypass to the picture, and not to the shared address',
     /x-vercel-protection-bypass=TOKEN$/.test(tag(r.html, 'og:image') || '') && tag(r.html, 'og:url') === S + '/?order=order_test_1');
