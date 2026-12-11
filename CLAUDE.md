@@ -39,7 +39,7 @@ The browser talks to Supabase directly with the anon key, which is embedded in
 the page. The `app/api/*` routes exist for the things a browser cannot do on
 its own -- server-side Chrome rendering, third-party APIs with secret keys,
 the calendar feed. `app/route.ts`, which serves the page, also writes a shared
-link's Open Graph tags, and `/api/og` draws its preview picture (gotcha 147).
+link's Open Graph tags, and `/api/og` draws its preview picture (gotcha 148).
 
 ### Supabase Tables
 
@@ -438,7 +438,13 @@ than a bash heredoc, which quietly eats a level of backslashes.
   like Word's. All of it is the printed liturgy's alone -- LCD Projection
   keeps its own slides -- and **PDF / Print** (Download, Share, Print,
   Preview the pages, Word) is made from the designed page, as is the
-  builder's Export PDF and the service page's (gotcha 146).
+  builder's Export PDF and the service page's (gotcha 146). Pictures and
+  shapes -- a box, a rounded box, a circle, a line -- also **float** over
+  the page: dragged anywhere, sized by their handles (height and width
+  apart, or a picture kept to its shape), filled, bordered, see-through,
+  behind the words or in front, and pinned to the part beside them so they
+  move with it (a part's or heading's Shape, or Design > Pictures; gotcha
+  147).
 - The **Change log** (the ribbon's **Log**, beside Export; More in the builder
   and the book): every saved version of the liturgy, a file per person's
   sitting kept by itself and saved over, Save a copy now, and each file
@@ -8522,6 +8528,26 @@ the anon key -- verify as `postgres`, not as the app.
     no copyrighted words; the real capture stays on the machine it was taken
     on, where this was checked -- and checks the chart line for line and each
     rule on its own, with 17 mutation cases.
+    - **A hymnal engraves differently** (found 2026-12-11, reading the
+      library's other score, a public-domain hymn). It prints a chord's sharp
+      RAISED, in a symbol font whose text is "m" -- 5pt up, 2.4pt right of the
+      letter -- so it read F and C for F# and C#, and the key as C for D. A
+      row of single characters at about the chords' size, a few points above
+      a chord row, each just right of a chord's letter, is that chord's
+      accidental (`acc` tokens into `_lhcScChordToks`): a literal # or b as
+      itself, anything else spelt by the key. One on a bass ("D/F") is the
+      chord tone, never a flat by the number rule. Its refrain is a stack of
+      two rows labelled "1-3." and "4." (`_lhcScLabel`: ranges and lists):
+      a stack whose every row names verses already sung is their refrain,
+      written INSIDE each verse as the church's own copy of the hymn has it,
+      a slide of its own when the two run past four lines. It writes "/G" for
+      the chord before it over a G, kept as printed -- and `transposeLine`
+      and the Songbook's `sbTransposeToken` now move a bass alone with the
+      key (they left it behind, so the church's saved hymn kept "/G" in every
+      key). A slide breaks at ; and : (a hymn's line ends) and at a comma
+      when the slide would otherwise pass four lines and no sentence end is
+      coming. The hymn's real text layer is
+      `tools/fixtures/hymn-score.pdfjs.json`; 12 more mutation cases.
 
 145. **The builder's page is the exported document, and is typed on as it
     is.** From the operator (2026-12-11), the 24 Dec builder beside two pages
@@ -8700,7 +8726,81 @@ the anon key -- verify as `postgres`, not as the app.
     DOM, the page cuts, the renderer and Word against master's fixture),
     with 16 mutation cases.
 
-147. **A shared liturgy or songbook link shows a picture of it, made on the
+147. **A floating picture or shape is pinned to what it lies beside, in widths
+    of the column.** From the operator (2026-12-11), asked what the book's
+    pictures could do: "Can it change the background? and I make a floating
+    object that I can adjust the shape height width length?" Pictures
+    already went between parts, behind every page and as a logo; this adds
+    objects that lie OVER the page where they are dragged.
+    - **`template.docFloats`** ([{ id, k: pic | rect | round | oval | line,
+      url, path, at, sec, x, y, w, h, fill, line, lw, ls, op, r, z: back |
+      front, keep, dir: h | v | d1 | d2 }]), read only through
+      `_ldocFloatsOf` (pure: a kind not offered, a picture not from https,
+      no id -- dropped; every number held, every colour one, what is not
+      given the kind's own: a shape behind the words, a picture in front and
+      kept to its shape). In the Builder's Undo snapshot with the rest of the
+      design (`doc.f`), one `_ldocFloatsCommit` a change.
+    - **Where:** `at` is 'h' (the head), 's:<section>' (its heading) or
+      'p:<part>' with `sec` its section. `_ldocFloatPlace` (pure) gives the
+      key it is drawn in -- 'h', 's:<sec>', 'p:<sec>|<part>' -- a part gone
+      falling back to its section's heading, a section gone to the head.
+      The section's anchor is its HEADING, not `.ldoc-sec`: a page break put
+      before a section is 46px on the screen and nothing on paper, and would
+      move everything pinned to the section by that much.
+    - **How far:** x across from the column's left, y down from the top of
+      what it is pinned to, w and h -- ALL in widths of the column. The
+      object is a child of what it is pinned to, absolutely placed with
+      `left`, `margin-top`, `width` and `padding-top` in per cent: a
+      margin's and a padding's percentages are of the containing block's
+      WIDTH, so its top and its height scale with the column like its left
+      and its width, on a phone, a desk, the A4 page and in Word alike, with
+      no script to measure. A line is a `border-top` turned to its angle
+      (`atan2(h, w)`: both in widths of the column, so the angle is the same
+      at any width); a rounded box's corners are `r/w` / `r/h` per cent.
+    - **Behind or in front:** `z-index: -1` inside `.ldoc-in` (a stacking
+      context of its own, z 1) paints behind the words and above the page's
+      white and its watermark; in front is z 2, picked z 6 (so it can be
+      dragged over the words).
+    - **On the screen** (`_ldocFlDown`, a capture `pointerdown` on the
+      book's body, so it is heard before the slide editors and holds): a
+      press picks it -- a finger's first tap only picks it, so a swipe over
+      one still scrolls (`touch-action: none` is on the picked one alone) --
+      and drags it, or a handle sizes it (`_ldocFlDrag`, pure: a corner, or
+      Shift, keeps the shape; a side never passes the one across). The
+      column's width on the screen is its `offsetWidth` times the book's
+      zoom (`_lb2Zoom`), never its measured box (gotcha 71). Let go
+      (`_ldocFlUp`), it is one Undo, and a MOVE pins it again
+      (`_ldocFlAnchorAt`: the last head, heading or part whose top is at or
+      above its own, y measured from it), so it keeps moving with the words
+      it now lies beside. The arrow keys nudge it (kept after half a second),
+      Delete takes it out, Escape lets it go. Its bar (`#ldocFlBar`, the
+      format bar's look) has Shape, Fill, Border / Colour, Thickness and
+      line style, Direction (a line), See-through, Behind / In front, Copy,
+      Take out, Done; a picture's has Replace and Keeps its shape. Added
+      from a part's or heading's **Shape** (beside Picture and Page break),
+      or Design > Pictures, which also lists them.
+    - **On paper** (`_ldocPages`): each object is measured where it lies in
+      the flow, cut round as a block (`fl: true`) -- a page ends above it
+      when it does not fit, above the LINE it starts beside, never through
+      that line; one taller than a page, or one that would leave a page
+      empty, is let go -- then taken OUT of the flow and drawn whole on the
+      page its top falls on (`_ldocFloatPage`), in page pixels, behind the
+      clip or in front of it. Never cut in two; cut by the page's edge if it
+      must be. The flow ends where its WORDS do: an object hanging past them
+      makes no page of its own.
+    - **In Word** (`_ldocDocxFloat`): a `wp:anchor` in the paragraph of what
+      it is pinned to (the section's heading, the part's heading or first
+      words, the head's from the top margin), across from the column,
+      `behindDoc` for behind, nothing wrapped round it; a shape a Word shape
+      (`wps:wsp`: rect, roundRect, ellipse, line -- a line up to the right
+      `flipV`), a picture a picture. `xmlns:wps` is declared on the document.
+      Not opened in Word itself yet: the XML is checked for schema order and
+      well-formedness only.
+    - Not done: rotation, and words in a shape (a text box).
+    `tools/liturgy-book-design-harness.js` section 8 checks it, running the
+    reading, the placing, the drawing, the drag, the cuts, the drop and Word.
+
+148. **A shared liturgy or songbook link shows a picture of it, made on the
     server.** From the operator (2026-12-11), a Liturgy Builder link pasted
     into WhatsApp showing a bare grey card ("lhc-prep-tool.vercel.app"): "I
     want all liturgies books / builders link shared to produce a big and tall

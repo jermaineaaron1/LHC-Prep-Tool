@@ -7,7 +7,7 @@ import { liturgyCard, songbookCard, appCard } from '../_lib/previewCards';
 import { previewFonts } from '../_lib/ogFonts';
 
 // The picture a shared liturgy or songbook link shows in WhatsApp and the
-// like (gotcha 147): app/route.ts names it in the page's og:image. It reads
+// like (gotcha 148): app/route.ts names it in the page's og:image. It reads
 // the same names the link carries (?order=&view=, ?sb=, &sbSong=) and draws
 // the card with next/og -- Satori, no browser, nothing of the church's PDF
 // quota. A link that cannot be read draws the app's own card.

@@ -1,4 +1,4 @@
-// The pictures a shared link shows (gotcha 147), as element trees for
+// The pictures a shared link shows (gotcha 148), as element trees for
 // next/og (Satori): plain { type, props } objects, which Satori takes as it
 // takes React elements, so the harness can walk them without React.
 //

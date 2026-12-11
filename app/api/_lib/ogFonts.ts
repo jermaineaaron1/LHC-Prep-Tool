@@ -1,4 +1,4 @@
-// The faces the link-preview pictures are set in (gotcha 147), read from
+// The faces the link-preview pictures are set in (gotcha 148), read from
 // Google Fonts as TrueType -- Satori reads TrueType, OpenType and WOFF, not
 // the WOFF2 a browser is given, so the request names an old Safari, which
 // Google answers with TrueType (next/og asks the same way for its own

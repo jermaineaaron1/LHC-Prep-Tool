@@ -7,7 +7,7 @@ import {
 } from './api/_lib/linkPreview';
 
 // Serve the LHC Worship Prep single-page app at the root, with the Open
-// Graph tags a shared link's preview is made from (gotcha 147). WhatsApp and
+// Graph tags a shared link's preview is made from (gotcha 148). WhatsApp and
 // the rest read them from this HTML and run no script.
 //
 //   ?order=<id>&view=builder|liturgy   a tall picture of the liturgy
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
   const target = linkTarget(searchParams);
   // &ogshape= asks for another of the five shapes, to see what an app makes
-  // of it (gotcha 147: WhatsApp's own rendering can only be seen on a phone).
+  // of it (gotcha 148: WhatsApp's own rendering can only be seen on a phone).
   // Anything else is the default.
   const shape = shapeOf(searchParams.get('ogshape'));
   const bypass = searchParams.get('x-vercel-protection-bypass') || '';

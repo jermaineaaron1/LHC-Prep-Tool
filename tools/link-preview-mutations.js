@@ -1,5 +1,5 @@
 'use strict';
-// Proves tools/link-preview-harness.js can fail (gotcha 147).
+// Proves tools/link-preview-harness.js can fail (gotcha 148).
 //
 // tools/mutation-test.js mutates Index.html and nothing else; this change
 // lives in app/route.ts and app/api. So, as tools/scan-route-mutations.js

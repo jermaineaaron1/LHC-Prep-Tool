@@ -1,4 +1,4 @@
-// Link previews for a shared liturgy or songbook (gotcha 147).
+// Link previews for a shared liturgy or songbook (gotcha 148).
 //
 // WhatsApp -- and Telegram, iMessage, Slack, Facebook -- builds a link's
 // preview from the Open Graph tags in the HTML the server returns. It runs no

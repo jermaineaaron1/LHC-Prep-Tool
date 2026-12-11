@@ -8,7 +8,7 @@
 // script, and the page had none. They asked for "a big and tall thumbnail"
 // of the liturgy -- the Liturgy Book's first page -- and the same for a
 // songbook, so "the users know that's the songbook with all the songs and
-// chords inside" (gotcha 147).
+// chords inside" (gotcha 148).
 //
 // WHAT IT RUNS
 // The shipped TypeScript, compiled with the project's own typescript and run
