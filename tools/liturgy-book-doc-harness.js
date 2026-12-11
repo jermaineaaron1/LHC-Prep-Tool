@@ -88,9 +88,13 @@ check('the zoom is CSS zoom on the wrap, so bigger words wrap again; no A4 page 
   /wrap\.style\.zoom = String\(_lb2Zoom\)/.test(apply) && /wrap\.style\.transform = ''/.test(apply) && !/scale\(/.test(apply));
 check('the page is the screen\'s width, at most 860px -- no A4 width left on the screen',
   /width: 100%; max-width: 860px; min-height: 50mm; background: white;/.test(BLOCK) && !/width: 210mm/.test(BLOCK));
+// Since 2026-12-11 (gotcha 146) print and the PDF are pages of their own,
+// laid out at A4 off the screen from the print renderer (no zoom, no tools).
 check('print and the PDF stay A4 at 100%, without the editing furniture',
-  /#lb2ZoomWrap\{zoom:1!important;\}\.lb2-page\{width:210mm!important;max-width:none!important;/.test(fn('lb2PrintPDF')) &&
-  /\.lb2-idx-grip,\.lb2-idx-ren,\.lb2-idx-iren,\.lb2-idx-addread,\.lb2-idx-addrow,\.lb2-fsbar,\.lb2-hold-ring,\.lb2-song-bar,\.lb2-song-hint\{display:none!important;\}/.test(fn('lb2PrintPDF')));
+  /var W = 794, H = 1123/.test(fn('_ldocPages')) && /var built = _ldocPrintHtml\(m\)/.test(fn('_ldocPages')) &&
+  /_ldocBodyHtml\(m, D, pics, \{ edit: false, live: !!m\.live \}\)/.test(fn('_ldocPrintHtml')) &&
+  /@page\{size:A4;margin:0\}/.test(fn('_ldocPrint')) && !/lb2-idx-grip|lb2-idx-ren|lb2-song-bar/.test(fn('_ldocOvHtml') + fn('_ldocPrintHtml')) &&
+  /_ldocOut\('print'\)/.test(fn('lb2PrintPDF')) && /_ldocOut\('pdf'\)/.test(fn('lb2PrintPDF')));
 check('opening fits it (or uses the size chosen), and a resize refits unless a size was chosen; the % fits again',
   /_lb2Zoom = _lb2ZoomChosen\(\) \|\| _lb2FitZoom\(window\.innerWidth\);/.test(fn('openLiturgyBook')) &&
   /if \(_lb2ZoomChosen\(\)\) return;/.test(fn('openLiturgyBook')) && /localStorage\.removeItem\(_LB2_ZOOM_KEY\)/.test(fn('lb2ZoomFit')) &&
@@ -167,6 +171,7 @@ console.log('\n4. Shift+Enter starts a new slide at the cursor; one Undo each');
 function slideSandbox(item, rec) {
   return new Function('item', 'rec',
     'function _lbdItem() { return item; }' +
+    'function _lbdTextOf(el) { return String(el.innerText || ""); }' +
     'function _lbdChange(f) { rec.push("change"); f(); return true; }' +
     'function _lbdSetSlide(it, i, t) { it.slides[i].content = t; it.slides[i].richHtml = null; }' +
     'function _lbdRenumber(sl) { sl.forEach(function(x, i) { x.index = i; }); }' +
@@ -259,7 +264,7 @@ check('laid out as it was: the same zoom, the header over the page rather than a
   !/_lb2Zoom =/.test(sf) && has(/#liturgyBookModal\.lb2-fs \.lb2-header \{ position: absolute; top: 0; left: 0; right: 0; z-index: 25; \}/));
 check('the words read only in full screen, and editable again out of it',
   /_lb2Lock\(true\);\s*\} else \{/.test(sf) && /_lb2Lock\(false\);\s*\}\s*\}\s*$/.test(sf) &&
-  /el\.setAttribute\('contenteditable', _lb2Locked \? 'false' : 'true'\);/.test(fn('_lb2ApplyLock')) && /_lb2ApplyLock\(\);\s*\}\s*$/.test(R));
+  /el\.setAttribute\('contenteditable', _lb2Locked \? 'false' : 'true'\);/.test(fn('_lb2ApplyLock')) && /_lb2ApplyLock\(\);/.test(R));
 check('held 2 seconds without moving 10px, the words open where the finger was; Done closes them again',
   /setTimeout\(_lb2HoldFire, 2000\)/.test(fn('_lb2HoldStart')) && /> 10 \|\| Math\.abs\(e\.clientY - h\.y\) > 10\)\) _lb2HoldEnd\(\);/.test(fn('_lb2HoldMove')) &&
   /_lb2Lock\(false\);/.test(fn('_lb2HoldFire')) && /caretRangeFromPoint\(x, y\)/.test(fn('_lb2HoldFire')) &&
@@ -335,8 +340,9 @@ try {
 } catch (e) { check('the song pieces could be built', false, e.message); }
 const R6 = fn('renderLiturgyBookLive');
 check('the book draws each song through them: no slide boxes to type in, no "Editable" badge',
-  /var _sView = _lb2SongViewOf\(song\);\s*html \+= _lb2SongBarHtml\(song, _sView\);/.test(R6) && /html \+= _lb2SongWordsHtml\(song, _sView\);/.test(R6) &&
-  !/lb2-song-slide-edit/.test(R6) && !/Editable<\/span>/.test(R6));
+  /_ldocBodyHtml\(m, D, pics, \{ edit: true, live: true \}\)/.test(R6) && /var song = e, _sView = _lb2SongViewOf\(song\);\s*h \+= _lb2SongBarHtml\(song, _sView\);/.test(fn('_ldocPartHtml')) &&
+  /_lb2SongWordsHtml\(song, _sView\)/.test(fn('_ldocPartHtml')) &&
+  !/lb2-song-slide-edit/.test(R6 + fn('_ldocPartHtml')) && !/Editable<\/span>/.test(R6 + fn('_ldocPartHtml')));
 const back = new Function('o',
   'var currentOrderData = o.cur, rec = o.rec, _lb2BackFromSb = null;' +
   'function $() { return o.body; } function closeLiturgyBook() { rec.push("close"); } function openLiturgyBook() { rec.push("open"); }' +

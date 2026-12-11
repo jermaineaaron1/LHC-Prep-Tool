@@ -260,7 +260,8 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
     /_lb2ItemClick\(irow, t\)/.test(fn('_lb2OnClick')));
   check('read only (full screen) shows no pens or Add a reading; print leaves them out',
     has(/\.lb2-locked \.lb2-idx-iren, \.lb2-locked \.lb2-idx-addread \{ display: none; \}/) &&
-    /\.lb2-idx-ren,\.lb2-idx-iren,\.lb2-idx-addread,\.lb2-idx-addrow,/.test(fn('lb2PrintPDF')));
+    /var built = _ldocPrintHtml\(m\)/.test(fn('_ldocPages')) && /h \+= _ldocOvHtml\(m\);/.test(fn('_ldocPrintHtml')) &&
+    !/lb2-idx-iren|lb2-idx-addread|lb2-idx-ren/.test(fn('_ldocOvHtml')));
   check('the Roster is written through the Liturgy page\'s own store, and read back',
     /setReading: function\(iso, role, ref\) \{/.test(SRC) && /return SBQ_READINGS\.setReference\(iso, idx, want\)\.then/.test(SRC) &&
     /throw new Error\('the Roster did not keep it'\)/.test(SRC));

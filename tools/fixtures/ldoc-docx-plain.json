@@ -1,0 +1,137 @@
+{
+ "note": "The Word export of this model as master wrote it on 2026-12-11, before the Liturgy Book design (gotcha 146): an order with no design must still export exactly this.",
+ "model": {
+  "service": "Christmas Eve & \"Carols\" <draft>",
+  "date": "Thursday, 24 December 2026",
+  "occasion": "Christmas Eve",
+  "notes": "Candles at the door",
+  "sections": [
+   {
+    "num": 1,
+    "title": "Gathering",
+    "notes": "Stand",
+    "id": "s1",
+    "parts": [
+     {
+      "kind": "Liturgy",
+      "title": "Invocation",
+      "id": "i1",
+      "paras": [
+       {
+        "label": "",
+        "lines": [
+         {
+          "who": "L",
+          "people": false,
+          "indent": true,
+          "text": "In the Name of the Father"
+         },
+         {
+          "who": "C",
+          "people": true,
+          "indent": true,
+          "text": "Amen."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "kind": "Song",
+      "title": "O Come All Ye Faithful",
+      "meta": "Key G",
+      "notes": "All verses",
+      "id": "so1",
+      "paras": [
+       {
+        "label": "Verse 1",
+        "lines": []
+       },
+       {
+        "label": "",
+        "lines": [
+         {
+          "who": "",
+          "people": false,
+          "indent": false,
+          "text": "O come, all ye faithful"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "num": 2,
+    "title": "The Word",
+    "notes": "",
+    "id": "s2",
+    "parts": [
+     {
+      "kind": "Gospel",
+      "title": "Luke 2:1-20",
+      "verses": true,
+      "id": "r1",
+      "paras": [
+       {
+        "label": "",
+        "lines": [
+         {
+          "who": "",
+          "people": false,
+          "indent": false,
+          "text": "[1] In those days a decree went out"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "num": 3,
+    "title": "Sermon",
+    "notes": "",
+    "id": "s3",
+    "parts": []
+   },
+   {
+    "num": 4,
+    "title": "Sending",
+    "notes": "",
+    "id": "s4",
+    "parts": [
+     {
+      "kind": "Text",
+      "title": "",
+      "id": "t1",
+      "paras": [
+       {
+        "label": "",
+        "lines": [
+         {
+          "who": "",
+          "people": false,
+          "indent": false,
+          "text": "Merry Christmas"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "kind": "Liturgy",
+      "title": "Blessing",
+      "meta": "shown in LCD Projection",
+      "id": "b1",
+      "paras": []
+     }
+    ]
+   }
+  ]
+ },
+ "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body><w:p><w:pPr><w:pStyle w:val=\"LbdKicker\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Order of Worship</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Christmas Eve &amp; &quot;Carols&quot; &lt;draft&gt;</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Subtitle\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Thursday, 24 December 2026  ·  Christmas Eve</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Overview</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w=\"9412\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:top w:w=\"40\" w:type=\"dxa\"/><w:left w:w=\"60\" w:type=\"dxa\"/><w:bottom w:w=\"40\" w:type=\"dxa\"/><w:right w:w=\"60\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w=\"504\"/><w:gridCol w:w=\"4014\"/><w:gridCol w:w=\"4894\"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"504\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val=\"14532D\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">1.</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4014\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">Gathering</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4894\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:color w:val=\"4B5563\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">Invocation</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:color w:val=\"4B5563\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">O Come All Ye Faithful</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"504\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val=\"14532D\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">2.</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4014\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">The Word</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4894\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:color w:val=\"4B5563\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">Gospel: Luke 2:1-20</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"504\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val=\"14532D\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">3.</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4014\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">Sermon</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4894\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr></w:p></w:tc></w:tr><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"504\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val=\"14532D\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">4.</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4014\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">Sending</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4894\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"968C76\"/></w:tcBorders></w:tcPr><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:color w:val=\"4B5563\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">Text</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdOv\"/></w:pPr><w:r><w:rPr><w:color w:val=\"4B5563\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/></w:rPr><w:t xml:space=\"preserve\">Blessing</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:br w:type=\"page\"/></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdNote\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Service notes: </w:t></w:r><w:r><w:t xml:space=\"preserve\">Candles at the door</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"493\"/></w:tabs></w:pPr><w:r><w:t xml:space=\"preserve\">1.</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">Gathering</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdNote\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Note: </w:t></w:r><w:r><w:t xml:space=\"preserve\">Stand</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:b/><w:caps/><w:color w:val=\"6B7280\"/><w:spacing w:val=\"20\"/><w:sz w:val=\"19\"/><w:szCs w:val=\"19\"/></w:rPr><w:t xml:space=\"preserve\">Liturgy</w:t></w:r><w:r><w:t xml:space=\"preserve\">   </w:t></w:r><w:r><w:t xml:space=\"preserve\">Invocation</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdLine\"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:color w:val=\"14532D\"/></w:rPr><w:t xml:space=\"preserve\">L:</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">In the Name of the Father</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdLine\"/><w:spacing w:after=\"140\"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val=\"14532D\"/></w:rPr><w:t xml:space=\"preserve\">C:</w:t></w:r><w:r><w:tab/></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Amen.</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:b/><w:caps/><w:color w:val=\"6B7280\"/><w:spacing w:val=\"20\"/><w:sz w:val=\"19\"/><w:szCs w:val=\"19\"/></w:rPr><w:t xml:space=\"preserve\">Song</w:t></w:r><w:r><w:t xml:space=\"preserve\">   </w:t></w:r><w:r><w:t xml:space=\"preserve\">O Come All Ye Faithful</w:t></w:r><w:r><w:rPr><w:i/><w:color w:val=\"6B7280\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr><w:t xml:space=\"preserve\">   Key G</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdNote\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Note: </w:t></w:r><w:r><w:t xml:space=\"preserve\">All verses</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdLabel\"/><w:keepNext/></w:pPr><w:r><w:t xml:space=\"preserve\">Verse 1</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdBody\"/><w:spacing w:after=\"140\"/></w:pPr><w:r><w:t xml:space=\"preserve\">O come, all ye faithful</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"493\"/></w:tabs></w:pPr><w:r><w:t xml:space=\"preserve\">2.</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">The Word</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:b/><w:caps/><w:color w:val=\"6B7280\"/><w:spacing w:val=\"20\"/><w:sz w:val=\"19\"/><w:szCs w:val=\"19\"/></w:rPr><w:t xml:space=\"preserve\">Gospel</w:t></w:r><w:r><w:t xml:space=\"preserve\">   </w:t></w:r><w:r><w:t xml:space=\"preserve\">Luke 2:1-20</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdBody\"/><w:spacing w:after=\"140\"/></w:pPr><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:t xml:space=\"preserve\">1</w:t></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r><w:r><w:t xml:space=\"preserve\">In those days a decree went out</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"493\"/></w:tabs></w:pPr><w:r><w:t xml:space=\"preserve\">3.</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">Sermon</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"493\"/></w:tabs></w:pPr><w:r><w:t xml:space=\"preserve\">4.</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">Sending</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdBody\"/><w:spacing w:after=\"140\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Merry Christmas</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:b/><w:caps/><w:color w:val=\"6B7280\"/><w:spacing w:val=\"20\"/><w:sz w:val=\"19\"/><w:szCs w:val=\"19\"/></w:rPr><w:t xml:space=\"preserve\">Liturgy</w:t></w:r><w:r><w:t xml:space=\"preserve\">   </w:t></w:r><w:r><w:t xml:space=\"preserve\">Blessing</w:t></w:r><w:r><w:rPr><w:i/><w:color w:val=\"6B7280\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr><w:t xml:space=\"preserve\">   shown in LCD Projection</w:t></w:r></w:p><w:sectPr><w:footerReference w:type=\"default\" r:id=\"rId2\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1247\" w:right=\"1247\" w:bottom=\"1247\" w:left=\"1247\" w:header=\"567\" w:footer=\"567\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>",
+ "sty": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Georgia\" w:hAnsi=\"Georgia\" w:eastAsia=\"Georgia\" w:cs=\"Georgia\"/><w:color w:val=\"1F2933\"/><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/><w:lang w:val=\"en-GB\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after=\"0\" w:line=\"300\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style><w:style w:type=\"paragraph\" w:styleId=\"LbdKicker\"><w:name w:val=\"Order kicker\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:spacing w:after=\"40\"/></w:pPr><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:b/><w:caps/><w:color w:val=\"B88E2F\"/><w:spacing w:val=\"40\"/><w:sz w:val=\"21\"/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Title\"><w:name w:val=\"Title\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:after=\"60\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"52\"/><w:szCs w:val=\"52\"/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Subtitle\"><w:name w:val=\"Subtitle\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"4\" w:color=\"B88E2F\"/></w:pBdr><w:spacing w:after=\"280\"/></w:pPr><w:rPr><w:i/><w:color w:val=\"6B7280\"/><w:sz w:val=\"28\"/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"4\" w:color=\"B88E2F\"/></w:pBdr><w:spacing w:before=\"360\" w:after=\"140\"/><w:outlineLvl w:val=\"0\"/></w:pPr><w:rPr><w:b/><w:color w:val=\"14532D\"/><w:sz w:val=\"34\"/><w:szCs w:val=\"34\"/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Heading2\"><w:name w:val=\"heading 2\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before=\"200\" w:after=\"80\"/><w:outlineLvl w:val=\"1\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"29\"/><w:szCs w:val=\"29\"/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"LbdLabel\"><w:name w:val=\"Song section\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before=\"100\" w:after=\"20\"/></w:pPr><w:rPr><w:i/><w:color w:val=\"6B7280\"/><w:sz w:val=\"24\"/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"LbdBody\"><w:name w:val=\"Liturgy words\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/></w:style><w:style w:type=\"paragraph\" w:styleId=\"LbdOv\"><w:name w:val=\"Overview line\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:spacing w:after=\"0\" w:line=\"264\" w:lineRule=\"auto\"/></w:pPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"LbdLine\"><w:name w:val=\"Liturgy line\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:tabs><w:tab w:val=\"left\" w:pos=\"680\"/></w:tabs><w:ind w:left=\"680\" w:hanging=\"680\"/></w:pPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"LbdNote\"><w:name w:val=\"Liturgist note\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:pBdr><w:left w:val=\"single\" w:sz=\"18\" w:space=\"8\" w:color=\"B88E2F\"/></w:pBdr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FBF7EC\"/><w:spacing w:before=\"60\" w:after=\"140\"/><w:ind w:left=\"200\"/></w:pPr><w:rPr><w:i/><w:color w:val=\"4B5563\"/><w:sz w:val=\"25\"/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Footer\"><w:name w:val=\"footer\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:color w:val=\"6B7280\"/><w:sz w:val=\"20\"/></w:rPr></w:style></w:styles>",
+ "xmlNoOv": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body><w:p><w:pPr><w:pStyle w:val=\"LbdKicker\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Order of Worship</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Christmas Eve &amp; &quot;Carols&quot; &lt;draft&gt;</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Subtitle\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Thursday, 24 December 2026  ·  Christmas Eve</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdNote\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Service notes: </w:t></w:r><w:r><w:t xml:space=\"preserve\">Candles at the door</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"493\"/></w:tabs></w:pPr><w:r><w:t xml:space=\"preserve\">1.</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">Gathering</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdNote\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Note: </w:t></w:r><w:r><w:t xml:space=\"preserve\">Stand</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:b/><w:caps/><w:color w:val=\"6B7280\"/><w:spacing w:val=\"20\"/><w:sz w:val=\"19\"/><w:szCs w:val=\"19\"/></w:rPr><w:t xml:space=\"preserve\">Liturgy</w:t></w:r><w:r><w:t xml:space=\"preserve\">   </w:t></w:r><w:r><w:t xml:space=\"preserve\">Invocation</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdLine\"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:color w:val=\"14532D\"/></w:rPr><w:t xml:space=\"preserve\">L:</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">In the Name of the Father</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdLine\"/><w:spacing w:after=\"140\"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val=\"14532D\"/></w:rPr><w:t xml:space=\"preserve\">C:</w:t></w:r><w:r><w:tab/></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Amen.</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:b/><w:caps/><w:color w:val=\"6B7280\"/><w:spacing w:val=\"20\"/><w:sz w:val=\"19\"/><w:szCs w:val=\"19\"/></w:rPr><w:t xml:space=\"preserve\">Song</w:t></w:r><w:r><w:t xml:space=\"preserve\">   </w:t></w:r><w:r><w:t xml:space=\"preserve\">O Come All Ye Faithful</w:t></w:r><w:r><w:rPr><w:i/><w:color w:val=\"6B7280\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr><w:t xml:space=\"preserve\">   Key G</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdNote\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Note: </w:t></w:r><w:r><w:t xml:space=\"preserve\">All verses</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdLabel\"/><w:keepNext/></w:pPr><w:r><w:t xml:space=\"preserve\">Verse 1</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdBody\"/><w:spacing w:after=\"140\"/></w:pPr><w:r><w:t xml:space=\"preserve\">O come, all ye faithful</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"493\"/></w:tabs></w:pPr><w:r><w:t xml:space=\"preserve\">2.</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">The Word</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:b/><w:caps/><w:color w:val=\"6B7280\"/><w:spacing w:val=\"20\"/><w:sz w:val=\"19\"/><w:szCs w:val=\"19\"/></w:rPr><w:t xml:space=\"preserve\">Gospel</w:t></w:r><w:r><w:t xml:space=\"preserve\">   </w:t></w:r><w:r><w:t xml:space=\"preserve\">Luke 2:1-20</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdBody\"/><w:spacing w:after=\"140\"/></w:pPr><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:t xml:space=\"preserve\">1</w:t></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r><w:r><w:t xml:space=\"preserve\">In those days a decree went out</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"493\"/></w:tabs></w:pPr><w:r><w:t xml:space=\"preserve\">3.</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">Sermon</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/><w:tabs><w:tab w:val=\"left\" w:pos=\"493\"/></w:tabs></w:pPr><w:r><w:t xml:space=\"preserve\">4.</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space=\"preserve\">Sending</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"LbdBody\"/><w:spacing w:after=\"140\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Merry Christmas</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:b/><w:caps/><w:color w:val=\"6B7280\"/><w:spacing w:val=\"20\"/><w:sz w:val=\"19\"/><w:szCs w:val=\"19\"/></w:rPr><w:t xml:space=\"preserve\">Liturgy</w:t></w:r><w:r><w:t xml:space=\"preserve\">   </w:t></w:r><w:r><w:t xml:space=\"preserve\">Blessing</w:t></w:r><w:r><w:rPr><w:i/><w:color w:val=\"6B7280\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr><w:t xml:space=\"preserve\">   shown in LCD Projection</w:t></w:r></w:p><w:sectPr><w:footerReference w:type=\"default\" r:id=\"rId2\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1247\" w:right=\"1247\" w:bottom=\"1247\" w:left=\"1247\" w:header=\"567\" w:footer=\"567\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>"
+}
