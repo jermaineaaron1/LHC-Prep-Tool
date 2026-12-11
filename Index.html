@@ -373,6 +373,7 @@
       window.__DEEPLINK_LIB      = p.get('lib')          || '';
       window.__DEEPLINK_SONGBOOK = p.get('sb')           || '';
       window.__DEEPLINK_SBSONG   = p.get('sbSong')       || '';
+      window.__DEEPLINK_SBTAKE   = p.get('sbTake')       || '';
       window.__DEEPLINK_DATE     = p.get('date')         || '';
       window.__DEEPLINK_DNAME    = p.get('dname')        || '';
       window.__DEEPLINK_RMONTH   = p.get('rmonth')       || '';
@@ -16628,6 +16629,422 @@ window.lhcVoiceEdit = {
   }
 };
 
+// ============ Practice recordings: the microphone asked for MUSIC ===========
+//
+// From a guitarist testing on a phone (2026-12-11): "The mic doesn't really
+// pickup the guitar quite as well. It sounds very fragmented and choppy."
+// Both recorders asked for `{ audio: true }`, and a browser hears that as a
+// CALL: echo cancelling, noise suppression and automatic gain are on by
+// default. Noise suppression takes a held chord for noise and gates it away
+// between strums; automatic gain pumps the level up in every gap; on Android
+// echo cancelling also puts the microphone into its phone-call mode.
+// Fragmented and choppy is exactly what that does to an instrument. Nothing
+// set the bitrate either, so each browser used its own.
+//
+// So both recorders -- the Record sheet (_sbStartRecording) and the line and
+// section takes (lhcVoiceRec._start) -- go through this one module:
+//   constraints  the three filters off (and voice isolation, where a browser
+//                has it), 48 kHz, two channels where the device has them.
+//                Pure, over getSupportedConstraints().
+//   options      Opus in WebM at 160 kbps; on Apple -- every iOS browser is
+//                Safari underneath (gotcha 71) -- AAC in MP4 first, which
+//                plays on every device. Pure, over isTypeSupported.
+//   open         getUserMedia with those; asked again more plainly only when
+//                a browser refuses the SETTINGS, never when it refuses the
+//                microphone. A track that kept a filter on is asked again.
+//   recorder     a MediaRecorder with those options, or with fewer.
+//   finish       the chunks as one file, and a WebM given its length.
+//   describe     what the microphone actually gave, in words (pure): the
+//                recording bar shows it, so a phone that kept its voice
+//                filter on says so on the phone itself.
+//   keepAwake    the screen kept on while a take runs. A phone that sleeps
+//                four minutes into a six-minute take stops it.
+//
+// A WebM from MediaRecorder carries no length: it is written live and its
+// header never learns how long it ran, so a player reports Infinity and has
+// no timeline to draw (gotcha 69 fell back on duration_sec for that).
+// webmEndMs reads how far the file's last block runs, and fixWebmDuration
+// writes it into the header (Segment > Info > Duration), so every device
+// reads the true length from the file itself.
+//
+// What the harness proves is what is ASKED for and what is WRITTEN. Whether a
+// phone honours the ask is only known on the phone: describe() is how it says.
+window.lhcRecAudio = {
+  BITRATE: 160000,
+  // One chunk a second: a phone killed mid-take loses a second, and nothing
+  // is cut into slivers.
+  TIMESLICE: 1000,
+  FILTERS: ['echoCancellation', 'noiseSuppression', 'autoGainControl', 'voiceIsolation'],
+  FILTER_WORDS: { echoCancellation: 'echo cancelling', noiseSuppression: 'noise filter', autoGainControl: 'automatic volume', voiceIsolation: 'voice isolation' },
+
+  // What to ask the microphone for (pure).
+  constraints: function(supported) {
+    var s = supported || {};
+    var a = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (s.voiceIsolation) a.voiceIsolation = false;
+    if (s.sampleRate) a.sampleRate = { ideal: 48000 };
+    if (s.channelCount) a.channelCount = { ideal: 2 };
+    // Chrome's older names for the same filters: read by older builds,
+    // skipped by everything else (an unknown constraint is ignored).
+    a.googEchoCancellation = false;
+    a.googAutoGainControl = false;
+    a.googNoiseSuppression = false;
+    a.googHighpassFilter = false;
+    return a;
+  },
+
+  // The recorder's file type and bitrate (pure). apple: an Apple browser,
+  // where MP4 comes first.
+  options: function(isSupported, apple) {
+    var order = apple
+      ? ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
+      : ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
+    var o = { audioBitsPerSecond: window.lhcRecAudio.BITRATE };
+    for (var i = 0; i < order.length; i++) {
+      var ok = false;
+      try { ok = !!isSupported(order[i]); } catch (e) {}
+      if (ok) { o.mimeType = order[i]; break; }
+    }
+    return o;
+  },
+
+  _apple: function() { try { return /Apple/i.test(navigator.vendor || ''); } catch (e) { return false; } },
+  // A refusal no plainer ask can change: the microphone itself was refused,
+  // is missing, or is held by something else.
+  _final: function(err) {
+    var n = err && err.name;
+    return n === 'NotAllowedError' || n === 'SecurityError' || n === 'NotFoundError' || n === 'NotReadableError' || n === 'AbortError';
+  },
+
+  open: function() {
+    var A = window.lhcRecAudio, md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) return Promise.reject(new Error('this browser cannot record audio'));
+    var sup = {};
+    try { if (md.getSupportedConstraints) sup = md.getSupportedConstraints() || {}; } catch (e) {}
+    var want = A.constraints(sup);
+    var plain = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    var ask = function(audio) { return md.getUserMedia({ audio: audio }); };
+    return ask(want).catch(function(err) {
+      if (A._final(err)) throw err;
+      return ask(plain).catch(function(err2) {
+        if (A._final(err2)) throw err2;
+        return ask(true);
+      });
+    }).then(function(stream) {
+      // A browser may take the ask and keep a filter on regardless: the
+      // track is asked once more, and what it gives is what is recorded.
+      var t = (stream && stream.getAudioTracks) ? stream.getAudioTracks()[0] : null;
+      var st = A.settingsOf(stream);
+      if (!t || !t.applyConstraints || !A.FILTERS.some(function(k) { return st[k] === true; })) return stream;
+      return Promise.resolve(t.applyConstraints(want)).then(function() { return stream; }, function() { return stream; });
+    });
+  },
+
+  settingsOf: function(stream) {
+    try {
+      var t = (stream && stream.getAudioTracks) ? stream.getAudioTracks()[0] : null;
+      return (t && t.getSettings) ? (t.getSettings() || {}) : {};
+    } catch (e) { return {}; }
+  },
+
+  recorder: function(stream) {
+    var A = window.lhcRecAudio;
+    var isSup = function(t) { return !!(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)); };
+    var o = A.options(isSup, A._apple());
+    try { return new MediaRecorder(stream, o); } catch (e) {}
+    try { return new MediaRecorder(stream, { audioBitsPerSecond: o.audioBitsPerSecond }); } catch (e2) {}
+    return new MediaRecorder(stream);   // the browser's own default
+  },
+
+  // What the microphone gave, in words (pure): which voice filters stayed on,
+  // and "48 kHz · stereo · Opus 160 kbps".
+  describe: function(st, mime, bps) {
+    var A = window.lhcRecAudio;
+    st = st || {};
+    var on = A.FILTERS.filter(function(k) { return st[k] === true; });
+    var bits = [];
+    if (st.sampleRate > 0) bits.push((Math.round(st.sampleRate / 100) / 10) + ' kHz');
+    if (st.channelCount > 0) bits.push(st.channelCount > 1 ? 'stereo' : 'mono');
+    var m = String(mime || '').toLowerCase();
+    var codec = m.indexOf('mp4') > -1 ? 'AAC' : (m.indexOf('opus') > -1 || m.indexOf('webm') > -1 || m.indexOf('ogg') > -1) ? 'Opus' : '';
+    if (codec) bits.push(codec + (bps > 0 ? ' ' + Math.round(bps / 1000) + ' kbps' : ''));
+    var words = on.map(function(k) { return A.FILTER_WORDS[k] || k; });
+    return {
+      music: !on.length,
+      filtersOn: on,
+      text: bits.join(' · '),
+      // The recording bar's line: short enough for a phone.
+      short: on.length ? words[0].charAt(0).toUpperCase() + words[0].slice(1) + ' still on' : 'Music mode' + (st.sampleRate > 0 ? ' · ' + bits[0] : ''),
+      warn: on.length ? 'This browser kept its ' + words.join(' and ') + ' on, so an instrument may still sound choppy. Chrome or Safari records it cleanly.' : ''
+    };
+  },
+  // Said once a session when a filter would not turn off; always to the console.
+  _warned: false,
+  note: function(stream, mr) {
+    var A = window.lhcRecAudio;
+    var d = A.describe(A.settingsOf(stream), mr && mr.mimeType, mr && mr.audioBitsPerSecond);
+    try { console.info('[lhcRecAudio] recording:', d.text || '(no settings)', d.music ? 'music mode' : 'filters on: ' + d.filtersOn.join(', ')); } catch (e) {}
+    if (!d.music && !A._warned && typeof showToast === 'function') { A._warned = true; showToast(d.warn, 'info'); }
+    return d;
+  },
+
+  _wake: null, _wakeWant: false, _wakeAsking: false,
+  keepAwake: function(on) {
+    var A = window.lhcRecAudio;
+    A._wakeWant = !!on;
+    if (!on) {
+      var w = A._wake; A._wake = null;
+      if (w) { try { w.release(); } catch (e) {} }
+      return;
+    }
+    if (A._wake || A._wakeAsking || !navigator.wakeLock || !navigator.wakeLock.request) return;
+    A._wakeAsking = true;
+    Promise.resolve(navigator.wakeLock.request('screen')).then(function(w) {
+      A._wakeAsking = false;
+      // The take ended while the lock was being asked for.
+      if (!A._wakeWant) { try { w.release(); } catch (e) {} return; }
+      A._wake = w;
+    }, function() { A._wakeAsking = false; });
+  },
+
+  // The chunks as one file -- a WebM given the length it ran -- and that
+  // length in seconds: the file's own where it can be read, else the clock's.
+  finish: function(chunks, mime, secs) {
+    var A = window.lhcRecAudio;
+    var type = String(mime || (chunks && chunks[0] && chunks[0].type) || 'audio/webm');
+    var blob = new Blob(chunks || [], { type: type });
+    if (type.toLowerCase().indexOf('webm') === -1 || !blob.size) return Promise.resolve({ blob: blob, secs: secs });
+    return A._bytes(blob).then(function(u8) {
+      var end = A.webmEndMs(u8);
+      var ms = end > 0 ? end : (secs > 0 ? secs * 1000 : 0);
+      var fixed = ms > 0 ? A.fixWebmDuration(u8, ms) : null;
+      return { blob: fixed ? new Blob([fixed], { type: type }) : blob, secs: ms > 0 ? Math.round(ms / 10) / 100 : secs };
+    }).catch(function() { return { blob: blob, secs: secs }; });
+  },
+  _bytes: function(blob) {
+    if (blob.arrayBuffer) return blob.arrayBuffer().then(function(b) { return new Uint8Array(b); });
+    return new Promise(function(res, rej) {
+      var fr = new FileReader();
+      fr.onload = function() { res(new Uint8Array(fr.result)); };
+      fr.onerror = rej;
+      fr.readAsArrayBuffer(blob);
+    });
+  },
+
+  // ---- WebM (Matroska's EBML), read just far enough. Pure, over bytes. ----
+  // An element ID keeps its length marker; a size drops it, and all ones is
+  // "unknown" (-1), which is how a live writer leaves the Segment and its
+  // clusters.
+  _id: function(b, p) {
+    var x = b[p];
+    var n = x >= 0x80 ? 1 : x >= 0x40 ? 2 : x >= 0x20 ? 3 : x >= 0x10 ? 4 : 0;
+    if (!n || p + n > b.length) return null;
+    var v = 0;
+    for (var i = 0; i < n; i++) v = v * 256 + b[p + i];
+    return { id: v, len: n };
+  },
+  _size: function(b, p) {
+    var x = b[p];
+    if (x === undefined || x === 0) return null;
+    var n = 1, mask = 0x80;
+    while (!(x & mask)) { n++; mask >>= 1; }
+    if (p + n > b.length) return null;
+    var v = x & (mask - 1), ones = v === mask - 1;
+    for (var i = 1; i < n; i++) { v = v * 256 + b[p + i]; if (b[p + i] !== 0xff) ones = false; }
+    return { size: ones ? -1 : v, len: n };
+  },
+  _el: function(b, p) {
+    var A = window.lhcRecAudio, i = A._id(b, p);
+    if (!i) return null;
+    var s = A._size(b, p + i.len);
+    if (!s) return null;
+    var start = p + i.len + s.len;
+    return { id: i.id, size: s.size, at: p, sizeAt: p + i.len, sizeLen: s.len, start: start, end: s.size < 0 ? -1 : start + s.size };
+  },
+  _uint: function(b, p, n) { var v = 0; for (var i = 0; i < n; i++) v = v * 256 + b[p + i]; return v; },
+  // The Segment, after the EBML header; null when this is not a WebM.
+  _segment: function(b) {
+    var A = window.lhcRecAudio, h = A._el(b, 0);
+    if (!h || h.id !== 0x1A45DFA3 || h.end < 0 || h.end > b.length) return null;
+    var seg = A._el(b, h.end);
+    return (seg && seg.id === 0x18538067) ? seg : null;
+  },
+  // Where the next cluster starts while a cluster of unknown size is read.
+  _TOP: [0x1F43B675, 0x1C53BB6B, 0x1254C367, 0x1043A770, 0x1941A469, 0x114D9B74, 0x1549A966, 0x1654AE6B],
+  // How far the file's audio runs, in ms: its last block's time, and one
+  // block's length after it. 0 when it cannot be read.
+  webmEndMs: function(b) {
+    var A = window.lhcRecAudio, seg = A._segment(b);
+    if (!seg) return 0;
+    var segEnd = (seg.end < 0 || seg.end > b.length) ? b.length : seg.end;
+    var scale = 1000000, last = -1, step = 0, p = seg.start;
+    var block = function(q, end, base) {
+      var tn = A._size(b, q);
+      if (!tn || q + tn.len + 2 > end) return;
+      var rel = b[q + tn.len] * 256 + b[q + tn.len + 1];
+      if (rel > 32767) rel -= 65536;
+      var t = base + rel;
+      if (t > last) { if (last >= 0) step = t - last; last = t; }
+    };
+    while (p < segEnd) {
+      var e = A._el(b, p);
+      if (!e) break;
+      if (e.id === 0x1549A966 && e.end > 0 && e.end <= b.length) {
+        for (var q = e.start; q < e.end;) {
+          var c = A._el(b, q);
+          if (!c || c.end < 0) break;
+          if (c.id === 0x2AD7B1) scale = A._uint(b, c.start, c.size) || scale;
+          q = c.end;
+        }
+      }
+      if (e.id === 0x1F43B675) {
+        var cend = e.end < 0 ? segEnd : Math.min(e.end, segEnd), base = 0, k2 = e.start;
+        while (k2 < cend) {
+          var k = A._el(b, k2);
+          if (!k) { k2 = segEnd; break; }
+          if (e.end < 0 && A._TOP.indexOf(k.id) > -1) break;          // the next cluster: this one has ended
+          if (k.end < 0 || k.end > b.length) { k2 = segEnd; break; }  // cut short
+          if (k.id === 0xE7) base = A._uint(b, k.start, k.size);
+          else if (k.id === 0xA3) block(k.start, k.end, base);
+          else if (k.id === 0xA0) {
+            for (var g = k.start; g < k.end;) {
+              var gb = A._el(b, g);
+              if (!gb || gb.end < 0) break;
+              if (gb.id === 0xA1) block(gb.start, gb.end, base);
+              g = gb.end;
+            }
+          }
+          k2 = k.end;
+        }
+        p = k2;
+        continue;
+      }
+      if (e.end < 0) break;
+      p = e.end;
+    }
+    if (last < 0) return 0;
+    var ms = function(u) { return u * scale / 1e6; };
+    return ms(last) + (ms(step) > 0 && ms(step) < 200 ? ms(step) : 0);
+  },
+  // A size written in `len` bytes when it fits, else in as few as it needs.
+  _sizeBytes: function(v, len) {
+    if (!(v >= 0) || v > Math.pow(2, 56) - 2) return null;
+    var need = 1;
+    while (need < 8 && v > Math.pow(2, 7 * need) - 2) need++;
+    var n = Math.max(need, len || 1);
+    var out = new Uint8Array(n);
+    for (var i = n - 1; i >= 0; i--) { out[i] = v % 256; v = Math.floor(v / 256); }
+    out[0] |= (0x80 >> (n - 1));
+    return out;
+  },
+  // A copy of the file with Segment > Info > Duration written, or null to
+  // leave it as it is: not a WebM read this far, a length it already has, or
+  // a SeekHead, whose positions an insert would move.
+  fixWebmDuration: function(b, ms) {
+    var A = window.lhcRecAudio, seg = A._segment(b);
+    if (!seg || !(ms > 0)) return null;
+    var segEnd = (seg.end < 0 || seg.end > b.length) ? b.length : seg.end;
+    var info = null, p = seg.start;
+    while (p < segEnd) {
+      var e = A._el(b, p);
+      if (!e) return null;
+      if (e.id === 0x114D9B74 || e.id === 0x1F43B675) return null;
+      if (e.id === 0x1549A966) { info = e; break; }
+      if (e.end < 0) return null;
+      p = e.end;
+    }
+    if (!info || info.end < 0 || info.end > b.length) return null;
+    var scale = 1000000, dur = null;
+    for (var q = info.start; q < info.end;) {
+      var c = A._el(b, q);
+      if (!c || c.end < 0 || c.end > info.end) return null;
+      if (c.id === 0x2AD7B1) scale = A._uint(b, c.start, c.size) || scale;
+      if (c.id === 0x4489) dur = c;
+      q = c.end;
+    }
+    var val = ms * 1e6 / scale, out;
+    if (dur) {
+      if (dur.size !== 8 && dur.size !== 4) return null;
+      var dv = new DataView(b.buffer, b.byteOffset + dur.start, dur.size);
+      if ((dur.size === 8 ? dv.getFloat64(0) : dv.getFloat32(0)) > 0) return null;
+      out = b.slice(0);
+      var ov = new DataView(out.buffer, out.byteOffset + dur.start, dur.size);
+      if (dur.size === 8) ov.setFloat64(0, val); else ov.setFloat32(0, val);
+      return out;
+    }
+    // Duration: its ID (0x4489), a size of 8, a 64-bit float.
+    var add = new Uint8Array(11);
+    add[0] = 0x44; add[1] = 0x89; add[2] = 0x88;
+    new DataView(add.buffer).setFloat64(3, val);
+    var infoSize = A._sizeBytes(info.size + 11, info.sizeLen);
+    if (!infoSize) return null;
+    var grew = 11 + infoSize.length - info.sizeLen, parts = [];
+    if (seg.size >= 0) {
+      var segSize = A._sizeBytes(seg.size + grew, seg.sizeLen);
+      if (!segSize) return null;
+      parts.push(b.subarray(0, seg.sizeAt), segSize, b.subarray(seg.start, info.sizeAt));
+    } else parts.push(b.subarray(0, info.sizeAt));
+    parts.push(infoSize, b.subarray(info.start, info.end), add, b.subarray(info.end));
+    var n = 0;
+    parts.forEach(function(x) { n += x.length; });
+    out = new Uint8Array(n);
+    var at = 0;
+    parts.forEach(function(x) { out.set(x, at); at += x.length; });
+    return out;
+  }
+};
+
+// Rename in place (the operator, 2026-12-11: "Rename can be as easy as
+// clicking or tapping on the title to activate renaming and then clicking
+// once to close editing"). The name is hidden and a field takes its place,
+// the name selected. Enter, or a tap anywhere else, keeps what is typed;
+// Escape puts the name back. An empty name keeps the old one.
+//   o.value   the name as shown       o.commit(name)  called only on a change
+//   o.label   the field's label       o.after()       always, once, at the end
+//   o.cls     the field's class       o.max           characters (80)
+// A view that redraws its list must wait for after(): a redraw would take
+// the field away under the typing.
+window.lhcRenameInPlace = function(el, o) {
+  o = o || {};
+  if (!el || !el.parentNode || el.__lhcRenaming) return null;
+  var was = String(o.value == null ? (el.textContent || '') : o.value).replace(/\s+/g, ' ').trim();
+  var max = o.max || 80;
+  var inp = document.createElement('input');
+  inp.type = 'text';
+  inp.className = 'lhc-rename' + (o.cls ? ' ' + o.cls : '');
+  inp.value = was;
+  inp.maxLength = max;
+  inp.setAttribute('aria-label', o.label || 'Name');
+  inp.setAttribute('enterkeyhint', 'done');
+  inp.setAttribute('autocomplete', 'off');
+  inp.setAttribute('spellcheck', 'false');
+  el.__lhcRenaming = true;
+  el.style.display = 'none';
+  el.parentNode.insertBefore(inp, el.nextSibling);
+  var over = false;
+  var end = function(keep) {
+    if (over) return;
+    over = true;
+    var name = String(inp.value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+    if (inp.parentNode) inp.parentNode.removeChild(inp);
+    el.style.display = '';
+    el.__lhcRenaming = false;
+    var changed = !!(keep && name && name !== was);
+    try { if (changed && typeof o.commit === 'function') o.commit(name); }
+    finally { if (typeof o.after === 'function') o.after(changed); }
+  };
+  inp.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); end(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); }
+  });
+  inp.addEventListener('blur', function() { end(true); });
+  // A tap in the field is the field's: it must not play the take or close the row.
+  ['click', 'dblclick', 'pointerup'].forEach(function(t) { inp.addEventListener(t, function(e) { e.stopPropagation(); }); });
+  inp.__lhcEnd = end;
+  try { inp.focus(); inp.select(); } catch (e) {}
+  return inp;
+};
+
 // ============ Practice takes, one line at a time ============================
 //
 // song_recordings has carried a line_id since the table was migrated and
@@ -16891,6 +17308,8 @@ window.lhcVoiceRec = {
       if (act === 'close') R.closeList();
       else if (act === 'play') R.play(L.root, b.getAttribute('data-rec-id'), b.getAttribute('data-rec-path'));
       else if (act === 'del') R.del(L.root, b.getAttribute('data-rec-id'), b.getAttribute('data-rec-path'));
+      else if (act === 'rename') R.renameStart(b, b.getAttribute('data-rec-id'));
+      else if (act === 'share') { if (R.share) R.share(b.getAttribute('data-rec-id')); }
       else if (act === 'import') {
         // An instrument moment asks which instrument the file is first.
         if (L.section) { if (R.onSecImport) R.onSecImport(L.root, L.section, R._listAnchor()); }
@@ -16924,6 +17343,7 @@ window.lhcVoiceRec = {
     };
     R._listKey = function(e) {
       if (e.key !== 'Escape' || !R._list) return;
+      if (e.target && e.target.classList && e.target.classList.contains('lhc-rename')) return;   // the field's own Escape
       var cm = document.getElementById('customConfirmModal');
       if (cm && cm.classList.contains('show')) return;   // Escape is the confirm's
       if (document.getElementById('lhcAsk')) return;
@@ -17013,6 +17433,9 @@ window.lhcVoiceRec = {
   paintList: function() {
     var R = window.lhcVoiceRec, L = R._list;
     if (!L) return;
+    // A take being renamed in the list: drawn again once the field closes,
+    // or the redraw would take the field away under the typing.
+    if (R._renaming) { R._paintLater = true; return; }
     var a = R._listAnchor();
     if (!a) { R.closeList(); return; }
     var esc = window.lhcVoiceLines._esc;
@@ -17027,6 +17450,7 @@ window.lhcVoiceRec = {
     var takes = (sec ? R._draftsFor(sid).filter(function(d) { return d.section && R._secKey(d.section) === R._secKey(sec); })
                      : R._takesFor(sid, L.lineId)).slice().reverse();
     var place = sec ? (a.getAttribute('data-rec-label') || sec) : '';
+    var share = !!(R.canShare && R.canShare());
     L.el.innerHTML =
       '<div class="vl-pop-head"><div class="vl-pop-head__t">' +
         '<div class="vl-pop-title">' + (sec ? esc(place) + ' · ' + (takes.length ? takes.length + ' instrument take' + (takes.length === 1 ? '' : 's') : 'instruments')
@@ -17052,9 +17476,14 @@ window.lhcVoiceRec = {
           return '<div class="vl-pop-take' + (on ? ' is-playing' : '') + (from ? ' vl-pop-take--' + from.kind : '') + '">' +
             '<button type="button" class="vl-pop-play" data-pop-act="play" data-rec-id="' + esc(t.id) + '" data-rec-path="' + esc(t.storage_path) + '" aria-label="' + (on ? 'Stop ' : 'Play ') + name + '">' +
               '<i class="fa-solid fa-' + (on ? 'stop' : 'play') + '" aria-hidden="true"></i></button>' +
-            '<div class="vl-pop-txt"><div class="vl-pop-name">' + name + '</div>' +
+            // The name, tapped, is renamed where it is (2026-12-11).
+            '<div class="vl-pop-txt"><button type="button" class="vl-pop-name" data-pop-act="rename" data-rec-id="' + esc(t.id) + '" title="Tap to rename" aria-label="' + name + ' (tap to rename)">' +
+              '<span>' + name + '</span><i class="fa-solid fa-pen vl-pop-pen" aria-hidden="true"></i></button>' +
               '<div class="vl-pop-sub">' + (inst ? esc(inst) + ' · ' : '') + esc(R._dur(t.duration_sec)) + (t.created_at ? ' · ' + esc(R._when(t.created_at)) : '') + '</div>' +
               (from && from.text ? '<div class="vl-pop-from">' + esc(from.text) + '</div>' : '') + seek + '</div>' +
+            // WhatsApp: a link that opens this take, where the songbook can say which (R.canShare).
+            (share ? '<button type="button" class="vl-pop-wa" data-pop-act="share" data-rec-id="' + esc(t.id) + '" title="Share on WhatsApp: a link that opens this take" aria-label="Share ' + name + ' on WhatsApp">' +
+              '<i class="fa-brands fa-whatsapp" aria-hidden="true"></i></button>' : '') +
             '<button type="button" class="vl-pop-del" data-pop-act="del" data-rec-id="' + esc(t.id) + '" data-rec-path="' + esc(t.storage_path) + '" title="Delete ' + name + '" aria-label="Delete ' + name + '">' +
               '<i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div>';
         }).join('') : '<div class="vl-pop-none">' + (sec ? 'Nothing recorded here yet. Record it with the microphone beside its badge: each instrument on its own, as many as the song needs.'
@@ -17107,13 +17536,16 @@ window.lhcVoiceRec = {
     var who = section ? { part: secPart || 'general', name: secLabel || 'All' } : R._partOf(root, lineId);
     var part = who.part;
 
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream) {
+    // Asked for MUSIC, not a call: the voice filters off, 48 kHz, at a
+    // bitrate that keeps a guitar whole (lhcRecAudio, 2026-12-11).
+    var A = window.lhcRecAudio;
+    A.open().then(function(stream) {
       R._stream = stream;
       R._recLine = lineId;
       R._recSong = songId;
       R._recSec = section || null;   // so a redrawn badge can show it is recording
       R._started = Date.now();
-      var mr = new MediaRecorder(stream);
+      var mr = A.recorder(stream);
       R._rec = mr;
       var chunks = [];
       mr.ondataavailable = function(ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
@@ -17121,21 +17553,30 @@ window.lhcVoiceRec = {
         var secs = (Date.now() - R._started) / 1000;
         stream.getTracks().forEach(function(t) { t.stop(); });
         R._stream = null;
+        A.keepAwake(false);
         R._setRecBtn(root, lineId, section, false);
-        R._save(root, songId, lineId, part, new Blob(chunks, { type: mr.mimeType || 'audio/webm' }), secs, null, who.name, section || null);
         R._rec = null; R._recLine = null; R._recSong = null; R._recSec = null;
+        // One file, its length written into it, then the ordinary save.
+        A.finish(chunks, mr.mimeType || (chunks[0] && chunks[0].type) || 'audio/webm', secs).then(function(f) {
+          R._save(root, songId, lineId, part, f.blob, f.secs, null, who.name, section || null);
+        });
       };
       // Without this a recorder that dies mid-take leaves the button
       // saying STOP, the microphone light on, and nothing saved.
       mr.onerror = function(ev) {
         try { stream.getTracks().forEach(function(t) { t.stop(); }); } catch (e) {}
+        A.keepAwake(false);
         R._stream = null; R._rec = null; R._recLine = null; R._recSong = null; R._recSec = null;
         R._setRecBtn(root, lineId, section, false);
         showToast('The recording stopped unexpectedly', 'error');
         console.error('[VoiceRec]', ev && ev.error);
       };
-      mr.start();
+      // A chunk a second: nothing cut into slivers, little lost if a phone
+      // kills the page.
+      mr.start(A.TIMESLICE);
+      A.keepAwake(true);
       R._setRecBtn(root, lineId, section, true);
+      A.note(stream, mr);
     }).catch(function(err) {
       showToast('Microphone not available: ' + err.message, 'error');
     });
@@ -17423,6 +17864,53 @@ window.lhcVoiceRec = {
     R._audio = null;
     R._playing = null;
     if (root) R.paintAll(root);
+  },
+
+  // Every copy of one row the store holds: the same take can be in a line's
+  // list and in the drafts of two songs on screen at once.
+  _findAll: function(id) {
+    var R = window.lhcVoiceRec, out = [];
+    Object.keys(R._takes || {}).forEach(function(s) { Object.keys(R._takes[s] || {}).forEach(function(l) {
+      (R._takes[s][l] || []).forEach(function(x) { if (String(x.id) === String(id)) out.push(x); }); }); });
+    Object.keys(R._drafts || {}).forEach(function(s) { (R._drafts[s] || []).forEach(function(x) { if (String(x.id) === String(id)) out.push(x); }); });
+    return out;
+  },
+  // A take renamed where it is listed (2026-12-11): a tap on its name, Enter
+  // or a tap elsewhere to keep it, Escape to put it back (lhcRenameInPlace).
+  _renaming: false,
+  _paintLater: false,
+  renameStart: function(btn, id) {
+    var R = window.lhcVoiceRec, t = R._findAll(id)[0];
+    if (!btn || !t || R._renaming) return;
+    R._renaming = true;
+    var started = window.lhcRenameInPlace(btn, {
+      value: t.name || 'Take', label: 'Name of this take', cls: 'vl-pop-rename',
+      commit: function(name) { R.rename(id, name); },
+      after: function() { R._renaming = false; if (R._paintLater) { R._paintLater = false; R.paintList(); } }
+    });
+    if (!started) R._renaming = false;
+  },
+  // The name shown at once, written and read back, put back if it did not
+  // keep; and whoever else lists the song's takes is told.
+  rename: function(id, name) {
+    var R = window.lhcVoiceRec, sb = R._sb(), all = R._findAll(id);
+    if (!sb || !all.length) return Promise.resolve(false);
+    var was = all[0].name, songId = all[0].song_id;
+    all.forEach(function(x) { x.name = name; });
+    R.paintList();
+    return Promise.resolve(sb.from('song_recordings').update({ name: name }).eq('id', id).select()).then(function(res) {
+      if (!res || res.error) throw new Error(res && res.error ? res.error.message : 'no answer');
+      if (!(res.data || []).length) throw new Error('the take did not come back from the database');
+      R._changed(songId);
+      showToast('Renamed', 'success');
+      return true;
+    }).catch(function(err) {
+      console.error(err);
+      all.forEach(function(x) { x.name = was; });
+      R.paintList();
+      showToast('Could not rename the take: ' + err.message, 'error');
+      return false;
+    });
   },
 
   // Forget one recording everywhere it is held. The same row can be in two
@@ -32527,6 +33015,11 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       if (_deepSbSong) {
         try { localStorage.setItem('lhc_sbm_song_' + _deepSb.replace(/^(order|sb)-/, ''), _deepSbSong); } catch (e) {}
       }
+      // A link to one practice take (&sbTake=, from Practice Tracks' WhatsApp):
+      // the book opens at its song with the take in Practice Tracks, ready to
+      // play (_sbmOpenTake, once the reading view has drawn a song).
+      var _deepSbTake = (window.__DEEPLINK_SBTAKE || '').trim();
+      if (_deepSbTake) window.__sbmTakePending = _deepSbTake;
       var _deepSbAttempts = 0;
       var _deepSbInterval = setInterval(function() {
         _deepSbAttempts++;
@@ -59368,18 +59861,11 @@ var WO = (function() {
       '<button class="sbm-btn" onclick="WO.sbmCloseSheet();WO.sbmRecord()"><i class="fa-solid fa-sliders"></i>Recordings panel</button>' +
       '<button class="sbm-btn sbm-btn--danger" style="margin-top:10px;" onclick="WO.sbmRecDelete(\'' + q + '\')"><i class="fa-solid fa-trash"></i>Delete this take</button></div>');
   }
+  // The menu's Rename: the name in its row, renamed where it is (it was the
+  // browser's prompt()).
   function sbmRecRename(id) {
-    var h = _sbmRecById(id); if (!h) return;
-    var name = prompt('Name this take', h.rec.name || '');
-    if (name == null) return;
-    name = String(name).trim().slice(0, 80); if (!name) return;
-    var sup = window._supabase; if (!sup) return;
-    sup.from('song_recordings').update({ name: name }).eq('id', h.rec.id).then(function(res) {
-      if (res.error) throw new Error(res.error.message);
-      h.rec.name = name;
-      _sbmCloseSheet(); _sbmRecRefresh(h.base);
-      showToast('Renamed', 'success');
-    }).catch(function(err) { console.error(err); showToast('Could not rename: ' + err.message, 'error'); });
+    _sbmCloseSheet();
+    setTimeout(function() { sbmRecRenameStart(id); }, 0);
   }
   // The choices: everyone, this song's parts, and the categories every
   // song has -- one list, since a part and a category are the same slot
@@ -59596,6 +60082,9 @@ var WO = (function() {
     var R = window.lhcVoiceRec;
     if (!R || R.orderId) return;
     R.orderId = _sbRecOrderNow;
+    // A take's WhatsApp link opens a songbook, so it is offered only while one is open.
+    R.canShare = function() { return _sbmBookOpen(); };
+    R.share = function(id) { sbmRecShare(id); };
     R.fromLabel = function(rec) {
       var f = _sbRecFromNow(rec);
       if (f && f.kind === 'other' && !_sbRecOrdersAsked[String(rec.order_id)]) {
@@ -59623,52 +60112,86 @@ var WO = (function() {
         });
         var nEl = document.getElementById('sbmPracN'); if (nEl) nEl.textContent = _sbmPracCount(song);
         if (_sbmActive() && _sbmSid === song.id) { _sbmPaintSectionTakes(song); _sbmPaintPartCounts(song); }
-        if (!_sbmPlayer && _sbmRecs[base].length) _sbmLoad(_sbmRecs[base][0], song);
+        if (!_sbmPlayer && _sbmRecs[base].length) _sbmLoad(_sbmRecs[base][0], song, !!document.getElementById('sbmPrac'));
         if (_sbmActive() && _sbmSid === song.id) _sbmPaintPractice(song);
       });
   }
 
   // ---- player ----
+  //
+  // One audio element for the take in the player, wired the same way however
+  // it got there (_sbmAudioFor). Each way a take can end is a way back to rest
+  // (gotcha 23): it finishes ('ended'), its file fails ('error'), or play() is
+  // refused without an event -- a blocked start -- which _sbmStartAudio
+  // catches. 'waiting' is shown as loading, so a slow connection is not taken
+  // for a broken take.
+  //
+  // How much of the file is read first (2026-12-11, playback that stuttered
+  // and lost its first moment): a take put in the player while Practice Tracks
+  // is open, or pressed, is read whole ('auto') before and while it plays; one
+  // put there behind the reading view reads only its length ('metadata'), or
+  // every song looked at would download its first take.
   function _sbmStopPlayer() {
     if (_sbmPlayer && _sbmPlayer.audio) { try { _sbmPlayer.audio.pause(); } catch (e) {} }
     _sbmPlayer = null;
   }
-  // Put a take in the player without starting it: name, part and length
-  // show, and the big button plays it.
-  function _sbmLoad(rec, song) {
-    var sup = window._supabase || null; if (!sup || !rec) return;
-    _sbmStopPlayer();
+  function _sbmAudioFor(rec, song, preload) {
+    var sup = window._supabase || null; if (!sup || !rec) return null;
     var url = sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(rec.storage_path).data.publicUrl;
-    var audio = new Audio(url); audio.preload = 'metadata';
-    _sbmPlayer = { audio: audio, rec: rec, songId: song.id };
-    ['timeupdate','loadedmetadata','play','pause','ended'].forEach(function(ev) { audio.addEventListener(ev, _sbmPaintPlayer); });
-    audio.addEventListener('error', function() { _sbmStopPlayer(); _sbmPaintPlayer(); });
+    var audio = new Audio();
+    audio.preload = preload || 'metadata';
+    var p = { audio: audio, rec: rec, songId: song ? song.id : null, waiting: false, asked: false };
+    var paint = function() { if (_sbmPlayer === p) _sbmPaintPlayer(); };
+    ['timeupdate', 'loadedmetadata', 'durationchange', 'play', 'seeked'].forEach(function(ev) { audio.addEventListener(ev, paint); });
+    audio.addEventListener('waiting', function() { p.waiting = true; paint(); });
+    ['playing', 'canplay', 'pause', 'ended'].forEach(function(ev) { audio.addEventListener(ev, function() { p.waiting = false; paint(); }); });
+    audio.addEventListener('error', function() {
+      if (_sbmPlayer !== p) return;
+      // Said only when somebody asked it to play: a take loaded behind the
+      // page whose file has gone is simply not offered.
+      if (p.asked) showToast('That recording would not play', 'error');
+      _sbmStopPlayer(); _sbmPaintPlayer();
+    });
+    audio.src = url;
+    return p;
+  }
+  // Put a take in the player without starting it: name, part and length
+  // show, and the big button plays it. eager: read it whole now.
+  function _sbmLoad(rec, song, eager) {
+    var p = _sbmAudioFor(rec, song, eager ? 'auto' : 'metadata'); if (!p) return;
+    _sbmStopPlayer();
+    _sbmPlayer = p;
+  }
+  function _sbmStartAudio(p) {
+    p.asked = true;
+    if (p.audio.preload !== 'auto') p.audio.preload = 'auto';
+    // The desktop panel's player and the per-line recorder must not play over this.
+    if (typeof _sbPlayingAudio !== 'undefined' && _sbPlayingAudio) { try { _sbPlayingAudio.pause(); } catch (e) {} }
+    if (window.lhcVoiceRec && window.lhcVoiceRec.stopPlayback && window.lhcVoiceRec._audio) window.lhcVoiceRec.stopPlayback(null);
+    var r = null;
+    try { r = p.audio.play(); } catch (e) { r = null; }
+    if (r && r.catch) r.catch(function(err) {
+      // A pause or another take before it began is no failure.
+      if (_sbmPlayer !== p || (err && err.name === 'AbortError')) return;
+      p.waiting = false;
+      showToast('That recording would not play', 'error');
+      _sbmPaintPlayer();
+    });
   }
   function sbmPlay(recId) {
     var song = _sbmSong(); if (!song) return;
+    if (_sbmPlayer && String(_sbmPlayer.rec.id) === String(recId)) {
+      var a = _sbmPlayer.audio;
+      if (a.paused) _sbmStartAudio(_sbmPlayer); else a.pause();
+      _sbmPaintPlayer(); return;
+    }
     var recs = _sbmRecs[_sbBaseSongId(song)] || [];
     var rec = recs.find(function(r) { return String(r.id) === String(recId); });
     if (!rec) return;
-    if (_sbmPlayer && String(_sbmPlayer.rec.id) === String(rec.id)) {
-      var a = _sbmPlayer.audio;
-      if (a.paused) a.play(); else a.pause();
-      _sbmPaintPlayer(); return;
-    }
+    var p = _sbmAudioFor(rec, song, 'auto'); if (!p) return;
     _sbmStopPlayer();
-    // The desktop panel's player and the per-line recorder must not play over this.
-    if (typeof _sbPlayingAudio !== 'undefined' && _sbPlayingAudio) { try { _sbPlayingAudio.pause(); } catch (e) {} }
-    if (window.lhcVoiceRec && window.lhcVoiceRec.stopPlayback) window.lhcVoiceRec.stopPlayback(null);
-    var sup = window._supabase || null; if (!sup) return;
-    var url = sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(rec.storage_path).data.publicUrl;
-    var audio = new Audio(url);
-    _sbmPlayer = { audio: audio, rec: rec, songId: song.id };
-    audio.addEventListener('timeupdate', _sbmPaintPlayer);
-    audio.addEventListener('loadedmetadata', _sbmPaintPlayer);
-    audio.addEventListener('play', _sbmPaintPlayer);
-    audio.addEventListener('pause', _sbmPaintPlayer);
-    audio.addEventListener('ended', function() { _sbmPaintPlayer(); });
-    audio.addEventListener('error', function() { showToast('That recording would not play', 'error'); _sbmStopPlayer(); _sbmPaintPlayer(); });
-    var p = audio.play(); if (p && p.catch) p.catch(function() {});
+    _sbmPlayer = p;
+    _sbmStartAudio(p);
     _sbmPaintPlayer();
   }
   // How long the take in the player is: the file's own length once it is
@@ -59734,7 +60257,15 @@ var WO = (function() {
       _sbmPaintSeek(0, 0);
     } else {
       var a = p.audio;
-      if (btn) { btn.disabled = false; btn.innerHTML = a.paused ? '<i class="fa-solid fa-play"></i>' : '<i class="fa-solid fa-pause"></i>'; }
+      // Pressed, and still waiting for the file: it says so, rather than
+      // showing Pause over silence.
+      var busy = !a.paused && p.waiting;
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = a.paused ? '<i class="fa-solid fa-play"></i>' : busy ? '<i class="fa-solid fa-circle-notch fa-spin"></i>' : '<i class="fa-solid fa-pause"></i>';
+        btn.setAttribute('aria-label', a.paused ? 'Play' : busy ? 'Loading' : 'Pause');
+      }
+      if (!a.paused) box.classList.remove('sbm-player--cue');
       if (nm) nm.textContent = song ? _sbmTakeTitle(p.rec, song, _sbmRecs[_sbBaseSongId(song)] || []) : (p.rec.name || 'Recording');
       if (pt) pt.textContent = song ? _sbmTakeSub(p.rec, song) : '';
       // While the thumb is held, the finger says where it is, not the file.
@@ -59745,7 +60276,7 @@ var WO = (function() {
       var mine = p && String(row.getAttribute('data-rec')) === String(p.rec.id);
       row.classList.toggle('is-current', !!mine);
       var b = row.querySelector('.sbm-rec__play');
-      if (b) b.innerHTML = (mine && !p.audio.paused) ? '<i class="fa-solid fa-pause"></i>' : '<i class="fa-solid fa-play"></i>';
+      if (b) b.innerHTML = (mine && !p.audio.paused) ? (p.waiting ? '<i class="fa-solid fa-circle-notch fa-spin"></i>' : '<i class="fa-solid fa-pause"></i>') : '<i class="fa-solid fa-play"></i>';
     });
   }
 
@@ -62317,6 +62848,8 @@ var WO = (function() {
   }
   function _sbmPaintPractice(song) {
     var box = document.getElementById('sbmPractice'); if (!box) return;
+    // A take's name being typed: drawn once the field closes (sbmRecRenameStart).
+    if (_sbmRenaming) { _sbmPracLater = true; return; }
     var V = window.lhcVoiceLines;
     var base = _sbBaseSongId(song);
     var all = _sbmRecs[base] || [];
@@ -62352,17 +62885,171 @@ var WO = (function() {
     var list = box.querySelector('#sbmRecList');
     list.innerHTML = ordered.length ? ordered.map(function(r) {
       // Which service it was made for: another service's is marked (2026-11-08).
-      var from = _sbRecFromNow(r) || { kind: 'none', text: '' };
-      return '<div class="sbm-rec sbm-rec--' + from.kind + '" data-rec="' + escapeHtml(String(r.id)) + '">' +
-        '<button class="sbm-rec__play" onclick="WO.sbmPlay(\'' + escapeJsArg(String(r.id)) + '\')" aria-label="Play"><i class="fa-solid fa-play"></i></button>' +
-        '<div><div class="sbm-rec__name">' + escapeHtml(_sbmTakeTitle(r, song, all)) + '</div><div class="sbm-rec__sub">' + escapeHtml(_sbmTakeSub(r, song)) + '</div>' +
-          (from.text ? '<div class="sbm-rec__from"><i class="fa-solid fa-' + (from.kind === 'here' ? 'circle-check' : 'clock-rotate-left') + '" aria-hidden="true"></i>' + escapeHtml(from.text) + '</div>' : '') + '</div>' +
-        '<div class="sbm-rec__dur">' + _sbFmtDur(r.duration_sec) + '</div>' +
-        '<div class="sbm-rec__acts">' +
-        (r.line_id == null && !r.section ? '<button class="sbm-rec__more sbm-rec__cut" onclick="WO.sbmCut(\'' + escapeJsArg(String(r.id)) + '\')" title="Cut a span of this recording into a take for a part, a section or a line" aria-label="Cut into takes"><i class="fa-solid fa-scissors"></i></button>' : '') +
-        '<button class="sbm-rec__more" onclick="WO.sbmRecMenu(\'' + escapeJsArg(String(r.id)) + '\')" aria-label="Rename, move or delete"><i class="fa-solid fa-ellipsis-vertical"></i></button></div></div>';
+      return _sbmRecRowHtml(r, song, all, _sbRecFromNow(r) || { kind: 'none', text: '' });
     }).join('') : '<p class="sbm-empty">' + (_sbmPracPart === 'general' ? 'No general recordings yet. Record a run-through of the song, or import one.' : _sbmPracPart === 'instruments' ? 'No instrument takes yet.' : 'No takes for this part yet.') + '</p>';
+    // A take a shared link opened (?sbTake=): brought into sight, once.
+    if (_sbmTakeLit && _sbmTakeLitScroll) {
+      var lr = list.querySelector('.sbm-rec.is-linked');
+      if (lr) { _sbmTakeLitScroll = false; try { lr.scrollIntoView({ block: 'center' }); } catch (e) {} }
+    }
     _sbmPaintPlayer();
+  }
+
+  // One take's row in Practice Tracks (the operator, 2026-12-11, on a
+  // marked-up screenshot): play; its name, which a tap renames where it is;
+  // who sang it and when, and the service it was made for; its length; then
+  // WhatsApp, the cutter (a run-through only), Delete, and the rest under ⋮.
+  // On a phone the buttons take a line of their own under the words.
+  function _sbmRecRowHtml(r, song, all, from) {
+    from = from || { kind: 'none', text: '' };
+    var id = String(r.id), q = escapeJsArg(id), title = _sbmTakeTitle(r, song, all || []), t = escapeHtml(title);
+    var lit = !!(_sbmTakeLit && id === _sbmTakeLit);
+    return '<div class="sbm-rec sbm-rec--' + from.kind + (lit ? ' is-linked' : '') + '" data-rec="' + escapeHtml(id) + '">' +
+      '<button class="sbm-rec__play" onclick="WO.sbmPlay(\'' + q + '\')" aria-label="Play ' + t + '"><i class="fa-solid fa-play"></i></button>' +
+      '<div class="sbm-rec__txt"><button type="button" class="sbm-rec__name" onclick="WO.sbmRecRenameStart(\'' + q + '\', this)" title="Tap to rename" aria-label="' + t + ' (tap to rename)"><span>' + t + '</span><i class="fa-solid fa-pen sbm-rec__pen" aria-hidden="true"></i></button>' +
+        '<div class="sbm-rec__sub">' + escapeHtml(_sbmTakeSub(r, song)) + '</div>' +
+        (from.text ? '<div class="sbm-rec__from"><i class="fa-solid fa-' + (from.kind === 'here' ? 'circle-check' : 'clock-rotate-left') + '" aria-hidden="true"></i>' + escapeHtml(from.text) + '</div>' : '') + '</div>' +
+      '<div class="sbm-rec__dur">' + _sbFmtDur(r.duration_sec) + '</div>' +
+      '<div class="sbm-rec__acts">' +
+        '<button class="sbm-rec__act sbm-rec__wa" onclick="WO.sbmRecShare(\'' + q + '\')" title="Share on WhatsApp: a link that opens this take, ready to play" aria-label="Share ' + t + ' on WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>' +
+        (r.line_id == null && !r.section ? '<button class="sbm-rec__act sbm-rec__cut" onclick="WO.sbmCut(\'' + q + '\')" title="Cut a span of this recording into a take for a part, a section or a line" aria-label="Cut into takes"><i class="fa-solid fa-scissors"></i></button>' : '') +
+        '<button class="sbm-rec__act sbm-rec__del" onclick="WO.sbmRecDelete(\'' + q + '\')" title="Delete this take" aria-label="Delete ' + t + '"><i class="fa-solid fa-trash-can"></i></button>' +
+        '<button class="sbm-rec__more" onclick="WO.sbmRecMenu(\'' + q + '\')" title="More: the part it belongs to, cutting it" aria-label="More for ' + t + '"><i class="fa-solid fa-ellipsis-vertical"></i></button></div></div>';
+  }
+
+  // ---- a take renamed where it is (2026-12-11) ----
+  //
+  // "Rename can be as easy as clicking or tapping on the title to activate
+  // renaming and then clicking once to close editing." A tap on the name
+  // turns it into a field (lhcRenameInPlace); Enter or a tap anywhere else
+  // keeps it, Escape puts it back. Practice Tracks does not redraw its list
+  // while the field is open -- a take loading in would take the field away
+  // under the typing -- and draws once when it closes.
+  var _sbmRenaming = false, _sbmPracLater = false;
+  function sbmRecRenameStart(id, el) {
+    var h = _sbmRecById(id); if (!h) return;
+    if (!el) {
+      var row = document.querySelector('#sbmRecList .sbm-rec[data-rec="' + String(id).replace(/["\\]/g, '') + '"]');
+      el = row ? row.querySelector('.sbm-rec__name') : null;
+    }
+    if (!el || _sbmRenaming) return;
+    _sbmRenaming = true;
+    var started = window.lhcRenameInPlace(el, {
+      value: _sbmTakeTitle(h.rec, h.song, _sbmRecs[h.base] || []), label: 'Name of this take', cls: 'sbm-rec__rename',
+      commit: function(name) { _sbmRecRenameSave(h, name); },
+      after: function() {
+        _sbmRenaming = false;
+        if (_sbmPracLater) { _sbmPracLater = false; var s = _sbmSong(); if (s) _sbmPaintPractice(s); }
+      }
+    });
+    if (!started) _sbmRenaming = false;
+  }
+  // The new name shown at once, written and read back, and put back if the
+  // database did not keep it.
+  function _sbmRecRenameSave(h, name) {
+    var sup = window._supabase; if (!sup || !h || !h.rec) return Promise.resolve(false);
+    var rec = h.rec, was = rec.name;
+    var show = function(n) {
+      rec.name = n;
+      if (_sbmPlayer && _sbmPlayer.rec && String(_sbmPlayer.rec.id) === String(rec.id)) _sbmPlayer.rec.name = n;
+      var s = _sbmSong(); if (s) _sbmPaintPractice(s);
+    };
+    show(name);
+    return Promise.resolve(sup.from('song_recordings').update({ name: name }).eq('id', rec.id).select()).then(function(res) {
+      if (!res || res.error) throw new Error(res && res.error ? res.error.message : 'no answer');
+      if (!(res.data || []).length) throw new Error('the take did not come back from the database');
+      _sbmRecRefresh(h.base);
+      showToast('Renamed \u201c' + name + '\u201d', 'success');
+      return true;
+    }).catch(function(err) {
+      console.error(err);
+      show(was);
+      showToast('Could not rename the take: ' + err.message, 'error');
+      return false;
+    });
+  }
+
+  // ---- a take shared on WhatsApp (2026-12-11) ----
+  //
+  // A link that opens the app at this songbook and this song with the take in
+  // Practice Tracks, ready to play: the songbook's own link, &sbSong= (Share ›
+  // This song), and &sbTake=, which the deep link reads (_sbmOpenTake). Sent
+  // through lhcWhatsAppUrl (gotcha 68), the words kept to BMP characters.
+  function _sbTakeShareUrl(song, rec) {
+    var url = _sbShareUrl();
+    if (song && song.id) url = _sbLinkWith(url, 'sbSong', song.id);
+    return _sbLinkWith(url, 'sbTake', rec.id);
+  }
+  // The message (pure): the song, which take, who and how long, when, the
+  // songbook it opens in, and the link.
+  function _sbTakeShareMessage(o) {
+    var lines = ['*' + (o.song || 'Song') + '* \u2014 practice track'];
+    lines.push([o.take || 'Recording', o.part, o.dur].filter(Boolean).join(' \u00b7 '));
+    if (o.when) lines.push('Recorded ' + o.when);
+    if (o.book) lines.push('Songbook: ' + o.book);
+    lines.push('');
+    if (o.link) lines.push('Play it in the Songbook: ' + o.link);
+    lines.push('', '_LHC Worship Prep_');
+    return lines.join('\n');
+  }
+  // A take wherever it is held: Practice Tracks' list, or the line and
+  // section recorder's store (a line's takes are listed from there).
+  function _sbmTakeHit(id) {
+    var h = _sbmRecById(id); if (h) return h;
+    var R = window.lhcVoiceRec, row = null;
+    if (R) {
+      Object.keys(R._drafts || {}).forEach(function(s) { (R._drafts[s] || []).forEach(function(x) { if (!row && String(x.id) === String(id)) row = x; }); });
+      Object.keys(R._takes || {}).forEach(function(s) { Object.keys(R._takes[s] || {}).forEach(function(l) { (R._takes[s][l] || []).forEach(function(x) { if (!row && String(x.id) === String(id)) row = x; }); }); });
+    }
+    if (!row) return null;
+    var base = String(row.song_id || '');
+    var song = _sbmSongs().find(function(x) { return x && _sbBaseSongId(x) === base; }) || { id: '', songId: base, title: '' };
+    return { song: song, rec: row, base: base };
+  }
+  function _sbTakeShareText(h) {
+    var r = h.rec, song = h.song;
+    var book = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
+    return _sbTakeShareMessage({
+      song: song.title || '', take: _sbmTakeTitle(r, song, _sbmRecs[h.base] || [r]),
+      part: _sbmTakePartLabel(r, song), dur: _sbFmtDur(r.duration_sec), when: _sbmTakeWhen(r),
+      book: book, link: _sbTakeShareUrl(song, r)
+    });
+  }
+  function sbmRecShare(id) {
+    var h = _sbmTakeHit(id);
+    if (!h) { showToast('Could not find that take', 'error'); return; }
+    window.open(window.lhcWhatsAppUrl(_sbTakeShareText(h)), '_blank');
+  }
+
+  // ---- a take opened from its link (?sbTake=) ----
+  //
+  // The book has opened (the ?sb= deep link) and drawn a song: the take is
+  // read by its id, its song chosen, Practice Tracks opened on the part it is
+  // filed under, the take put in the player -- read whole, ready to play --
+  // and its row lit. Not played: no browser lets a page start sound by
+  // itself, so the big button pulses until it is pressed.
+  var _sbmTakeLit = '', _sbmTakeLitScroll = false;
+  function _sbmOpenTake(id) {
+    var sup = window._supabase; if (!sup || !id) return Promise.resolve(false);
+    return Promise.resolve(sup.from('song_recordings').select('*').eq('id', id)).then(function(res) {
+      var rec = (res && !res.error) ? (res.data || [])[0] : null;
+      if (!rec) { showToast('That recording is no longer here: it may have been deleted', 'error'); return false; }
+      var base = String(rec.song_id || ''), cur = _sbmSong();
+      var song = (cur && _sbBaseSongId(cur) === base) ? cur : _sbmSongs().find(function(x) { return x && _sbBaseSongId(x) === base; });
+      if (!song) { showToast('That recording\u2019s song is not in this songbook', 'error'); return false; }
+      if (!cur || cur.id !== song.id) sbmSelectSong(song.id);
+      _sbmRecs[base] = [rec].concat((_sbmRecs[base] || []).filter(function(x) { return String(x.id) !== String(rec.id); }));
+      sbmPractice();
+      var V = window.lhcVoiceLines;
+      var lanes = (V && _sbSongHasChoir(song)) ? V.lanes(_sbVoiceRowsFor(song)) : [];
+      _sbmPracPart = _sbmPracBucket(rec, song, lanes);
+      _sbmTakeLit = String(rec.id); _sbmTakeLitScroll = true;
+      _sbmLoad(rec, song, true);
+      _sbmPaintPractice(song);
+      var pb = document.getElementById('sbmPlayer'); if (pb) pb.classList.add('sbm-player--cue');
+      showToast('\u201c' + _sbmTakeTitle(rec, song, _sbmRecs[base] || [rec]) + '\u201d is ready: press play', 'success');
+      return true;
+    }).catch(function(err) { console.error(err); showToast('Could not open that recording', 'error'); return false; });
   }
 
   // ==================== THE SAME BOOK ON A WIDE SCREEN ====================
@@ -62540,6 +63227,13 @@ var WO = (function() {
     var V = window.lhcVoiceLines;
     var list = _sbmSongs();
     var song = _sbmSong();
+    // A shared take's link (?sbTake=): once the book has a song in front, the
+    // take is opened in Practice Tracks, after this render is in.
+    if (window.__sbmTakePending && song) {
+      var _pendTake = String(window.__sbmTakePending);
+      window.__sbmTakePending = '';
+      setTimeout(function() { _sbmOpenTake(_pendTake); }, 250);
+    }
     var orderTitle = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
     var idx = song ? list.indexOf(song) : -1;
 
@@ -62849,6 +63543,10 @@ var WO = (function() {
     // on document in the capture phase, where stopPropagation cannot keep
     // this one, registered first, from closing the page underneath.
     if (_sbmCut) return;
+    // A take's name being typed has its own Escape (put the name back), and so
+    // has the delete question over the page.
+    if (ev.target && ev.target.classList && ev.target.classList.contains('lhc-rename')) return;
+    if (document.getElementById('lhcAsk')) return;
     if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); _sbmPracClose(); }
   }
 
@@ -69251,29 +69949,37 @@ var WO = (function() {
       // been drawn, was filed against song 1.
       if (pResolved && !_sbRecCurrentSongId) _sbRecCurrentSongId = pResolved;
     }
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream) {
-      var mimeType = '';
-      ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].some(function(candidate) {
-        if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(candidate)) { mimeType = candidate; return true; }
-        return false;
-      });
-      try {
-        _sbMediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
-      } catch (recErr) {
-        _sbMediaRecorder = new MediaRecorder(stream);   // the browser's own default
-      }
-      mimeType = _sbMediaRecorder.mimeType || mimeType || 'audio/webm';
-      _sbRecChunks = [];
-      _sbMediaRecorder.ondataavailable = function(e) { if (e.data.size) _sbRecChunks.push(e.data); };
+    // Asked for MUSIC, not a call (lhcRecAudio, 2026-12-11): the voice
+    // filters a browser turns on for {audio: true} gated a guitar into
+    // fragments. The filters off, 48 kHz, Opus or AAC at 160 kbps.
+    var A = window.lhcRecAudio;
+    A.open().then(function(stream) {
+      var mr = A.recorder(stream);
+      _sbMediaRecorder = mr;
+      // This take's own chunks and clock: a second take started while this
+      // one is still being finished must not reach into them.
+      var chunks = [], t0 = Date.now();
+      _sbRecChunks = chunks;
+      mr.ondataavailable = function(e) { if (e.data && e.data.size) chunks.push(e.data); };
       _sbRecStream = stream;
-      _sbMediaRecorder.onstop = function() { stream.getTracks().forEach(function(t) { t.stop(); }); _sbRecStream = null; _sbSaveRecording(new Blob(_sbRecChunks, { type: mimeType }), _sbRecElapsed); };
-      _sbMediaRecorder.onerror = function(ev) {
+      mr.onstop = function() {
+        stream.getTracks().forEach(function(t) { t.stop(); });
+        if (_sbRecStream === stream) _sbRecStream = null;
+        A.keepAwake(false);
+        A.finish(chunks, mr.mimeType || (chunks[0] && chunks[0].type) || 'audio/webm', (Date.now() - t0) / 1000)
+          .then(function(f) { _sbSaveRecording(f.blob, f.secs); });
+      };
+      mr.onerror = function(ev) {
         try { stream.getTracks().forEach(function(t) { t.stop(); }); } catch (e) {}
+        A.keepAwake(false);
         _sbStopRecording();
         sbShowRecStatus('The recording stopped unexpectedly', 'error');
         console.error('[Songbook rec]', ev && ev.error);
       };
-      _sbMediaRecorder.start(250); _sbRecording = true; _sbRecElapsed = 0;
+      // A chunk a second, never slivers.
+      mr.start(A.TIMESLICE); _sbRecording = true; _sbRecElapsed = 0;
+      A.keepAwake(true);
+      var q = A.note(stream, mr);
       var btn = document.getElementById('sbRecordBtn'); if (btn) { btn.classList.add('recording'); btn.innerHTML = '<span class="sb-rec-dot"></span> Stop'; }
       var act = document.getElementById('sbRecActivity'); if (act) act.style.display = 'flex';
       var timerEl = document.getElementById('sbRecTimer');
@@ -69285,8 +69991,8 @@ var WO = (function() {
       }, 1000);
       // The panel folds away while the take runs, so the words are there
       // to sing from; a small bar keeps the clock and the Stop.
-      _sbRecCollapse();
-    }).catch(function(err) { sbShowRecStatus('Mic access denied: ' + err.message, 'error'); });
+      _sbRecCollapse(q);
+    }).catch(function(err) { sbShowRecStatus('Microphone not available: ' + err.message, 'error'); });
   }
   // Bring in an audio file as a run-through for this song.
   //
@@ -69321,14 +70027,16 @@ var WO = (function() {
     inp.click();
   }
 
-  function _sbRecCollapse() {
+  // q: what the microphone gave (lhcRecAudio.describe), said under "Recording".
+  function _sbRecCollapse(q) {
     var sheet = document.getElementById('sbRecSheet');
     if (sheet && sheet.style.display !== 'none') sheet.style.display = 'none';
     var fl = document.getElementById('sbRecFloat');
     if (!fl) {
       fl = document.createElement('div');
       fl.id = 'sbRecFloat'; fl.className = 'sb-rec-float'; fl.setAttribute('role', 'status');
-      fl.innerHTML = '<span class="sb-rec-dot"></span><span class="sb-rec-float__lbl">Recording</span><b id="sbRecFloatTime">0:00</b>' +
+      fl.innerHTML = '<span class="sb-rec-dot"></span><span class="sb-rec-float__lbl' + (q && !q.music ? ' is-filtered' : '') + '"' + (q && q.text ? ' title="' + escapeHtml(q.text) + '"' : '') + '>Recording' +
+        (q && q.short ? '<small>' + escapeHtml(q.short) + '</small>' : '') + '</span><b id="sbRecFloatTime">0:00</b>' +
         '<button type="button" class="sb-rec-float__stop" onclick="WO.sbToggleRecording()"><i class="fa-solid fa-stop"></i> Stop</button>';
       document.body.appendChild(fl);
     }
@@ -111685,7 +112393,7 @@ var WO = (function() {
     sbVerRename: sbVerRename, sbVerDelete: sbVerDelete,
     sbShareSongWhatsApp: sbShareSongWhatsApp, sbCopySongLink: sbCopySongLink,
     sbmPractice: sbmPractice, sbmPracClose: sbmPracClose, sbmIndex: sbmIndex, sbmIndexReorder: sbmIndexReorder, sbmMoveSong: sbmMoveSong,
-    sbmRecMenu: sbmRecMenu, sbmRecRename: sbmRecRename, sbmRecMove: sbmRecMove, sbmRecMoveTo: sbmRecMoveTo, sbmRecDelete: sbmRecDelete, sbOverviewFor: sbOverviewFor,
+    sbmRecMenu: sbmRecMenu, sbmRecRename: sbmRecRename, sbmRecRenameStart: sbmRecRenameStart, sbmRecShare: sbmRecShare, sbmRecMove: sbmRecMove, sbmRecMoveTo: sbmRecMoveTo, sbmRecDelete: sbmRecDelete, sbOverviewFor: sbOverviewFor,
     sbmPracPart: sbmPracPart, sbRecMoveFromPanel: sbRecMoveFromPanel,
     sbmDraw: sbmDraw, sbmDrawColour: sbmDrawColour, sbmDrawWeight: sbmDrawWeight, sbmDrawTool: sbmDrawTool, sbmDrawScroll: sbmDrawScroll, sbmDrawUndo: sbmDrawUndo, sbmAudience: sbmAudience, sbmLayerPart: sbmLayerPart,
     sbmWho: sbmWho, sbmWhoSave: sbmWhoSave, sbmLayers: sbmLayers, sbmLayersAll: sbmLayersAll, sbmLayersDraw: sbmLayersDraw, sbmPrivToggle: sbmPrivToggle, sbmLayerToggle: sbmLayerToggle, sbmLayersAudience: sbmLayersAudience,
@@ -146024,6 +146732,60 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
   .ver-new__row .sbm-input { flex: 1 1 100%; }
   .ver-new__row .sbm-btn { flex: 1 1 100%; }
 }
+</style>
+
+<!-- ===== Practice Tracks: a take's row, renamed where it is, shared, deleted (2026-12-11) ===== -->
+<style id="lhc-practice-takes-css">
+/* Each row says what it holds by area, so a phone can move the buttons
+   under the words without moving anything else. */
+.sbm-rec { grid-template-columns: 40px minmax(0, 1fr) auto auto; grid-template-areas: "play txt dur acts"; }
+.sbm-rec > .sbm-rec__play { grid-area: play; }
+.sbm-rec > .sbm-rec__txt { grid-area: txt; min-width: 0; }
+.sbm-rec > .sbm-rec__dur { grid-area: dur; }
+.sbm-rec > .sbm-rec__acts { grid-area: acts; gap: 2px; }
+/* The name is a button: a tap renames it. It never plays the take. */
+.sbm-rec__name { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 26px; margin: -3px -6px; padding: 3px 6px;
+  border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: text; -webkit-tap-highlight-color: transparent; }
+.sbm-rec__name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sbm-rec__pen { flex: 0 0 auto; font-size: 11px; color: var(--sbm-muted, #64748b); opacity: 0.55; }
+.sbm-rec__name:hover, .sbm-rec__name:focus-visible { background: rgba(13,148,136,0.09); outline: none; }
+.sbm-rec__name:hover .sbm-rec__pen, .sbm-rec__name:focus-visible .sbm-rec__pen { opacity: 1; color: var(--sbm-teal, #0d9488); }
+.lhc-rename.sbm-rec__rename { display: block; width: 100%; min-width: 0; box-sizing: border-box; margin: -3px 0 1px; padding: 4px 8px;
+  font: 700 15px/1.25 var(--sbm-font-serif, Georgia, serif); color: var(--sbm-text, #0b1930); background: #fff;
+  border: 2px solid var(--sbm-teal, #0d9488); border-radius: 8px; outline: none; box-shadow: 0 0 0 3px rgba(13,148,136,0.15); }
+.sbm-rec__act { width: 36px; height: 36px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%; background: transparent; font-size: 15px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sbm-rec__act.sbm-rec__cut { color: var(--sbm-teal, #0d9488); font-size: 14px; }
+.sbm-rec__wa { color: #128c7e; font-size: 20px; }
+.sbm-rec__wa:hover, .sbm-rec__wa:focus-visible { background: #dcfce7; }
+.sbm-rec__del { color: #dc2626; }
+.sbm-rec__del:hover, .sbm-rec__del:focus-visible { background: #fee2e2; }
+.sbm-rec__cut:hover, .sbm-rec__more:hover { background: rgba(15,31,61,0.06); border-radius: 50%; }
+/* A take a shared link opened: lit, and the big button pulsing until it is pressed. */
+.sbm-rec.is-linked { border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,0.35); animation: sbmRecLinked 1.6s ease-in-out 3; }
+@keyframes sbmRecLinked { 50% { box-shadow: 0 0 0 7px rgba(245,158,11,0.1); } }
+.sbm-player--cue .sbm-player__btn { animation: sbmPlayCue 1.3s ease-in-out infinite; }
+@keyframes sbmPlayCue { 0%, 100% { box-shadow: 0 0 0 0 rgba(13,148,136,0.55); } 50% { box-shadow: 0 0 0 12px rgba(13,148,136,0); } }
+@media (prefers-reduced-motion: reduce) { .sbm-rec.is-linked, .sbm-player--cue .sbm-player__btn { animation: none; } }
+/* A phone (measured at 360-430px): the four buttons on a line of their own,
+   under the words, so the name keeps the width. */
+@media (max-width: 560px) {
+  .sbm-rec { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "play txt dur" ". acts acts"; row-gap: 0; padding-bottom: 2px; }
+  .sbm-rec > .sbm-rec__acts { justify-content: flex-end; margin-right: -4px; }
+}
+
+/* A line's takes list: the name renames, and WhatsApp beside Delete. */
+.vl-pop-txt .vl-pop-name { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; margin: -2px -5px; padding: 2px 5px;
+  border: 0; border-radius: 6px; background: transparent; font: 600 13px/1.25 'Poppins', sans-serif; color: #0b1930; text-align: left; cursor: text; }
+.vl-pop-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vl-pop-pen { flex: 0 0 auto; font-size: 10px; color: #94a3b8; }
+.vl-pop-name:hover { background: #f0fdfa; }
+.lhc-rename.vl-pop-rename { display: block; width: 100%; box-sizing: border-box; padding: 3px 7px; font: 600 13px/1.25 'Poppins', sans-serif; color: #0b1930;
+  border: 2px solid #0d9488; border-radius: 7px; outline: none; background: #fff; }
+.vl-pop-wa { flex: 0 0 auto; width: 38px; height: 38px; border: 1px solid rgba(18,140,126,0.25); border-radius: 50%; background: #f0fdf4; color: #128c7e; font-size: 17px; cursor: pointer; }
+/* The recording bar says what the microphone gave: "Music mode · 48 kHz". */
+.sb-rec-float__lbl small { display: block; margin-top: 3px; font: 600 10.5px/1 'Poppins', system-ui, sans-serif; opacity: 0.72; }
+.sb-rec-float__lbl.is-filtered small { color: #fcd34d; opacity: 1; }
 </style>
 
 <!-- ===== PRACTICE RECORDINGS SHEET (hosts the rail's recordings section) ===== -->
