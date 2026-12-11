@@ -19,6 +19,8 @@
 //   7. Words typed in a shape: kept, or an empty text box taken away.
 //   8. The builder: where its objects are drawn, which page is in hand.
 //   9. The wiring: the builder's render, its ribbon, the panel, the bar.
+//  10. An object under the words reached: the card beside a tap, Alt+click,
+//      Elements' list, and tints that never cover it (gotcha 151).
 //
 // USAGE
 //   node tools/objects-canva-harness.js
@@ -182,8 +184,8 @@ run('picking', () => {
   const d = [box('d', 1, 0, 0, 100, 100, { dir: 'd1', lw: 2 })];
   check('a slanting line along its slant, not across its whole box', P(d, 50, 50) === 'd' && P(d, 90, 10) === '');
 });
-check('a press goes to an object in front first, to the words over one behind, and to one behind only where no word is',
-  /var front = _ldocFlPick\(cands\.filter\(function\(c\) \{ return c\.z > 0; \}\), x, y\);\s*if \(front\) return front;\s*if \(_ldocOnText\(t, x, y\)\) return '';\s*return _ldocFlPick\(cands\.filter\(function\(c\) \{ return c\.z <= 0; \}\), x, y\);/.test(fn('_ldocFlHitAt')));
+check('a press goes to an object in front first, to the words over one behind, and to one behind only where no word is (or with Alt)',
+  /var front = _ldocFlPick\(cands\.filter\(function\(c\) \{ return c\.z > 0; \}\), x, y\);\s*if \(front\) return front;\s*if \(!deep && _ldocOnText\(t, x, y\)\) return '';\s*return _ldocFlPick\(cands\.filter\(function\(c\) \{ return c\.z <= 0; \}\), x, y\);/.test(fn('_ldocFlHitAt')));
 
 // ------------------------------------------------------------ 5. names and drawing
 console.log('\n5. What an object is called, and how it is drawn');
@@ -354,7 +356,7 @@ check('a deleted object can be put back', /'Undo'/.test(fn('_ldocFlRemove')));
 check('the ribbon has Design and Elements, and More offers both', /b\('design'/.test(SRC) && /b\('elements'/.test(SRC) &&
   /Design: fonts, sizes, colours, borders/.test(SRC) && /Add an element: text box, shape, arrow, picture/.test(SRC));
 check('they do what they say', /'design': lbdDesign\(\)|case 'design':[\s\S]{0,40}lbdDesign\(\)/.test(fn('_lbdOnClick')) && /_lbdElementsMenu\(btn\)/.test(fn('_lbdOnClick')));
-check('Elements adds where the cursor is, everything there is to add', /_LDOC_FL_ADD\.map/.test(fn('_lbdElementsMenu')) && /_ldocFlHere\(\)/.test(fn('_lbdElementsMenu')));
+check('Elements adds where the cursor is, everything there is to add', /_ldocFlMenuItems\(where\)/.test(fn('_lbdElementsMenu')) && /_LDOC_FL_ADD\.map/.test(fn('_ldocFlMenuItems')) && /_ldocFlHere\(\)/.test(fn('_lbdElementsMenu')));
 check('the panel opens over the builder too, and the page follows its sliders',
   /ldp--page/.test(fn('_ldocPanelOpen')) && /lbw-design-on/.test(fn('_ldocPanelOpen')) &&
   /document\.querySelector\('#woLiturgyBuilder \.lbw-page'\)/.test(SRC) && /page\.setAttribute\('data-ld', '1'\)/.test(SRC));
@@ -370,6 +372,86 @@ check('the bar is white, its buttons dark and named in words', /\.ldoc-fmt\.ldoc
   check('the pop-up\'s styles are at the top of their sheet, for every screen', i > 0 && d === 0, 'depth ' + d);
 })();
 check('a pop-up closes when the window changes size', /window\.addEventListener\('resize', _ldocPopClose\)/.test(fn('_ldocPop')) && /window\.removeEventListener\('resize', _ldocPopClose\)/.test(fn('_ldocPopClose')));
+
+// ------------------------------------------------------------ 10. reaching an object under the words
+console.log('\n10. An object under the words can always be reached (gotcha 151)');
+let K = null;
+try {
+  K = build(BASE.concat(['_ldocFlKind', '_ldocFlName', '_ldocFlIcon', '_ldocFlLayers', '_ldocFlMenuItems', '_ldocFlHintHtml', '_ldocFlPick', '_ldocFlSegDist', '_ldocFlUnder', '_ldocFlHitAt']), BVARS.concat(['_LDOC_FL_SKIP']),
+    'var currentOrderData = { template: TPL };\nfunction _ldocTpl() { return currentOrderData.template; }\nfunction _ldocFlFind(id) { return _ldocFloatsOf(_ldocTpl()).filter(function(f) { return f.id === id; })[0] || null; }\n' +
+    'return { layers: _ldocFlLayers, icon: _ldocFlIcon, menu: _ldocFlMenuItems, hint: _ldocFlHintHtml, under: _ldocFlUnder, hit: _ldocFlHitAt, of: _ldocFloatsOf, tpl: TPL };',
+    ['TPL', '_ldocFlAdd', '_ldocFlPickGo', '_ldocOnText'],
+    [{ docFloats: [{ id: 'b1', k: 'rect', z: 'back' }, { id: 'f1', k: 'oval', z: 'front' }, { id: 'b2', k: 'oval', z: 'back' }, { id: 't1', k: 'rect', fill: '', line: '', z: 'front', t: 'Stand' }] },
+      () => {}, id => { K.picked = id; }, () => true]);
+} catch (e) { check('the ways to an object are in the page', false, String(e.message)); }
+if (K) {
+  const fs = K.of(K.tpl);
+  check('every object top first: in front of the words from the top, then behind them from the top', K.layers(fs).map(f => f.id).join() === 't1,f1,b2,b1');
+  check('an object\'s icon is its kind\'s, as Elements shows it', K.icon(fs[0]) === 'fa-regular fa-square' && K.icon(fs[1]) === 'fa-regular fa-circle' && K.icon(fs[3]) === 'fa-solid fa-font');
+  const items = K.menu({ at: 'h', sec: '' });
+  const labels = items.map(i => i === '-' ? '-' : (i.disabled ? '[off] ' : '') + i.label);
+  check('Elements: what can be added, then every object already on the page to pick, top first, those behind the words said so',
+    labels.join('|') === 'Picture|Text box|Box|Rounded box|Circle|Line|Arrow|-|[off] On the page: pick one to change or delete it|\u201cStand\u201d|Circle 1|Circle 2 (behind the words)|Box 1 (behind the words)', labels.join('|'));
+  items[items.length - 1].run();
+  check('picking one from the list picks that object', K.picked === 'b1');
+  const K0 = build(BASE.concat(['_ldocFlKind', '_ldocFlName', '_ldocFlIcon', '_ldocFlLayers', '_ldocFlMenuItems']), BVARS,
+    'var currentOrderData = { template: {} };\nfunction _ldocTpl() { return currentOrderData.template; }\nreturn _ldocFlMenuItems;', ['_ldocFlAdd', '_ldocFlPickGo'], [() => {}, () => {}]);
+  check('with nothing on the page, Elements is what can be added, and nothing more', K0({ at: 'h' }).length === 7);
+  const hh = K.hint(fs, [fs[2], fs[0]]);
+  check('the card says what is behind the words, each by its name and icon, with Change it, top first',
+    /Behind these words/.test(hh) && /data-flhint="b2"[\s\S]*Circle 2[\s\S]*Change it[\s\S]*data-flhint="b1"[\s\S]*Box 1/.test(hh) && /fa-regular fa-circle/.test(hh) && /Alt\+click/.test(hh), hh);
+  const esc = K.hint(K.of({ docFloats: [{ id: 'x"<', k: 'rect', t: '<b>Hi</b>' }] }), K.of({ docFloats: [{ id: 'x"<', k: 'rect', t: '<b>Hi</b>' }] }));
+  check('...made safe', !/<b>Hi/.test(esc) && /data-flhint="x&quot;&lt;"/.test(esc), esc);
+  // _ldocFlUnder: the objects behind the words under a point, top first.
+  const mk = (id, z, l, t, r, b) => ({ getAttribute: () => id, style: { zIndex: String(z) }, getBoundingClientRect: () => ({ left: l, top: t, right: r, bottom: b }) });
+  const host = { body: { querySelectorAll: () => [mk('b1', -1000, 0, 0, 100, 100), mk('b2', -998, 50, 50, 150, 150), mk('f1', 11, 0, 0, 200, 200), mk('t1', 12, 300, 300, 310, 310)] } };
+  const word = { closest: () => null };
+  check('under a press on words: the objects behind them there, top first; never one in front, never one away from it',
+    K.under(host, word, 60, 60).join() === 'b2,b1' && K.under(host, word, 20, 20).join() === 'b1' && K.under(host, word, 400, 400).join() === '');
+  check('never under a button or a tool', K.under(host, { closest: () => ({}) }, 60, 60).length === 0);
+  check('a press on a word picks the object in front of it, but not one behind it ...', K.hit(host, word, 60, 60) === 'f1' &&
+    K.hit({ body: { querySelectorAll: () => [mk('b1', -1000, 0, 0, 100, 100)] } }, word, 20, 20) === '');
+  check('... unless Alt (or Ctrl, Cmd) is held: then the one behind it', K.hit({ body: { querySelectorAll: () => [mk('b1', -1000, 0, 0, 100, 100)] } }, word, 20, 20, true) === 'b1');
+}
+check('the press reaches under the words with Alt, Ctrl or Cmd held',
+  /_ldocFlHitAt\(h, t, e\.clientX, e\.clientY, !!\(e\.altKey \|\| e\.ctrlKey \|\| e\.metaKey\)\)/.test(fn('_ldocFlDown')));
+check('a press on words notes what lies under them; a new press forgets it and closes the card',
+  /var under = !h\.locked && !onBar \? _ldocFlUnder\(h, t, e\.clientX, e\.clientY\) : \[\];\s*if \(under\.length\) _ldocFlPend = \{ ids: under, x: e\.clientX, y: e\.clientY, at: Date\.now\(\) \};/.test(fn('_ldocFlDown')) &&
+  /if \(e\.button > 0\) return;\s*_ldocFlHintHide\(\);\s*_ldocFlPend = null;/.test(fn('_ldocFlDown')));
+run('the card comes only after a tap', () => {
+  const shown = [], timers = [];
+  const E = build(['_ldocFlEatClick'], [], 'var _ldocFlEat = 0;\nreturn { click: _ldocFlEatClick, set: function(p) { _ldocFlPend = p; }, pend: function() { return _ldocFlPend; } };',
+    ['_ldocFlHintShow', 'setTimeout', '_ldocFlPend'], [(ids, x, y) => shown.push([ids.join(), x, y]), f => { timers.push(f); }, null]);
+  const now = Date.now(), ev = (x, y) => ({ clientX: x, clientY: y, stopPropagation() {}, preventDefault() {} });
+  E.set({ ids: ['b1'], x: 100, y: 100, at: now });
+  E.click(ev(103, 102)); timers.forEach(f => f()); timers.length = 0;
+  check('a tap where it was pressed: the card, beside it', shown.length === 1 && shown[0][0] === 'b1' && shown[0][1] === 103 && E.pend() === null);
+  E.set({ ids: ['b1'], x: 100, y: 100, at: now });
+  E.click(ev(160, 100)); timers.forEach(f => f());
+  check('a drag (the words selected) or a scroll: no card', shown.length === 1);
+  E.set({ ids: ['b1'], x: 100, y: 100, at: now - 5000 });
+  E.click(ev(100, 100)); timers.forEach(f => f());
+  check('a press held long: no card', shown.length === 1);
+});
+check('the card picks the object pressed, goes by itself, stays while pointed at, outlines the object pointed at, and goes with a key, a scroll, the book',
+  /_ldocFlPickGo\(id\)/.test(fn('_ldocFlHintShow')) && /_ldocFlHintT = setTimeout\(_ldocFlHintHide, 6000\)/.test(fn('_ldocFlHintShow')) &&
+  /'mouseover', function\(e\) \{ clearTimeout\(_ldocFlHintT\);/.test(fn('_ldocFlHintShow')) && /_ldocFlHintMark\(b \? b\.getAttribute\('data-flhint'\) : ''\)/.test(fn('_ldocFlHintShow')) &&
+  /window\.addEventListener\('scroll', _ldocFlHintHide, true\)/.test(fn('_ldocFlHintShow')) && /if \(_ldocFlHintEl && !\/\^\(Alt\|Control\|Meta\|Shift\)\$\/\.test\(e\.key\)\) _ldocFlHintHide\(\);/.test(fn('_ldocFlKey')) &&
+  /_ldocFlHintHide\(\);/.test(fn('closeLiturgyBook')));
+check('no card over an object already picked, or a book that is locked', /if \(!h \|\| h\.locked \|\| !currentOrderData \|\| _ldocFlSel\) return;/.test(fn('_ldocFlHintShow')));
+check('both Elements menus list the objects on the page', /_lbdOpenMenu\(anchor, 'Elements', _ldocFlMenuItems\(where\)\)/.test(fn('_lbdElementsMenu')) &&
+  (SRC.match(/_lbdOpenMenu\(b, 'Elements', _ldocFlMenuItems\(where\)\)/g) || []).length === 1 && !/'Add an element', _LDOC_FL_ADD\.map/.test(SRC));
+// The tints of words pointed at or typed in: see-through, or an object behind them disappears.
+const alpha = sel => { const m = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{[^}]*background: ([^;]+);').exec(SRC); return m ? m[1] : ''; };
+check('the book\'s words pointed at or typed in are tinted, never covered', /^rgba\(.*, 0\.0\d\)$/.test(alpha('.ldoc--edit .ldoc-slide:hover')) && /^rgba\(.*, 0\.0\d\)$/.test(alpha('.ldoc--edit .ldoc-slide:focus')),
+  alpha('.ldoc--edit .ldoc-slide:hover') + ' / ' + alpha('.ldoc--edit .ldoc-slide:focus'));
+check('so are the builder\'s, on a page with objects', /^rgba\(.*, 0\.0\d\)$/.test(alpha('.lbw-page.has-fl .lbw-text:hover')) && /^rgba\(.*, 0\.0\d\)$/.test(alpha('.lbw-page.has-fl .lbw-text:focus')) &&
+  /^(transparent|rgba\(.*, 0\.0\d\))$/.test(alpha('.lbw-page.has-fl .lbw-el.is-current')));
+check('the card\'s styles are at the top of their sheet, for every screen', (function() {
+  const i = SRC.indexOf('\n.ldoc-flhint {'), s = SRC.lastIndexOf('<style', i);
+  let d = 0; for (let k = SRC.indexOf('>', s) + 1; k < i; k++) { if (SRC[k] === '{') d++; else if (SRC[k] === '}') d--; }
+  return i > 0 && d === 0;
+})());
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) { if (fail === 0) { console.log('Expected failures, got none'); process.exit(1); } process.exit(0); }
