@@ -38,7 +38,8 @@
 The browser talks to Supabase directly with the anon key, which is embedded in
 the page. The `app/api/*` routes exist for the things a browser cannot do on
 its own -- server-side Chrome rendering, third-party APIs with secret keys,
-the calendar feed.
+the calendar feed. `app/route.ts`, which serves the page, also writes a shared
+link's Open Graph tags, and `/api/og` draws its preview picture (gotcha 148).
 
 ### Supabase Tables
 
@@ -8798,6 +8799,98 @@ the anon key -- verify as `postgres`, not as the app.
     - Not done: rotation, and words in a shape (a text box).
     `tools/liturgy-book-design-harness.js` section 8 checks it, running the
     reading, the placing, the drawing, the drag, the cuts, the drop and Word.
+
+148. **A shared liturgy or songbook link shows a picture of it, made on the
+    server.** From the operator (2026-12-11), a Liturgy Builder link pasted
+    into WhatsApp showing a bare grey card ("lhc-prep-tool.vercel.app"): "I
+    want all liturgies books / builders link shared to produce a big and tall
+    thumbnail showing a preview of the liturgy", the Liturgy Book's first
+    page, and the same for a songbook, "so the users know thats the songbook
+    with all the songs and chords inside".
+    - **WhatsApp runs no script.** It builds a preview from the Open Graph
+      tags in the HTML the server returns, and it is the SENDER's phone that
+      fetches it, while the message is typed. So the tags are written by
+      `app/route.ts` (the route that serves `dist/index.html`), never by the
+      page; and the picture is drawn by `/api/og` with `next/og` (Satori and
+      resvg, no browser) -- never `/api/render-roster-pdf`, whose quota is
+      the church's.
+    - **What a link names** is `linkTarget` (`app/api/_lib/linkPreview.ts`),
+      read as the page's own deep-link reader reads it: `?order=<id>`
+      (`&view=builder` or `liturgy`) is the liturgy; `?sb=order-<id>`,
+      `?sb=sb-<id>`, a bare `?sb=<id>` and `?order=<id>&view=songs` (Song
+      Order's old share) are the songbook, `&sbSong=` the song it opens at.
+      Anything else -- `?lib=`, `?playlist=` (whose `?name=` still names the
+      tab and the preview), the bare app -- is the app's own card. An id is
+      `[A-Za-z0-9_.:-]{1,120}` or nothing; nothing else is ever read.
+    - **Only a preview fetcher waits, and it gets 2 KB.** `isPreviewFetcher`
+      (WhatsApp, facebookexternalhit, Twitterbot, TelegramBot, Slackbot,
+      Discordbot, LinkedInBot...) reads the database for the service's name
+      and day, and is answered `previewDoc`: the tags and a link, nothing
+      else, `Cache-Control: private, no-store` (a cache must never hand it to
+      a person). The app is 9 MB, 2.3 MB compressed, its `<head>` alone 319
+      KB, and a preview not fetched by the time Send is pressed is sent
+      without one. A person's browser gets the app at once, with tags that
+      need no read -- the picture reads for itself. **No name in that list may
+      be in an app's own browser's user agent**: Pinterest's, Snapchat's,
+      Viber's, LINE's and KakaoTalk's in-app browsers carry their names, so
+      the list says `Pinterestbot` and `KakaoTalk-Scrap` and leaves the rest
+      out. `?full=1` serves the app whoever asks, for anybody taken for a
+      fetcher; it is the small page's own link.
+    - **The tags go after the `<title>` through a FUNCTION replacement**
+      (`injectMeta`): a string replacement reads `$&` and `$1`, and a
+      service may be named with a dollar sign.
+    - **The data** is read with the anon key in the page (env
+      `NEXT_PUBLIC_SUPABASE_*` first), by PostgREST GETs: `orders?select=*`
+      and `order_items` with the JSON it needs picked out
+      (`sections:customizations->serviceSections`, `sub:content->>subLabel`:
+      `ITEM_SELECT`), the roster's liturgical cell for the date (JSON as a
+      string, gotcha 77), and for a songbook the library's keys. The order
+      or book must answer; the roster and the library may fail alone.
+      `last_edited` goes in the picture's address as `v`, so a changed order
+      is a new picture and an old one may be cached a day. It is ported, not
+      shared, from Index.html: sections are the layout or the type's
+      template (`TYPE_SECTIONS` -- `orderStructures`' titles, which the
+      harness holds together), the year is `_yearForOrder`'s (gotcha 100),
+      the songs run as `_sbmSongs` runs them (by section, a medley together,
+      a song with no section last as "Not decided yet"), a key is
+      `_sbSungKey`'s (sharps), a reading `_lbdOvLabel`'s ("Gospel: John
+      1:1-14"). The day is the order's `occasion`, else the roster's, else
+      the date's (Christmas Eve, gotcha 135); its altar colour is the
+      bookmark on the page, white drawn as gold. A name is NFKC-normalised: a
+      converted liturgy's "Preparatory Hymn：" has no glyph in the serif.
+    - **Satori cannot say what did not fit.** `linesFor` estimates how many
+      lines a name wraps to from the face's average letter width (wide on
+      purpose, wider for capitals), and `rowsThatFit` keeps room for the
+      "+ n more sections in the book" line. Every `div` with more than one
+      child needs `display: flex` (`el()` sets it), and `lineClamp` needs
+      `display: block`. A wide `boxShadow` blur doubled the time to draw the
+      page (about 2 s now, cold); Vercel's cache keeps the picture after.
+    - **The faces** (`ogFonts.ts`) come from Google Fonts as TrueType, asked
+      for as an old Safari (Satori cannot read WOFF2), kept for the life of
+      the server: Tinos (the book's Times, metric for metric), Lato, Playfair
+      Display, Roboto Mono. A face that does not come is asked for again
+      next time; with none, next/og's own. CJK and symbols are fetched by
+      next/og itself. The Luther rose is fetched from the app's own origin.
+    - **The size.** `SIZES` holds five; `DEFAULT_SHAPE` is `portrait`, 1080
+      x 1350 (4:5), under 200 KB (WhatsApp's limit is 600 KB by its docs,
+      300 KB by others' reports). What WhatsApp does with a tall picture is
+      documented nowhere and disputed: most reports say it cuts a centre
+      square, one that it shows the picture's own shape. So the cards keep
+      what matters in the middle: cut to a square, a 4:5 card loses only the
+      band above the page and the button below it; a 2:3 one would lose the
+      service's name. `&ogshape=square|portrait|tall|story|landscape` on any
+      link asks for another, to see on a phone what WhatsApp makes of each;
+      `og:url` leaves it off. The landscape card has no room for the
+      overview: do not make it the default without a layout of its own.
+    - **Testing.** A preview deployment is behind Vercel's protection: a
+      link carrying `&x-vercel-protection-bypass=<token>` hands it on to the
+      picture's address (`vercel curl --debug` shows the project's token).
+      WhatsApp keeps a preview per address: to see a change, change the
+      address (`&x=2`). `tools/link-preview-harness.js` runs both routes and
+      the library against stubs (`--root` for a copy; `--expect-broken`
+      against master's route), and `tools/link-preview-mutations.js` breaks
+      35 things in a copy of the five files, every one caught; its case 0
+      checks that the harness reads the copy at all.
 
 ## Quick Commands for Claude Code
 
