@@ -80,8 +80,8 @@ try {
   F = new Function('localStorage', '_sbFontSettings',
     extractVarBlock('_SBM_FONTS') + '\n' + extractVarBlock('_SBM_GRID_STACK') + '\n' +
     'function escapeHtml(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\'/g, "&#39;"); }\n' +
-    ['_sbmFontOf', '_sbmFontId', '_sbmFontNow', '_sbmFontWords', '_sbmFontGrid', '_sbmFontPickerHtml'].map(extractFn).join('\n') +
-    '\nreturn { fonts: _SBM_FONTS, stack: _SBM_GRID_STACK, words: _sbmFontWords, grid: _sbmFontGrid, picker: _sbmFontPickerHtml };')(
+    ['_sbmFontOf', '_sbmFontId', '_sbmFontNow', '_sbmFontWords', '_sbmFontGrid', '_sbvFontOptions'].map(extractFn).join('\n') +
+    '\nreturn { fonts: _SBM_FONTS, stack: _SBM_GRID_STACK, words: _sbmFontWords, grid: _sbmFontGrid, picker: _sbvFontOptions };')(
     { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
     { family: 'Georgia,serif' });
 } catch (e) { console.log('  (could not build the font pieces: ' + e.message + ')'); }
@@ -96,21 +96,23 @@ if (F) {
   check('a font no longer offered is the songbook\'s own again', F.words() === 'Georgia,serif' && F.grid() === F.stack);
   store.lhc_sbm_font = 'courier';
   const pk = F.picker();
-  check('the picker says the font chosen and lists Standard, the fixed-width fonts, then the rest', /<b>Courier Prime<\/b>/.test(pk) &&
-    /<option value="courier" selected>Courier Prime<\/option>/.test(pk) && /<optgroup label="Chords and words \(fixed width\)">/.test(pk) &&
-    /<optgroup label="Words \(chord sheets stay fixed width\)">/.test(pk) && pk.indexOf('value=""') < pk.indexOf('optgroup') &&
-    /onchange="WO\.sbmFont\(this\.value\)"/.test(pk), pk.slice(0, 300));
+  // (2026-12-12, gotcha 153: the Font cell of the controls card.)
+  check('the picker marks the font chosen and lists Standard, the fixed-width fonts, then the rest',
+    /<option value="courier" selected>Courier Prime<\/option>/.test(pk) && /<optgroup label="Fixed width">/.test(pk) &&
+    /<optgroup label="Other faces">/.test(pk) && pk.indexOf('value=""') < pk.indexOf('optgroup') && /Standard \(Source Serif\)/.test(pk) &&
+    /onchange="WO\.sbmFont\(this\.value\)">' \+ _sbvFontOptions\(\)/.test(fn('_sbvControlsHtml')), pk.slice(0, 300));
   check('every fixed-width font is a monospace face, every other one is not', F.fonts.filter(f => f.mono).every(f => /monospace/.test(f.fam)) &&
     F.fonts.filter(f => f.id && !f.mono).every(f => !/monospace/.test(f.fam)));
 }
 const sf = fn('sbmFont');
 check('choosing one keeps it on this device, not in the songbook (lhc_sbm_font), and redraws', /localStorage\.setItem\('lhc_sbm_font', f\.id\)/.test(sf) &&
   /localStorage\.removeItem\('lhc_sbm_font'\)/.test(sf) && /_sbmRender\(\);/.test(sf) && !/sbAutoSave|template/.test(sf));
-check('...and says, for a font for words, that the chord sheets stay fixed width', /Chords \+ Lyrics keeps a fixed-width font, so the chords stay over their words/.test(sf));
+check('...and says, for a font for words, that each chord sits over its letter', /', for the words; each chord sits over its letter'/.test(sf));
 check('Reset Layout gives its place to the font, and is still in More', !/onclick="WO\.sbmReset\(\)"><i class="fa-solid fa-text-height"><\/i>Reset Layout/.test(SRC) &&
-  has(/_sbmFontPickerHtml\(\) \+ '<\/div>';/) && has(/\['fa-arrows-rotate', 'Reset this song’s layout', 'WO\.sbmCloseSheet\(\);WO\.sbmReset\(\)', /));
+  /_sbvFontOptions\(\) \+ '<\/select><\/label>'/.test(fn('_sbvControlsHtml')) && has(/\['fa-arrows-rotate', 'Reset this song’s layout', 'WO\.sbmCloseSheet\(\);WO\.sbmReset\(\)', /));
 check('the reading view\'s lyrics take the words\' face; the chord grid, the choir score\'s and a phone\'s choir words read the variables',
-  (SRC.match(/style="font-family:' \+ escapeHtml\(_sbmFontWords\(\)\) \+ ';">' \+ lyricsHtml/g) || []).length === 2 &&
+  // (2026-12-12, gotcha 153: the words in the chosen face, else Source Serif, the chords placed over them.)
+  (SRC.match(/style="' \+ _sbvLyricsStyle\(\)/g) || []).length === 2 && /return f\.fam \|\| _SBV_SERIF;/.test(fn('_sbvWordsFont')) &&
   has(/font-family: var\(--sbm-grid-font, ui-monospace, "SF Mono"[^;]*monospace\) !important;/) &&
   has(/--vl-mono: var\(--sbm-grid-font, ui-monospace/) &&
   // a phone held upright has a grid rule of its own, late in the page

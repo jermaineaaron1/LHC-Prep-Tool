@@ -286,7 +286,11 @@ function fakeSup(tables, log) {
 
   // ------------------------------------------------- 5. Where it is reached
   console.log('\n5. Where it is reached');
-  check('a badge under the song\'s title, in a service\'s songbook', has(/if \(_sbmOrderBook\(\)\) badges \+= _sbEvBadge\(song\);/));
+  // (2026-12-12, gotcha 153: the badge rides on the Save Versions tile, its count alone.)
+  check('a badge on the Save Versions tile, in a service\'s songbook', has(/\(_sbmOrderBook\(\) \? _sbEvBadge\(song\) : ''\) \+ '<\/button>'/) &&
+    has(/#sbmRoot#sbmRoot \.sbv-tile \[data-sbm-ev\] \{ font-size: 0; pointer-events: none;/));
+  check('...and the Sung before hint rings the pinned tile, its words above it',
+    /var tile = b\.closest \? b\.closest\('\[data-tile="ver"\]'\) : null, el = tile \|\| b;/.test(fn('_sbmRecallBadge')) && /_sbmCoachTapPlace\(L, b\.r, !b\.up\);/.test(fn('_sbmCoachRecall')));
   check('...and More: one Versions entry, where Versions and Earlier versions were', has(/rows\.push\(\['fa-code-branch', 'Save \/ Load Versions', 'WO\.sbmVersions\(\)'/) &&
     !has(/'Copy an arrangement: as this service or an earlier one sang it'/) && !has(/'Versions of this song'/) && /function sbmArrangements\(\) \{ sbmVersions\(\); \}/.test(SRC));
   {
@@ -345,7 +349,7 @@ function fakeSup(tables, log) {
     /window\.customPrompt\('Save this Version', 'A name the team will know it by', def\)/.test(fn('sbVerSaveAsk')) && /if \(name\) _sbVerSaveNamed\(song, name\)\.catch/.test(fn('sbVerSaveAsk')));
   check('Past versions: one list, newest first; a row opens it read-only, one Use button sings it',
     /<span>Past versions<\/span><span class="ver-head__n">' \+ \(nP - 1\) \+ '<\/span><span class="vr-head__s">Newest first<\/span>/.test(render) &&
-    /onclick="WO\.sbEvOpen\(' \+ i \+ '\)"/.test(render) && /class="sbm-btn sbm-btn--primary vr-row__use" onclick="event\.stopPropagation\(\);WO\.' \+ \(r\.kind === 'medley' \? 'sbEvUseMedley' : 'sbArrCopy'\) \+ '\(' \+ i \+ '\)">Use<\/button>/.test(render) &&
+    /onclick="WO\.sbEvOpen\(' \+ i \+ '\)"/.test(render) && /class="sbm-btn sbm-btn--primary vr-row__use" onclick="event\.stopPropagation\(\);WO\.' \+ \(r\.kind === 'medley' \? 'sbEvUseMedley' : 'sbVerPeek'\) \+ '\(' \+ i \+ '\)">Use<\/button>/.test(render) &&
     /'<span class="vr-row__now">Singing now<\/span>'/.test(render));
   {
     let O = null;
@@ -391,14 +395,13 @@ function fakeSup(tables, log) {
   console.log('\n8. Save / Load Versions: a purple tile, and a name saved twice replaces');
   {
     const rnd = fn('_sbmRender');
-    check('a purple Save / Load Versions tile between Edit and More, wherever More offers Versions',
-      /var vTile = \(_sbmOrderBook\(\) \|\| _sbVerOk === true\)/.test(rnd) &&
-      /'<button class="sbm-tile sbm-tile--ver" onclick="WO\.sbmVersions\(\)"[^>]*><i class="fa-solid fa-code-branch"><\/i>Save \/ Load Versions<\/button>'/.test(rnd) &&
-      /onclick="WO\.sbmEdit\(\)">[^\n]*\r?\n\s*vTile \+\r?\n\s*'<button class="sbm-tile sbm-tile--more"/.test(rnd) &&
-      /sbm-tile-row--' \+ \(vTile \? '8' : '7'\) \+ '">'/.test(rnd));
-    check('...purple, eight to a row, its label free to wrap',
-      has(/\.sbm-tile--ver \{ color: #fff; background: linear-gradient\(160deg, #8b5cf6, #6d28d9\);/) && has(/\.sbm-tile-row--8 \{ grid-template-columns: repeat\(8, minmax\(0, 1fr\)\); \}/) &&
-      has(/#sbmRoot:not\(\.sbm--wide\) :is\(\.sbm-tile-row--7, \.sbm-tile-row--8\) \.sbm-tile \{/));
+    // (2026-12-12, gotcha 153: the mockup's last tile, Save Versions, after Edit.)
+    const tl = fn('_sbvTilesHtml');
+    check('a Save Versions tile after Edit, wherever More offers Versions',
+      /ver = !!\(_sbmOrderBook\(\) \|\| _sbVerOk === true\);/.test(tl) &&
+      /\(ver \? '<button type="button" class="sbv-tile" data-tile="ver" onclick="WO\.sbmVersions\(\)"/.test(tl) &&
+      tl.indexOf('WO.sbmEdit()') < tl.indexOf('WO.sbmVersions()') && /sbv-tiles--' \+ \(ver \? '7' : '6'\) \+ '"/.test(tl));
+    check('...seven to a row, or six', has(/#sbmRoot \.sbv-tiles--7 \{ grid-template-columns: repeat\(7, minmax\(0, 1fr\)\); \}/) && has(/#sbmRoot \.sbv-tiles--6 \{ grid-template-columns: repeat\(6, minmax\(0, 1fr\)\); \}/));
     check('the read-only preview is 10px wider than a sheet (470 against 460)',
       has(/@media \(min-width: 821px\) \{ #sbmSheet\[data-sheet="earlier-open"\] \.sbm-sheet \{ width: min\(470px, 92vw\); \} \}/) && has(/width: min\(460px, 92vw\);/));
 

@@ -121,7 +121,7 @@ if (H) {
   check('open by default', H.api.closed() === false && !H.classes.has('is-side-closed'));
   H.api.fold(true);
   check('fold: the layout gets is-side-closed, kept on this device', H.classes.has('is-side-closed') && H.store.lhc_sbm_side_closed === '1' && H.api.closed() === true);
-  check('...the column changed width, so the chords are fitted and the drawings repainted again, and the floater asked', H.calls.marks === 1 && H.calls.guide === 1);
+  check('...the column changed width, so the chords are fitted and the drawings repainted again', H.calls.marks === 1);
   check('...and the focus goes to the button that brings it back', H.focused[H.focused.length - 1] === '.sbm-side__unfold');
   H.api.fold(false);
   check('unfold: the class comes off and nothing is kept', !H.classes.has('is-side-closed') && !('lhc_sbm_side_closed' in H.store) && H.api.closed() === false &&
@@ -151,17 +151,11 @@ check('the Phone view\'s narrow desk still hides the whole list (its rule outran
 
 // ------------------------------------------------------------ 4. the navy card
 console.log('\n4. The controls card in navy, on a desk or a tablet');
-check('the controls card is named', has(/html \+= '<div class="sbm-card sbm-card--controls"><div class="sbm-two">' \+/));
-check('...navy as the top bar, on the wide layout only (a phone keeps its white card)',
-  has(/\n\.sbm--wide \.sbm-card--controls \{ background: linear-gradient\(135deg, var\(--sbm-navy-ink\), var\(--sbm-navy-2\)\);/) &&
-  !/\n\.sbm-card--controls \{/.test(SRC) && !/#sbmRoot:not\(\.sbm--wide\) \.sbm-card--controls/.test(SRC));
-check('...its labels and the key\'s hint turn light', has(/\.sbm--wide \.sbm-card--controls \.sbm-label \{ color: rgba\(255,255,255,0\.84\); \}/) &&
-  has(/\.sbm--wide \.sbm-card--controls \.sbm-xp-hint \{ color: rgba\(255,255,255,0\.74\); \}/));
-check('...the soft tiles (Record, Tracks) laid on white, not see-through on navy',
-  has(/\.sbm--wide \.sbm-card--controls \.sbm-tile--danger \{ background: linear-gradient\(var\(--sbm-danger-soft\), var\(--sbm-danger-soft\)\), #fff; \}/) &&
-  has(/\.sbm--wide \.sbm-card--controls \.sbm-tile--teal \{ background: linear-gradient\(var\(--sbm-teal-soft\), var\(--sbm-teal-soft\)\), #fff; \}/));
-check('...a pressed button (Liturgist Notes with notes) is gold, not navy on navy',
-  has(/\.sbm--wide \.sbm-card--controls \.sbm-btn\.is-on \{ background: var\(--sbm-gold\);/));
+// (2026-12-12, gotcha 153: the redesign draws the controls card cream, as the
+// mockup has it, on every screen; the navy of 2026-11-15 went.)
+check('the controls card is named, and cream on every screen', has(/return '<div class="sbm-card sbm-card--controls sbv-ctl">' \+/) &&
+  !has(/\.sbm--wide \.sbm-card--controls \{ background: linear-gradient\(135deg, var\(--sbm-navy-ink\)/) &&
+  has(/#sbmRoot#sbmRoot \.sbv-stack > \.sbv-ctl \{[^}]*background: var\(--sbv-cream\);/));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {

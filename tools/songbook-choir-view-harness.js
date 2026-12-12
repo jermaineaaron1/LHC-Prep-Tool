@@ -48,7 +48,8 @@ function check(name, ok, detail) {
 
 console.log('Choir, for every song');
 check('the view modes offer Choir whenever the score can be drawn, not only to songs with parts',
-  has(/\(V \? seg\('choir', 'Choir', view === 'choir' && !cols\) : ''\)/) && !has(/\(hasChoir \? seg\('choir', 'Choir'/));
+  // (2026-12-12, gotcha 153: the View cell of the controls card.)
+  has(/\(V \? opt\('choir', 'Choir'\) : ''\)/) && !has(/\(hasChoir \? (seg|opt)\('choir', 'Choir'/));
 check('...a song with none is shown its words, every line All, and the way to set them up',
   has(/if \(!hasChoir && view === 'choir'\) \{\r?\n\s*var seed = V \? V\.fromLyrics\(song\.customLyrics \|\| song\.lyrics \|\| ''\) : \[\];/) &&
   has(/onclick="WO\.sbmChoirStart\(\)"><i class="fa-solid fa-wand-magic-sparkles"><\/i>Set up choir parts<\/button>/) &&
@@ -72,12 +73,13 @@ check('Set up writes that arrangement the way the parts editor saves one, and sh
 check('...and in Choir, Edit edits the parts of any song',
   has(/if \(_sbSongHasChoir\(song\) \? _sbChoirView\(song\) === 'choir' : song\.sbmLyricsMode === 'choir'\) \{ sbmEditParts\(\); return; \}/) &&
   // ...on the choir pad, straight away, and the tile says Edit (gotcha 91).
-  has(/onclick="WO\.sbmEdit\(\)"><i class="fa-solid fa-pen"><\/i>Edit<\/button>' \+/) && !/'Edit Parts' : 'Edit'/.test(SRC));
+  has(/data-icon="fa-pen" onclick="WO\.sbmEdit\(\)"/) && has(/<span class="sbv-tile__l">Edit<\/span>/) && !/'Edit Parts' : 'Edit'/.test(SRC));
 
 console.log('\nChords + Lyrics');
-check('"Both" is "Chords + Lyrics", sized by its name so it is not cut short',
-  has(/seg\('both', 'Chords \+ Lyrics', view === 'both' && !cols\)/) && !has(/seg\('both', 'Both'/) &&
-  has(/\.sbm-seg--view \.sbm-seg__btn \{ flex: 1 1 auto; padding: 0 8px; \}/));
+// (2026-12-12, gotcha 153: "Both" is the switch's Chords + Lyrics, the other half Lyrics Only.)
+check('"Both" is "Chords + Lyrics", a switch against Lyrics Only',
+  has(/onclick="WO\.sbmChords\(true\)"><i class="fa-solid fa-music" aria-hidden="true"><\/i>Chords \+ Lyrics'/) &&
+  has(/onclick="WO\.sbmChords\(false\)"><i class="fa-regular fa-file-lines" aria-hidden="true"><\/i>Lyrics Only'/) && !has(/seg\('both', 'Both'/));
 check('...it is the words alone: the score shows in Choir and nowhere else',
   has(/var showLyrics = view !== 'choir';\r?\n\s*var showScore = hasChoir && view === 'choir';/) && !has(/var showScore = hasChoir && view !== 'lyrics';/));
 check('...a medley\'s following song too (drawn live since 2026-11-24, so its lines record)', has(/if \(hasChoir && view === 'choir'\) \{(?:\r?\n\s*\/\/[^\n]*)*\r?\n\s*var score = _sbChoirBodyHtml\(s, true, !wide\);/));

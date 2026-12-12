@@ -69,24 +69,25 @@ function check(label, ok, detail) {
 // ---------------------------------------------------------------- removed
 console.log('\nWhat was taken away');
 check('no notice under the song\'s title', !has(/_sbmTwiceRibbon/) && !has(/class="sbm-twice/) &&
-  has(/\(mdHere \? _sbmMedleyRibbon\(song, mdHere\) : ''\) \+ '<\/div>';/));
+  /\+ \(md \? _sbmMedleyRibbon\(song, md\) : ''\);/.test(fn('_sbvSongHtml')));
 check('Versions (once Earlier versions and Copy an arrangement) is still under More', has(/rows\.push\(\['fa-code-branch', 'Save \/ Load Versions', 'WO\.sbmVersions\(\)'/));
-check('no A- / 100% / A+: the toolbar is Share, Undo, (Redo,) Refresh',
+// (2026-12-12, gotcha 153: the toolbar went; Share, Undo, Redo and Refresh
+// are the first row of the header's ⋯.)
+check('no A- / 100% / A+: Share, Undo, Redo and Refresh are the first row of More',
   !has(/WO\.sbmScale\(/) && !has(/id="sbmPct"/) && !has(/function sbmScale\(/) && !has(/sbm-toolbar__(pct|rule)/) &&
-  has(/onclick="WO\.sbRefresh\(\)"><i class="fa-solid fa-rotate"><\/i>Refresh<\/button><\/div>';/) &&
-  has(/\.sbm-toolbar \{\r?\n\s*display: grid; grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/));
+  /q\('fa-solid fa-share-nodes', 'Share', 'WO\.sbmShare\(\)'/.test(fn('sbmMore')) && /'Refresh', 'WO\.sbmCloseSheet\(\);WO\.sbRefresh\(\)'/.test(fn('sbmMore')));
 check('...and a size chosen before is not read back, since nobody could change it now',
   !has(/getItem\('lhc_sbm_scale'\)/) && has(/root\.style\.setProperty\('--sbm-lyrics-scale', String\(_sbmScale\)\);/));
 
 // --------------------------------------------------------- the key's steps
 console.log('\nThe key\'s two steps');
-check('flat and sharp are their own blue buttons',
-  has(/'<button class="sbm-seg__btn sbm-xp-step" onclick="WO\.sbmTranspose\(-1\)"/) &&
-  has(/'<button class="sbm-seg__btn sbm-xp-step" onclick="WO\.sbmTranspose\(1\)"/));
-const xpCss = (SRC.match(/#sbmRoot \.sbm-seg--xp \.sbm-seg__btn\.sbm-xp-step \{[^}]*\}/) || [''])[0];
-check('...blue, white and large, and after the phone\'s smaller rule so they win',
-  /background: #2563eb;/.test(xpCss) && /color: #fff;/.test(xpCss) && /font: 700 24px\/1/.test(xpCss) &&
-  SRC.indexOf(xpCss) > SRC.indexOf('#sbmRoot:not(.sbm--wide) .sbm-seg--xp .sbm-seg__btn { font-size: 13px; }'));
+// (2026-12-12, gotcha 153: one tap each, either side of the number, in the
+// Transpose cell of the controls card.)
+check('flat and sharp are one tap each, either side of the number',
+  /'<button type="button" class="sbv-xp__b" onclick="WO\.sbmTranspose\(-1\)"/.test(fn('_sbvControlsHtml')) &&
+  /'<button type="button" class="sbv-xp__b" onclick="WO\.sbmTranspose\(1\)"/.test(fn('_sbvControlsHtml')));
+check('...large, in the serif, and green when pressed',
+  /\.sbv-xp__b \{[^}]*font: 600 17px\/1 var\(--sbv-serif\);/.test(SRC) && /\.sbv-xp__b:active \{ background: var\(--sbv-green-2\); color: #fff; \}/.test(SRC));
 
 // ------------------------------------------------ a key moved elsewhere
 console.log('\nA key moved on another device');
@@ -162,37 +163,18 @@ check('a version chosen elsewhere still redraws, through the same path',
   !has(/patches\[k\]\.version; \}\) && _sbmActive\(\)\) _sbmRender\(\);/));
 
 // ---------------------------------------------------------- the floater
+// The yellow "Scroll down for lyrics / chords" floater went with the
+// redesign (2026-12-12, gotcha 153): the words start right under the
+// controls card, so they are in sight. The way to the words stays, for the
+// tips' replay.
 console.log('\nThe way to the words');
-let want = null;
-try { want = new Function(extractFn('_sbmGuideWant') + '\nreturn _sbmGuideWant;')(); } catch (e) { console.log('  (not present: ' + e.message + ')'); }
-if (!want) check('whether to point the way is a function of its own', false);
-else {
-  // Measured on the read-only page: a 375x812 phone opens with the words at
-  // 748px; a 1024x768 desk with them at 536px, three lines in sight.
-  check('a phone opens with the words below the screen: it points the way', want(748, 3000, 812, false) === true);
-  check('a desk opens with lines of the song in sight: it keeps out of the way', want(536, 2000, 768, false) === false);
-  check('arrived, the words up the screen: it goes', want(90, 2500, 812, true) === false && want(-400, 2000, 812, true) === false);
-  check('in between it stays as it was, so it does not flicker', want(500, 2500, 812, true) === true && want(500, 2500, 812, false) === false);
-  check('scrolled back up away from them: it comes back', want(700, 2900, 812, false) === true);
-  check('a short song all in sight: never', want(700, 800, 812, true) === false && want(100, 700, 812, true) === false);
-  check('nothing measured, nothing shown', want(NaN, 0, 812, true) === false && want(500, 900, 0, true) === false);
-}
-check('every card of words is the one it points to: the lyrics, the score and a song with no parts yet',
-  (SRC.match(/'<div class="sbm-card sbm-card--words" id="sbmWordsCard">/g) || []).length === 3);
-check('it measures the words themselves, not the card\'s heading',
-  /var words = card\.querySelector\('#sbmLyrics, \.sbm-score'\) \|\| card;/.test(fn('_sbmGuideCheck')));
-check('it is drawn after every render of the reading view', has(/_sbmInit\(\);\r?\n\s*\/\/ The way to the words[^\n]*\r?\n\s*setTimeout\(_sbmGuideUpdate, 0\);/));
-const upd = fn('_sbmGuideUpdate'), chk = fn('_sbmGuideCheck'), go = fn('_sbmGuideGo');
-check('it lives on the songbook\'s own layer, and follows the scroller', /modal\.appendChild\(g\);/.test(upd) &&
-  /root\.addEventListener\('scroll', _sbmGuideCheck, \{ passive: true \}\);/.test(upd) && /root\.__sbmGuide = true;/.test(upd));
-check('it stands down while drawing, in Book Mode, in Page view and while it is taking you there',
-  /!_sbmDraw && !_sbBkOpen\(\) && Date\.now\(\) - _sbmGuideGoing > 2000/.test(chk) && /_sbmActive\(\)/.test(chk));
-check('a tap takes you to the words, past the desk\'s sticky bar, and it goes at once',
-  /getComputedStyle\(bar\)\.position === 'sticky'/.test(go) && /_sbmGuideGoing = Date\.now\(\);\r?\n\s*_sbmGuideCheck\(\);/.test(go) &&
+check('the floater is gone', !/function _sbmGuideWant|function _sbmGuideCheck|function _sbmGuideLabel|function _sbmGuideUpdate/.test(SRC));
+check('every card of words is still #sbmWordsCard: the lyrics, the score and a song with no parts yet',
+  (SRC.match(/'<div class="sbm-card sbm-card--words sbv-words" id="sbmWordsCard">/g) || []).length === 3);
+const go = fn('_sbmGuideGo');
+check('the way to the words (Show the tips again) goes past the desk\'s sticky bar',
+  /getComputedStyle\(bar\)\.position === 'sticky'/.test(go) &&
   /root\.scrollTo\(\{ top: to, behavior: smooth \? 'smooth' : 'auto' \}\)/.test(go) && /prefers-reduced-motion: reduce/.test(go));
-// (2026-11-07, second pass: the operator wrote "Scroll down for Lyrics / chords" on it.)
-check('it says what to do: scroll down for the lyrics / chords (no chords in the Lyrics view)',
-  /return view === 'lyrics' \? 'Scroll down for lyrics' : 'Scroll down for lyrics \/ chords';/.test(fn('_sbmGuideLabel')));
 
 // --------------------------------------------------------- Drawings
 console.log('\nThe Drawings window');
@@ -258,9 +240,11 @@ else {
   check('...and off', store.lhc_sbm_priv_on === '{}');
 }
 
-check('the tile is beside Book Mode, with how many are kept',
-  has(/>Book Mode<\/button>' \+\r?\n\s*\/\/ Every drawing kept on the song[^\n]*\r?\n\s*_sbmDrawingsTile\(song\) \+/) &&
-  /data-sbm-drawings="1" onclick="WO\.sbmLayers\(\)"/.test(fn('_sbmDrawingsTile')) && has(/_sbmPhoneMarks\(null\);\r?\n\s*_sbmDrawingsTileCount\(\);/));
+// (2026-12-12, gotcha 153: the Draw tile carries how many are kept; the
+// window is in More and the draw bar.)
+check('the Draw tile says how many are kept; the window is in More and the draw bar',
+  /data-tile="draw" data-sbm-drawings="1"/.test(fn('_sbvTilesHtml')) && /'WO\.sbmLayers\(\)'/.test(fn('sbmMore')) &&
+  /onclick="WO\.sbmLayers\(\)"/.test(fn('_sbmDrawBar')) && has(/_sbmPhoneMarks\(null\);\r?\n\s*_sbmDrawingsTileCount\(\);/));
 const win = fn('_sbmDrawings');
 check('the window lists yours, others\' shared, the groups and the private ones, and reads the drawings first if it must',
   /<span>Yours<\/span>/.test(win) && /<span>Shared by others<\/span>/.test(win) && /<span>For a group<\/span>/.test(win) &&
@@ -328,25 +312,27 @@ check('the song view no longer edits a choir line where it sits; the printed pag
 check('...so it no longer offers "+ chords" there, and two taps are not a zoom',
   has(/#sbmRoot \.sbm-score \.vl-score \.vl-chord-hint \{ display: none; \}/) && has(/#sbmRoot \.sbm-card \{ touch-action: manipulation; \}/) &&
   !has(/for the double-click that changes the part \*\//));
-check('the Draw chip says how else to draw', has(/a ring, an arrow, a breath mark\. Or hold the words for 2 seconds\. /));
+check('the Draw tile says how else to draw', has(/data-tile="draw" data-sbm-drawings="1" onclick="WO\.sbmDraw\(\)" title="Draw a remark on the song: a ring, an arrow, a breath mark\. Or hold the words for 2 seconds\."/));
 
 // ---------------------------------------------- the third pass, same day
 // One row of tiles with More at its end; More's icons in colour, with Links
 // and Browse; a bright yellow floater 10px taller; and, the first time on a
 // device (asked: "First time per device"), a five-second flash to the words.
-console.log('\nOne row of tiles, More at its end');
-const rnd = fn('_sbmRender');
-const tileRow = (rnd.match(/html \+= '<div class="sbm-tile-row sbm-tiles sbm-tile-row--' \+ \(vTile \? '8' : '7'\) \+ '">'[^]*?'<\/div><\/div>';/) || [''])[0];
-const order = ['WO.sbmRecord()', 'WO.sbmPractice()', 'WO.sbmVideos()', 'WO.sbmBookMode()', '_sbmDrawingsTile(song)', 'WO.sbmEdit()', 'vTile +', 'WO.sbmMore()'];
+console.log('\nOne row of tiles');
+// (2026-12-12, gotcha 153: the mockup's seven tiles. Record is Jam Record,
+// Tracks is Playback, Links is Files / Links; Book Mode is the corner button
+// of the words' card and More is the header's ⋯.)
+const tileRow = fn('_sbvTilesHtml');
+const order = ['WO.sbmJam()', 'WO.sbmPractice()', 'WO.sbmVideos()', 'WO.sbmResources()', 'WO.sbmDraw()', 'WO.sbmEdit()', 'WO.sbmVersions()'];
 const at = order.map(k => tileRow.indexOf(k));
-check('Record, Tracks, YouTube, Book Mode, Drawings, Edit, Save / Load Versions (2026-11-09), More -- in that order, in one row',
+check('Jam Record, Playback, YouTube, Files / Links, Draw, Edit, Save Versions -- in that order, in one row',
   !!tileRow && at.every((p, i) => p > -1 && (i === 0 || p > at[i - 1])), JSON.stringify(at));
-check('...Practice is called Tracks', /<\/i>Tracks<\/button>/.test(tileRow) && !/<\/i>Practice<\/button>/.test(tileRow));
-check('...and Links, Browse and Medley are not tiles any more',
-  !/WO\.sbmResources\(\)|WO\.sbmBrowse\(\)|WO\.sbmMedley\(\)/.test(tileRow) && !/var verTile/.test(rnd));
+check('...Tracks is called Playback', /<span class="sbv-tile__l">Playback<\/span>/.test(tileRow) && !/>Tracks</.test(tileRow));
+check('...Book Mode is the corner button of the words\' card, More the header\'s ⋯',
+  /class="sbv-book" onclick="WO\.sbmBookMode\(\)"/.test(fn('_sbmRender')) && /onclick="WO\.sbmMore\(\)"/.test(fn('_sbvHeadHtml')) && !/WO\.sbmMore\(\)/.test(tileRow));
 const more = fn('sbmMore');
-check('More has Links and Browse, where Read in full screen and Edit choir parts were',
-  /\['fa-link', 'Links', 'WO\.sbmResources\(\)'/.test(more) &&
+check('More has Files and links and Browse, where Read in full screen and Edit choir parts were',
+  /\['fa-link', 'Files and links', 'WO\.sbmResources\(\)'/.test(more) &&
   /\['fa-globe', 'Browse online', 'WO\.sbmCloseSheet\(\);WO\.sbmBrowse\(\)'/.test(more) &&
   !/'Read in full screen'/.test(more) && !/'Edit choir parts'/.test(more));
 check('...and still Medley and Versions', /'Edit the medley' : 'Make a medley'/.test(more) && /'Save \/ Load Versions'/.test(more));
@@ -355,70 +341,12 @@ check('every icon in More has a colour of its own', rowsIn.length >= 16 && rowsI
   /<i class="fa-solid ' \+ r\[0\] \+ '" style="color:' \+ r\[3\] \+ '"><\/i>/.test(more), rowsIn.filter(r => !/'#[0-9a-f]{6}'\]$/.test(r)).join(' | '));
 check('...and Playlist has an icon the free set has (fa-list-music is not in it)', !/fa-list-music/.test(more) && /\['fa-circle-play', 'Playlist'/.test(more));
 
-console.log('\nThe floater, bright yellow and larger');
-const guideCss = (SRC.match(/\.sbm-guide \{[^}]*\}/) || [''])[0];
-check('bright yellow, 56px tall (10px more), its words larger', /background: #ffd60a;/.test(guideCss) && /min-height: 56px;/.test(guideCss) && /font: 800 17px\/1/.test(guideCss));
-
-console.log('\nThe first time: a flash to the words, 2.5 seconds');
-const gc = fn('_sbmGuideCheck'), show = fn('_sbmIntroShow'), due = fn('_sbmIntroDue'), end = fn('_sbmIntroEnd');
-// (Since the second ask it shows whenever the words are not yet up the screen,
-// a desk too, and the floater comes after it: tools/songbook-coach-harness.js.)
-check('it comes at the first opening, the floater after it, and waits while it is up',
-  /if \(_sbmIntroDue\(\) && _sbmIntroWant\(wt, wb, r\.height\)\) \{ _sbmIntroShow\(\); want = true; \}/.test(gc) && /if \(_sbmIntroUp\(\)\) want = false;/.test(gc));
-// (Third ask, 2026-11-08: "only the first time the songbook is accessed" --
-// once on the device -- and 2.5 seconds instead of 5.)
-check('once on the device, never in the desk\'s Phone view', /return !_sbmIntroDone && !window\.__SBM_PREVIEW && !_sbmSeenHere\('lhc_sbm_intro_seen_v2'\);/.test(due) &&
-  /_sbmIntroDone = true;\r?\n\s*_sbmSeenMark\('lhc_sbm_intro_seen_v2'\);/.test(show));
-check('two and a half seconds, or a tap, and then the floater', /_sbmIntroT = setTimeout\(_sbmIntroEnd, 2500\);/.test(show) && /el\.addEventListener\('click', _sbmIntroEnd\);/.test(show) &&
-  /el\.remove\(\);\r?\n\s*_sbmGuideCheck\(\);/.test(end));
-check('it says where the words are, and flashes', /Scroll down!/.test(show) && /The chords &amp; lyrics are just below/.test(show) &&
-  has(/sbmIntroWobble 2\.4s ease-in-out \.5s infinite, sbmIntroFlash \.9s ease-in-out \.5s 3;/) && has(/@keyframes sbmIntroTime \{ from \{ transform: scaleX\(1\); \} to \{ transform: scaleX\(0\); \} \}/));
-// Half the screen, and a cartoon (the operator, the same day).
-const introCard = (SRC.match(/\.sbm-intro__card \{[^}]*\}/) || [''])[0];
-check('the flash is half the screen, a cartoon: thick outline, hard shadow, rays behind',
-  /height: 50%;/.test(introCard) && /border: 5px solid #1a1405;/.test(introCard) && /box-shadow: 10px 10px 0 #1a1405;/.test(introCard) &&
-  /<div class="sbm-intro__burst" aria-hidden="true"><\/div>/.test(show) && has(/repeating-conic-gradient\(rgba\(255, 214, 10, 0\.30\)/));
-{
-  let art = null;
-  try { art = new Function(extractFn('_sbmIntroArt') + '\nreturn _sbmIntroArt;')(); } catch (e) { art = null; }
-  const a = art ? art() : '';
-  check('...with a phone whose song scrolls up for ever under a gloved finger: the lines drawn twice, one set\'s height apart',
-    /<svg class="sbm-intro__phone" viewBox="0 0 120 200"/.test(a) && /class="sbm-intro__lines" style="--sbm-set:(\d+)px"/.test(a) &&
-    (() => { const h = a.match(/--sbm-set:(\d+)px/)[1]; return a.indexOf('<g transform="translate(0 ' + h + ')">') > -1; })() &&
-    /<i class="fa-solid fa-hand-pointer sbm-intro__hand"><\/i>/.test(show) && has(/@keyframes sbmIntroScroll \{ from \{ transform: translateY\(0\); \} to \{ transform: translateY\(calc\(-1 \* var\(--sbm-set\)\)\); \} \}/));
-}
-// Run it: the first time it shows, the second it does not.
-{
-  let Idue = null;
-  try {
-    Idue = new Function('localStorage', 'window', 'document', 'setTimeout', 'clearTimeout', '_sbmGuideCheck',
-      extractVar('_sbmIntroT') + '\n' + ['_sbmSeenHere', '_sbmSeenMark', '_sbmIntroDue', '_sbmIntroUp', '_sbmIntroShow', '_sbmIntroArt', '_sbmIntroEnd'].map(extractFn).join('\n') + '\nreturn { due: _sbmIntroDue, show: _sbmIntroShow };');
-  } catch (e) { Idue = null; }
-  if (!Idue) check('the flash runs', false);
-  else {
-    const store = {}, added = [];
-    const ls = { getItem: k => store[k] == null ? null : store[k], setItem: (k, v) => { store[k] = String(v); } };
-    let el = null;
-    const doc = { getElementById: id => id === 'songbookLiveModal' ? { appendChild: e => { el = e; added.push(e); } } : (id === 'sbmIntro' ? el : null),
-      createElement: () => ({ setAttribute() {}, addEventListener() {}, remove() { el = null; } }) };
-    const api = Idue(ls, {}, doc, () => 1, () => {}, () => {});
-    const first = api.due();
-    api.show();
-    check('the first time it shows, and the device remembers it', first === true && added.length === 1 && !!store.lhc_sbm_intro_seen_v2);
-    check('...and not again while the app stays open', api.due() === false);
-    const api2 = Idue(ls, {}, doc, () => 1, () => {}, () => {});
-    check('...nor the next time the app is opened: phones reopen it all day', api2.due() === false);
-    const none = { getItem: () => { throw new Error('no storage'); }, setItem: () => { throw new Error('no storage'); } };
-    let el2 = null;
-    const doc2 = { getElementById: id => id === 'songbookLiveModal' ? { appendChild: e => { el2 = e; } } : (id === 'sbmIntro' ? el2 : null),
-      createElement: () => ({ setAttribute() {}, addEventListener() {}, remove() { el2 = null; } }) };
-    const p1 = Idue(none, {}, doc2, () => 1, () => {}, () => {});
-    const pf = p1.due(); p1.show();
-    check('a browser that keeps nothing: once while the app stays open', pf === true && p1.due() === false);
-    const api3 = Idue({ getItem: () => null, setItem: () => {} }, { __SBM_PREVIEW: true }, doc, () => 1, () => {}, () => {});
-    check('...nor in the desk\'s Phone view', api3.due() === false);
-  }
-}
+console.log('\nThe floater and the first-open flash');
+// Both went with the redesign (2026-12-12, gotcha 153): the words start right
+// under the controls card. The device's memory of the tips stays.
+check('no floater and no flash', !/\.sbm-guide \{|\.sbm-intro__card \{|function _sbmIntroShow|function _sbmIntroDue|function _sbmIntroArt/.test(SRC));
+check('what a device has seen is still remembered, for the drawing hint',
+  /function _sbmSeenHere\(key\) \{ try \{ return !!localStorage\.getItem\(key\); \} catch \(e\) \{ return false; \} \}/.test(SRC) && /_SBM_COACH_ONCE\[key\] && _sbmSeenHere\(_SBM_COACH_ONCE\[key\]\)/.test(fn('_sbmCoachDue')));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {

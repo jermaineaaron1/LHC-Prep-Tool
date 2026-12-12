@@ -266,7 +266,8 @@ check('...or at the section whose pen was pressed', ctx.opened.text.split('\n')[
   check('the Edit tile and chip in Choir: the pad (sbmEditParts -> _sbOverviewOpen, never _sbmEdOpen)',
     has('sbmEditParts', /_sbOverviewOpen\(_sbBaseSongId\(song\), song\.id, song\.title \|\| '', null, null, typeof anchor === 'string' \? anchor : ''\)/) && !has('sbmEditParts', /_sbmEdOpen/));
   check('the tile says Edit, and the score\'s card has the Edit chip, not Overview edit',
-    !/'Edit Parts' : 'Edit'/.test(SRC) && /_sbmDrawChip\(\) \+ _sbmEditChip\(\) \+ _sbmLayersChip\(\) \+ '<\/div>' \+\n\s*'<div class="sbm-score sb-song-page--choir"/.test(SRC) && !/>Overview edit<\/button>/.test(SRC));
+    // (2026-12-12, gotcha 153: the Edit tile, and a double-tap on the score; the chips went.)
+    !/'Edit Parts' : 'Edit'/.test(SRC) && /<span class="sbv-tile__l">Edit<\/span>/.test(SRC) && !/>Overview edit<\/button>/.test(SRC));
   check('the printed page\'s Edit parts and the lyrics editor\'s choir redirect: the pad',
     /sbOverviewFor\(baseSongId, null\)/.test(fn('sbEditChoirParts')) && /_sbOverviewOpen\(_baseId, sid, s\.title \|\| '', null, null, ''\)/.test(fn('sbOpenLyricsEditor')) && !/sbEditChoirParts\(/.test(fn('sbOpenLyricsEditor')));
   check('a medley\'s following song, in Choir: ITS pad at the moment tapped',

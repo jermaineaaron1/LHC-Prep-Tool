@@ -277,8 +277,10 @@ check('a held finger\'s own menu is kept off the ring', /root\.addEventListener\
 check('two seconds to the pen, the ring at 450ms', has(/var _SBM_HOLD_DRAW_MS = 2000, _SBM_HOLD_RING_MS = 450;/));
 check('a touch screen: the words take a held finger, not the phone\'s own selection',
   has(/@media \(hover: none\) and \(pointer: coarse\) \{\n\s*#sbmRoot \.sbm-card \.sbm-lyrics, #sbmRoot \.sbm-card \.sbm-score \{ -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; \}/));
-check('...and says how a finger picks lines to move', /'Hold a line, then another, to move only those'/.test(LF) && /_sbmTouchUI\(\) \? 'fa-hand-pointer' : 'fa-i-cursor'/.test(LF));
-check('Type is gone from the song view; Edit is where it was', /_sbmDrawChip\(\) \+ _sbmEditChip\(\) \+ _sbmLayersChip\(\)/.test(LF) && !/_sbmTypeChip\(/.test(LF) && !/WO\.sbmType\(\)/.test(LF));
+// (2026-12-12, gotcha 153: said on the Transpose cell, and once as a tip on the first transpose.)
+check('...and says how a finger picks lines to move', /_sbmTouchUI\(\) \? 'Hold a line, then another, to move only those lines'/.test(LF) &&
+  /_sbmTouchUI\(\) \? 'Tip: to move only some lines, hold a line, then another'/.test(LF));
+check('Type is gone from the song view; Edit is a tile', /data-tile="edit"/.test(LF) && !/_sbmTypeChip\(/.test(LF) && !/WO\.sbmType\(\)/.test(LF));
 check('Book Mode keeps its own: a double-tap draws, holding types', /function _sbBkHold\(line, x, y\)/.test(LF) && /_sbNpStart\(wrap, song, 'book', x, y\);/.test(fn('_sbBkHold')));
 
 const open = fn('sbOpenLyricsEditor');
@@ -308,8 +310,8 @@ check('a blank line is a short gap -- and a line of words once typed into', /edi
   /_ln\.classList\.contains\('editor-empty-line'\) && _ln\.textContent\.trim\(\)\) _ln\.classList\.remove\('editor-empty-line'\);/.test(fn('onRichEditorInput')));
 check('the line tapped is lit, then fades', has(/\.lyrics-editor-modal--sheet \.lyr-hit \{ animation: lyrHit 3\.6s ease-out forwards;/) && has(/@keyframes lyrHit \{/));
 check('a phone\'s editor at its size', has(/@media \(max-width: 640px\) \{\n\s*\.lyrics-editor-modal--sheet \.lyrics-rich-editor \{ font-size: 15px;/));
-check('the drawing hint and the Draw chip say hold, not double-tap',
-  /<b>Hold<\/b> the words 2 seconds to draw/.test(fn('_sbmCoachDraw')) && has(/a breath mark\. Or hold the words for 2 seconds\. /) && !/double-tap the words\. /.test(LF));
+check('the drawing hint and the Draw tile say hold, not double-tap',
+  /<b>Hold<\/b> the words 2 seconds to draw/.test(fn('_sbmCoachDraw')) && has(/a breath mark\. Or hold the words for 2 seconds\."/) && !/double-tap the words\. /.test(LF));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {

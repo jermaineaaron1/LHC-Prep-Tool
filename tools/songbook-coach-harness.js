@@ -64,106 +64,45 @@ function check(label, ok, detail) {
 }
 
 // --------------------------------------------------------------- 1. the flash
-console.log('\n1. The scroll-down flash: the first songbook on the device');
-let want = null;
-try { want = new Function(extractFn('_sbmIntroWant') + '\nreturn _sbmIntroWant;')(); } catch (e) { want = null; }
-if (!want) check('whether the flash is wanted is a function of its own', false);
-else {
-  check('a phone, the words below the screen: yes', want(748, 3000, 812) === true);
-  check('a desk, a few lines in sight but the words low on the screen: yes', want(536, 2000, 768) === true);
-  check('the words up the screen already: no', want(200, 2500, 812) === false);
-  check('the whole song in sight: no', want(500, 700, 812) === false);
-  check('nothing measured: no', want(NaN, 0, 812) === false && want(500, 900, 0) === false);
-}
-const gc = fn('_sbmGuideCheck');
-check('it shows when wanted, the floater comes after it, and waits while it is up',
-  /if \(_sbmIntroDue\(\) && _sbmIntroWant\(wt, wb, r\.height\)\) \{ _sbmIntroShow\(\); want = true; \}/.test(gc) &&
-  /_sbmGuideOn = want;\r?\n\s*\/\/[^\n]*\r?\n\s*if \(_sbmIntroUp\(\)\) want = false;/.test(gc));
-check('kept on the device: once there, ever', /return !_sbmIntroDone && !window\.__SBM_PREVIEW && !_sbmSeenHere\('lhc_sbm_intro_seen_v2'\);/.test(fn('_sbmIntroDue')) &&
-  /_sbmIntroDone = true;\r?\n\s*_sbmSeenMark\('lhc_sbm_intro_seen_v2'\);/.test(fn('_sbmIntroShow')));
-{
-  // The floater, run: a desk 768px tall, the flash already seen on this device.
-  let G = null;
-  try {
-    extractVar('_sbmGuideSong');
-    G = env => new Function('document', 'Date', '_sbmBookOpen', '_sbmActive', '_sbmDraw', '_sbBkOpen', '_sbmIntroDue', '_sbmIntroShow', '_sbmIntroUp',
-      extractVar('_sbmGuideOn') + '\n' + extractVar('_sbmGuideSong') + '\n' + ['_sbmGuideWant', '_sbmIntroWant', '_sbmGuideCheck'].map(extractFn).join('\n') +
-      '\nreturn { check: _sbmGuideCheck, arm: function(t) { _sbmGuideFresh = t; }, fresh: function() { return _sbmGuideFresh; } };')(
-      env.document, env.Date, () => true, () => true, null, () => false, () => false, () => {}, () => false);
-  } catch (e) { G = null; }
-  if (!G) check('the floater is armed by a song being opened', false);
-  else {
-    let top = 533, now = 1000000;
-    const g = { on: false, classList: { toggle(c, v) { if (c === 'is-on') g.on = !!v; } }, setAttribute() {} };
-    const words = { getBoundingClientRect: () => ({ top: top, bottom: top + 2400 }) };
-    const env = { Date: { now: () => now }, document: { getElementById: id => id === 'sbmGuide' ? g : id === 'sbmRoot' ? { getBoundingClientRect: () => ({ top: 0, height: 768 }) } : id === 'sbmWordsCard' ? { querySelector: () => words } : null } };
-    const api = G(env);
-    api.check();
-    check('a desk, the flash already seen, the words halfway down, nothing opened just now: no floater (the old way, which it was stuck in)', g.on === false);
-    api.arm(now); api.check();
-    check('...a song just opened there: the floater', g.on === true);
-    top = 90; api.check();
-    check('...gone once the words are up the screen', g.on === false);
-    top = 533; now += 60000; api.check();
-    check('...and not back when scrolled up halfway later: it comes back only when they are near the foot again', g.on === false);
-    top = 700; api.check();
-    check('...which brings it back', g.on === true);
-    top = 90; api.check(); api.arm(now); api.check();
-    check('a song opened with its words already up the screen: no floater', g.on === false);
-    now += 2000; top = 533; api.check();
-    check('...and the arming lapses: scrolled up later, still none', g.on === false && api.fresh() === 0);
-    top = 40; api.arm(now); api.check(); now += 400; top = 533; api.check();
-    check('a page still settling just after a render: the arming waits a moment for the words to land', g.on === true);
-  }
-  check('a song is armed when the book opens or another song is shown, and again when the book is opened again',
-    /if \(song && song\.id !== _sbmGuideSong\) \{ _sbmGuideSong = song\.id; _sbmGuideFresh = Date\.now\(\); \}/.test(fn('_sbmGuideUpdate')) &&
-    /function closeSongbook\(\) \{\r?\n\s*_sbmCoachClose\(\);\r?\n\s*_sbmGuideSong = null;/.test(SRC));
-}
-// 2026-11-08: every device given both once more (fresh keys), and More >
-// Show the tips again plays them whenever asked.
-check('fresh keys, so every device sees the card and the drawing hint once more', has(/_sbmSeenHere\('lhc_sbm_intro_seen_v2'\)/) &&
-  has(/var _SBM_COACH_ONCE = \{ draw: 'lhc_sbm_draw_hint_seen_v2',/) && !has(/'lhc_sbm_intro_seen'\)/) && !has(/draw: 'lhc_sbm_draw_hint_seen' \}/));
+// The scroll-down flash and the floater went with the redesign (2026-12-12,
+// gotcha 153): the words start right under the controls card. The drawing
+// hint, and More > Show the tips again, stay.
+console.log('\n1. No flash, no floater; the tips again');
+check('no flash and no floater', !/function _sbmIntroWant|function _sbmIntroShow|function _sbmGuideCheck|var _sbmGuideSong/.test(SRC) &&
+  !/_sbmGuideSong = null;/.test(fn('closeSongbook')));
+check('the drawing hint keeps its device key', has(/var _SBM_COACH_ONCE = \{ draw: 'lhc_sbm_draw_hint_seen_v2',/) && !has(/draw: 'lhc_sbm_draw_hint_seen' \}/));
 {
   const rp = fn('sbmReplayTips');
-  check('Show the tips again is in More whenever a song is in front', has(/if \(song\) rows\.push\(\['fa-lightbulb', 'Show the tips again: where the words are, and how to draw', 'WO\.sbmCloseSheet\(\);WO\.sbmReplayTips\(\)'/) &&
+  check('Show the tips again is in More whenever a song is in front', has(/if \(song\) rows\.push\(\['fa-lightbulb', 'Show the tips again: how to draw, and past versions', 'WO\.sbmCloseSheet\(\);WO\.sbmReplayTips\(\)'/) &&
     has(/sbmReplayTips: sbmReplayTips,/));
-  check('...it puts the song back at its top and plays the card, whatever the device has seen',
-    /root\.scrollTop = 0;/.test(rp) && /\r?\n\s*_sbmIntroShow\(\);\r?\n\s*\}\r?$/.test(rp) && /if \(_sbmDraw\) sbmDraw\(false\);/.test(rp));
-  check('...then, once the card has gone, brings the words up and plays the drawing hint on them',
-    /var then = _sbmReplayThen; _sbmReplayThen = null;\r?\n\s*if \(then\) then\(\);/.test(fn('_sbmIntroEnd')) &&
-    /_sbmGuideGo\(\);/.test(rp) && /if \(_sbmCoachDrawAt\(\)\) \{ _sbmCoachDraw\(true\); _sbmReplayRecall\(\); return; \}/.test(rp) && /if \(\+\+tries === 6\) _sbmGuideGo\(true\);\r?\n\s*if \(tries < 12\) setTimeout\(hint, 250\);/.test(rp) && /var smooth = !instant && /.test(fn('_sbmGuideGo')));
+  check('...it brings the words up and plays the drawing hint on them, whatever the device has seen',
+    /_sbmGuideGo\(\);/.test(rp) && /if \(_sbmCoachDrawAt\(\)\) \{ _sbmCoachDraw\(true\); _sbmReplayRecall\(\); return; \}/.test(rp) && /if \(\+\+tries === 6\) _sbmGuideGo\(true\);\r?\n\s*if \(tries < 12\) setTimeout\(hint, 250\);/.test(rp) &&
+    /if \(_sbmDraw\) sbmDraw\(false\);/.test(rp) && /var smooth = !instant && /.test(fn('_sbmGuideGo')));
   check('...the drawing hint played on request even where it has been seen', /if \(\(!force && !_sbmCoachDue\('draw'\)\) \|\| !_sbmCoachDrawAt\(\)\) return;/.test(fn('_sbmCoachDraw')));
   let R = null;
   try {
-    extractFn('sbmReplayTips');
-    R = env => new Function('document', 'setTimeout', '_sbmBookOpen', '_sbmSong', '_sbmCloseSheet', '_sbmCoachClose', '_sbmDraw', 'sbmDraw', '_sbmGuideGo', '_sbmCoachDrawAt', '_sbmCoachDraw', '_sbmIntroShow', '_sbmMarksOk', 'clearTimeout', '_sbmIntroT', '_sbmGuideCheck', '_sbmReplayRecall',
-      extractVar('_sbmReplayThen') + '\n' + extractFn('sbmReplayTips') + '\n' + extractFn('_sbmIntroEnd') + '\nreturn { replay: sbmReplayTips, end: _sbmIntroEnd };')(
-      env.document, env.setTimeout, () => true, () => ({ id: 's1' }), () => {}, () => {}, null, () => {}, env.go, env.at, env.draw, env.show, true, () => {}, 0, () => {}, () => {});
+    R = env => new Function('document', 'setTimeout', '_sbmBookOpen', '_sbmSong', '_sbmCloseSheet', '_sbmCoachClose', '_sbmDraw', 'sbmDraw', '_sbmGuideGo', '_sbmCoachDrawAt', '_sbmCoachDraw', '_sbmMarksOk', '_sbmReplayRecall',
+      extractFn('sbmReplayTips') + '\nreturn { replay: sbmReplayTips };')(
+      env.document, env.setTimeout, () => true, () => ({ id: 's1' }), () => {}, () => {}, null, () => {}, env.go, env.at, env.draw, true, () => {});
   } catch (e) { R = null; }
   if (!R) check('the replay runs', false);
   else {
     const log = [], timers = [], root = { scrollTop: 900 };
     let atTries = 0;
     const env = { document: { getElementById: id => id === 'sbmRoot' ? root : null }, setTimeout: (f) => { timers.push(f); return timers.length; },
-      go: inst => log.push(inst ? 'jump' : 'go'), show: () => log.push('card'), draw: f => log.push('hint:' + f), at: () => (++atTries >= 3 ? { word: {} } : null) };
+      go: inst => log.push(inst ? 'jump' : 'go'), draw: f => log.push('hint:' + f), at: () => (++atTries >= 3 ? { word: {} } : null) };
     const api = R(env);
     api.replay();
-    check('replayed: the song at its top and the card up, the hint not yet', root.scrollTop === 0 && log.join() === 'card', log.join());
-    api.end();
     while (timers.length) timers.shift()();
-    check('...the card gone: the words brought up, and the hint once they are in sight', log.join() === 'card,go,hint:true' && atTries === 3, log.join() + ' / tries ' + atTries);
-    api.end();
-    check('...and an ordinary end of the card afterwards plays nothing more', log.join() === 'card,go,hint:true');
+    check('replayed: the words brought up, and the hint once they are in sight', log.join() === 'go,hint:true' && atTries === 3, log.join() + ' / tries ' + atTries);
     // A browser whose smooth scroll never gets there: the words are jumped to.
-    log.length = 0; atTries = -100; let jumped = false;
+    log.length = 0; let jumped = false;
     const env2 = Object.assign({}, env, { go: inst => { log.push(inst ? 'jump' : 'go'); if (inst) jumped = true; }, at: () => (jumped ? { word: {} } : null) });
-    const api2 = R(env2); api2.replay(); api2.end();
+    const api2 = R(env2); api2.replay();
     while (timers.length) timers.shift()();
-    check('...and when a smooth scroll never gets there, the words are jumped to and the hint still plays', log.join() === 'card,go,jump,hint:true', log.join());
+    check('...and when a smooth scroll never gets there, the words are jumped to and the hint still plays', log.join() === 'go,jump,hint:true', log.join());
   }
 }
-check('two and a half seconds, the bar that counts them down too', /_sbmIntroT = setTimeout\(_sbmIntroEnd, 2500\);/.test(fn('_sbmIntroShow')) &&
-  has(/\.sbm-intro__time span \{[^}]*animation: sbmIntroTime 2\.5s linear forwards; \}/) && !has(/sbmIntroTime 5s/));
 
 // ------------------------------------------------------------ the coach layer
 console.log('\nThe coach layer');
@@ -236,11 +175,12 @@ const tr = fn('_sbmCoachTracks');
 check('it comes when a take is stopped (the sheet\'s Record and the floating Stop both go through the toggle)',
   /if \(_sbRecording\) \{\r?\n\s*_sbStopRecording\(\);\r?\n\s*\/\/[^\n]*\r?\n\s*setTimeout\(_sbmCoachTracks, 350\);/.test(fn('sbToggleRecording')) &&
   has(/class="sb-rec-float__stop" onclick="WO\.sbToggleRecording\(\)"/));
-check('five seconds, a ring on Tracks and arrows up to it', /var L = _sbmCoachOpen\('tracks', 5000\);/.test(tr) &&
-  /document\.querySelector\('#sbmRoot \.sbm-tiles \[onclick="WO\.sbmPractice\(\)"\]'\)/.test(tr) && /fa-chevron-up/.test(tr) && /Play it back in <b>Tracks<\/b>/.test(tr));
+check('five seconds, a ring on Playback (Tracks) and arrows to it', /var L = _sbmCoachOpen\('tracks', 5000\);/.test(tr) &&
+  /document\.querySelector\('#sbmRoot \.sbm-tiles \[onclick="WO\.sbmPractice\(\)"\]'\)/.test(tr) && /fa-chevron-up/.test(tr) && /Play it back in <b>Playback<\/b>/.test(tr));
 check('the ring opens Tracks, the sheet closed first', /_sbmCoachClose\(\);\r?\n\s*if \(typeof sbCloseRecordings === 'function'\) sbCloseRecordings\(\);\r?\n\s*sbmPractice\(\);/.test(tr) &&
   has(/\.sbm-coach__ring--tap \{ pointer-events: auto; cursor: pointer; \}/));
-check('Tracks is brought into sight first, above the sheet and under a desk\'s sticky bar', /if \(tr\.top < minTop \|\| tr\.bottom > room - 140\) root\.scrollTop \+= tr\.top - want;/.test(tr));
+check('Playback is brought into sight first, above the sheet and under a desk\'s sticky bar -- unless the tiles are pinned, as they are now',
+  /if \(!pinned && \(tr\.top < minTop \|\| tr\.bottom > room - 140\)\) root\.scrollTop \+= tr\.top - want;/.test(tr) && /var pinned = tile\.parentNode && getComputedStyle\(tile\.parentNode\)\.position === 'sticky';/.test(tr));
 
 // ------------------------------------------------------------ 4. drawing
 console.log('\n4. Ten seconds into a songbook: how to draw, on the words themselves');
@@ -286,11 +226,11 @@ else {
   }
 }
 const draw = fn('_sbmCoachDraw');
-check('the clock starts with the book, ticking each second, ten of them', /\/\/ The ten seconds before the drawing hint start with the book\.\r?\n\s*_sbmCoachClockStart\(\);/.test(fn('_sbmGuideUpdate')) &&
+check('the clock starts with the book, ticking each second, ten of them', /setTimeout\(_sbmCoachClockStart, 0\);/.test(fn('_sbmRender')) &&
   /_sbmCoachClock\.t = setInterval\(_sbmCoachTick, 1000\);/.test(fn('_sbmCoachClockStart')) && /var _SBM_DRAW_HINT_AFTER = 10000;/.test(SRC));
-check('busy means drawing, typing, Book Mode, recording, a sheet, Tracks, the flash or another coach mark',
+check('busy means drawing, typing, Book Mode, recording, a sheet, Tracks, a version\'s look or another coach mark',
   /_sbmDraw \|\| _sbNp \|\| _sbBkOpen\(\) \|\| _sbRecording \|\| \(rs && rs\.style\.display !== 'none'\)/.test(fn('_sbmCoachBusy')) &&
-  /document\.getElementById\('sbmSheet'\) \|\| document\.getElementById\('sbmPrac'\) \|\| document\.getElementById\('sbmIntro'\)/.test(fn('_sbmCoachBusy')));
+  /document\.getElementById\('sbmSheet'\) \|\| document\.getElementById\('sbmPrac'\) \|\| document\.getElementById\('sbvPeek'\)/.test(fn('_sbmCoachBusy')));
 check('no card: the yellow card, its chips and buttons are gone', !/sbm-coach__card/.test(draw) && !/data-act=/.test(draw) && !has(/\.sbm-coach__card--draw/) && !has(/function _sbmCoachArt/));
 // A hold draws since 2026-11-11 (gotcha 86); a double-tap edits.
 check('a finger on a word of the song, holding while a ring fills round it, then a ring drawing itself round the word',
@@ -298,9 +238,9 @@ check('a finger on a word of the song, holding while a ring fills round it, then
   !/sbm-hint__ripple/.test(draw) && has(/@keyframes sbmHintHold \{/) && has(/@keyframes sbmHintHoldFill \{/) &&
   has(/\.sbm-hint__ring ellipse \{ stroke-dasharray: 100; stroke-dashoffset: 100; animation: sbmHintRing/));
 check('it says what to do, under the finger: hold the words 2 seconds to draw', /<b>Hold<\/b> the words 2 seconds to draw/.test(draw) && !/Double-tap/.test(draw));
-check('...and points up at the Draw chip when it is in sight: a ring round it, arrows, "or tap Draw"',
+check('...and points at the Draw tile when it is in sight: a ring round it, arrows, "or tap Draw"',
   /_sbmCoachFrame\(parts\[0\], c, 5\);/.test(draw) && /sbm-coach__arrows sbm-hint__arrows/.test(draw) && /or tap <b>Draw<\/b>/.test(draw) &&
-  /var chip = card\.querySelector\('\.sbm-chip--draw'\)/.test(fn('_sbmCoachDrawAt')));
+  /var chip = root\.querySelector\('\[data-tile="draw"\]'\) \|\| card\.querySelector\('\.sbm-chip--draw'\)/.test(fn('_sbmCoachDrawAt')));
 check('it points at a lyric line or a line of the choir score wholly on the screen, clear of the floater',
   /card\.querySelectorAll\('\.wo-lyrics-lyric-line, \.vl-words'\)/.test(fn('_sbmCoachDrawAt')) && /r\.top < top \+ 8 \|\| r\.bottom > bottom - 90/.test(fn('_sbmCoachDrawAt')));
 check('every tap goes through it -- a double-tap draws -- and takes it away; drawing takes it away; seven seconds',
