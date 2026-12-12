@@ -430,7 +430,7 @@ try {
 try {
   const o = { clock: 1000 }, rec = [];
   const K = new Function('rec', 'o',
-    'var Date = { now: function() { return o.clock; } }, _lb2Locked = false, _lb2Ed = null, _lb2SongTap = null, _lb2Tap = null;' +
+    'var Date = { now: function() { return o.clock; } }, _lb2Locked = false, _lb2Ed = null, _lb2SongTap = null, _lb2Tap = null, _lb2PSup = 0;' +
     'function _lb2SongDouble(el, x, y) { rec.push("double " + el.name + " " + x); }' +
     fn('_lb2OnClick') + '\nreturn { click: _lb2OnClick, lock: function(v) { _lb2Locked = v; }, edit: function(v) { _lb2Ed = v; } };')(rec, o);
   const words = { name: 'w' }, other = { name: 'o' };

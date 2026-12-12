@@ -44,10 +44,12 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the tidy-u
   const shareEnv = new Function('ctx', `
     function _woSectionList() { return [{ id: 's1', title: 'Gathering' }]; }
     function _woMedleys() { return ctx.md; }
-    function _lbdSecOrder() { return { songs: ctx.songs, ordered: [] }; }
+    // A section's parts in their one order (gotcha 154): here songs only.
+    function _lbdSecOrder() { return { songs: ctx.songs, ordered: [], seq: _woMixRuns(_woRunWithMedleys(ctx.songs, ctx.md).map(function(s) { return { song: s }; }), ctx.md) }; }
     function _sbSungKey() { return ''; }
     function _lbdKindOf() { return ''; }
     ${fn('_woRunWithMedleys')}
+    ${fn('_woMixRuns')}
     ${fn('_woUnits')}
     ${fn('_lbdShareSections')}
     return _lbdShareSections;`);

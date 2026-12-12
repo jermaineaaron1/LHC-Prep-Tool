@@ -139,6 +139,9 @@ const ins = (afterId) => {
     function _lbdReveal() {}
     function _lbdSong(id) { return songOrderSections.filter(function(s) { return s.id === id; })[0] || null; }
     function _woMedleyOf(id) { return ['m1', 'm2', 'm3'].indexOf(id) > -1 ? { medley: { songs: ['m1', 'm2', 'm3'] }, at: 0, n: 3 } : null; }
+    // Where it stands among the section's other parts (gotcha 154): run in
+    // section-part-order-harness.
+    function _lbdMixAdd() { return false; }
     ${fn('_lbdAddSong')}
     return _lbdAddSong;`)(list, () => {});
   E('sec', { id: 'lib', title: 'New' }, afterId);

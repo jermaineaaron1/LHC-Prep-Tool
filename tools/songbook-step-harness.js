@@ -401,7 +401,9 @@ console.log('\nThe wiring');
     has(/if \(song && currentOrderData\) rows\.push\(\['fa-layer-group', _woMedleyOf\(song\.id\) \? 'Edit the medley' : 'Make a medley', 'WO\.sbmMedley\(\)'/) &&
     !has(/_sbStandaloneId \? \[\] : _woMedleys\(\)/) && !has(/if \(!currentOrderData \|\| _sbStandaloneId\) return;\r?\n\s*var md = _woMedleyOf/));
   check('the songbook\'s drag moves a medley as one', has(/var next = _woDropInSeq\(songOrderSections, fromId, toId,/));
-  check('the builder\'s Move up and Move down step past a medley as one', has(/var next = _woStepInSeq\(inSec, songId, delta, _woMedleys\(\)\);/));
+  // A section's parts are one order now (gotcha 154): a menu's step goes
+  // through it, a medley as one (section-part-order-harness runs it).
+  check('the builder\'s Move up and Move down step past a medley as one', has(/return _woMixStep\(seq, at, delta, _woMedleys\(\)\);/));
   check('the builder\'s undo covers medleys', has(/medleys: JSON\.stringify\(\(o\.template && o\.template\.medleys\) \|\| \[\]\)/));
   check('the shared song list is built from the running order, a line for each song',
     has(/rows: _sbShareRows\(\),/) && has(/_woUnits\(_sbmSongs\(\), md\)\.forEach\(function\(u\) \{/) &&
