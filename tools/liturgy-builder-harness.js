@@ -743,8 +743,11 @@ console.log('\n[service liturgies]');
     has(/b\('share-wa', 'fa-brands fa-whatsapp', 'WhatsApp' \+ dd, /) && has(/case 'share-wa': _lbdShareMenu\(btn\); break;/) &&
     has(/\{ label: 'WhatsApp: a link to the order of service', icon: 'fa-brands fa-whatsapp', run: function\(\) \{ lbdShareWhatsApp\(false\); \} \}/) &&
     has(/function lb2Share\(btn\) \{ _lbdShareMenu\(btn \|\| /) && !has(/showToast\('Share coming soon'/));
-  check('...its parts in the page\'s order: songs (a medley as one, in the key sung), then the slotted readings, then the rest',
-    has(/_woUnits\((_woRunWithMedleys\()?so\.songs, md(\), md)?\)\.forEach\(function\(u\) \{\r?\n\s*var bits = u\.items\.map\(function\(s\) \{ var k = _sbSungKey\(s\);/) &&
+  // A section's parts are one order now (gotcha 154): the songs that stand
+  // together are a line each, a medley one line.
+  check('...its parts in the page\'s order: each run of songs (a medley as one, in the key sung) where it stands among the rest',
+    has(/_woUnits\(_woRunWithMedleys\(run, md\), md\)\.forEach\(function\(u\) \{\r?\n\s*var bits = u\.items\.map\(function\(s\) \{ var k = _sbSungKey\(s\);/) &&
+    has(/\(so\.seq \|\| \[\]\)\.forEach\(function\(o\) \{\r?\n\s*if \(o\.song\) \{ run\.push\(o\.song\); return; \}/) &&
     has(/items\.forEach\(function\(it\) \{ if \(!used\[it\.id\]\) ordered\.push\(\{ it: it, label: '' \}\); \}\);/));
   check('...every word ending with a link to its Liturgy Book, the order of service a link to the builder, and the deep links open them',
     has(/return base \+ '\?order=' \+ encodeURIComponent\(currentOrderData\.id\) \+ '&view=' \+ \(view \|\| 'liturgy'\);/) &&

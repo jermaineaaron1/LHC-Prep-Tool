@@ -11064,6 +11064,25 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
 }
 .lb2-idx-addread:hover { background: #fbf3dc; }
 .lb2-locked .lb2-idx-iren, .lb2-locked .lb2-idx-addread { display: none; }
+/* A section's parts dragged by their grips, and + Add on its line (2026-12-13, gotcha 154) */
+.lb2-idx-item[data-part] { position: relative; }
+.lb2-idx-pgrip {
+  position: absolute; left: -20px; top: 0; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 1.5em;
+  border-radius: 4px; color: #b4a57a; font-size: 0.7rem; cursor: grab; touch-action: none; opacity: 0;
+}
+.lb2-idx-item:hover .lb2-idx-pgrip, .lb2-idx-item.is-lifted .lb2-idx-pgrip { opacity: 1; }
+.lb2-idx-pgrip:hover { background: #f3efe4; color: #8a6d1c; }
+@media (hover: none) { .lb2-idx-pgrip { opacity: 0.8; } }
+.lb2-idx-item.is-lifted { background: #fff6d6; outline: 1.5px dashed #c9a227; outline-offset: 1px; border-radius: 4px; }
+.lb2-idx-item.is-lifted .lb2-idx-pgrip { cursor: grabbing; color: #8a6d1c; }
+.lb2-idx-adds { display: flex; flex-wrap: wrap; gap: 6px; }
+.lb2-idx-adds:empty { display: none; }
+.lb2-idx-addpart {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 11px;
+  border: 1.5px dashed #d9c89a; border-radius: 999px; background: #fffdf6; color: #6b5414; font: 700 0.74rem 'Poppins', sans-serif; cursor: pointer;
+}
+.lb2-idx-addpart:hover { background: #fbf3dc; }
+.lb2-locked .lb2-idx-pgrip, .lb2-locked .lb2-idx-addpart { display: none; }
 
 /* The change log (2026-12-09): every saved version of a liturgy */
 .olog-bd { position: fixed; inset: 0; z-index: 3600; display: none; align-items: center; justify-content: center; padding: 16px;
@@ -39621,6 +39640,30 @@ var WO = (function() {
     return bySec;
   }
 
+  // A section's order as another device kept it (template.sectionLayout's
+  // `parts`, gotcha 154), taken here -- but only for a section this device
+  // has not put in an order of its own since it last loaded or saved (its
+  // _tplBase), or a move made here and not saved yet would be undone. True
+  // when anything was taken.
+  function _orderSyncAdoptParts(oid, tpl) {
+    var stored = tpl && Array.isArray(tpl.sectionLayout) ? tpl.sectionLayout : null;
+    var lay = currentOrderData && Array.isArray(currentOrderData.sectionLayout) ? currentOrderData.sectionLayout : null;
+    if (!stored || !lay) return false;
+    var base = (SBQ._tplBase && SBQ._tplBase[oid] && Array.isArray(SBQ._tplBase[oid].sectionLayout)) ? SBQ._tplBase[oid].sectionLayout : [];
+    var j = function(e) { return (e && Array.isArray(e.parts)) ? e.parts.join('\n') : ''; };
+    var by = {}, was = {}, changed = false;
+    stored.forEach(function(e) { if (e && e.id) by[e.id] = e; });
+    base.forEach(function(e) { if (e && e.id) was[e.id] = e; });
+    lay.forEach(function(e) {
+      var s = e && by[e.id];
+      if (!s || j(e) === j(s) || j(e) !== j(was[e.id])) return;
+      if (Array.isArray(s.parts) && s.parts.length) e.parts = s.parts.slice(); else delete e.parts;
+      if (was[e.id]) { if (e.parts) was[e.id].parts = e.parts.slice(); else delete was[e.id].parts; }
+      changed = true;
+    });
+    return changed;
+  }
+
   // Re-appending each group in turn walks them to the end in the wanted order.
   // Only run on sections where every node can be addressed, since anything this
   // cannot move would be left stranded at the top.
@@ -39953,10 +39996,13 @@ var WO = (function() {
       });
     });
 
-    // Positions last, once everything that belongs in a section is in it.
+    // Positions last, once everything that belongs in a section is in it --
+    // the stored rows' order, songs first, then each section's own order
+    // (gotcha 154).
     reorderSections.forEach(function(sec) {
       if (wantOrder[sec]) _orderSyncReorderSection(sec, wantOrder[sec]);
     });
+    _lcdApplyMixAll();
     // Each background back on its slide -- a redrawn song's by its place in
     // the song -- before the slide on the wall is sent again with its own.
     if (_bgSnap) _lcdRestoreAllBgs(_bgSnap);
@@ -40112,6 +40158,9 @@ var WO = (function() {
       // Before the diff, so there is no notice either, and the baseline stays
       // where it was -- the next tick after Done sees the whole change at once.
       if (_lbdTypingHeld(res.template && res.template.lbdTyping, _edClientId, Date.now())) return;
+      // Where a section's songs stand among its other parts, as another
+      // device put them: when only that changes, no row does (gotcha 154).
+      if (!_orderSyncScreenBusy() && _orderSyncAdoptParts(oid, res.template) && _woLcdInPage()) _lcdApplyMixAll();
 
       var live = _orderSyncFingerprint(res.items);
 
@@ -45870,6 +45919,7 @@ var WO = (function() {
           // Temporarily update the closure variable so _gapFillLiturgy uses fresh data
           _sectionsWithSavedLiturgy = _rebuSaved;
           _gapFillLiturgy();
+          _lcdApplyMixAll();
           document.querySelectorAll('.wo-worship-section').forEach(function(sec) {
             var bx = sec.querySelector('.wo-content-boxes');
             var ct = sec.querySelector('.wo-section-content');
@@ -45882,6 +45932,9 @@ var WO = (function() {
         }
       }, 800);
     }
+
+    // Each section kept in an order of its own, laid out by it (gotcha 154).
+    _lcdApplyMixAll();
 
     // Auto-expand sections that contain songs or liturgy
     document.querySelectorAll('.wo-worship-section').forEach(function(section) {
@@ -46213,6 +46266,143 @@ var WO = (function() {
     return out;
   }
 
+  // ── A section's parts in ONE order (the operator, 2026-12-13) ─────────
+  // "I intended the later added song to be in the bottom of the section but
+  // it sits now at the top ... the Liturgy should sit up first and then the
+  // song follows. I want to be able to drag and drop to reorder the
+  // subsections (whether it's a song or liturgy or anything)." Songs and the
+  // other parts are two lists -- songOrderSections and allItems -- and every
+  // view drew a section's songs first. A section put in another order says
+  // so on its layout entry: `parts`, a token a part -- 's:<song entry id>',
+  // 'l:<liturgy source id>', 'i:<item id>' -- in the order it is sung and
+  // read. A section that is songs-first keeps none and is drawn as it always
+  // was. Every view reads a section's parts through _lbdSecOrder's `seq`;
+  // LCD Projection lays its schedule out by it (_lcdApplyMixDom). CLAUDE.md
+  // gotcha 154.
+  function _woPartTok(r) {
+    if (!r) return '';
+    if (r.song) return 's:' + (r.song.id || '');
+    var it = r.it || {};
+    if (it.itemType === 'liturgy' && it.sourceId) return 'l:' + it.sourceId;
+    return 'i:' + (it.id || '');
+  }
+  // The parts in one order (pure). sRefs: the section's songs ({ song }) in
+  // their own order; iRefs: the rest ({ it, label }) in theirs; mix: the
+  // section's tokens, or none -- with none, the songs first, as always. A
+  // part takes the place its token holds. A part no token names takes a
+  // place of its kind no part claims any more -- an id a save from LCD
+  // Projection numbered again -- else goes after the part before it in its
+  // own list, else before the one after it, else last; a place nobody takes
+  // goes. Last, each kind stands in its own list's order, so a list put in
+  // another order by something that knows nothing of `parts` is followed.
+  function _woMixOrder(sRefs, iRefs, mix) {
+    sRefs = sRefs || []; iRefs = iRefs || [];
+    if (!Array.isArray(mix) || !mix.length) return sRefs.concat(iRefs);
+    var by = {}, seen = {}, slots = [];
+    sRefs.concat(iRefs).forEach(function(r) { var t = _woPartTok(r); if (t && !by[t]) by[t] = r; });
+    mix.forEach(function(t) {
+      t = String(t || '');
+      if (!t || seen[t]) return;
+      seen[t] = true;
+      slots.push({ c: t.charAt(0) === 's' ? 's' : 'i', r: by[t] || null });
+    });
+    var at = function(r) { for (var k = 0; k < slots.length; k++) { if (slots[k].r === r) return k; } return -1; };
+    [['s', sRefs], ['i', iRefs]].forEach(function(p) {
+      var c = p[0], list = p[1];
+      var loose = list.filter(function(r) { return at(r) < 0; });
+      slots.forEach(function(sl) { if (sl.c === c && !sl.r && loose.length) sl.r = loose.shift(); });
+      loose.forEach(function(r) {
+        var k = list.indexOf(r), j, w = -1;
+        for (j = k - 1; j >= 0 && w < 0; j--) w = at(list[j]);
+        if (w >= 0) { slots.splice(w + 1, 0, { c: c, r: r }); return; }
+        for (j = k + 1; j < list.length && w < 0; j++) w = at(list[j]);
+        slots.splice(w >= 0 ? w : slots.length, 0, { c: c, r: r });
+      });
+    });
+    slots = slots.filter(function(sl) { return !!sl.r; });
+    [['s', sRefs], ['i', iRefs]].forEach(function(p) {
+      var mine = slots.filter(function(sl) { return sl.c === p[0]; });
+      if (mine.some(function(sl, j) { return sl.r !== p[1][j]; })) mine.forEach(function(sl, j) { sl.r = p[1][j]; });
+    });
+    return slots.map(function(sl) { return sl.r; });
+  }
+  // A medley stands together whatever came between (pure): its songs follow
+  // the first of them, in the order they stand.
+  function _woMixRuns(seq, medleys) {
+    var by = {};
+    (medleys || []).forEach(function(m) { (m.songs || []).forEach(function(id) { by[id] = m; }); });
+    var done = [], out = [];
+    (seq || []).forEach(function(r) {
+      if (done.indexOf(r) !== -1) return;
+      var m = r.song ? by[r.song.id] : null;
+      if (!m) { out.push(r); done.push(r); return; }
+      seq.forEach(function(q) {
+        if (q.song && by[q.song.id] === m && done.indexOf(q) === -1) { out.push(q); done.push(q); }
+      });
+    });
+    return out;
+  }
+  // Every song before every other part: the order a section takes with no
+  // `parts` kept (pure).
+  function _woMixPlain(seq) {
+    var item = false;
+    for (var k = 0; k < (seq || []).length; k++) {
+      if (seq[k].song) { if (item) return false; } else item = true;
+    }
+    return true;
+  }
+  function _woSecMix(secId) {
+    var lay = (currentOrderData && Array.isArray(currentOrderData.sectionLayout)) ? currentOrderData.sectionLayout : [];
+    for (var i = 0; i < lay.length; i++) {
+      if (lay[i] && lay[i].id === secId) return (Array.isArray(lay[i].parts) && lay[i].parts.length) ? lay[i].parts : null;
+    }
+    return null;
+  }
+  // The order seq gives, kept on the section's layout entry -- or nothing,
+  // when it is songs-first. True when anything changed.
+  function _woSecKeep(secId, seq) {
+    var toks = (seq || []).map(_woPartTok).filter(Boolean), had = _woSecMix(secId);
+    if (_woMixPlain(seq) && !had) return false;
+    if (!_woMixPlain(seq) && had && had.join('\n') === toks.join('\n')) return false;
+    var lay = _woEnsureLayout();
+    for (var i = 0; i < lay.length; i++) {
+      if (!lay[i] || lay[i].id !== secId) continue;
+      if (_woMixPlain(seq)) delete lay[i].parts;
+      else lay[i].parts = toks;
+      return true;
+    }
+    return false;
+  }
+  // A section's parts put in the order seq gives: its songs in
+  // songOrderSections and the rest in allItems, each kind in the places it
+  // held there -- nothing outside the section moves -- and the order kept.
+  function _woSecPut(secId, seq) {
+    var list = _woSectionList(), changed = false;
+    seq = seq || [];
+    var sOld = songOrderSections.filter(function(s) { return s && s.itemType !== 'blank' && _woSongSectionIds(s, list).indexOf(secId) !== -1; });
+    var sNew = seq.filter(function(r) { return r.song; }).map(function(r) { return r.song; });
+    if (sNew.length === sOld.length && sNew.some(function(s, k) { return s !== sOld[k]; })) {
+      var so = _woWriteSeq(songOrderSections, sOld, sNew);
+      songOrderSections.length = 0;
+      Array.prototype.push.apply(songOrderSections, so);
+      changed = true;
+    }
+    var all = currentOrderData && currentOrderData.allItems;
+    if (Array.isArray(all)) {
+      var iOld = _woSectionItems(secId);
+      var iNew = seq.filter(function(r) { return r.it; }).map(function(r) { return r.it; });
+      if (iNew.length === iOld.length && iNew.some(function(x, k) { return x !== iOld[k]; })) {
+        var sorts = iOld.map(function(x) { return x.sortOrder; });
+        var io = _woWriteSeq(all, iOld, iNew);
+        iNew.forEach(function(x, k) { if (sorts[k] !== undefined) x.sortOrder = sorts[k]; });
+        all.length = 0;
+        Array.prototype.push.apply(all, io);
+        changed = true;
+      }
+    }
+    return _woSecKeep(secId, seq) || changed;
+  }
+
   // An item list with the duplicates SBQ.saveOrder would drop anyway taken
   // out first: one entry per id, one liturgy per section. Same rule, same
   // order of preference (the first wins), so what is edited and drawn is
@@ -46465,6 +46655,7 @@ var WO = (function() {
     });
     if (!redraw) return;
     if (_lbdIsActive() && !_woLcdInPage()) lbdRender();
+    if (_woLcdInPage()) _lcdApplyMixAll();
     if (typeof _sbmBookOpen === 'function' && _sbmBookOpen()) renderSongbookLive();
   }
 
@@ -46786,7 +46977,12 @@ var WO = (function() {
   // through the builder (_lbdAddSong). Returns the order's entry, or null.
   function _woAddSongToSection(secId, libSong) {
     if (!currentOrderData || !libSong || !secId) return null;
-    if (!_woLcdInPage()) return _lbdAddSong(secId, libSong, null) || null;
+    // From the Songbook it goes last in the section, whatever the builder's
+    // cursor was on (gotcha 154).
+    if (!_woLcdInPage()) {
+      _lbdMixEnd = true;
+      try { return _lbdAddSong(secId, libSong, null) || null; } finally { _lbdMixEnd = false; }
+    }
     var list = _woSectionList();
     if (_woSongCopyIn(libSong.id, secId, list)) {
       showToast('“' + (libSong.title || 'That song') + '” is already in that section', 'info');
@@ -46802,6 +46998,9 @@ var WO = (function() {
       songOrderSections.push(entry);
     }
     _lbdSortSongsByService();
+    // Last in a section kept in an order of its own, where the schedule
+    // draws it (gotcha 154).
+    if (_woSecMix(secId)) _woSecPut(secId, _lbdSeqOf(secId).filter(function(r) { return r.song !== entry; }).concat([{ song: entry }]));
     if ($(secId + '-boxes')) addSongToServiceSection(secId, entry, true, true);
     currentOrderData.songs = songOrderSections.slice();
     autoSaveOrder();
@@ -84391,6 +84590,27 @@ var WO = (function() {
     else all.push(item);
   }
 
+  // A part just added goes where Insert was asked for: after the part the
+  // cursor is on in that section -- a song or not, a medley taken whole --
+  // else last (the operator, 2026-12-13: "I intended the later added song to
+  // be in the bottom of the section"). _lbdMixEnd: last whatever the cursor
+  // says (a song added from the Songbook). A section that stays songs-first
+  // keeps no order of its own (gotcha 154). Inside the _lbdChange that added
+  // it.
+  var _lbdMixEnd = false;
+  function _lbdMixAdd(secId, ref) {
+    var seq = _lbdSeqOf(secId), t = _woPartTok(ref), me = null;
+    seq.forEach(function(r) { if (_woPartTok(r) === t) me = r; });
+    if (!me) return false;
+    seq = seq.filter(function(r) { return r !== me; });
+    var anchor = (!_lbdMixEnd && _lbdCurSec === secId) ? _lbdCurEl : '', w = -1;
+    seq.forEach(function(r, k) { if (anchor && _lbdRefKey(r) === anchor) w = k; });
+    // After a song of a medley it lands after the whole medley: _woMixRuns
+    // gathers a medley at its first song's place.
+    seq.splice(w >= 0 ? w + 1 : seq.length, 0, me);
+    return _woSecPut(secId, _woMixRuns(seq, _woMedleys()));
+  }
+
   function _lbdRenumber(slides) {
     (slides || []).forEach(function(s, i) { if (s) s.index = i; });
   }
@@ -84575,6 +84795,7 @@ var WO = (function() {
         _lbdPlaceSong(existing, secId, list);
         _lbdSortSongsByService();
         placed = existing;
+        _lbdMixAdd(secId, { song: existing });
         return;
       }
       var entry = existing ? _woSongCopy(existing, secId) : _woNewSongEntry(libSong, secId);
@@ -84589,6 +84810,7 @@ var WO = (function() {
       else songOrderSections.push(entry);
       _lbdSortSongsByService();
       placed = entry;
+      _lbdMixAdd(secId, { song: entry });
     });
     if (ok && placed) {
       _lbdSetCur(secId, 'song:' + placed.id);
@@ -84653,11 +84875,14 @@ var WO = (function() {
     _lbdChange(function() {
       var list = _woSectionList();
       _lbdUnplaceSong(s, fromSec, list);
-      // It joins the end of the section it moves into.
+      // It joins the end of the section it moves into -- after its other
+      // parts too (gotcha 154).
       songOrderSections.splice(songOrderSections.indexOf(s), 1);
       songOrderSections.push(s);
       _lbdPlaceSong(s, toSec, list);
       _lbdSortSongsByService();
+      _lbdSecApplyRefs(toSec, null, 'song:' + s.id);
+      if (_woSecMix(fromSec)) _woSecKeep(fromSec, _lbdSeqOf(fromSec));
     });
   }
 
@@ -84674,22 +84899,6 @@ var WO = (function() {
         _woUserClearedTypes.song = true;
       });
       showToast('Removed “' + (s.title || 'Song') + '” from the order', 'info', { action: 'Undo', duration: 6000, onAction: lbdUndo });
-    });
-  }
-
-  // Songs keep one running order (songOrderSections); moving one within a
-  // section swaps it with its neighbour in that section.
-  // A song a place up or down its section. A song in a medley moves with
-  // its medley unless its neighbour is in the medley too (_woStepInSeq).
-  function lbdMoveSong(songId, secId, delta) {
-    var list = _woSectionList();
-    var inSec = songOrderSections.filter(function(s) { return _woSongSectionIds(s, list).indexOf(secId) !== -1; });
-    var next = _woStepInSeq(inSec, songId, delta, _woMedleys());
-    if (!next) return;
-    _lbdChange(function() {
-      var out = _woWriteSeq(songOrderSections, inSec, next);
-      songOrderSections.length = 0;
-      Array.prototype.push.apply(songOrderSections, out);
     });
   }
 
@@ -84735,6 +84944,7 @@ var WO = (function() {
     var ok = _lbdChange(function() {
       _lbdInsertItem(item, afterId);
       _lbdClearClearedFor(secId);
+      _lbdMixAdd(secId, { it: item });
     });
     if (ok) {
       _lbdSetCur(secId, 'item:' + item.id);
@@ -84749,6 +84959,7 @@ var WO = (function() {
     if (!_lbdChange(function() {
       _lbdInsertItem(item, afterId);
       _lbdClearClearedFor(secId);
+      _lbdMixAdd(secId, { it: item });
     })) return;
     _lbdSetCur(secId, 'item:' + item.id);
     _lbdFocus('[data-item="' + _lbdCssId(item.id) + '"] [data-field="item-title"]', 'select');
@@ -84781,7 +84992,7 @@ var WO = (function() {
       return false;
     }
     var item = _lbdReadingItem(secId, r);
-    var ok = _lbdChange(function() { _lbdInsertItem(item, afterId); });
+    var ok = _lbdChange(function() { _lbdInsertItem(item, afterId); _lbdMixAdd(secId, { it: item }); });
     if (ok) {
       _lbdSetCur(secId, 'item:' + item.id);
       _lbdReveal('[data-item="' + _lbdCssId(item.id) + '"]');
@@ -84808,24 +85019,6 @@ var WO = (function() {
     showToast('Removed ' + label, 'info', { action: 'Undo', duration: 6000, onAction: lbdUndo });
   }
 
-  // Items keep their place in allItems, which is the order the LCD draws a
-  // section's items in; moving one swaps it with its neighbour there.
-  function lbdMoveItem(itemId, delta) {
-    var it = _lbdItem(itemId);
-    if (!it) return;
-    var sibs = _woSectionItems(it.sectionId);
-    var k = sibs.indexOf(it);
-    var other = sibs[k + delta];
-    if (k < 0 || !other) return;
-    _lbdChange(function() {
-      var all = currentOrderData.allItems;
-      var a = all.indexOf(it), b = all.indexOf(other);
-      all[a] = other;
-      all[b] = it;
-      var so = it.sortOrder; it.sortOrder = other.sortOrder; other.sortOrder = so;
-    });
-  }
-
   function lbdMoveItemToSection(itemId, toSec) {
     var it = _lbdItem(itemId);
     if (!it || !toSec || it.sectionId === toSec) return;
@@ -84845,11 +85038,13 @@ var WO = (function() {
         it.id = _lbdPfx() + 'liturgy_' + it.sourceId + '_' + toSec;
         _lbdNoteCleared(from, it.sourceId);
       }
-      // It now sits last in its new section.
+      // It now sits last in its new section, after its songs too (gotcha 154).
       var all = currentOrderData.allItems;
       all.splice(all.indexOf(it), 1);
       all.push(it);
       _lbdClearClearedFor(toSec);
+      _lbdSecApplyRefs(toSec, null, 'item:' + it.id);
+      if (_woSecMix(from)) _woSecKeep(from, _lbdSeqOf(from));
     });
     if (_lbdCurEl === oldKey) _lbdCurEl = '';
     if (_lbdOpen[oldKey]) { delete _lbdOpen[oldKey]; _lbdOpen['item:' + it.id] = true; lbdRender(); }
@@ -85549,7 +85744,9 @@ var WO = (function() {
     var lay = order && order.template && Array.isArray(order.template.sectionLayout) ? order.template.sectionLayout : null;
     var tidy = function(t) { return String(t || '').replace(/^\d+\.\s*/, '').trim(); };
     if (lay && lay.length) {
-      return lay.filter(Boolean).map(function(sec, i) { return { id: sec.id || ('wo-section-' + i), title: tidy(sec.title) || 'Section' }; });
+      return lay.filter(Boolean).map(function(sec, i) {
+        return { id: sec.id || ('wo-section-' + i), title: tidy(sec.title) || 'Section', parts: Array.isArray(sec.parts) && sec.parts.length ? sec.parts.slice() : null };
+      });
     }
     var t = orderStructures[(order && order.type) || 'traditional'] || orderStructures.traditional || [];
     return t.map(function(sec, i) { return { id: 'wo-section-' + i, title: tidy(sec.title) || 'Section' }; });
@@ -86908,8 +87105,21 @@ var WO = (function() {
     var body = '';
     var empty = !songs.length && !items.length && !slots.length;
     if (!folded) {
-      songs.forEach(function(s) { body += _lbdSongHtml(s, sec); });
-      body += _lbdItemsHtml(sec, items, slots);
+      // In the section's one order (gotcha 154). The reading slots still
+      // empty share a line, after the readings that fill slots -- else where
+      // the parts that are not songs begin.
+      var so = _lbdSecOrder(sec, list), seq = so.seq, filled = {}, at = -1;
+      seq.forEach(function(r, k) { if (r.it && r.label) { filled[r.label] = true; at = k + 1; } });
+      if (at < 0) { at = seq.length; seq.forEach(function(r, k) { if (r.it && at === seq.length) at = k; }); }
+      var openRow = _lbdSlotsRowHtml(slots.filter(function(l) { return !filled[l]; }));
+      seq.forEach(function(r, k) {
+        if (k === at) body += openRow;
+        body += r.song ? _lbdSongHtml(r.song, sec) : _lbdItemHtml(r.it, sec, r.label || '');
+      });
+      if (at >= seq.length) body += openRow;
+      // + Add at the foot: anything, last in the section (2026-12-13).
+      body += '<button type="button" class="lbw-sec-add" data-act="sec-add-end" aria-haspopup="menu" title="Add a song, liturgy, reading or anything else at the end of this section">' +
+        '<i class="fa-solid fa-plus" aria-hidden="true"></i> Add to ' + _lbdEsc(sec.title) + '</button>';
     }
     var name = _lbdEsc(sec.title);
     function tb(act, icon, title, disabled, cls) {
@@ -86986,16 +87196,19 @@ var WO = (function() {
       if (hit) { used[hit.id] = true; h += _lbdItemHtml(hit, sec, label); }
       else open.push(label);
     });
-    if (open.length) {
-      h += '<div class="lbw-el lbw-slots">' +
-        '<div class="lbw-el-line"><span class="lbw-kind">Readings</span>' +
-        open.map(function(label) {
-          return '<button type="button" class="lbw-slot-b" data-act="add-reading" data-slot="' + _lbdEsc(label) + '" title="Add the ' + _lbdEsc(label) + '">' +
-            '<i class="fa-solid fa-plus" aria-hidden="true"></i> ' + _lbdEsc(label) + '</button>';
-        }).join('') + '</div></div>';
-    }
+    h += _lbdSlotsRowHtml(open);
     items.forEach(function(it) { if (!used[it.id]) h += _lbdItemHtml(it, sec, ''); });
     return h;
+  }
+  // The reading slots still empty, one line of buttons.
+  function _lbdSlotsRowHtml(open) {
+    if (!open || !open.length) return '';
+    return '<div class="lbw-el lbw-slots">' +
+      '<div class="lbw-el-line"><span class="lbw-kind">Readings</span>' +
+      open.map(function(label) {
+        return '<button type="button" class="lbw-slot-b" data-act="add-reading" data-slot="' + _lbdEsc(label) + '" title="Add the ' + _lbdEsc(label) + '">' +
+          '<i class="fa-solid fa-plus" aria-hidden="true"></i> ' + _lbdEsc(label) + '</button>';
+      }).join('') + '</div></div>';
   }
 
   function _lbdKindOf(it, slotLabel) {
@@ -88989,7 +89202,7 @@ var WO = (function() {
       return { id: sg.id, itemType: 'song', title: sg.title || '', sectionId: sg.sectionId || '',
                customizations: { serviceSections: Array.isArray(sg.serviceSections) ? sg.serviceSections.slice() : [] } };
     });
-    return { sections: _woSectionList().map(function(x) { return { id: x.id, title: x.title }; }), items: items.concat(songs), type: currentOrderData.type || '' };
+    return { sections: _woSectionList().map(function(x) { return { id: x.id, title: x.title, parts: _woSecMix(x.id) }; }), items: items.concat(songs), type: currentOrderData.type || '' };
   }
   // The order's template as the Builder holds it here -- which liturgy is in
   // use, its Use record, its blend -- under the same rule as the outline, so
@@ -89027,7 +89240,7 @@ var WO = (function() {
       design: tpl.docDesign || null, pics: Array.isArray(tpl.docPics) ? tpl.docPics : [], live: false,
       floats: Array.isArray(tpl.docFloats) ? tpl.docFloats : [],
       sections: _woSectionsOf(order).map(function(sec, i) {
-        var parts = [];
+        var parts = [], sP = [], iP = [];
         list.filter(function(it) { return it.itemType === 'song'; }).forEach(function(it) {
           var c = it.customizations || {};
           var ss = Array.isArray(c.serviceSections) && c.serviceSections.length ? c.serviceSections : [it.sectionId];
@@ -89035,20 +89248,23 @@ var WO = (function() {
           var lib = _lbdLibSong(it.sourceId), steps = parseInt(c.transposeSteps, 10) || 0, key = String((lib && lib.key) || '').trim();
           if (key && steps && typeof transposeChord === 'function') { try { key = String(transposeChord(key, steps)).trim() || key; } catch (e) {} }
           var words = c.customLyrics || c.lyrics || c.masterLyrics || (lib && lib.lyrics) || '';
-          parts.push({ kind: 'Song', title: it.title || 'Song',
+          sP.push({ song: { id: it.id }, p: { kind: 'Song', title: it.title || 'Song',
             meta: [key ? 'Key ' + key : '', (it.content && it.content.artist) || (lib && lib.artist) || ''].filter(Boolean).join(' · '),
-            notes: String(c.liturgistNotes || '').trim(), paras: _lbdExportParas([words], { song: true }), id: it.id, type: 'song' });
+            notes: String(c.liturgistNotes || '').trim(), paras: _lbdExportParas([words], { song: true }), id: it.id, type: 'song' } });
         });
         list.forEach(function(it) {
           if (it.itemType === 'song' || it.itemType === 'blank' || it.sectionId !== sec.id) return;
-          var t = it.itemType;
+          var t = it.itemType, parts = [];
           if (t === 'scripture') parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', verses: true, paras: _lbdExportParas(slideTexts(it)), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
           else if (t === 'liturgy') parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', paras: _lbdExportParas(slideTexts(it)), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
           else if (t === 'content') {
             var tx = String((it.content && it.content.text) || '').trim();
             if (tx) parts.push({ kind: 'Text', title: '', paras: _lbdExportParas([tx]), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
           } else parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', meta: 'shown in LCD Projection', paras: [], id: it.id, type: t, item: it });
+          if (parts.length) iP.push({ it: it, p: parts[0] });
         });
+        // In the section's one order, as the Builder keeps it (gotcha 154).
+        parts = _woMixOrder(sP, iP, sec.parts).map(function(r) { return r.p; });
         return { num: i + 1, title: sec.title || ('Section ' + (i + 1)), notes: String(notesOf[sec.id] || '').trim(), parts: parts, id: sec.id };
       })
     };
@@ -90283,9 +90499,10 @@ var WO = (function() {
     ]);
   }
   // A section's parts in the page's order: its songs, then its readings in
-  // the template's slots, then the rest. The WhatsApp message and the
-  // exports both read the order this way.
-  function _lbdSecOrder(sec, list) {
+  // the template's slots, then the rest -- and, in `seq`, all of them in the
+  // one order the section is sung in (gotcha 154): the page, the Liturgy
+  // Book, the WhatsApp message and the exports all read it this way.
+  function _lbdSecOrder(sec, list, md) {
     var songs = songOrderSections.filter(function(s) { return s && s.itemType !== 'blank' && _woSongSectionIds(s, list).indexOf(sec.id) !== -1; });
     var items = _woSectionItems(sec.id), slots = _lbdSlotLabels(sec.id), used = {}, ordered = [];
     slots.forEach(function(label) {
@@ -90298,19 +90515,37 @@ var WO = (function() {
       if (hit) { used[hit.id] = true; ordered.push({ it: hit, label: label }); }
     });
     items.forEach(function(it) { if (!used[it.id]) ordered.push({ it: it, label: '' }); });
-    return { songs: songs, ordered: ordered };
+    md = md || _woMedleys();
+    var sRefs = _woRunWithMedleys(songs, md).map(function(s) { return { song: s }; });
+    return { songs: songs, ordered: ordered, seq: _woMixRuns(_woMixOrder(sRefs, ordered, _woSecMix(sec.id)), md) };
   }
+  // A section's parts in its one order, by the section's id.
+  function _lbdSeqOf(secId) {
+    var list = _woSectionList();
+    for (var i = 0; i < list.length; i++) { if (list[i].id === secId) return _lbdSecOrder(list[i], list).seq; }
+    return [];
+  }
+  // A part as the page and the cursor name it: 'song:<id>' / 'item:<id>'.
+  function _lbdRefKey(r) { return r ? (r.song ? 'song:' + r.song.id : 'item:' + ((r.it && r.it.id) || '')) : ''; }
   function _lbdShareSections() {
     var list = _woSectionList(), md = _woMedleys();
     return list.map(function(sec, i) {
-      var so = _lbdSecOrder(sec, list);
-      var lines = [];
-      // Together first: a medley split by another song was listed as two.
-      _woUnits(_woRunWithMedleys(so.songs, md), md).forEach(function(u) {
-        var bits = u.items.map(function(s) { var k = _sbSungKey(s); return (s.title || 'Song') + (k ? ' (' + k + ')' : ''); });
-        lines.push({ text: '♪ ' + (u.md ? 'Medley: ' + bits.join(' + ') : bits[0]), words: '' });
-      });
-      so.ordered.forEach(function(o) {
+      var so = _lbdSecOrder(sec, list, md);
+      var lines = [], run = [];
+      // The songs that stand together, a line each -- a medley one line:
+      // split by another song it was listed as two.
+      var flush = function() {
+        if (!run.length) return;
+        _woUnits(_woRunWithMedleys(run, md), md).forEach(function(u) {
+          var bits = u.items.map(function(s) { var k = _sbSungKey(s); return (s.title || 'Song') + (k ? ' (' + k + ')' : ''); });
+          lines.push({ text: '♪ ' + (u.md ? 'Medley: ' + bits.join(' + ') : bits[0]), words: '' });
+        });
+        run = [];
+      };
+      // In the section's one order (gotcha 154).
+      (so.seq || []).forEach(function(o) {
+        if (o.song) { run.push(o.song); return; }
+        flush();
         var it = o.it, t = it.itemType, title = String(it.title || '').trim();
         if (t === 'scripture') {
           var lab = o.label || (it.content && it.content.subLabel) || 'Reading';
@@ -90326,6 +90561,7 @@ var WO = (function() {
           .map(function(sl) { return String((sl && sl.content) || '').replace(/\r/g, '').replace(/[ \t]+$/gm, '').trim(); }).filter(Boolean).join('\n\n');
         lines.push({ text: title || _lbdKindOf(it, o.label), words: body });
       });
+      flush();
       return { title: (i + 1) + '. ' + sec.title, lines: lines };
     });
   }
@@ -90470,19 +90706,23 @@ var WO = (function() {
       design: tpl.docDesign || null, pics: Array.isArray(tpl.docPics) ? tpl.docPics : [], live: true,
       floats: Array.isArray(tpl.docFloats) ? tpl.docFloats : [],
       sections: list.map(function(sec, i) {
-        var so = _lbdSecOrder(sec, list), parts = [];
+        var so = _lbdSecOrder(sec, list, md), parts = [], mdAt = {};
+        // Where each song stands in its medley, for its line.
         _woUnits(_woRunWithMedleys(so.songs, md), md).forEach(function(u) {
-          u.items.forEach(function(s, j) {
-            var lib = _lbdLibSong(s.songId), k = _sbSungKey(s);
+          u.items.forEach(function(s, j) { if (u.md) mdAt[s.id] = 'Medley, ' + (j + 1) + ' of ' + u.items.length; });
+        });
+        // In the section's one order (gotcha 154).
+        (so.seq || []).forEach(function(x) {
+          if (x.song) {
+            var s = x.song, lib = _lbdLibSong(s.songId), k = _sbSungKey(s);
             var words = (s.hasCustomLyrics && s.customLyrics) ? s.customLyrics : (s.lyrics || s.masterLyrics || (lib && lib.lyrics) || '');
             parts.push({ kind: 'Song', title: s.title || 'Song',
-              meta: [k ? 'Key ' + k : '', s.artist || (lib && lib.artist) || '', u.md ? 'Medley, ' + (j + 1) + ' of ' + u.items.length : ''].filter(Boolean).join(' · '),
+              meta: [k ? 'Key ' + k : '', s.artist || (lib && lib.artist) || '', mdAt[s.id] || ''].filter(Boolean).join(' · '),
               notes: String(s.liturgistNotes || '').trim(), paras: _lbdExportParas([words], { song: true }), id: s.id, type: 'song', entry: s });
-          });
-        });
-        so.ordered.forEach(function(x) {
+            return;
+          }
           var it = x.it, t = it.itemType;
-          if (t === 'scripture') parts.push({ kind: x.label || (it.content && it.content.subLabel) || 'Reading', title: it.title || '', verses: true, paras: _lbdExportParas(slideTexts(it)), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
+          if (t === 'scripture') parts.push({ kind: x.label || (it.content && it.content.subLabel) || 'Reading', title: it.title || '', verses: true, paras: _lbdExportParas(slideTexts(it)), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt), slot: !!x.label });
           else if (t === 'liturgy') parts.push({ kind: _lbdKindOf(it, ''), title: it.title || '', paras: _lbdExportParas(slideTexts(it)), id: it.id, type: t, item: it, slides: _ldocSlides(it, dt) });
           else if (t === 'content') {
             var tx = String((it.content && it.content.text) || '').trim();
@@ -91473,7 +91713,7 @@ var WO = (function() {
       itemType: 'content', sectionId: secId, sourceId: '', title: '',
       content: { text: text || '' }, customizations: {}, slides: []
     };
-    if (!_lbdChange(function() { _lbdInsertItem(item, afterId); })) return;
+    if (!_lbdChange(function() { _lbdInsertItem(item, afterId); _lbdMixAdd(secId, { it: item }); })) return;
     _lbdSetCur(secId, 'item:' + item.id);
     _lbdFocus('[data-item="' + _lbdCssId(item.id) + '"] [data-field="content-text"]', text ? 'end' : 'start');
   }
@@ -91712,17 +91952,16 @@ var WO = (function() {
         ]);
         return;
       }
-      var list = _woSectionList();
-      var inSec = songOrderSections.filter(function(x) { return _woSongSectionIds(x, list).indexOf(c.sec) !== -1; });
-      var k = inSec.indexOf(s);
+      var sk = 'song:' + s.id;
       var hasNote = !!String(s.liturgistNotes || '').trim();
       var md = _woMedleyOf(s.id);
       var menu = [
         { label: 'Open in the Songbook', icon: 'fa-solid fa-book-open', run: function() { soOpenInSongbook(s.id); } },
         { label: hasNote ? 'Edit the note' : 'Add a note', icon: 'fa-regular fa-comment', run: function() { _lbdOpenSongNote(s.id); } },
         '-',
-        { label: 'Move up', icon: 'fa-solid fa-arrow-up', disabled: k <= 0, run: function() { lbdMoveSong(s.id, c.sec, -1); } },
-        { label: 'Move down', icon: 'fa-solid fa-arrow-down', disabled: k < 0 || k >= inSec.length - 1, run: function() { lbdMoveSong(s.id, c.sec, 1); } },
+        // Up or down past any part of the section (gotcha 154).
+        { label: 'Move up', icon: 'fa-solid fa-arrow-up', disabled: !_lbdStepOf(c.sec, sk, -1), run: function() { lbdStepPart(c.sec, sk, -1); } },
+        { label: 'Move down', icon: 'fa-solid fa-arrow-down', disabled: !_lbdStepOf(c.sec, sk, 1), run: function() { lbdStepPart(c.sec, sk, 1); } },
         { label: 'Move to section\u2026', icon: 'fa-solid fa-right-left', sub: [
           { label: 'Not decided yet (waits for the liturgy)', icon: 'fa-solid fa-hourglass-half', run: function() { lbdWaitSong(s.id); } }, '-'
         ].concat(_lbdMoveSub(c.sec, function(to) { lbdMoveSongToSection(s.id, c.sec, to); })) },
@@ -91736,7 +91975,7 @@ var WO = (function() {
     }
     var it = _lbdItem(c.item);
     if (!it) return;
-    var sibs = _woSectionItems(it.sectionId), j = sibs.indexOf(it);
+    var ik = 'item:' + it.id;
     var words = it.itemType === 'liturgy' || it.itemType === 'scripture';
     var key = 'item:' + it.id;
     var items = [];
@@ -91748,8 +91987,9 @@ var WO = (function() {
     if (words || it.itemType === 'content') items.push({ label: 'All Slides: edit as one text', icon: 'fa-solid fa-align-left', run: function() { lbdAllSlides(it.id); } });
     if (items.length) items.push('-');
     items.push(
-      { label: 'Move up', icon: 'fa-solid fa-arrow-up', disabled: j <= 0, run: function() { lbdMoveItem(it.id, -1); } },
-      { label: 'Move down', icon: 'fa-solid fa-arrow-down', disabled: j < 0 || j >= sibs.length - 1, run: function() { lbdMoveItem(it.id, 1); } },
+      // Up or down past any part of the section, songs too (gotcha 154).
+      { label: 'Move up', icon: 'fa-solid fa-arrow-up', disabled: !_lbdStepOf(it.sectionId, ik, -1), run: function() { lbdStepPart(it.sectionId, ik, -1); } },
+      { label: 'Move down', icon: 'fa-solid fa-arrow-down', disabled: !_lbdStepOf(it.sectionId, ik, 1), run: function() { lbdStepPart(it.sectionId, ik, 1); } },
       { label: 'Move to section\u2026', icon: 'fa-solid fa-right-left', sub: _lbdMoveSub(it.sectionId, function(to) { lbdMoveItemToSection(it.id, to); }) },
       '-',
       { label: 'Remove', icon: 'fa-solid fa-trash-can', danger: true, run: function() { lbdRemoveItem(it.id); } }
@@ -92120,6 +92360,12 @@ var WO = (function() {
       case 'sec-insert':
         if (_lbdPhone()) { _lbdSetCur(c.sec, ''); _lbdOpenInsertSheet(c.sec); }
         else _lbdOpenInsertMenu(btn, c.sec);
+        break;
+      // + Add at a section's foot: what is added goes last there.
+      case 'sec-add-end':
+        _lbdSetCur(c.sec, '');
+        if (_lbdPhone()) _lbdOpenInsertSheet(c.sec);
+        else _lbdOpenMenu(btn, 'Add to ' + _lbdSecTitle(c.sec), _lbdInsertItems(c.sec));
         break;
       case 'sec-menu': _lbdOpenSecMenu(btn, c.sec); break;
       case 'sec-up': lbdMoveSection(c.sec, -1); break;
@@ -92707,32 +92953,97 @@ var WO = (function() {
   // "allow to drag and drop song items and prayers as well" -- into another
   // section. A part is picked up by its grip -- the mouse or a finger: the grip
   // is touch-action: none, so a finger on it drags and never scrolls -- and
-  // moves among the parts it can be ordered among, in whichever section the
-  // finger is over: songs among songs, the other parts (liturgy, prayers,
-  // text, readings no template slot holds) among themselves. Over a section's
-  // HEADING -- the only way into a folded section, or one with nothing of its
-  // kind -- the heading lights and the part goes last of its kind there.
+  // moves among the section's parts, whatever their kind, in whichever
+  // section the finger is over (2026-12-13, the operator: "drag and drop to
+  // reorder the subsections (whether it's a song or liturgy or anything)" --
+  // a song had sat above the liturgy because every view drew songs first;
+  // the section's one order is kept on its layout entry now, gotcha 154).
+  // Over a section's HEADING -- the only way into a folded section, or one
+  // with nothing in it -- the heading lights and the part goes last there.
   // Into another section it follows the Songbook's Move to section: a medley
   // moves together, a section that already sings the song refuses it, a
   // liturgy the section already has or a reading it already has are refused.
-  // Songs stay above the rest because every view
-  // draws them so -- LCD Projection puts a section's songs in first and its
-  // items after -- and the order is kept as two lists, songOrderSections and
-  // allItems. A reading in a template slot keeps the slot's place and has no
-  // grip. While one is held the open parts fold to a line (.is-el-sorting), the
-  // one held kept under the finger. The drop is one _lbdChange (one Undo); a
-  // song in a medley takes its medley with it (_woDropInSeq), and the page
-  // drawn after shows where it went; Escape, or a drop where it started,
-  // changes nothing. CLAUDE.md gotcha 121.
+  // A reading in a template slot keeps the slot's place and has no grip.
+  // While one is held the open parts fold to a line (.is-el-sorting), the one
+  // held kept under the finger. The drop is one _lbdChange (one Undo); a song
+  // in a medley takes its medley with it unless it was let go among its own
+  // medley (which orders the medley), and the page drawn after shows where it
+  // went; Escape, or a drop where it started, changes nothing. CLAUDE.md
+  // gotchas 121 and 154.
   var _lbdED = null;
 
-  // The part the one dragged takes the place of (pure): ids0 the group's order
-  // when it was picked up, ids1 as it was let go. Moved down it lands after
-  // that part, moved up before it -- what _woDropInSeq takes. null: not moved.
-  function _lbdElDropTarget(ids0, ids1, id) {
-    var i0 = ids0.indexOf(id), i1 = ids1.indexOf(id);
-    if (i0 < 0 || i1 < 0 || i0 === i1) return null;
-    return ids0[i1] || null;
+  // A section put in the order its parts were let go in. refs: 'song:<id>' /
+  // 'item:<id>' as they stand on the page, or null -- the part let go on the
+  // heading, last. The part dragged takes its medley with it to where it was
+  // let go, unless it was let go among its own medley, which orders the
+  // medley. Parts the page did not show keep their places after the rest.
+  // remap: a part's new key after a move renamed it. Inside a _lbdChange;
+  // true when anything changed.
+  function _lbdSecApplyRefs(secId, refs, dragged, remap) {
+    var cur = _lbdSeqOf(secId), by = {}, out = [], md = _woMedleys();
+    cur.forEach(function(r) { by[_lbdRefKey(r)] = r; });
+    var d = by[(remap && remap[dragged]) || dragged] || null;
+    if (refs) {
+      refs.forEach(function(k) { var r = by[(remap && remap[k]) || k]; if (r && out.indexOf(r) === -1) out.push(r); });
+      cur.forEach(function(r) { if (out.indexOf(r) === -1 && r !== d) out.push(r); });
+      if (d && out.indexOf(d) === -1) out.push(d);
+    } else {
+      out = cur.filter(function(r) { return r !== d; });
+      if (d) out.push(d);
+    }
+    var m = d && d.song ? _woMedleyOf(d.song.id, md) : null;
+    if (m) {
+      var mem = out.filter(function(r) { return r.song && m.medley.songs.indexOf(r.song.id) !== -1; });
+      var a = out.indexOf(mem[0]), b = out.indexOf(mem[mem.length - 1]);
+      if (b - a + 1 !== mem.length) {
+        var ord = m.medley.songs.map(function(id) { return mem.filter(function(r) { return r.song.id === id; })[0]; }).filter(Boolean);
+        var rest = out.filter(function(r) { return mem.indexOf(r) === -1; });
+        var before = out.slice(0, out.indexOf(d)).filter(function(r) { return mem.indexOf(r) === -1; }).length;
+        out = rest.slice(0, before).concat(ord, rest.slice(before));
+      }
+    }
+    return _woSecPut(secId, _woMixRuns(out, md));
+  }
+
+  // One part a place up (-1) or down (+1) in its section's one order (pure):
+  // within its medley it changes places with its neighbour there; otherwise
+  // it moves with its whole medley, a medley in the way passed as one. null
+  // when there is nowhere to go.
+  function _woMixStep(seq, at, delta, medleys) {
+    var by = {}, units = [];
+    (medleys || []).forEach(function(m) { (m.songs || []).forEach(function(id) { by[id] = m; }); });
+    (seq || []).forEach(function(r) {
+      var m = r.song ? by[r.song.id] : null, last = units[units.length - 1];
+      if (m && last && last.md === m) last.items.push(r); else units.push({ md: m || null, items: [r] });
+    });
+    var me = (seq || [])[at], ui = -1, ii = -1;
+    if (!me) return null;
+    units.forEach(function(u, k) { var j = u.items.indexOf(me); if (j !== -1) { ui = k; ii = j; } });
+    var u = units[ui];
+    if (u.md && u.items[ii + delta]) {
+      var t = u.items[ii]; u.items[ii] = u.items[ii + delta]; u.items[ii + delta] = t;
+    } else {
+      var to = ui + delta;
+      if (to < 0 || to >= units.length) return null;
+      units.splice(ui, 1);
+      units.splice(to, 0, u);
+    }
+    var out = [];
+    units.forEach(function(x) { Array.prototype.push.apply(out, x.items); });
+    return out;
+  }
+  // A part's menu's Move up / Move down: one place in the section's one
+  // order, one Undo. A reading in a template slot keeps the slot's place.
+  function _lbdStepOf(secId, key, delta) {
+    var seq = _lbdSeqOf(secId), at = -1;
+    seq.forEach(function(r, k) { if (_lbdRefKey(r) === key) at = k; });
+    if (at < 0 || (seq[at].it && seq[at].label)) return null;
+    return _woMixStep(seq, at, delta, _woMedleys());
+  }
+  function lbdStepPart(secId, key, delta) {
+    var next = _lbdStepOf(secId, key, delta);
+    if (!next) return false;
+    return _lbdChange(function() { return _woSecPut(secId, next) ? undefined : false; });
   }
 
   // Which section the finger is over (pure): the one whose span holds y, else
@@ -92749,23 +93060,19 @@ var WO = (function() {
     return best;
   }
 
-  // A section's parts put in the order let go (pure but for `find`): in the
-  // places they held in allItems, each place keeping its sortOrder. null when
-  // a part cannot be found.
-  function _lbdElReorder(all, ids0, ids1, find) {
-    var oldSeq = ids0.map(find), newSeq = ids1.map(find);
-    if (oldSeq.length !== newSeq.length || oldSeq.concat(newSeq).some(function(x) { return !x; })) return null;
-    var sorts = oldSeq.map(function(x) { return x.sortOrder; });
-    var out = _woWriteSeq(all, oldSeq, newSeq);
-    newSeq.forEach(function(x, k) { if (sorts[k] !== undefined) x.sortOrder = sorts[k]; });
-    return out;
+  // The parts a dragged one moves among: every one with a grip.
+  function _lbdElGroup(body) {
+    return Array.prototype.slice.call(body.querySelectorAll('.lbw-el[data-drag]'));
   }
-
-  function _lbdElGroup(body, kind) {
-    return Array.prototype.slice.call(body.querySelectorAll('.lbw-el[data-drag="' + kind + '"]'));
+  // Every part on the page, a grip or not (a reading in its slot), in order.
+  function _lbdElParts(body) {
+    return Array.prototype.slice.call(body.querySelectorAll('.lbw-el[data-song]:not([data-unplaced]), .lbw-el[data-item]'));
   }
   function _lbdElIdOf(row) {
-    return row.getAttribute(row.getAttribute('data-drag') === 'song' ? 'data-song' : 'data-item');
+    return row.getAttribute(row.hasAttribute('data-song') ? 'data-song' : 'data-item');
+  }
+  function _lbdElKeyOf(row) {
+    return (row.hasAttribute('data-song') ? 'song:' : 'item:') + _lbdElIdOf(row);
   }
 
   function _lbdElDown(e, grip) {
@@ -92774,8 +93081,8 @@ var WO = (function() {
     if (!row || !body || !sec) return;
     e.preventDefault();
     var kind = row.getAttribute('data-drag');
-    _lbdED = { row: row, body: body, page: row.closest('.lbw-page'), sec: sec.getAttribute('data-sec'), kind: kind, id: _lbdElIdOf(row),
-               ids0: _lbdElGroup(body, kind).map(_lbdElIdOf), touch: e.pointerType !== 'mouse',
+    _lbdED = { row: row, body: body, page: row.closest('.lbw-page'), sec: sec.getAttribute('data-sec'), kind: kind, id: _lbdElIdOf(row), key: _lbdElKeyOf(row),
+               refs0: _lbdElParts(body).map(_lbdElKeyOf), touch: e.pointerType !== 'mouse',
                x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false, dropSec: null, dropEl: null };
     document.addEventListener('pointermove', _lbdElMove);
     document.addEventListener('pointerup', _lbdElUp);
@@ -92813,12 +93120,12 @@ var WO = (function() {
     d.timer = setInterval(_lbdElAutoScroll, 30);
   }
 
-  // The part held goes where the finger is: among the parts of its kind in
-  // the section the finger is over, or -- over a section's heading, a folded
-  // one, or one with nothing of its kind -- onto that section, lit, to go last
-  // of its kind there. Only a section that already has parts of its kind
-  // makes room as the finger passes: room opened in every empty section on
-  // the way pushed the page down under the finger, onto the next heading.
+  // The part held goes where the finger is: among the parts of the section
+  // the finger is over, or -- over a section's heading, a folded one, or one
+  // with nothing in it -- onto that section, lit, to go last there. Only a
+  // section that already has parts makes room as the finger passes: room
+  // opened in every empty section on the way pushed the page down under the
+  // finger, onto the next heading.
   function _lbdElDragMove() {
     var d = _lbdED;
     if (!d || !d.on) return;
@@ -92828,7 +93135,7 @@ var WO = (function() {
     if (!sec) return;
     var head = sec.querySelector('.lbw-h'), body = sec.querySelector('.lbw-sec-body');
     var hb = head ? head.getBoundingClientRect() : null;
-    var rows = body ? _lbdElGroup(body, d.kind) : [], others = rows.filter(function(r) { return r !== d.row; });
+    var rows = body ? _lbdElGroup(body) : [], others = rows.filter(function(r) { return r !== d.row; });
     var onHead = !others.length || !!(hb && d.y >= hb.top && d.y <= hb.bottom);
     _lbdElMarkDrop(d, onHead ? sec : null);
     d.row.classList.toggle('is-away', onHead);
@@ -92875,19 +93182,18 @@ var WO = (function() {
     d.row.classList.remove('is-away');
     var holder = d.body && d.body.closest('.lbw-sec[data-sec]');
     var toSec = d.dropSec || (holder ? holder.getAttribute('data-sec') : d.sec);
-    var ids1 = _lbdElGroup(d.body, d.kind).map(_lbdElIdOf);
+    var refs1 = _lbdElParts(d.body).map(_lbdElKeyOf);
     var y = d.row.getBoundingClientRect().top;
     var moved = false, id = d.id;
     if (drop) {
       if (toSec === d.sec) {
-        // Its own heading: last of its kind in its own section.
-        var order = d.dropSec ? d.ids0.filter(function(x) { return x !== d.id; }).concat([d.id]) : ids1;
-        moved = d.kind === 'song' ? _lbdElMoveSong(d.sec, d.id, _lbdElDropTarget(d.ids0, order, d.id)) : _lbdElMoveItems(d.ids0, order);
+        // Its own heading: last in its own section.
+        var order = d.dropSec ? d.refs0.filter(function(x) { return x !== d.key; }).concat([d.key]) : refs1;
+        moved = _lbdElMoveMixed(d.sec, d.refs0, order, d.key);
       } else {
-        var there = d.dropSec ? [] : ids1, at = there.indexOf(d.id), rest = there.filter(function(x) { return x !== d.id; });
-        var res = d.kind === 'song'
-          ? _lbdElSongAcross(d.id, d.sec, toSec, at < 0 ? null : (rest[at] || null))
-          : _lbdElItemAcross(d.id, toSec, at < 0 ? null : (there[at + 1] || null));
+        // Let go on a heading: last there (null); else where it was let go.
+        var there = d.dropSec ? null : refs1;
+        var res = d.kind === 'song' ? _lbdElSongAcross(d.id, d.sec, toSec, there) : _lbdElItemAcross(d.id, toSec, there);
         moved = !!res;
         if (res && res.id) id = res.id;
       }
@@ -92905,24 +93211,17 @@ var WO = (function() {
     nr.classList.add('is-flash');
   }
 
-  // A song dropped on another's place in its section: one Undo step.
-  function _lbdElMoveSong(secId, id, toId) {
-    if (!toId) return false;
-    var list = _woSectionList();
-    var inSec = songOrderSections.filter(function(s) { return _woSongSectionIds(s, list).indexOf(secId) !== -1; });
-    var next = _woDropInSeq(inSec, id, toId, _woMedleys());
-    if (!next || next.map(function(s) { return s.id; }).join('\n') === inSec.map(function(s) { return s.id; }).join('\n')) return false;
-    return _lbdChange(function() {
-      var out = _woWriteSeq(songOrderSections, inSec, next);
-      songOrderSections.length = 0;
-      Array.prototype.push.apply(songOrderSections, out);
-    });
+  // A part let go in its own section, in its one order: one Undo step.
+  function _lbdElMoveMixed(secId, refs0, refs1, key) {
+    if (refs0.join('\n') === refs1.join('\n')) return false;
+    return _lbdChange(function() { return _lbdSecApplyRefs(secId, refs1, key) ? undefined : false; });
   }
 
   // A song dropped into another section: the Songbook's Move to section -- its
   // medley with it, refused where that section already sings it -- then put
-  // before the song it was dropped above there (toId), or last. One Undo step.
-  function _lbdElSongAcross(id, fromSec, toSec, toId) {
+  // where it was let go among that section's parts (there: their keys as
+  // they stood), or last (null). One Undo step.
+  function _lbdElSongAcross(id, fromSec, toSec, there) {
     var s = _lbdSong(id);
     if (!s || !toSec || fromSec === toSec) return null;
     var list = _woSectionList();
@@ -92940,15 +93239,8 @@ var WO = (function() {
         _lbdPlaceSong(m, toSec, list);
       });
       _lbdSortSongsByService();
-      if (toId) {
-        var inSec = songOrderSections.filter(function(x) { return _woSongSectionIds(x, list).indexOf(toSec) !== -1; });
-        var next = _woDropInSeq(inSec, id, toId, _woMedleys());
-        if (next) {
-          var out = _woWriteSeq(songOrderSections, inSec, next);
-          songOrderSections.length = 0;
-          Array.prototype.push.apply(songOrderSections, out);
-        }
-      }
+      _lbdSecApplyRefs(toSec, there, 'song:' + id);
+      if (_woSecMix(fromSec)) _woSecKeep(fromSec, _lbdSeqOf(fromSec));
     });
     if (!ok) return null;
     showToast((md ? 'The medley moved' : '“' + (s.title || 'The song') + '” moved') + ' to ' + title, 'success', { action: 'Undo', duration: 6000, onAction: lbdUndo });
@@ -92958,8 +93250,8 @@ var WO = (function() {
   // Any other part dropped into another section: lbdMoveItemToSection's rules
   // -- a liturgy once in a section, its id naming its section and the section
   // it left noted as emptied of it, a reading once in a section -- then put
-  // before the part it was dropped above there (beforeId), or last. One Undo.
-  function _lbdElItemAcross(itemId, toSec, beforeId) {
+  // where it was let go among that section's parts (there), or last. One Undo.
+  function _lbdElItemAcross(itemId, toSec, there) {
     var it = _lbdItem(itemId);
     if (!it || !toSec || it.sectionId === toSec) return null;
     var title = _lbdSecTitle(toSec), name = it.title || (it.itemType === 'content' ? 'the text' : 'this part');
@@ -92980,27 +93272,16 @@ var WO = (function() {
       if (it.itemType === 'liturgy') { it.id = newId; _lbdNoteCleared(from, it.sourceId); }
       var all = currentOrderData.allItems;
       all.splice(all.indexOf(it), 1);
-      var before = beforeId ? _lbdItem(beforeId) : null;
-      var at = before ? all.indexOf(before) : -1;
-      if (at >= 0) all.splice(at, 0, it); else all.push(it);
+      all.push(it);
       _lbdClearClearedFor(toSec);
+      var remap = {};
+      remap[oldKey] = 'item:' + newId;
+      _lbdSecApplyRefs(toSec, there, oldKey, remap);
+      if (_woSecMix(from)) _woSecKeep(from, _lbdSeqOf(from));
     });
     if (!ok) return null;
     showToast('“' + name + '” moved to ' + title, 'success', { action: 'Undo', duration: 6000, onAction: lbdUndo });
     return { id: newId };
-  }
-
-  // A section's other parts put in the order let go: one Undo step.
-  function _lbdElMoveItems(ids0, ids1) {
-    if (ids0.join('\n') === ids1.join('\n')) return false;
-    if (!currentOrderData || !Array.isArray(currentOrderData.allItems)) return false;
-    return _lbdChange(function() {
-      var all = currentOrderData.allItems;
-      var out = _lbdElReorder(all, ids0, ids1, _lbdItem);
-      if (!out) return false;
-      all.length = 0;
-      Array.prototype.push.apply(all, out);
-    });
   }
 
   // ── Dragging from the library ───────────────────────────────────────────
@@ -95090,6 +95371,7 @@ var WO = (function() {
   var _lb2Tap = null;
   function _lb2OnClick(e) {
     var t = e.target;
+    if (_lb2PSup && Date.now() - _lb2PSup < 500) { _lb2PSup = 0; return; }
     // A song's words or score: two taps within 350ms and 32px edit them.
     var sw = !_lb2Locked && !_lb2Ed && t.closest && t.closest('.lb2-song-lyrics, .lb2-song-choir');
     if (sw) {
@@ -95104,6 +95386,8 @@ var WO = (function() {
     if (ipen) { var ir = ipen.closest('.lb2-idx-item[data-item]'); if (ir && !_lb2Locked) _lb2StartItemRename(ir.getAttribute('data-item')); return; }
     var addr = t.closest && t.closest('.lb2-idx-addread');
     if (addr) { if (!_lb2Locked) lb2AddReading(addr); return; }
+    var addp = t.closest && t.closest('.lb2-idx-addpart');
+    if (addp) { if (!_lb2Locked) lb2AddPart(addp); return; }
     var irow = t.closest && t.closest('.lb2-idx-item');
     if (irow) { _lb2ItemClick(irow, t); return; }
     var pen = t.closest && t.closest('.lb2-idx-ren');
@@ -95172,6 +95456,98 @@ var WO = (function() {
     lbl.addEventListener('keydown', key);
     lbl.addEventListener('blur', blur);
   }
+  // + Add on a section's line in the contents (2026-12-13, the operator: "I
+  // want to be able to add subsections within a section easily"): what the
+  // Builder's Insert offers, last in that section (gotcha 154).
+  var _LB2_PART_KINDS = [
+    ['song', 'fa-solid fa-music', 'Song'], ['liturgy', 'fa-solid fa-scroll', 'Liturgy'], ['reading', 'fa-solid fa-book-bible', 'Reading'],
+    ['prayer', 'fa-solid fa-hands-praying', 'Prayer'], ['sacrament', 'fa-solid fa-wine-glass', 'Sacrament'], ['text', 'fa-solid fa-font', 'Text slide']
+  ];
+  function lb2AddPart(btn) {
+    var secId = btn && btn.getAttribute('data-sec');
+    if (!secId || _lb2Locked) return;
+    _lbdOpenMenu(btn, 'Add to ' + _lbdSecTitle(secId), _LB2_PART_KINDS.map(function(k) {
+      return { label: k[2], icon: k[1], run: function() { _lbdSetCur(secId, ''); _lbdInsert(k[0], secId); } };
+    }));
+  }
+  // A part dragged by its grip in the contents: its line goes where the
+  // finger is -- among its section's parts, or into another section's -- and,
+  // let go, it is the Builder's own move (one Undo): within its section
+  // _lbdElMoveMixed, into another the Songbook's Move to section
+  // (_lbdElSongAcross) or lbdMoveItemToSection's rules (_lbdElItemAcross).
+  // Lines are found by elementFromPoint, which knows the book's CSS zoom.
+  var _lb2PD = null, _lb2PSup = 0;
+  function _lb2PartKeys(cell) {
+    return Array.prototype.map.call(cell.querySelectorAll('.lb2-idx-item[data-part]'), function(r) { return r.getAttribute('data-part'); });
+  }
+  function _lb2PDown(e, grip) {
+    var row = grip.closest('.lb2-idx-item[data-part]'), tr = row && row.closest('tr.lb2-idx-row[data-sec]');
+    if (!row || !tr) return;
+    e.preventDefault();
+    _lb2PD = { row: row, key: row.getAttribute('data-part'), sec: tr.getAttribute('data-sec'), refs0: _lb2PartKeys(row.parentNode),
+               x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false, timer: null };
+    document.addEventListener('pointermove', _lb2PMove, true);
+    document.addEventListener('pointerup', _lb2PUp, true);
+    document.addEventListener('pointercancel', _lb2PCancel, true);
+  }
+  function _lb2PMove(e) {
+    var d = _lb2PD;
+    if (!d) return;
+    d.x = e.clientX; d.y = e.clientY;
+    if (!d.on) {
+      if (Math.abs(d.x - d.x0) < 5 && Math.abs(d.y - d.y0) < 5) return;
+      d.on = true;
+      d.row.classList.add('is-lifted');
+      d.timer = setInterval(_lb2PEdge, 30);
+    }
+    e.preventDefault();
+    var under = document.elementFromPoint(e.clientX, e.clientY);
+    if (!under || !under.closest) return;
+    var over = under.closest('.lb2-idx-item[data-part]');
+    if (over === d.row) return;
+    if (over) {
+      var sibs = Array.prototype.slice.call(over.parentNode.querySelectorAll('.lb2-idx-item[data-part]'));
+      var after = over.parentNode === d.row.parentNode && sibs.indexOf(over) > sibs.indexOf(d.row);
+      over.parentNode.insertBefore(d.row, after ? over.nextSibling : over);
+      return;
+    }
+    var tr = under.closest('tr.lb2-idx-row[data-sec]'), cell = tr && tr.querySelector('.lb2-idx-right');
+    if (!cell || d.row.parentNode === cell) return;
+    // Onto a section's line: last among its parts.
+    var tail = cell.querySelector('.lb2-idx-adds') || null, empty = cell.querySelector('.ldoc-ov-empty');
+    if (empty) empty.style.display = 'none';
+    cell.insertBefore(d.row, tail);
+  }
+  function _lb2PEdge() {
+    var d = _lb2PD, body = $('lb2Body');
+    if (!d || !d.on || !body) return;
+    var r = body.getBoundingClientRect();
+    if (d.y < r.top + 56) body.scrollTop -= 14;
+    else if (d.y > r.bottom - 56) body.scrollTop += 14;
+  }
+  function _lb2PUp() { _lb2PEnd(true); }
+  function _lb2PCancel() { _lb2PEnd(false); }
+  function _lb2PEnd(drop) {
+    var d = _lb2PD;
+    _lb2PD = null;
+    document.removeEventListener('pointermove', _lb2PMove, true);
+    document.removeEventListener('pointerup', _lb2PUp, true);
+    document.removeEventListener('pointercancel', _lb2PCancel, true);
+    if (!d || !d.on) return;
+    clearInterval(d.timer);
+    _lb2PSup = Date.now();
+    d.row.classList.remove('is-lifted');
+    var tr = d.row.closest('tr.lb2-idx-row[data-sec]'), toSec = tr ? tr.getAttribute('data-sec') : '';
+    var refs = _lb2PartKeys(d.row.parentNode), moved = false;
+    if (drop && toSec) {
+      if (toSec === d.sec) moved = _lbdElMoveMixed(d.sec, d.refs0, refs, d.key);
+      else {
+        var song = d.key.indexOf('song:') === 0, id = d.key.slice(d.key.indexOf(':') + 1);
+        moved = !!(song ? _lbdElSongAcross(id, d.sec, toSec, refs) : _lbdElItemAcross(id, toSec, refs));
+      }
+    }
+    if (!moved) _lb2Rerender(true);
+  }
   // + Add section, at the foot of the contents: the builder's kinds. A blank
   // one is named at once, in place; the others ask for what goes in them.
   function lb2AddSection(btn) {
@@ -95192,6 +95568,8 @@ var WO = (function() {
   function _lb2OnDown(e) {
     if (e.button > 0) return;
     var t = e.target;
+    var pgrip = t.closest && t.closest('.lb2-idx-pgrip');
+    if (pgrip && !_lb2Locked) { _lb2PDown(e, pgrip); return; }
     var grip = t.closest && t.closest('.lb2-idx-grip');
     if (grip && !_lb2Locked) { _lb2DragStart(e, grip); return; }
     if (_lb2Locked) {
@@ -96718,7 +97096,7 @@ var WO = (function() {
   // of the words near its stroke (a line lets presses through its box); one
   // behind them only where no word is under the press. Never a press on a
   // button, a field or a grip.
-  var _LDOC_FL_SKIP = 'button, a, input, select, textarea, label, [data-ldoc], [data-act], [data-grip], .ldoc-tools, .ldoc-pic-tools, .lb2-song-bar, .lb2-idx-grip';
+  var _LDOC_FL_SKIP = 'button, a, input, select, textarea, label, [data-ldoc], [data-act], [data-grip], .ldoc-tools, .ldoc-pic-tools, .lb2-song-bar, .lb2-idx-grip, .lb2-idx-pgrip, .lb2-idx-addpart';
   function _ldocFlHitAt(h, t, x, y, deep) {
     if (!t || !t.closest || t.closest(_LDOC_FL_SKIP)) return '';
     var cands = Array.prototype.map.call(h.body.querySelectorAll('.ldoc-fl[data-fl]'), function(el) {
@@ -97872,7 +98250,12 @@ var WO = (function() {
         // or a double tap on the name (2026-12-09). A song's is the library's.
         var _ren = item.itemType === 'liturgy' || item.itemType === 'scripture' || item.itemType === 'slides' || item.itemType === 'video';
         var _isRd = item.itemType === 'scripture', _role = _isRd ? _woRoleOf(item) : '';
-        rightHtml += '<div class="lb2-idx-item ldoc-ov-p' + (_ren ? ' lb2-idx-item--ren' : '') + '" data-go="lb2Page-' + escapeHtml(sid) + '"' + (_ren ? ' data-item="' + escapeHtml(item.id) + '"' : '') + '>';
+        // Each part dragged by its grip, among the section's parts or into
+        // another section; a reading in its template slot keeps its place
+        // (gotcha 154).
+        rightHtml += '<div class="lb2-idx-item ldoc-ov-p' + (_ren ? ' lb2-idx-item--ren' : '') + '" data-go="lb2Page-' + escapeHtml(sid) + '"' + (_ren ? ' data-item="' + escapeHtml(item.id) + '"' : '') +
+          ' data-part="' + escapeHtml((p.type === 'song' ? 'song:' : 'item:') + p.id) + '">';
+        if (!p.slot) rightHtml += '<span class="lb2-idx-pgrip" title="Drag to move it" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>';
         if (_role) rightHtml += '<span class="lb2-idx-role">' + escapeHtml(_WO_ROLE_LABEL[_role]) + ':</span>';
         rightHtml += '<span class="lb2-idx-item-lbl"' + (_ren ? ' title="' + (_isRd ? 'Double-tap to change the reading' : 'Double-tap to rename') + '"' : '') + '>' + escapeHtml(label) + '</span>';
         if (_ren) rightHtml += '<button type="button" class="lb2-idx-iren" title="' + (_isRd ? 'Change the reading' : 'Rename') + '" aria-label="' + escapeHtml((_isRd ? 'Change the reading ' : 'Rename ') + label) + '"><i class="fa-solid fa-pen"></i></button>';
@@ -97886,7 +98269,9 @@ var WO = (function() {
       var _addRd = (_lb2Miss.length && (sec.serviceSectionId === 'scripture' || sec.id === _lb2ScrSec ||
           ms.parts.some(function(p) { return p.type === 'scripture'; })))
         ? '<button type="button" class="lb2-idx-addread" data-sec="' + escapeHtml(sec.id) + '" aria-haspopup="menu"><i class="fa-solid fa-plus"></i> Add a reading</button>' : '';
-      html += '<td class="lb2-idx-right ldoc-ov-r">' + (rightHtml || '<span class="ldoc-ov-empty">Empty</span>') + _addRd + '</td>';
+      // + Add: a song, liturgy, reading or anything, last in the section.
+      var _addPart = '<button type="button" class="lb2-idx-addpart" data-sec="' + escapeHtml(sec.id) + '" aria-haspopup="menu" title="Add a song, liturgy, reading or anything else at the end of this section"><i class="fa-solid fa-plus"></i> Add</button>';
+      html += '<td class="lb2-idx-right ldoc-ov-r">' + (rightHtml || '<span class="ldoc-ov-empty">Empty</span>') + '<span class="lb2-idx-adds">' + _addRd + _addPart + '</span></td>';
       html += '</tr>';
     });
     html += '<tr class="lb2-idx-addrow"><td colspan="2"><button type="button" class="lb2-idx-add" onclick="WO.lb2AddSection(this)" aria-haspopup="menu">' +
@@ -103573,6 +103958,9 @@ var WO = (function() {
 
     // Re-pin the existing slides' backgrounds to their new positions.
     _lcdRestoreSectionBgs(sectionId, bgSnapshot);
+    // Where it was dropped is where it stays (gotcha 154).
+    _lcdWriteSongOrder(container, sectionId);
+    _lcdKeepMixFromDom(sectionId);
 
     if (typeof autoSaveOrder === 'function') autoSaveOrder();
     if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
@@ -105254,8 +105642,9 @@ var WO = (function() {
   function _lcdItemDropOk(from, to) {
     if (!from || !to || !from.id || !to.id) return false;
     if (from.id === to.id && from.sec === to.sec) return false;
-    if (from.sec === to.sec) return from.kind === to.kind;
-    return true; // another section: it lands last among its own kind there
+    // A song and a liturgy part change places too: the section keeps that
+    // order (gotcha 154). Another section: it lands last there.
+    return true;
   }
   // A liturgy is known by two ids and they are NOT the same one: the DOM's
   // data-liturgy-id is the SOURCE id ("lit-1782130451636-..."), while the
@@ -105270,6 +105659,117 @@ var WO = (function() {
       if (x && x.itemType === 'liturgy' && x.sourceId === sourceId && x.sectionId === sectionId) return x;
     }
     return null;
+  }
+
+  // ── LCD Projection's schedule in a section's one order (gotcha 154) ──
+  // The schedule is drawn songs first and the other parts after; a section
+  // kept in an order of its own is laid out again by it once it is drawn
+  // (_lcdApplyMixAll), and a move made on the rail keeps the order the rail
+  // shows (_lcdKeepMixFromDom). Each part's nodes -- its banner, its slides,
+  // its Add Slide row -- move together; an empty reading slot or a
+  // placeholder among them leaves the section as it was drawn.
+  function _lcdPartHead(el) {
+    var cl = el && el.classList;
+    if (!cl) return '';
+    if (cl.contains('wo-song-banner')) return cl.contains('scripture-banner') ? 'i' : 's';
+    if (cl.contains('wo-liturgy-banner-bar') || cl.contains('wo-slides-container') || cl.contains('wo-ppt-banner-bar') ||
+        cl.contains('wo-ppt-widget') || cl.contains('wo-local-slides') || cl.contains('wo-video-container')) return 'i';
+    if (cl.contains('wo-content-box') && !cl.contains('wo-slide-box')) {
+      return (el.querySelector('.wo-content-text') && !el.querySelector('.wo-content-placeholder')) ? 'i' : 'x';
+    }
+    return '';
+  }
+  // A section's schedule cut into its parts, in the order drawn.
+  function _lcdPartGroups(container) {
+    var groups = [];
+    Array.prototype.slice.call((container && container.children) || []).forEach(function(el) {
+      var c = _lcdPartHead(el);
+      if (c) groups.push({ c: c, el: el, nodes: [el] });
+      else if (groups.length) groups[groups.length - 1].nodes.push(el);
+      else groups.push({ c: 'x', el: el, nodes: [el] });
+    });
+    return groups;
+  }
+  // What a drawn part is, as a token of the section's order: a song by its
+  // entry, a liturgy by its source, a text by its item, a reading by its
+  // reference (resolved against the section's items).
+  function _lcdGroupTok(g, items) {
+    var el = g.el;
+    if (g.c === 's') return 's:' + (el.getAttribute('data-song-id') || '');
+    if (el.classList.contains('wo-liturgy-banner-bar')) return 'l:' + (el.getAttribute('data-liturgy-id') || '');
+    var hit = null;
+    if (el.classList.contains('scripture-banner')) {
+      var t = String(el.getAttribute('data-scripture-title') || '').trim().toLowerCase();
+      items.forEach(function(it) { if (!hit && it.itemType === 'scripture' && String(it.title || '').trim().toLowerCase() === t) hit = it; });
+    } else if (el.getAttribute('data-item-id')) {
+      var id = el.getAttribute('data-item-id');
+      items.forEach(function(it) { if (!hit && it.id === id) hit = it; });
+    }
+    if (!hit && el.classList.contains('wo-content-box')) {
+      var tx = String((el.querySelector('.wo-content-text') || {}).textContent || '').trim();
+      items.forEach(function(it) { if (!hit && it.itemType === 'content' && String((it.content && it.content.text) || '').trim() === tx) hit = it; });
+    }
+    return hit ? _woPartTok({ it: hit }) : '';
+  }
+  function _lcdApplyMixDom(secId) {
+    if (!_woSecMix(secId)) return false;
+    var c = document.getElementById(secId + '-boxes');
+    if (!c) return false;
+    var seq = _lbdSeqOf(secId), groups = _lcdPartGroups(c);
+    var mov = groups.filter(function(g) { return g.c !== 'x'; });
+    if (!mov.length) return false;
+    var nS = seq.filter(function(r) { return r.song; }).length;
+    if (mov.filter(function(g) { return g.c === 's'; }).length !== nS || mov.length !== seq.length) return false;
+    var first = groups.indexOf(mov[0]), last = groups.indexOf(mov[mov.length - 1]);
+    if (last - first + 1 !== mov.length) return false;
+    var items = _woSectionItems(secId), byTok = {}, free = { s: [], i: [] };
+    mov.forEach(function(g) {
+      var t = _lcdGroupTok(g, items);
+      if (t && !byTok[t]) byTok[t] = g; else free[g.c].push(g);
+    });
+    var used = [];
+    var want = seq.map(function(r) {
+      var g = byTok[_woPartTok(r)];
+      if (g && g.c === (r.song ? 's' : 'i') && used.indexOf(g) === -1) { used.push(g); return g; }
+      return null;
+    });
+    var rest = { s: mov.filter(function(g) { return g.c === 's' && used.indexOf(g) === -1; }), i: mov.filter(function(g) { return g.c === 'i' && used.indexOf(g) === -1; }) };
+    want = want.map(function(g, k) { return g || rest[seq[k].song ? 's' : 'i'].shift() || null; });
+    if (want.some(function(g) { return !g; })) return false;
+    if (want.every(function(g, k) { return g === mov[k]; })) return false;
+    var lastNodes = mov[mov.length - 1].nodes, after = lastNodes[lastNodes.length - 1].nextSibling;
+    want.forEach(function(g) { g.nodes.forEach(function(n) { c.insertBefore(n, after); }); });
+    return true;
+  }
+  function _lcdApplyMixAll() {
+    var any = false;
+    (_woSectionList() || []).forEach(function(sec) { if (_lcdApplyMixDom(sec.id)) any = true; });
+    if (any && typeof _lcdRenderCompactRail === 'function') { try { _lcdRenderCompactRail(); } catch (e) {} }
+    return any;
+  }
+  // The order the rail shows, kept: every part of the section as it stands
+  // on the schedule. Songs-first keeps nothing.
+  function _lcdKeepMixFromDom(secId) {
+    var c = document.getElementById(secId + '-boxes');
+    if (!c) return false;
+    var seq = _lbdSeqOf(secId), byTok = {};
+    seq.forEach(function(r) { byTok[_woPartTok(r)] = r; });
+    var items = _woSectionItems(secId), out = [];
+    _lcdPartGroups(c).forEach(function(g) {
+      if (g.c === 'x') return;
+      var r = byTok[_lcdGroupTok(g, items)];
+      out.push(r && out.indexOf(r) === -1 ? r : g.c);
+    });
+    // A part the schedule cannot name takes the next of its kind not placed.
+    var left = seq.filter(function(r) { return out.indexOf(r) === -1; });
+    out = out.map(function(x) {
+      if (typeof x !== 'string') return x;
+      for (var k = 0; k < left.length; k++) {
+        if (!!left[k].song === (x === 's')) return left.splice(k, 1)[0];
+      }
+      return null;
+    }).filter(Boolean).concat(left);
+    return _woSecKeep(secId, out);
   }
 
   // The DOM block one item owns inside its section: its banner, the slides
@@ -105326,13 +105826,17 @@ var WO = (function() {
     _lcdRestoreSectionBgs(from.sec, bgs);
     // The model, so the Liturgy Builder, the Liturgy Book, the export and the
     // next load all read the same order. The schedule's DOM only carries the
-    // non-song items; a song's place is songOrderSections (gotcha 44).
-    if (from.kind === 'song') _lcdWriteSongOrder(container, from.sec);
-    else _lcdWriteItemOrder(container, from.sec);
+    // non-song items; a song's place is songOrderSections (gotcha 44), and
+    // where the songs stand among the rest is the section's order (gotcha
+    // 154).
+    if (from.kind === 'song' || to.kind === 'song') _lcdWriteSongOrder(container, from.sec);
+    if (from.kind !== 'song' || to.kind !== 'song') _lcdWriteItemOrder(container, from.sec);
+    _lcdKeepMixFromDom(from.sec);
     if (typeof autoSaveOrder === 'function') autoSaveOrder();
     if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
     _lcdRailFocusOn(_lcdFindItemRow(from.kind, from.id, from.sec));
     showToast(from.kind === 'song' ? 'Song moved' : 'Liturgy moved', 'success');
+    _lcdApplyMixDom(from.sec);
   }
   // songOrderSections put in the schedule's order for this section, with a
   // medley carried as one unit, and every song outside this section left
@@ -105408,6 +105912,9 @@ var WO = (function() {
       }
     });
     if (typeof addSongToServiceSection === 'function') addSongToServiceSection(toSec, song, true, true);
+    // Last where it went, and its old section's order without it.
+    _lcdKeepMixFromDom(toSec);
+    if (_woSecMix(from.sec)) _lcdKeepMixFromDom(from.sec);
     if (typeof autoSaveOrder === 'function') autoSaveOrder();
     if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
     _lcdRailFocusOn(_lcdFindItemRow('song', from.id, toSec));
@@ -105463,6 +105970,8 @@ var WO = (function() {
     _lcdRestoreSectionBgs(toSec, bgsTo);
     // renumberSlideBoxes groups by the DOM's attribute, so the source id.
     if (typeof renumberSlideBoxes === 'function') renumberSlideBoxes(toSec, it.sourceId, 'liturgy');
+    _lcdKeepMixFromDom(toSec);
+    if (_woSecMix(from.sec)) _lcdKeepMixFromDom(from.sec);
     if (typeof autoSaveOrder === 'function') autoSaveOrder();
     if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
     _lcdRailFocusOn(_lcdFindItemRow('liturgy', it.sourceId, toSec));
@@ -112315,6 +112824,8 @@ var WO = (function() {
     svlOutline: _svlOutline, svlCounts: _svlCounts, svlOutlineHtml: _svlOutlineHtml, svlItemToggle: _svlItemToggle, lbdSvlItem: lbdSvlItem,
     orderForIso: _woOrderForIso, orderInfoForIso: _woOrderInfoForIso, createOrderForIso: _woCreateOrderForIso, svlUseFromLibrary: svlUseFromLibrary, exportDoc: _woExportDoc,
     libSongWords: _woLibSongWords, sbFontGrid: function() { return _sbmFontGrid(); },
+    // A section's parts in their one order (gotcha 154).
+    mixOrder: _woMixOrder,
     libOutlineOf: _woLibOutlineOf, libTplOf: _woLibTplOf, libSaveNow: function(ms) { return _soSaveSettled(ms); }, libSetSlides: _woLibSetSlides, libPdf: _woLibPdf, libUnuse: _woLibUnuse, libDelete: _woLibDelete, libRestore: _woLibRestore, libKeepBg: _woLibKeepBg, svlSecMap: _woSvlSecMap, libSection: _woLibSection, libAddPart: _woLibAddPart, libPart: _woLibPart, libBlend: _woLibBlend, libPad: _woLibPad, libHistory: _woLibHistory, libStep: _woLibStep, currentOrderId: function() { return (currentOrderData && currentOrderData.id) || null; }, occasionFor: _svlOccasionFor, sectionsOf: _woSectionsOf,
     docxParas: _lbdDocxParas, splitSlides: _lbdSplitSlides, normTitle: _lbdNormTitle, typeSections: _woTypeSections,
     docLiturgy: _woDocLiturgy, svlItemTexts: _svlItemTexts, svlItemHtml: _svlItemHtml, snapshotOfOrder: _lldSnapshotFromOrder,
@@ -118520,8 +119031,10 @@ var LiturgyModule = (function() {
   // order, each with its liturgy, readings, songs and text; a part in no
   // section at the end. A song may sit in several sections (serviceSections).
   function _spOutline(sections, items) {
-    var by = {}, out = [];
-    (sections || []).forEach(function(x) { if (x && x.id && !by[x.id]) { by[x.id] = { id: x.id, title: x.title || 'Section', parts: [] }; out.push(by[x.id]); } });
+    var by = {}, out = [], mixOf = {};
+    (sections || []).forEach(function(x) {
+      if (x && x.id && !by[x.id]) { by[x.id] = { id: x.id, title: x.title || 'Section', parts: [] }; out.push(by[x.id]); if (Array.isArray(x.parts) && x.parts.length) mixOf[x.id] = x.parts; }
+    });
     var loose = { id: '', title: 'Not in a section', parts: [] };
     (items || []).forEach(function(it) {
       if (!it) return;
@@ -118531,7 +119044,18 @@ var LiturgyModule = (function() {
       var at = secs.filter(function(id) { return id && by[id]; })[0];
       var slides = (it.slides || []).map(function(x) { return String((x && x.content) || '').replace(/\s+$/, ''); }).filter(function(x) { return x.trim(); });
       if (kind === 'text' && !slides.length && it.content && it.content.text) slides = [String(it.content.text)];
-      (at ? by[at] : loose).parts.push({ id: it.id, kind: kind, title: it.title || '', slides: slides, edit: kind === 'liturgy' });
+      (at ? by[at] : loose).parts.push({ id: it.id, kind: kind, title: it.title || '', slides: slides, edit: kind === 'liturgy', src: it.sourceId || '' });
+    });
+    // Each section in its one order, as the Builder keeps it (gotcha 154).
+    var mixOrder = (typeof window !== 'undefined' && window.WO && window.WO.mixOrder) || null;
+    if (mixOrder) out.forEach(function(x) {
+      if (!mixOf[x.id]) return;
+      var sP = [], iP = [];
+      x.parts.forEach(function(p) {
+        if (p.kind === 'song') sP.push({ song: { id: p.id }, p: p });
+        else iP.push({ it: { id: p.id, itemType: p.kind === 'liturgy' ? 'liturgy' : p.kind, sourceId: p.src }, p: p });
+      });
+      x.parts = mixOrder(sP, iP, mixOf[x.id]).map(function(r) { return r.p; });
     });
     return loose.parts.length ? out.concat([loose]) : out;
   }
@@ -143392,6 +143916,19 @@ button.lbw-el-line:hover .lbw-el-title { text-decoration: underline; text-decora
 }
 .lbw-slot-b i { font-size: 10px; }
 .lbw-slot-b:hover { background: #fff1d6; border-color: #d8a94a; }
+/* + Add at a section's foot (2026-12-13, gotcha 154): anything, last there.
+   Light until the section is pointed at or the cursor is in it. */
+.lbw-sec-add {
+  display: flex; align-items: center; gap: 7px; width: 100%; max-width: 100%; margin: 4px 0 8px; padding: 6px 10px;
+  border: 1px dashed #cfd9d2; border-radius: 8px; background: transparent; color: #4b6b57; font-size: 13px; font-weight: 600;
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; opacity: 0.55;
+}
+.lbw-sec-add i { font-size: 11px; flex: 0 0 auto; }
+.lbw-sec:hover .lbw-sec-add, .lbw-sec.is-current .lbw-sec-add, .lbw-sec-add:focus-visible { opacity: 1; }
+.lbw-sec-add:hover { background: #f0f8f2; border-color: #9cc7ab; color: var(--lbw-green); }
+@media (hover: none) { .lbw-sec-add { opacity: 0.9; } }
+.lbw-page.is-sorting .lbw-sec-add, .lbw-page.is-el-sorting .lbw-sec-add { display: none; }
+@media print { .lbw-sec-add { display: none; } }
 
 /* Notes: amber comments, never projected. In the margin when the page is
    wide enough and the order has notes; under their heading otherwise. */

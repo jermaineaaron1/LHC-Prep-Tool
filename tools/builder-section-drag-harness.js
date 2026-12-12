@@ -339,41 +339,46 @@ check('the one held shows where it will land', /\.lbw-page\.is-sorting \.lbw-sec
 // songs, the other parts among themselves; a reading in a template slot keeps
 // its place.
 console.log('\nparts dragged within their section');
+// A section's parts are one order now (gotcha 154): what every kit below
+// needs to read and write it.
+const ORDER_FNS = ['_woRunWithMedleys', '_woWriteSeq', '_woPartTok', '_woMixOrder', '_woMixRuns', '_woMixPlain', '_woSecMix', '_woSecKeep', '_woSecPut',
+  '_lbdSecOrder', '_lbdSeqOf', '_lbdRefKey', '_lbdSecApplyRefs'].map(fn).join('\n');
+const ORDER_STUBS =
+  'function _woEnsureLayout() { return currentOrderData.sectionLayout; }\n' +
+  'function _woSectionItems(sec) { return currentOrderData.allItems.filter(function(x) { return x.sectionId === sec; }); }\n' +
+  'function _lbdSlotLabels() { return []; }\n' +
+  'function _roleForSlotLabel() { return ""; }\n';
 try {
-  const T = new Function(fn('_lbdElDropTarget') + '\nreturn _lbdElDropTarget;')();
-  check('the part a dragged one takes the place of: moved down, the one it now follows; up, the one it now leads; not moved, none',
-    T(['a', 'b', 'c', 'd'], ['b', 'c', 'a', 'd'], 'a') === 'c' && T(['a', 'b', 'c', 'd'], ['a', 'd', 'b', 'c'], 'd') === 'b' &&
-    T(['a', 'b', 'c'], ['a', 'b', 'c'], 'b') === null && T(['a', 'b'], ['a', 'b'], 'x') === null);
-
-  const R = new Function(fn('_woWriteSeq') + '\n' + fn('_lbdElReorder') + '\nreturn _lbdElReorder;')();
-  const mk = (id, sec, so) => ({ id, sectionId: sec, sortOrder: so });
-  const all = [mk('s1', 'A', 0), mk('x', 'B', 1), mk('a', 'A', 2), mk('y', 'B', 3), mk('b', 'A', 4), mk('c', 'A', 5)];
-  const find = id => all.filter(x => x.id === id)[0] || null;
-  const out = R(all, ['a', 'b', 'c'], ['c', 'a', 'b'], find);
-  check('the other parts go in the order let go, in the places they held -- every other section\'s parts where they were',
-    out && out.map(x => x.id).join() === 's1,x,c,y,a,b', out && out.map(x => x.id).join());
-  check('...each place keeping its sortOrder, so the order saves as it shows',
-    find('c').sortOrder === 2 && find('a').sortOrder === 4 && find('b').sortOrder === 5 && find('x').sortOrder === 1);
-  check('...and a part that cannot be found changes nothing', R(all, ['a', 'zz'], ['zz', 'a'], find) === null);
-
-  // A song dropped in its section, a medley moving as one.
+  // Any part among any other in its section: the order let go is the order
+  // kept, one Undo step; a medley moves as one (gotcha 154).
+  const mkI = (id, sec, so) => ({ id, itemType: 'liturgy', sourceId: id, sectionId: sec, sortOrder: so });
+  const all = [mkI('x', 'T', 1), mkI('a', 'S', 2), mkI('b', 'S', 4)];
   const songs = [{ id: 'm1' }, { id: 'm2' }, { id: 'p' }, { id: 'q' }, { id: 'other' }];
   const secOf = { m1: 'S', m2: 'S', p: 'S', q: 'S', other: 'T' };
+  const lay = [{ id: 'S' }, { id: 'T' }];
   let changes = 0;
-  const S = new Function('songOrderSections', 'secOf', 'medleys', 'onChange',
-    'function _woSectionList() { return []; }\n' +
+  const M = new Function('songOrderSections', 'secOf', 'medleys', 'onChange', 'currentOrderData',
+    'function _woSectionList() { return currentOrderData.sectionLayout; }\n' +
     'function _woSongSectionIds(s) { return [secOf[s.id]]; }\n' +
     'function _woMedleys() { return medleys; }\n' +
-    'function _lbdChange(f) { onChange(); return f() !== false; }\n' +
-    ['_woUnits', '_woFlatUnits', '_woDropInSeq', '_woWriteSeq', '_lbdElMoveSong'].map(fn).join('\n') + '\nreturn _lbdElMoveSong;')(
-    songs, secOf, [{ id: 'md', songs: ['m1', 'm2'] }], () => changes++);
-  const moved = S('S', 'q', 'm1');
-  check('a song moved up in its section, one Undo step; a medley in the way stays one',
-    moved === true && changes === 1 && songs.map(x => x.id).join() === 'q,m1,m2,p,other', songs.map(x => x.id).join());
-  const moved2 = S('S', 'm2', 'p');
-  check('...a song of a medley takes its medley with it',
-    moved2 === true && songs.map(x => x.id).join() === 'q,p,m1,m2,other', songs.map(x => x.id).join());
-  check('...and no target, no step', S('S', 'q', null) === false && changes === 2);
+    'function _woMedleyOf(id) { var m = medleys.filter(function(x) { return x.songs.indexOf(id) !== -1; })[0]; return m ? { medley: m, at: m.songs.indexOf(id), n: m.songs.length } : null; }\n' +
+    'function _lbdChange(f) { onChange(); return f() !== false; }\n' + ORDER_STUBS + ORDER_FNS + '\n' + fn('_lbdElMoveMixed') +
+    '\nreturn { move: _lbdElMoveMixed, seq: _lbdSeqOf };')(
+    songs, secOf, [{ id: 'md', songs: ['m1', 'm2'] }], () => changes++, { sectionLayout: lay, allItems: all });
+  const keys = sec => M.seq(sec).map(r => r.song ? 'song:' + r.song.id : 'item:' + r.it.id);
+  const k0 = keys('S');
+  check('a section drawn as it always was: its songs, then its other parts', k0.join() === 'song:m1,song:m2,song:p,song:q,item:a,item:b', k0.join());
+  const moved = M.move('S', k0, ['item:a', 'song:m1', 'song:m2', 'song:q', 'song:p', 'item:b'], 'song:q');
+  check('a song moved below a liturgy part and above another song: kept so, one Undo step',
+    moved === true && changes === 1 && keys('S').join() === 'item:a,song:m1,song:m2,song:q,song:p,item:b' &&
+    songs.map(x => x.id).join() === 'm1,m2,q,p,other' && lay[0].parts && lay[0].parts.join() === 'l:a,s:m1,s:m2,s:q,s:p,l:b',
+    keys('S').join() + ' / ' + JSON.stringify(lay[0]));
+  const k1 = keys('S');
+  M.move('S', k1, ['item:a', 'song:m1', 'song:q', 'song:p', 'item:b', 'song:m2'], 'song:m2');
+  check('...a song of a medley let go apart from it takes its medley with it', keys('S').join() === 'item:a,song:q,song:p,item:b,song:m1,song:m2', keys('S').join());
+  check('...the other section\'s parts where they were', all[0].id === 'x' && secOf.other === 'T' && !('parts' in lay[1]));
+  const c0 = changes;
+  check('...and let go where it started, no step', M.move('S', keys('S'), keys('S'), 'song:q') === false && changes === c0);
 
   const songHtml = fn('_lbdSongHtml'), itemHtml = fn('_lbdItemHtml');
   check('every song in a section, and every other part, carries a grip',
@@ -383,18 +388,17 @@ try {
   check('...but a reading a template slot holds: it keeps its slot\'s place', /slotLabel \? '' : _lbdElGrip\(\)/.test(itemHtml));
   check('the grip starts a part\'s drag, never its section\'s',
     /var eg = t\.closest\('\.lbw-page \[data-grip="el"\]'\);\s*if \(eg\) \{ _lbdElDown\(e, eg\); return; \}\s*var grip = t\.closest\('\[data-grip\], \.lbw-page \.lbw-h-num'\);/.test(fn('_lbdOnPointerDown')));
-  check('a part moves among those of its kind, in whichever section the finger is over',
-    /querySelectorAll\('\.lbw-el\[data-drag="' \+ kind \+ '"\]'\)/.test(fn('_lbdElGroup')) &&
+  check('a part moves among every part of its section, in whichever section the finger is over',
+    /querySelectorAll\('\.lbw-el\[data-drag\]'\)/.test(fn('_lbdElGroup')) &&
     /var sec = secs\[_lbdElSecIndex\(/.test(fn('_lbdElDragMove')) &&
-    /var rows = body \? _lbdElGroup\(body, d\.kind\) : \[\], others = rows\.filter/.test(fn('_lbdElDragMove')));
-  check('...a heading, a folded section or one with nothing of its kind is lit, and opens no room (the page does not shift under the finger)',
+    /var rows = body \? _lbdElGroup\(body\) : \[\], others = rows\.filter/.test(fn('_lbdElDragMove')));
+  check('...a heading, a folded section or one with no parts is lit, and opens no room (the page does not shift under the finger)',
     /var onHead = !others\.length \|\| !!\(hb && d\.y >= hb\.top && d\.y <= hb\.bottom\);/.test(fn('_lbdElDragMove')) &&
     /if \(onHead\) \{ d\.dropSec = sec\.getAttribute\('data-sec'\); return; \}/.test(fn('_lbdElDragMove')));
-  check('the drop: within its section as before; into another, the songs\' or the parts\' own move across',
-    /moved = d\.kind === 'song' \? _lbdElMoveSong\(d\.sec, d\.id, _lbdElDropTarget\(d\.ids0, order, d\.id\)\) : _lbdElMoveItems\(d\.ids0, order\);/.test(fn('_lbdElEnd')) &&
-    /\? _lbdElSongAcross\(d\.id, d\.sec, toSec, at < 0 \? null : \(rest\[at\] \|\| null\)\)/.test(fn('_lbdElEnd')) &&
-    /: _lbdElItemAcross\(d\.id, toSec, at < 0 \? null : \(there\[at \+ 1\] \|\| null\)\);/.test(fn('_lbdElEnd')) &&
-    /var out = _lbdElReorder\(all, ids0, ids1, _lbdItem\);/.test(fn('_lbdElMoveItems')));
+  check('the drop: within its section, the order let go; into another, the songs\' or the parts\' own move across, to where it was let go',
+    /moved = _lbdElMoveMixed\(d\.sec, d\.refs0, order, d\.key\);/.test(fn('_lbdElEnd')) &&
+    /var there = d\.dropSec \? null : refs1;/.test(fn('_lbdElEnd')) &&
+    /var res = d\.kind === 'song' \? _lbdElSongAcross\(d\.id, d\.sec, toSec, there\) : _lbdElItemAcross\(d\.id, toSec, there\);/.test(fn('_lbdElEnd')));
   check('nothing redraws under a part being dragged; Escape lets it go; its click is not a click; a double-tap on the grip opens nothing',
     /if \(\(_lbdPD && _lbdPD\.on\) \|\| \(_lbdED && _lbdED\.on\) \|\| _lbdOvD\) return;/.test(fn('lbdRender')) &&
     /if \(e\.key === 'Escape' && _lbdED && _lbdED\.on\) \{ e\.preventDefault\(\); _lbdElEnd\(false\); return; \}/.test(fn('_lbdOnDocKey')) &&
@@ -429,7 +433,8 @@ try {
   let changes = 0;
   const songKit = (songs, medleys) => new Function('songOrderSections', 'secOf', 'medleys', 'log',
     'var _woSongsTakenOutOfSections = {};\n' +
-    'function _woSectionList() { return [{ id: "S1" }, { id: "S2" }, { id: "S3" }]; }\n' +
+    'var currentOrderData = { sectionLayout: [{ id: "S1" }, { id: "S2" }, { id: "S3" }], allItems: [] };\n' + ORDER_STUBS + ORDER_FNS + '\n' +
+    'function _woSectionList() { return currentOrderData.sectionLayout; }\n' +
     'function _woSongSectionIds(s) { return secOf[s.id] ? [secOf[s.id]] : []; }\n' +
     'function _lbdUnplaceSong(s, sec) { delete secOf[s.id]; }\n' +
     'function _lbdPlaceSong(s, sec) { secOf[s.id] = sec; }\n' +
@@ -446,7 +451,7 @@ try {
   const log = { toasts, get changes() { return changes; }, set changes(v) { changes = v; } };
   let songs = mk();
   let A = songKit()(songs, secOf, [{ id: 'md', songs: ['m1', 'm2'] }], log);
-  let r = A('b', 'S1', 'S2', 'm1');
+  let r = A('b', 'S1', 'S2', ['song:b', 'song:m1', 'song:m2']);
   check('a song dropped into another section lands where it was let go -- above m1 here -- in one Undo step',
     !!r && changes === 1 && secOf.b === 'S2' && songs.map(x => x.id).join() === 'a,b,m1,m2,x,dup', songs.map(x => x.id + ':' + secOf[x.id]).join());
   r = A('m2', 'S2', 'S1', null);
@@ -466,7 +471,12 @@ try {
   ];
   const ilog = { toasts: [], noted: [], cleared: [], changes: 0 };
   const B = new Function('currentOrderData', 'log',
-    'var _lbdCurEl = "", _lbdOpen = {};\n' +
+    'var _lbdCurEl = "", _lbdOpen = {}, songOrderSections = [];\n' +
+    'function _woSectionList() { return currentOrderData.sectionLayout; }\n' +
+    'function _woSongSectionIds() { return []; }\n' +
+    'function _woMedleys() { return []; }\n' +
+    'function _woMedleyOf() { return null; }\n' +
+    ORDER_STUBS.replace(/function _woSectionItems[^\n]*\n/, '') + ORDER_FNS + '\n' +
     'function _lbdItem(id) { var a = currentOrderData.allItems; for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }\n' +
     'function _woSectionItems(sec) { return currentOrderData.allItems.filter(function(x) { return x.sectionId === sec; }); }\n' +
     'function _lbdReadingTaken() { return false; }\n' +
@@ -477,10 +487,11 @@ try {
     'function showToast(m) { log.toasts.push(m); }\n' +
     'function lbdUndo() {}\n' +
     'function _lbdChange(f) { log.changes++; return f() !== false; }\n' +
-    fn('_lbdElItemAcross') + '\nreturn _lbdElItemAcross;')({ allItems: items }, ilog);
-  const res = B('o__liturgy_pod_S2', 'S1', 'o__liturgy_conf_S1');
+    fn('_lbdElItemAcross') + '\nreturn _lbdElItemAcross;')({ allItems: items, sectionLayout: [{ id: 'S1' }, { id: 'S2' }, { id: 'S3' }] }, ilog);
+  const res = B('o__liturgy_pod_S2', 'S1', ['item:o__liturgy_inv_S1', 'item:o__liturgy_pod_S2', 'item:o__liturgy_conf_S1']);
   check('a prayer dropped into another section goes before the part it was let go above, its id naming its new section',
-    res && res.id === 'o__liturgy_pod_S1' && items.map(x => x.id).join() === 'o__liturgy_inv_S1,o__liturgy_pod_S1,o__liturgy_conf_S1,o__liturgy_pod_S3,t1' && ilog.changes === 1,
+    res && res.id === 'o__liturgy_pod_S1' && items.filter(x => x.sectionId === 'S1').map(x => x.id).join() === 'o__liturgy_inv_S1,o__liturgy_pod_S1,o__liturgy_conf_S1' &&
+    items.filter(x => x.sectionId !== 'S1').map(x => x.id).join() === 'o__liturgy_pod_S3,t1' && ilog.changes === 1,
     items.map(x => x.id).join());
   check('...the section it left noted as emptied of it, the one it joined let go, one Undo step',
     ilog.noted.join() === 'S2:pod' && ilog.cleared.join() === 'S1');

@@ -196,7 +196,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
      missing sections back, or one from a template -- `_lbdNewSectionItems`,
      once the Templates button's) -- and no row of buttons sits beside it any
      more (2026-11-08); the formatting bar keeps its own Slide break. Sections are
-     heading bars with move, duplicate and remove; the words are typed on the
+     heading bars with move, duplicate and remove; a section's parts are one
+     order -- any part dragged anywhere in it, a song after the liturgy
+     included -- and + Add at its foot adds last there (gotcha 154); the words are typed on the
      page with "Slide 2, 3" marks between slides (Ctrl/Shift+Enter breaks a
      slide, Backspace at its start joins it back); notes are margin
      comments. On a phone it works like Google Docs: a bottom bar with Add
@@ -6955,6 +6957,9 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/builder-section-drag-harness.js` checks it, running the target, the
     reorder, the song move with a medley, the section picked and both moves
     across.
+    **Since 2026-12-13 a section's parts are one order** (gotcha 154): a part
+    moves among every part of its section, a song after a liturgy part
+    included, and every view -- LCD Projection too -- draws it there.
 
 122. **An item removed from an order stays removed only if the removal says
     which KIND went -- and the projected words start LEFT.** From the operator
@@ -9256,6 +9261,101 @@ the anon key -- verify as `postgres`, not as the app.
     text kept, the white card, the pinned tiles, Key, Jam, the peek), with 15
     mutation cases; the older Songbook harnesses were moved onto the new
     markup.
+
+154. **A section's parts are ONE order: a song may stand after a liturgy
+    part, and every view draws it there.** From the operator (2026-12-13),
+    on the 25 Dec liturgy's second section: a song added there sat above
+    "Lighting of the Advent Wreath" where they meant it below -- "the Liturgy
+    should sit up first and then the song follows" -- and they asked to drag
+    any part (a song, liturgy or anything) within a section and to add parts
+    to a section easily. Songs live in `songOrderSections` and the other parts
+    in `allItems`, two lists with no shared key, so the Builder, the Liturgy
+    Book, the export, the WhatsApp liturgy and LCD Projection all drew a
+    section's songs first (gotcha 121 kept a part among its own kind for that
+    reason).
+    - **The order is kept on the section**: `sectionLayout[i].parts`, a list
+      of tokens -- `s:<song entry id>`, `l:<liturgy sourceId>` (a liturgy's
+      id names its section, so the source survives a move), `i:<item id>` for
+      anything else (`_woPartTok`). Kept ONLY when the section is not songs
+      first (`_woMixPlain`): a section dragged back to songs first drops it
+      (`_woSecKeep`). It rides in the layout, so the save, the Builder's
+      undo snapshot, `_captureCurrentLayout` and the template merge carry it
+      with nothing new.
+    - **Read by `_woMixOrder(sRefs, iRefs, mix)`, a merge, never a lookup.**
+      A save from LCD Projection numbers a text's or a reading's id again, a
+      part is added or taken out, and code that knows nothing of the order
+      reorders a list -- so: each part takes its token's place; a part no
+      token names takes an empty place of its kind (its id numbered again),
+      else goes after the part before it in its own list, else before the
+      next, else last; a place nobody takes goes; and each kind is filled
+      again in its own list's order when the two disagree, so the lists stay
+      the truth about the order WITHIN a kind and the tokens only interleave
+      them. `_woMixRuns` stands a medley together at its first song's place,
+      always -- a medley made after a section was put in order included.
+    - **One reader for the Builder**: `_lbdSecOrder(...).seq`
+      (`_lbdSeqOf(secId)`), which `_lbdSectionHtml`, `_lbdExportModel` (the
+      Liturgy Book, its PDF and Word), `_lbdShareSections` (each run of songs
+      a line each, a medley one line), the menus' Move up / Move down
+      (`lbdStepPart`, `_woMixStep`) and every drag go through. The empty
+      reading slots row stands after the readings that fill slots. **One
+      writer**: `_woSecPut(secId, seq)` -- the section's songs into their
+      places in `songOrderSections` (`_woWriteSeq`), its other parts into
+      theirs in `allItems`, each place keeping its `sortOrder` (the save
+      orders by it), then the tokens.
+    - **Adding**: every Insert (`_lbdAddSong`, `_lbdAddLiturgy`,
+      `lbdNewLiturgy`, `_lbdAddReading`, `lbdAddText`) calls `_lbdMixAdd`
+      inside its `_lbdChange`: after the part the cursor is on in that
+      section, else LAST -- below the liturgy, which is what the operator
+      expected. The Songbook's Add a song always goes last (`_lbdMixEnd`).
+      **+ Add to <section>** at every section's foot (`.lbw-sec-add`,
+      `sec-add-end`) lets the cursor go and opens Insert, so it adds last.
+    - **Dragging** (gotcha 121's grips): `_lbdElGroup` is every part of a
+      section; the drop is `_lbdElMoveMixed` -> `_lbdSecApplyRefs(secId,
+      refs, key)`, the keys in page order, one Undo. A medley song let go
+      among other parts brings its medley to where it was let go; let go
+      among its own medley it orders the medley. Across sections the
+      Songbook's and `lbdMoveItemToSection`'s rules stand
+      (`_lbdElSongAcross`, `_lbdElItemAcross`), then the part goes where it
+      was let go there -- or last, on a heading -- and the section left keeps
+      its order. Move to section puts a part last there. A reading in a
+      template slot still has no grip.
+    - **The Liturgy Book's contents** carry a grip on each part
+      (`.lb2-idx-pgrip`, not a reading in its slot) and **+ Add** on each
+      section's line (`lb2AddPart`: Song, Liturgy, Reading, Prayer,
+      Sacrament, Text slide, through the Builder's `_lbdInsert`). A grip
+      drags the line among its section's lines or onto another section's
+      (`_lb2PDown` / `_lb2PMove` / `_lb2PEnd`, lines found by
+      `elementFromPoint`, which knows the book's CSS zoom) and the drop is
+      the Builder's own move; the click a drag ends in is swallowed
+      (`_lb2PSup`). Both hidden while the book is locked.
+    - **LCD Projection** draws songs first (Path 1 before Path 3), then
+      `_lcdApplyMixAll` lays each section kept in an order out by it --
+      `_lcdApplyMixDom`, by the schedule's groups (`_lcdPartGroups`: a
+      banner with its slides and Add Slide row), only when every part is
+      there and none is separated by a placeholder or an empty slot; it
+      never selects or projects. It runs when the schedule is drawn, after
+      the gap-fill, after another device's rows are put in place
+      (`_orderSyncApplyDelta`), when a merged save brings a layout
+      (`_woTplAdopt`), and when only the order changed on another device --
+      no row changes then, so `_orderSyncTick` takes the stored `parts`
+      (`_orderSyncAdoptParts`) for each section this device has not put in
+      an order of its own since it loaded or saved (`SBQ._tplBase`). The
+      rail's drag now lets a song and a liturgy part change places in one
+      section (`_lcdItemDropOk`); every rail move and insert keeps the order
+      the schedule shows (`_lcdKeepMixFromDom`; a text it cannot name, typed
+      on the LCD with no id, takes the next of its kind not placed).
+    - **The Library** follows it: the PDF from stored rows
+      (`_woLibExportModel` over `_woSectionsOf`'s `parts`) and the service
+      page's outline (`_spOutline` through `WO.mixOrder`).
+    - Known limit, stated rather than discovered: `sectionBackgrounds` is a
+      map by a slide's PLACE in its section (gotchas 94, 117), so a section
+      put in another order outside LCD Projection keeps each place's
+      background, not each slide's.
+    `tools/section-part-order-harness.js` checks it (66 checks: the merge
+    and its pure helpers, the model through the Builder's adds and drags, the
+    LCD's layout and keep on a stand-in schedule, the sync's adoption, and
+    every view's wiring), with 13 mutation cases;
+    `builder-section-drag-harness.js` runs the drags.
 
 ## Quick Commands for Claude Code
 

@@ -80,6 +80,9 @@ function world(songs) {
     'function _woMedleyOf(id) { var m = W.medley; if (!m) return null; var k = m.indexOf(id); return k < 0 ? null : { medley: { songs: m }, at: k, n: m.length }; }',
     'function showToast(m, t, o) { W.toasts.push({ m: m, o: o }); }',
     'function lbdUndo() { W.undid = true; }',
+    // Where it stands among the section's other parts (gotcha 154): run in
+    // section-part-order-harness.
+    'function _lbdMixAdd() { return false; }',
     'var _SBM_WAIT = "__wait__";',
     ['_woSongSectionIds', '_woSongCopyIn', '_woWaitCopy', '_woAddSongWaiting', '_woSongsWait',
      '_lbdPlaceSong', '_lbdUnplaceSong', '_lbdSortSongsByService', '_lbdAddSong', 'lbdWaitSong'].map(fn).join('\n'),
