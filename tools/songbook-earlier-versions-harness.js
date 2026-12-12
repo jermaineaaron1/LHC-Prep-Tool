@@ -140,10 +140,12 @@ function fakeSup(tables, log) {
   check('the Record sheet goes on noting it', has(/sup\.from\('song_recordings'\)\.insert\(\{ song_id: songId, order_id: orderId \|\| null,/));
   check('the songbook gives the recorder its hooks before any take is listed or made',
     /function _sbmLoadRecs\(song\) \{\r?\n\s*_sbRecHooks\(\);/.test(SRC) && /function _sbmInstHooks\(\) \{\r?\n\s*_sbRecHooks\(\);/.test(SRC));
-  const prac = fn('_sbmPaintPractice');
+  // The row is drawn by _sbmRecRowHtml since 2026-12-11 (rename, WhatsApp
+  // and Delete on each row); Tracks hands it where each take came from.
+  const prac = fn('_sbmPaintPractice'), recRow = fn('_sbmRecRowHtml');
   check('Tracks: every take says which service it was made for; another service\'s is marked',
-    /var from = _sbRecFromNow\(r\) \|\| \{ kind: 'none', text: '' \};/.test(prac) && /'<div class="sbm-rec sbm-rec--' \+ from\.kind \+ '"/.test(prac) &&
-    /'<div class="sbm-rec__from">/.test(prac) && has(/\.sbm-rec--other, \.vl-pop-take--other \{ background: #fffbeb; box-shadow: inset 4px 0 0 #f59e0b;/));
+    /_sbmRecRowHtml\(r, song, all, _sbRecFromNow\(r\) \|\| \{ kind: 'none', text: '' \}\)/.test(prac) && /'<div class="sbm-rec sbm-rec--' \+ from\.kind \+ /.test(recRow) &&
+    /'<div class="sbm-rec__from">/.test(recRow) && has(/\.sbm-rec--other, \.vl-pop-take--other \{ background: #fffbeb; box-shadow: inset 4px 0 0 #f59e0b;/));
   check('a line\'s takes say it too, and are marked the same way',
     has(/var from = R\.fromLabel \? R\.fromLabel\(t\) : null;/) && has(/'<div class="vl-pop-take' \+ \(on \? ' is-playing' : ''\) \+ \(from \? ' vl-pop-take--' \+ from\.kind : ''\) \+ '">'/) &&
     has(/\(from && from\.text \? '<div class="vl-pop-from">' \+ esc\(from\.text\) \+ '<\/div>' : ''\)/));

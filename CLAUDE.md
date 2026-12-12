@@ -9092,6 +9092,97 @@ the anon key -- verify as `postgres`, not as the app.
     not known. `tools/objects-canva-harness.js` section 10 checks it, with
     22 mutation cases.
 
+152. **A practice take is recorded as music, carries its own length, and is
+    renamed, shared and deleted on its row.** From the operator (2026-12-11),
+    on Practice Tracks for "Joy to the World": the guitar "sounds very
+    fragmented and choppy"; a tap on a take's title should rename it; and a
+    WhatsApp and a Delete button on each row, the link taking a person
+    straight to that take.
+    - **Both recorders asked for `{ audio: true }`**, which a browser takes for
+      a CALL: echo cancelling, noise suppression and automatic gain on. Noise
+      suppression gates a held chord away between strums and automatic gain
+      pumps the gaps -- "fragmented and choppy". The bitrate was not the
+      fault: the operator's own 4-second take, read (not changed) on
+      2026-12-11, was Opus WebM, mono, about 129 kbps.
+    - **`window.lhcRecAudio`** (beside `lhcRenameInPlace`, before
+      `lhcVoiceRec`) is the one way both recorders -- the Record sheet
+      (`_sbStartRecording`) and the line and section takes
+      (`lhcVoiceRec._start`) -- get a microphone and a recorder. `open()` asks
+      the filters off (Chrome's older `goog*` names too, and `voiceIsolation`
+      where offered), 48 kHz and two channels as `ideal` -- never `exact`, or a
+      phone with one microphone is refused. A browser refusing the SETTINGS
+      (OverconstrainedError, TypeError) is asked again with the filters still
+      off, then plainly; a refused MICROPHONE (NotAllowed, Security, NotFound,
+      NotReadable, Abort) is never asked again. A track that kept a filter on
+      is asked once more (`applyConstraints`). `recorder()` asks Opus in WebM
+      at 160 kbps (AAC in MP4 first on Apple, by `navigator.vendor`), then the
+      bitrate alone, then the browser's default. A chunk a second
+      (`TIMESLICE`), never 250 ms slivers. The screen is kept awake while a
+      take runs (`keepAwake`; a lock that arrives after the take ended is let
+      go at once).
+    - **What only a real phone can tell** is how it sounds, and whether its
+      browser honoured the ask -- some keep a filter on whatever is asked. So
+      the phone says it: the recording bar reads "Music mode · 48 kHz" or
+      "Noise filter still on" (`describe`, `note`: one toast a session, the
+      console every take). Measured in Chromium 156 on a test tone: left to
+      itself the browser wrote about 101 kbps while reporting 128k; asked, 160.
+    - **A WebM from MediaRecorder carries no length.** Chromium writes the
+      Segment and every Cluster of unknown size and no Duration, so a player
+      says Infinity until it has read the whole file: the seek bar has nothing
+      to measure against. `finish(chunks, mime, secs)` makes one file and
+      writes Segment > Info > Duration (a float64 at the file's own timescale),
+      read from the last block's time plus one block (`webmEndMs`,
+      `fixWebmDuration`): 11 bytes into Info, nothing else moved. Left alone
+      rather than risked: not a WebM (Safari's MP4 has its length), one that
+      already has a length, and one with a SeekHead, whose positions the
+      insert would move. A size that needs another byte is given one; a
+      Segment of known size grows with it. The seconds saved are the FILE's
+      where it can be read, the clock's otherwise. Takes saved before keep
+      their Infinity, and the player still falls back on `duration_sec`
+      (`_sbmPlayerDur`).
+    - **Playback**: a take put in Practice Tracks' player behind the page reads
+      only its length (`preload` metadata); pressed, or loaded with Practice
+      Tracks open, it is read whole (`auto`), so a phone's network does not
+      make it stutter (`_sbmLoad`, `_sbmAudioFor`, `_sbmStartAudio`). While it
+      waits for data the big button spins (`p.waiting`). Gotcha 23's ways back
+      to rest are kept: a file that fails is said only when somebody asked it
+      to play, a refused `play()` is said, an AbortError (a pause before it
+      began) is not.
+    - **The row** (`_sbmRecRowHtml`): play, the name, its part and service,
+      the length, then WhatsApp, the cutter (a run-through only), Delete and ⋮.
+      The name is a button of its own (`WO.sbmRecRenameStart(id, this)`): a
+      tap makes it a field (`window.lhcRenameInPlace`, the name selected);
+      Enter or one tap elsewhere keeps it, Escape puts it back, empty or
+      unchanged is no change, and a tap in the field never plays the take.
+      `_sbmRecRenameSave` shows the name at once, writes it, READS IT BACK and
+      puts the old one back on a refusal. Nothing redraws under the typing:
+      `_sbmPaintPractice` and `lhcVoiceRec.paintList` wait while a name is open
+      (`_sbmRenaming`, `R._renaming`) and draw once after. Escape in the field
+      is the field's (`_sbmPracKey`, `R._listKey`), and under the delete
+      question it is the question's. The ⋮ menu's Rename is the same field --
+      no `prompt()`. Under 560px the buttons take a line of their own under the
+      name (measured at 360, 375 and 430px: nothing past the edge). A line's
+      takes list (`paintList`) has the same name button, and WhatsApp beside
+      its Delete while the songbook is open (`R.canShare`).
+    - **WhatsApp** (`sbmRecShare`) sends the song, the take, its part, length,
+      when it was made and the songbook, with a link: the songbook's own
+      (`_sbShareUrl`), `&sbSong=` and `&sbTake=<id>` (`_sbTakeShareUrl`),
+      through `lhcWhatsAppUrl` (gotcha 68). The page reads `sbTake`
+      (`window.__DEEPLINK_SBTAKE`), the `?sb=` handler hands it on
+      (`window.__sbmTakePending`) and `_sbmRender` opens it once a song is
+      drawn (`_sbmOpenTake`): the take read by its id, its song brought in
+      front, Practice Tracks on its part, the take in the player read whole
+      and the big button pulsing (`sbm-player--cue`), its row lit. Not played:
+      no browser lets a page start sound by itself. A take since deleted says
+      so.
+    - **Delete** on the row is `sbmRecDelete`, as the ⋮ menu's was:
+      `window.lhcAskDelete`, then `lhcVoiceRec.forget` (gotcha 21).
+    `tools/practice-recording-harness.js` checks it (99 checks: the asks, the
+    recorder's options, both recorders end to end against stub browsers, the
+    WebM length over a real Chromium 156 header, the link read back by the
+    page's own reader, the take opened, the row, rename, Escape, delete, the
+    line's list, the player), with 41 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
