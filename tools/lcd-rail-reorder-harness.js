@@ -235,10 +235,12 @@ if (P) {
   check('a liturgy onto another liturgy in its own section is allowed',
     P._lcdItemDropOk(lit('a', 's1'), lit('b', 's1')) === true);
   // The whole reason this rule exists: it would snap back on the next load.
-  check('a song onto a liturgy IN THE SAME SECTION is refused',
-    P._lcdItemDropOk(song('a', 's1'), lit('b', 's1')) === false);
-  check('a liturgy onto a song in the same section is refused too',
-    P._lcdItemDropOk(lit('b', 's1'), song('a', 's1')) === false);
+  // A section's parts are one order now (gotcha 154): a song may stand
+  // after a liturgy part, and the section keeps it so.
+  check('a song onto a liturgy IN THE SAME SECTION is allowed (gotcha 154)',
+    P._lcdItemDropOk(song('a', 's1'), lit('b', 's1')) === true);
+  check('a liturgy onto a song in the same section is allowed too',
+    P._lcdItemDropOk(lit('b', 's1'), song('a', 's1')) === true);
   check('any kind onto any kind in ANOTHER section is allowed',
     P._lcdItemDropOk(song('a', 's1'), lit('b', 's2')) === true &&
     P._lcdItemDropOk(lit('b', 's2'), song('a', 's1')) === true);
@@ -309,8 +311,8 @@ section('6. A subsection reorder reaches the model');
 
 const reorder = fn('_lcdItemReorder');
 check('_lcdItemReorder is in the source', !!reorder);
-check('a song reorder writes songOrderSections, a liturgy writes allItems',
-  /if \(from\.kind === 'song'\) _lcdWriteSongOrder\(container, from\.sec\);\s*\r?\n\s*else _lcdWriteItemOrder\(container, from\.sec\);/.test(reorder),
+check('a song reorder writes songOrderSections, a liturgy writes allItems, and the section keeps their one order',
+  /if \(from\.kind === 'song' \|\| to\.kind === 'song'\) _lcdWriteSongOrder\(container, from\.sec\);\s*\r?\n\s*if \(from\.kind !== 'song' \|\| to\.kind !== 'song'\) _lcdWriteItemOrder\(container, from\.sec\);\s*\r?\n\s*_lcdKeepMixFromDom\(from\.sec\);/.test(reorder),
   reorder.slice(-500));
 check('it re-pins the section\'s backgrounds',
   /_lcdCaptureSectionBgs\(from\.sec\)/.test(reorder) && /_lcdRestoreSectionBgs\(from\.sec, bgs\)/.test(reorder));
