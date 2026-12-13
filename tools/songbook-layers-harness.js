@@ -48,6 +48,7 @@ const lines = SRC.split('\n');
 const MIGRATION = path.join(__dirname, '..', 'migrations', '2026-11-01_song_marks_layers.sql');
 const PREFS_MIGRATION = path.join(__dirname, '..', 'migrations', '2026-11-07_drawer_prefs.sql');
 
+const sliceFn = name => { const m = SRC.match(new RegExp('\\n  function ' + name + '\\([^)]*\\) \\{[^]*?\\n  \\}')); return m ? m[0] : ''; };
 const _sliced = {};
 function extractFn(name) {
   if (_sliced[name]) return _sliced[name];
@@ -198,7 +199,8 @@ console.log('\nThe wiring');
     has(/var mine = res\[0\] \|\| \[\], had = mine\.length, J = res\[1\];/) && has(/var as = \(mine\[0\] && mine\[0\]\.owner_name\) \|\| name;/) &&
     has(/var text = _sbmWelcome\(as\.split\(' '\)\[0\], had, J\);/));
   // (On the lyrics card the Type chip sits between them since gotcha 65.)
-  check('the Layers chip is drawn beside both Draw chips', (SRC.match(/\+ _sbmDrawChip\(\) \+ (_sbmEditChip\(\) \+ )?_sbmLayersChip\(\)/g) || []).length === 2);
+  // (2026-12-12, gotcha 153: the chips went; the Drawings window is in More and on the draw bar.)
+  check('the Drawings window is in More and on the draw bar', /'WO\.sbmLayers\(\)'/.test(sliceFn('sbmMore')) && /onclick="WO\.sbmLayers\(\)"/.test(sliceFn('_sbmDrawBar')));
   const sql = fs.existsSync(MIGRATION) ? fs.readFileSync(MIGRATION, 'utf8') : '';
   check('the migration adds whose and shared, with the earlier rows shared',
     /add column if not exists owner\s+text/.test(sql) && /add column if not exists owner_name text/.test(sql) &&

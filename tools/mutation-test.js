@@ -2155,14 +2155,46 @@ const CASES = [
   // and a medley kept keeps each song's version.
   // Save / Load Versions (2026-11-09): a tile of its own, and a name saved
   // twice replaces the first, asked first.
-  ['songbook-earlier-versions-harness.js', 'Save / Load Versions is back inside More only',
-    s => s.replace("      vTile +\r\n      '<button class=\"sbm-tile sbm-tile--more\"", "      '<button class=\"sbm-tile sbm-tile--more\"")],
+  ['songbook-earlier-versions-harness.js', 'Save Versions is back inside More only',
+    s => s.replace("(ver ? '<button type=\"button\" class=\"sbv-tile\" data-tile=\"ver\"", "(false ? '<button type=\"button\" class=\"sbv-tile\" data-tile=\"ver\"")],
   ['songbook-earlier-versions-harness.js', 'a name saved again is saved twice',
     s => s.replace('      if (!x) return _sbVerSaveAs(song, name);\r\n', '      return _sbVerSaveAs(song, name);\r\n')],
   ['songbook-earlier-versions-harness.js', 'a version is replaced without asking',
     s => s.replace("}).then(function(ok) { return ok ? _sbVerReplace(song, x) : null; });", "}).then(function() { return _sbVerReplace(song, x); });")],
   ['songbook-earlier-versions-harness.js', 'names differing only in case are taken for two',
     s => s.replace("function _sbVerNameKey(s) { return String(s == null ? '' : s).replace(/\\s+/g, ' ').trim().toLowerCase(); }", "function _sbVerNameKey(s) { return String(s == null ? '' : s); }")],
+  // The song view's redesign (2026-12-12, gotcha 153): chords over serif
+  // words, the white card, the pinned tiles, Key, Jam Record, the peek.
+  ['songbook-redesign-harness.js', 'a chord is placed on every repaint, so the observer loops',
+    s => s.replace("if (sp.__x !== at[i]) { sp.style.left = at[i] + 'px'; sp.__x = at[i]; }", "sp.style.left = at[i] + 'px'; sp.__x = at[i];")],
+  ['songbook-redesign-harness.js', 'two chords close together run into each other',
+    s => s.replace("      x = Math.max(x, prev + gap);\r\n      x = Math.round(x * 2) / 2;", "      x = Math.round(x * 2) / 2;")],
+  ['songbook-redesign-harness.js', 'a chord past the end of the words loses its distance',
+    s => s.replace("if (x == null || isNaN(x)) x = (endX != null && cols[i] >= len) ? endX + (cols[i] - len) * unit : cols[i] * unit;", "if (x == null || isNaN(x)) x = cols[i] * unit;")],
+  ['songbook-redesign-harness.js', 'the serif\'s chords are gridded again, over the wrong syllables',
+    s => s.replace("if (ly.classList.contains('sbv-serif')) { if (ly.clientWidth) _sbvFitPlace(ly); return; }", "")],
+  ['songbook-redesign-harness.js', 'optical sizing back on, so a smaller pair overflows its row',
+    s => s.replace("font-optical-sizing: none;", "font-optical-sizing: auto;")],
+  ['songbook-redesign-harness.js', 'the words\' card is filled cream, not white',
+    s => s.replace(".sbv-stack > .sbv-words, #sbmRoot#sbmRoot .sbv-stack > .sbm-card--follow { position: relative; padding: 13px 16px 18px; background: #fff;", ".sbv-stack > .sbv-words, #sbmRoot#sbmRoot .sbv-stack > .sbm-card--follow { position: relative; padding: 13px 16px 18px; background: var(--sbv-cream);")],
+  ['songbook-redesign-harness.js', 'the tiles scroll away with the page',
+    s => s.replace("position: sticky; bottom: calc(8px + env(safe-area-inset-bottom, 0px));", "position: static; bottom: calc(8px + env(safe-area-inset-bottom, 0px));")],
+  ['songbook-redesign-harness.js', 'a Key chosen moves by its own steps, not the difference',
+    s => s.replace("else if (want !== cur) sbTranspose(song.id, want - cur);", "else if (want !== cur) sbTranspose(song.id, want);")],
+  ['songbook-redesign-harness.js', 'a key past a tritone is reached the long way round',
+    s => s.replace("var s = k > 6 ? k - 12 : k, name", "var s = k, name")],
+  ['songbook-redesign-harness.js', 'the chords switch ignores Choir',
+    s => s.replace("function _sbvChordsOn(view, choirOff) { return view === 'choir' ? !choirOff : view !== 'lyrics'; }", "function _sbvChordsOn(view, choirOff) { return view !== 'lyrics'; }")],
+  ['songbook-redesign-harness.js', 'Jam Record lights up and records nothing',
+    s => s.replace("      document.body.classList.add('sbv-jamming');\r\n      _sbStartRecording();\r\n", "      document.body.classList.add('sbv-jamming');\r\n")],
+  ['songbook-redesign-harness.js', 'the level bars read nothing of the room',
+    s => s.replace("out[b] = n ? Math.min(1, s / n / 200) : 0;", "out[b] = 0;")],
+  ['songbook-redesign-harness.js', 'a recording that fails is silent with the sheet shut',
+    s => s.replace("if (msg && type === 'error' && (!sh || sh.style.display === 'none') && typeof showToast === 'function') showToast(msg, 'error');", "")],
+  ['songbook-redesign-harness.js', 'the floating Stop pill doubles the Jam tile',
+    s => s.replace("body.sbv-jamming #sbRecFloat { display: none !important; }", "")],
+  ['songbook-redesign-harness.js', 'Use applies a past version without the look first',
+    s => s.replace("(r.kind === 'medley' ? 'sbEvUseMedley' : 'sbVerPeek')", "(r.kind === 'medley' ? 'sbEvUseMedley' : 'sbArrCopy')")],
   ['songbook-earlier-versions-harness.js', 'a replace takes the old drawings off before the new ones are in',
     s => s.replace("        return oldIds.length ? sup.from('song_marks').delete().in('id', oldIds) : { error: null };\r\n", "        return { error: null };\r\n")],
   ['songbook-earlier-versions-harness.js', 'the preview is the width of any sheet again',
@@ -2676,15 +2708,14 @@ const CASES = [
   // The reading view as asked for on 2026-11-07. A key moved on another
   // device reached this one and was never drawn; a 0 arriving for a copy
   // never moved must not be announced as a new key; other people's private
-  // drawings show only when switched on; the floater must go once arrived.
+  // drawings show only when switched on. (The floater's case went with it,
+  // 2026-12-12, gotcha 153.)
   ['songbook-reading-view-harness.js', 'a key moved elsewhere is not drawn until something else redraws',
     s => s.replace('    _sbmRemoteRedraw(patches);\r\n', '')],
   ['songbook-reading-view-harness.js', 'every copy never moved is announced as a key change',
     s => s.replace('if (inc.transposeSteps !== (parseInt(song.transposeSteps, 10) || 0)) p.key = true;', 'p.key = true;')],
   ['songbook-layers-harness.js', 'everybody\'s private drawings show to everyone',
     s => s.replace('if (owner && m.shared === false) return !!(privOn && privOn[owner]);', 'if (owner && m.shared === false) return true;')],
-  ['songbook-reading-view-harness.js', 'the floater stays after the words are reached',
-    s => s.replace('    if (top < h * 0.4) return false;             // arrived: they fill the screen, or are past\r\n', '')],
   ['songbook-reading-view-harness.js', 'the Drawings tile keeps the count from before the drawings were read',
     s => s.replace('        _sbmPhoneMarks(null);\r\n        _sbmDrawingsTileCount();\r\n', '        _sbmPhoneMarks(null);\r\n')],
   // The second pass the same day: a double-tap on the words draws, the song
@@ -2863,13 +2894,8 @@ const CASES = [
     s => s.replace('            if (dx < 0) sbFsNext();\r\n', '            if (dx > 0) sbFsNext();\r\n')],
   ['songbook-book-mode-harness.js', 'a zoom stays on the page it was set on',
     s => s.replace('    for (var i = idx; i >= 0; i--) {\r\n      var z = map ? map[i] : undefined;', '    for (var i = idx; i >= idx; i--) {\r\n      var z = map ? map[i] : undefined;')],
-  ['songbook-reading-view-harness.js', 'the first-time flash shows every time',
-    s => s.replace("    _sbmIntroDone = true;\r\n    _sbmSeenMark('lhc_sbm_intro_seen_v2');\r\n    var el = document.createElement('div');", "    var el = document.createElement('div');")],
-  // 2026-11-08: the flash once on the device, not once each time the app
-  // is opened -- phones reopen the app all day, and singers met it again
-  // and again.
-  ['songbook-reading-view-harness.js', 'the first-time flash comes back each time the app is opened',
-    s => s.replace("    _sbmSeenMark('lhc_sbm_intro_seen_v2');\r\n", '')],
+  // (The first-time flash went with the redesign, 2026-12-12, gotcha 153;
+  // its cases went with it.)
   // The coach marks (the same day): the recordings sheet's, and the two
   // minutes before the drawing one, counted only while the book is in front.
   ['songbook-coach-harness.js', 'the recordings sheet opens with no coach mark',
@@ -2880,12 +2906,8 @@ const CASES = [
     s => s.replace('    _sbmCoachSeen[key] = true;\r\n', '')],
   // The drawing hint (2026-11-08): ten seconds in, once on the device, and
   // only with the song's words in sight to point at.
-  // The floater (2026-11-08): armed by a song being opened, not by the
-  // flash, which is once on a device -- or on a desk it never comes.
-  ['songbook-coach-harness.js', 'on a desk the floater waits for a flash that no longer comes',
-    s => s.replace('      if (_sbmGuideFresh && r.height > 0 && _sbmIntroWant(wt, wb, r.height)) { want = true; _sbmGuideFresh = 0; }\r\n', '')],
-  ['songbook-coach-harness.js', 'opening another song does not arm the floater',
-    s => s.replace('if (song && song.id !== _sbmGuideSong) { _sbmGuideSong = song.id; _sbmGuideFresh = Date.now(); }', '')],
+  // (The floater went with the redesign, 2026-12-12, gotcha 153; its cases
+  // went with it.)
   // The tips again (2026-11-08): replayed from More, the hint after the card.
   ['songbook-coach-harness.js', 'Show the tips again plays the card and stops',
     s => s.replace('if (_sbmCoachDrawAt()) { _sbmCoachDraw(true); _sbmReplayRecall(); return; }', 'if (_sbmCoachDrawAt()) { return; }')],
@@ -3562,13 +3584,13 @@ const CASES = [
   ['songbook-side-fold-harness.js', 'folding forgets to fold the layout',
     s => s.replace("    wrap.classList.toggle('is-side-closed', shut);\r\n", '')],
   ['songbook-side-fold-harness.js', 'the column changes width and the chords are not fitted again',
-    s => s.replace('    _sbmMarksQueue();\r\n    setTimeout(_sbmGuideCheck, 60);\r\n  }\r\n', '  }\r\n')],
+    s => s.replace("    if (next) { try { next.focus({ preventScroll: true }); } catch (e) {} }\r\n    _sbmMarksQueue();\r\n  }\r\n", "    if (next) { try { next.focus({ preventScroll: true }); } catch (e) {} }\r\n  }\r\n")],
   ['songbook-side-fold-harness.js', 'a song whose id has an apostrophe cannot be opened from the rail',
     s => s.replace(String.raw`onclick="WO.sbmSelectSong(\'' + escapeJsArg(String(x.id)) + '\')"`, String.raw`onclick="WO.sbmSelectSong(\'' + escapeHtml(String(x.id)) + '\')"`)],
   ['songbook-side-fold-harness.js', 'folded, the column is only re-centred, never wider',
     s => s.replace('.sbm-wide.is-side-closed .sbm-main { max-width: 1306px; }\r\n', '')],
-  ['songbook-side-fold-harness.js', 'Record goes see-through on the navy card',
-    s => s.replace('.sbm--wide .sbm-card--controls .sbm-tile--danger { background: linear-gradient(var(--sbm-danger-soft), var(--sbm-danger-soft)), #fff; }\r\n', '')],
+  ['songbook-side-fold-harness.js', 'the desk\'s controls card goes back to navy',
+    s => s.replace("/* The controls card was navy on the wide layout (2026-11-15); the redesign\r\n", ".sbm--wide .sbm-card--controls { background: linear-gradient(135deg, var(--sbm-navy-ink), var(--sbm-navy-2)); }\r\n/* The controls card was navy on the wide layout (2026-11-15); the redesign\r\n")],
   ['item-removal-persists-harness.js', 'the deck is removed and comes straight back on the next load',
     s => s.replace("    if (data) {\r\n      delete currentSermonSlides[sectionId];\r\n      _woNoteRemoved('slides');\r\n    }\r\n", "    delete currentSermonSlides[sectionId];\r\n")],
   ['item-removal-persists-harness.js', 'a kind missing from the payload is pruned with nobody asking',

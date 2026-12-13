@@ -77,9 +77,11 @@ if (m) {
 } else check('...the timeline is painted by a function of its own', false);
 
 console.log('\nDraw, and who is drawing');
-check('Draw is filled, so it is not taken for Layers beside it',
-  has(/class="sbm-chip sbm-chip--draw sbm-chip--pen' \+ \(_sbmDraw \? ' is-on' : ''\) \+ '"/) &&
-  has(/#sbmRoot \.sbm-chip--pen \{ background: linear-gradient\(135deg, #7c3aed, #a855f7\);/));
+// (2026-12-12, gotcha 153: Draw is a tile, lit green while the pen is out;
+// the Drawings window is in More and on the draw bar, not a chip beside it.)
+check('Draw is a tile of its own, lit while the pen is out',
+  has(/'<button type="button" class="sbv-tile' \+ \(_sbmDraw \? ' is-on' : ''\) \+ '" data-tile="draw"/) &&
+  has(/\.sbv-tile\.is-on \{ background: var\(--sbv-green-2\);/));
 // (Layers became the Drawings window on 2026-11-07: the note is said once,
 // after both the named and the nameless way in.)
 check('Drawings says how the app knows who you are, whether or not it has a name for you yet',

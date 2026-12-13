@@ -331,13 +331,16 @@ console.log('\nThe wiring');
 {
   const has = re => re.test(SRC);
   // (Since 2026-11-07 it follows Tracks, in the one row of tiles.)
+  const sbvTiles = (() => { try { return extractFn('_sbvTilesHtml'); } catch (e) { return ''; } })();
   check('a song\'s YouTube is a red tile in the row, not a chip in the song\'s header',
-    has(/<\/i>Tracks<\/button>' \+\r?\n(\s*\/\/[^\n]*\r?\n)*\s*\(nVid \? '<button class="sbm-tile sbm-tile--yt" onclick="WO\.sbmVideos\(\)"/) &&
+    // (2026-12-12, gotcha 153: the mockup's tile, after Playback, red icon on white.)
+    /\(nVid \? '<button type="button" class="sbv-tile sbv-tile--yt" data-tile="yt" onclick="WO\.sbmVideos\(\)"/.test(sbvTiles) &&
+    sbvTiles.indexOf('WO.sbmPractice()') < sbvTiles.indexOf('WO.sbmVideos()') &&
     !has(/sbm-badge sbm-badge--yt sbm-badge--tap/) && has(/sbmVideos: sbmVideos,/) &&
-    has(/\.sbm-tile--yt \{ position: relative; color: #fff; background: linear-gradient\(160deg, #ff4136, #d61f1f\);/));
+    has(/\.sbv-tile--yt \.sbv-tile__i \{ color: #e52d27;/));
   check('...one video plays at once, several are listed, and none offers the way to add one',
     has(/if \(at\.length === 1\) \{ sbmOpenResource\(at\[0\]\); return; \}\r?\n\s*sbmResources\(\);/) &&
-    has(/: '<button class="sbm-tile sbm-tile--yt-none" onclick="WO\.sbAddSongLink\(/));
+    /: '<button type="button" class="sbv-tile sbv-tile--yt is-none" data-tile="yt" onclick="WO\.sbAddSongLink\(/.test(sbvTiles));
   check('step 2 of an order opens the Songbook',
     has(/id="woSongbookStepBtn" onclick="WO\.openSongbook\(\)"/));
   check('a share that arrives with an order open lands in its inbox',
@@ -370,7 +373,7 @@ console.log('\nThe wiring');
   check('a new songbook named for a service with an order points to that service\'s songbook instead',
     has(/var svc = _sbServiceOrderNamed\(name, \(typeof STATE !== 'undefined' && STATE\.orders\) \|\| \[\]\);/));
   check('the song in front is followed by the rest of its medley, on cards that name their song',
-    has(/html \+= _sbmFollowHtml\(mdHere, wide\) \+ '<\/div>';/) && has(/class="sbm-card sbm-card--follow" data-sbm-song="/) &&
+    has(/html \+= _sbmFollowHtml\(mdHere, wide\);/) && has(/class="sbm-card sbm-card--follow" data-sbm-song="/) &&
     has(/_sbmMarksMount\(\);\r?\n\s*_sbmFollowAfter\(\);/));
   // From the operator (2026-11-24): "why can't I record in individual lines in
   // the other songs of the medley?" Their scores were the print variant.
@@ -435,7 +438,7 @@ console.log('\nThe wiring');
     has(/if \(kind === 'intro'\) return 'Intro' \+ _SBM_INST_TAIL;/) && has(/return 'Into ' \+ String\(name \|\| ''\)\.replace\(\/\\s\+\/g, ' '\)\.trim\(\) \+ \(run > 1 \? ' #' \+ run : ''\) \+ _SBM_INST_TAIL;/) &&
     has(/var _SBM_INST_TAIL = ' \(instruments\)';/));
   check('...drawn into the song in front: its score, or its lyrics when there is no score; never a medley follow card',
-    has(/_sbmInstStrips\(root, song, showScore, hasChoir\);\r?\n\s*_sbmPaintSectionTakes\(song\);/) &&
+    has(/_sbmInstStrips\(root, song, showScore, hasChoir\);\r?\n\s*_sbvDress\(root\);\r?\n\s*_sbmPaintSectionTakes\(song\);/) &&
     has(/var page = hasChoir && showScore \? root\.querySelector\('#sbChoirPage-' \+ CSS\.escape\(song\.id\)\) : null;/) &&
     (SRC.match(/root\.querySelectorAll\('\.sbm-score:not\(\.sbm-score--follow\) \.vl-section'\)/g) || []).length === 2 && !has(/root\.querySelectorAll\('\.sbm-score \.vl-section'\)/));
   check('...and the drawn remarks\' count of lyric lines passes over the strips',

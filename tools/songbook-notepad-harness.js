@@ -185,11 +185,11 @@ console.log('\nWhere it starts');
 // The song view's Type chip went on 2026-11-11 (gotcha 86): Edit is where it
 // was, and a double-tap on the words opens the editor there. Book Mode keeps
 // its notepad.
-check('the song view: no Type chip any more -- Edit beside Draw, where it was',
-  /_sbmDrawChip\(\) \+ _sbmEditChip\(\) \+ _sbmLayersChip\(\)/.test(SRC) && !/function _sbmTypeChip\(/.test(SRC) && !/function sbmType\(/.test(SRC) &&
+// (2026-12-12, gotcha 153: Draw and Edit are tiles, side by side.)
+check('the song view: no Type chip any more -- Edit beside Draw',
+  fn('_sbvTilesHtml').indexOf('data-tile="draw"') > -1 && fn('_sbvTilesHtml').indexOf('data-tile="draw"') < fn('_sbvTilesHtml').indexOf('data-tile="edit"') && !/function _sbmTypeChip\(/.test(SRC) && !/function sbmType\(/.test(SRC) &&
   has(/\n    sbNpNewLine: sbNpNewLine, sbNpSave: sbNpSave, sbNpCancel: sbNpCancel,\n/) && !/sbmType: sbmType/.test(SRC));
-check('...and Edit opens what the Edit tile opens',
-  /onclick="WO\.sbmEdit\(\)"/.test(fn('_sbmEditChip')) && /<i class="fa-solid fa-pen"><\/i>Edit<\/button>/.test(fn('_sbmEditChip')));
+check('...and Edit opens the editor', /data-tile="edit" data-sbm-edit="' \+ escapeHtml\(base\) \+ '" data-icon="fa-pen" onclick="WO\.sbmEdit\(\)"/.test(fn('_sbvTilesHtml')));
 check('Book Mode: holding the words opens the whole song, or says why not (two columns)',
   /_sbNpStart\(wrap, song, 'book', x, y\);/.test(fn('_sbBkHold')) && /two columns/.test(fn('_sbBkHold')) && /_sbBkHold\(line, x, y\);/.test(fn('_sbBkDown')));
 check('drawing keeps what was being typed first, and the line-transpose bar stands down while typing',

@@ -760,9 +760,10 @@ console.log('\n[service liturgies]');
     has(/if \(text\.length <= 3500\) \{ window\.open\(window\.lhcWhatsAppUrl\(text\), '_blank', 'noopener'\); return; \}/) &&
     has(/if \(touch && navigator\.share\) \{ navigator\.share\(\{ text: text \}\)\.catch\(function\(\) \{\}\); return; \}/) &&
     has(/copied = document\.execCommand\('copy'\);/));
-  check('the Songbook has WhatsApp first of its desk top bar\'s buttons, before the Inbox, and under its name on a phone',
+  // (2026-12-12, gotcha 153: a phone's is in the first row of the header's ⋯.)
+  check('the Songbook has WhatsApp first of its desk top bar\'s buttons, before the Inbox, and first in a phone\'s More after Share',
     has(/'<div class="sbm-top__right">' \+\r?\n[^\n]*\r?\n\s*'<button class="sbm-top__wa" onclick="WO\.sbShareWhatsApp\(\)"/) &&
-    has(/'<button class="sbm-hero__wa" onclick="event\.stopPropagation\(\);WO\.sbShareWhatsApp\(\)"/));
+    has(/q\('fa-brands fa-whatsapp', 'WhatsApp', 'WO\.sbmCloseSheet\(\);WO\.sbShareWhatsApp\(\)', '#16a34a'\)/));
   // Export: the whole liturgy as a PDF or a Word document.
   check('Export is in the ribbon beside WhatsApp, and in a phone\'s More: a PDF or a Word document',
     has(/b\('menu-export', 'fa-solid fa-file-arrow-down', 'Export' \+ dd, /) && has(/case 'menu-export': _lbdExportMenu\(btn\); break;/) &&

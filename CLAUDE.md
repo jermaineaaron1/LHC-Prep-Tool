@@ -287,9 +287,17 @@ than a bash heredoc, which quietly eats a level of backslashes.
      Edits the order's data directly; see gotchas 34-37, 39-41 and 45.
   2. **Songbook** (music team) -- every song as the service runs: key, words
      and chords, markings, recordings, links. It opens over whichever step
-     is showing and closes back to it. On a desk or a tablet its song list
-     folds into a rail of the songs' numbers, and its controls card is navy
-     (gotcha 106). It also has the order's **inbox**
+     is showing and closes back to it. **The song view is drawn as the
+     operator's mockup since 2026-12-12** (gotcha 153,
+     `docs/design/songbook-redesign/spec.md`): a green header (Songs, n of
+     N, the title in serif, ⋯ for More), a cream controls card (Transpose
+     with one-tap ♭ and ♯, Key, View, Font, and a Lyrics Only / Chords +
+     Lyrics switch), the song on WHITE with each chord placed over its letter
+     in Source Serif, seven tiles pinned to the foot of the screen (Jam
+     Record, Playback, YouTube, Files / Links, Draw, Edit, Save Versions),
+     then Attached Resources and Liturgist Notes. On a desk or a tablet its
+     song list folds into a rail of the songs' numbers (gotcha 106). It also
+     has the order's **inbox**
      (links and files shared to the service from a phone's share sheet, the
      share picker, or pasted -- put each on a song), **Add a song** (into a
      section), **Move to section** (More: `sbmMoveToSectionPick`, the
@@ -303,16 +311,14 @@ than a bash heredoc, which quietly eats a level of backslashes.
      there or from the song's History in the song library -- and Share ›
      This song, a link that opens the book at that song (gotchas 46, 72).
      Drawings are everyone's unless their drawer says otherwise; the
-     **Drawings** tile (after Book Mode) lists every drawing kept on the
+     **Drawings** window (More, and the draw bar) lists every drawing kept on the
      song -- yours, everyone's, each group's and other people's private
      ones, which stay off until switched on -- with Show all and Only mine
-     (gotcha 50). The key's flat and sharp are large blue buttons, and a
-     key moved on one device redraws every other device's view at once, with
-     a word saying so; the A- / 100% / A+ size buttons are gone (a Font
-     picker sits where Reset Layout was, gotcha 74), and so is
-     the notice under a song sung twice. A gold floater at the foot of the
-     screen points to the words while they are out of sight below and goes
-     once you are there; holding the words for 2 seconds draws, and a
+     (gotcha 50). A key moved on one device redraws every other device's
+     view at once, with a word saying so; the A- / 100% / A+ size buttons
+     are gone, and so is the notice under a song sung twice. The floater and
+     the first-open flash that pointed to the words went with the redesign:
+     the words start under the controls card. Holding the words for 2 seconds draws, and a
      double-tap (or double-click) opens the editor at the line tapped
      (gotcha 86); and Practice Tracks' timeline is dragged to any point of a
      take, with ten seconds back and on (gotcha 69). The choir score reads like a chord sheet: the words and
@@ -324,14 +330,16 @@ than a bash heredoc, which quietly eats a level of backslashes.
      to play or delete, with an audio file to add (gotcha 52). Between the
      sections run the band's moments -- an Intro, the way into each section,
      an Ending -- each recorded one instrument at a time, by name, as many
-     as the song needs (gotcha 53). The song's tiles are one row -- Record,
-     Tracks, YouTube, Book Mode, Drawings, Edit, a purple Save / Load
-     Versions, and More at its end; Links, Browse online and Medley are in
-     More, every icon there in a colour of its own (gotchas 69, 72). A song's videos are the red YouTube tile
+     as the song needs (gotcha 53). Jam Record starts a whole-song take at
+     once, the tile pulsing red with a timer and level bars; the kind of take
+     is chosen in the Record sheet (More). A past version's Use shows a small
+     card first, its key and first lines (`sbVerPeek`). Book Mode is the
+     corner button of the words' card; Browse online and Medley are in
+     More, every icon there in a colour of its own (gotchas 69, 72, 153). A song's videos are the YouTube tile
      (`sbmVideos`: one plays at once, several are listed; a song with none is
      offered Add a link), not a chip in its header. A green
      WhatsApp button -- first of the desk top bar's buttons, before the
-     Inbox; under the book's name on a phone -- shares the whole songbook at
+     Inbox; in the first row of a phone's ⋯ -- shares the whole songbook at
      once (`sbShareWhatsApp`): each section by its name alone, as the builder
      names it (`_sbmSectionLabel(song, true)`), every song its own number --
      a medley's under a `_Medley_` line, with a gap after it -- the
@@ -339,7 +347,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
      (gotcha 57); one song is under Share.
      The reading view's modes are Choir (the score alone), Lyrics (the words
      without chords), Chords + Lyrics (`'both'`: the words with chords, no
-     score -- it once had the score under them) and 2 Col. Choir is offered
+     score -- it once had the score under them) and 2 Col: the View cell
+     chooses Words, Choir or 2 Columns, and the switch the chords (in Choir,
+     this device's `lhc_sbm_choir_nochords`). Choir is offered
      for EVERY song: one with no parts yet shows its words with every line
      sung by All (`lhcVoiceLines.fromLyrics`), and Set up choir parts
      (`sbmChoirStart`) writes that as its arrangement through the parts
@@ -5835,7 +5845,8 @@ the anon key -- verify as `postgres`, not as the app.
       1270px folded; at 1024px, 716 and 932.
     - The Phone view's narrow desk (`body.sbm-phone-narrow`) still hides the
       whole list: its rule outranks the fold's, which uses no `!important`.
-    - **The navy card**: `.sbm-card--controls`, the top bar's gradient. Its
+    - **The navy card** (gone on 2026-12-12: the redesign's controls card is
+      cream on every screen, gotcha 153): `.sbm-card--controls`, the top bar's gradient. Its
       labels and the key's hint turn light, a pressed button (Liturgist
       Notes with notes) is gold rather than navy on navy, and the soft tiles
       (Record, Tracks, a gold one) are TINTS -- `rgba` see-through, which on
@@ -9187,6 +9198,69 @@ the anon key -- verify as `postgres`, not as the app.
     WebM length over a real Chromium 156 header, the link read back by the
     page's own reader, the take opened, the row, rename, Escape, delete, the
     line's list, the player), with 41 mutation cases.
+
+153. **The Songbook's song view is drawn as the operator's mockup, and its
+    words are the page.** From the operator (2026-12-12), with a mockup
+    (`docs/design/songbook-redesign/mockup.webp`): "more concise, less
+    intimidating", a professional chord sheet, the chords and lyrics "the
+    most prominent, obvious, pleasing and readable part of the page" -- and
+    transposing, recording and playing back, versions with "a small preview
+    before the recall is applied", and drawing all still working. Asked, the
+    operator chose: the page scrolls and the tiles are pinned to its foot;
+    one-tap ♭ and ♯ inside the Transpose cell; Jam Record starts a
+    whole-song take at once; and the words' card WHITE, no fill. What the
+    view is, measured, is `docs/design/songbook-redesign/spec.md`; keep to
+    it, and measure a change at 470px beside the mockup in the read-only
+    preview.
+    - **The markup is `_sbv*`, the styles `<style id="sbv-css">`.** The ids
+      and classes the rest of the app reads are kept (`#sbmWordsCard`,
+      `#sbmLyrics`, `.sbm-card--words`, `.sbm-tiles`, `[data-sbm-edit]`,
+      `[data-sbm-drawings]`, `#sbmPracN`): drawings, takes, the live sync and
+      the coach marks find their way by them. The old phone rules for
+      `.sbm-card` reach `(2,2,0)`, so a new card rule is written
+      `#sbmRoot#sbmRoot .sbv-stack > ...` and comes later.
+    - **A chord sits over its letter in a proportional face.** Gotcha 38's
+      grid is kept for a fixed-width font only. Otherwise the lyrics are
+      `sbv-serif`: each chord of a chord line is a span (`_sbvChordSpans`,
+      the spaces left as text, so the line's `textContent` -- what drawings
+      anchor to, gotcha 31 -- is unchanged), the line is `font-size: 0`, and
+      each span is placed over the character its column names in the lyric
+      line under it, measured with a Range (`_sbvPlace`; `_sbvLayout`, pure,
+      keeps a chord past the words' end at its distance and moves on one
+      that would touch the one before). A span is moved only when its place
+      changes, or the fit's MutationObserver loops. `font-optical-sizing:
+      none` on the serif lines: Source Serif 4's optical sizes made widths
+      non-linear in the size, and a pair set smaller by the fit still
+      wrapped. The fit (`_sbmFitChordPairsIn`) places, never grids, a
+      `sbv-serif` card. Book Mode, print and the Liturgy Book keep the grid.
+    - **Jam Record** (`sbmJam`) is the Record sheet's own recorder with the
+      sheet shut: a whole-song take, the ten-take limit checked first
+      (`sbLoadRecordings` now returns its read), the AudioContext made inside
+      the tap, five level bars from an AnalyserNode (`_sbvJamLevels`), the
+      floating Stop pill hidden (`body.sbv-jamming`: the tile is the Stop),
+      and a failure said by a toast (`sbShowRecStatus` with the sheet shut).
+      A saved take lights Playback.
+    - **Use looks first.** A past version's Use (`_sbVerRender`) opens
+      `sbVerPeek`: key, version, drawings, the first eight lines, then
+      Cancel, See it all, Use this version (`sbArrCopy`, with Undo).
+    - **The past versions' badge rides on the Save Versions tile**, its count
+      alone (the badge set at no size, its count given one back, and no
+      pointer events: a tap goes to the tile). The "Sung before" hint rings the
+      pinned tile and puts its words above it (`_sbmRecallBadge` answers
+      `up`): it once required the badge 70px clear of the foot, which a
+      pinned tile never is.
+    - **Gone:** the yellow floater and the first-open flash (gotcha 69's
+      `_sbmGuide*` / `_sbmIntro*`; `_sbmGuideGo` stays for Show the tips
+      again), the hero and its badges, the toolbar, the navy controls card on
+      a desk (gotcha 106), and the Draw, Edit and Layers chips with the old
+      font picker. Share, WhatsApp, Undo, Redo, Refresh and the Inbox are the
+      first row of the header's ⋯; Book Mode the words' corner button and
+      More; Drawings More and the draw bar.
+    `tools/songbook-redesign-harness.js` checks it (51 checks: `_sbvLayout`,
+    `_sbvKeyChoices`, `_sbvChordsOn` and `_sbvJamLevels` run, a chord line's
+    text kept, the white card, the pinned tiles, Key, Jam, the peek), with 15
+    mutation cases; the older Songbook harnesses were moved onto the new
+    markup.
 
 154. **A section's parts are ONE order: a song may stand after a liturgy
     part, and every view draws it there.** From the operator (2026-12-13),

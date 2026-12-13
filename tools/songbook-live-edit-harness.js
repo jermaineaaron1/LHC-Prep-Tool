@@ -165,7 +165,7 @@ check('...and a save from anyone who lost it is refused, editor left open',
   has(/if \(!_sbEditMayWrite\(song\)\) return false;/));
 check('the book joins its lock channel as it opens, and the Edit tile shows who has the song',
   has(/function _sbmLiveStart\(\) \{\r?\n\s*if \(!_sbmBookOpen\(\)\) return;\r?\n\s*var key = _sbmLiveKey\(\); if \(!key\) return;\r?\n\s*_edEnsureChannel\(\);/) &&
-  has(/data-sbm-edit="' \+ escapeHtml\(_sbBaseSongId\(song\)\) \+ '"/) && has(/function _edApplyLockUI\(\) \{\r?\n\s*_sbmMarkEditTile\(\);/));
+  has(/data-tile="edit" data-sbm-edit="' \+ escapeHtml\(base\) \+ '"/) && has(/function _edApplyLockUI\(\) \{\r?\n\s*_sbmMarkEditTile\(\);/));
 
 console.log('\n4. A line that shook');
 check('the fit measures the words from their font, at full size, not the line as laid out',

@@ -182,7 +182,7 @@ console.log('\nIn the Songbook');
 // The notice under the song's title went on 2026-11-07 (the operator: it
 // stood between a singer and the words). That the drawings are shared, and
 // Own drawings, are in the Drawings window; Copy an arrangement is in More.
-check('no notice on the song\'s card any more', has(/\(mdHere \? _sbmMedleyRibbon\(song, mdHere\) : ''\) \+ '<\/div>';/) &&
+check('no notice on the song\'s card any more', has(/\+ \(md \? _sbmMedleyRibbon\(song, md\) : ''\);/) &&
   !has(/_sbmTwiceRibbon/) && !has(/sbm-twice/));
 check('...the Drawings window says a copy shares its drawings, and offers Own drawings',
   has(/var same = _sbmOtherCopies\(song\)\.filter\(function\(x\) \{ return \(x\.versionId \|\| ''\) === \(song\.versionId \|\| ''\); \}\);/) &&
