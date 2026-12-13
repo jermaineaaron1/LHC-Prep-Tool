@@ -9417,9 +9417,23 @@ the anon key -- verify as `postgres`, not as the app.
       medley sheet (`_mdEdRender`) is one list of ticks, the ticked first,
       dragged by a grip (`_mdEdDragBind`, `_mdDropAt`; arrow keys on the
       grip, `mdEdKey`).
+    - **Lines chosen in a medley's next song bring it to the front** (the
+      operator, the same day, on a screenshot of lines selected in the song
+      after the one in front: "can't edit"). A finger's pick works on a
+      following song's words (`_sbmXpCardLy`, `_sbmXpBlockOf`), and a mouse's
+      selection there is waited on (`_sbmXpPend`) until the button is let go
+      (`_sbmXpDown`, document `pointerdown` / `pointerup`) or the choosing
+      pauses (450ms) -- bringing it forward at once would redraw the words
+      under the drag. `_sbmXpToFront` then makes that song the song in front
+      (`sbmSelectSong(sid, true)`: no scroll to its top), chooses the same
+      lines there (`_sbmXpMapLines`, pure: the same place when the words
+      match, else the first place the run of lines is; the song in front's
+      instrument strips are no lines), and keeps the first of them where it
+      was on the screen. Its key, the line bar and its versions are then
+      that song's.
     `tools/songbook-phone-lines-harness.js` checks it (the breaks, the
-    format, the swipe, the links, ticking and the sheet RUN), with 19
-    mutation cases.
+    format, the swipe, the links, ticking, the sheet and the next song's
+    lines RUN), with 28 mutation cases.
 
 156. **The Songs page is a music library, and a song is added by pasting
     it.** From the operator (2026-12-13), with two drawings: the Songs page
