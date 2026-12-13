@@ -101,6 +101,15 @@ than a bash heredoc, which quietly eats a level of backslashes.
 ## Main Features
 
 ### 1. Songs / Songbooks (once "Song Finder")
+- **A music library** (2026-12-13, gotcha 156): a dark page with a drawn
+  hero, shelves (All Songs, This Sunday's season, Hymns, Contemporary,
+  Seasonal, My Favourites), tabs (All Songs, Recently Added, A-Z, By Key),
+  each song a card with a drawn cover or the row it always was, and a rail
+  (Add a song, Coming services, Songbooks). The list shows with the search
+  box empty. **Adding a song** starts from four ways in -- Paste words &
+  chords first -- and the form's Lyrics & Chords box takes a paste from a
+  website and tidies it (`lhcPasteSong`), with an animated guide the
+  first time.
 - Search songs by the FIRST letters of the title, and only those
   (`_sfTitleStarts`, used by the list and the suggestions alike); theme,
   feel, season and scripture are filters of their own. A five-second hint
@@ -9410,6 +9419,129 @@ the anon key -- verify as `postgres`, not as the app.
       grip, `mdEdKey`).
     `tools/songbook-phone-lines-harness.js` checks it (the breaks, the
     format, the swipe, the links, ticking and the sheet RUN), with 19
+    mutation cases.
+
+156. **The Songs page is a music library, and a song is added by pasting
+    it.** From the operator (2026-12-13), with two drawings: the Songs page
+    "more concise and more artful ... almost like Spotify and other worship
+    music libraries that helps people in glance to look for songs relevant
+    for the worship preparation", and adding a song "very simple and
+    straightforward, (especially when copy and pasting the songs from online
+    to the editor panel ...)" with an animated guide. Not asked about,
+    decided: the library is dark (`#songFinderView.sf-ml`, every rule scoped
+    to it) and Add Song stays light green, as the two drawings have them;
+    search stays the title's first letters (gotcha 70); "Mood" is the Feel
+    filter; nothing new is stored in the database.
+    - **The page** (`<style id="sf-music-library-css">`, before `sbv-css`).
+      The old tokens (`--sf-ink`...) are re-pointed light on the dark page,
+      and given back dark on the light islands inside it -- the open song,
+      the Songbooks tab, the dropdowns and suggestions -- or their words
+      came out white on white. `renderSongs` no longer empties the list
+      when the box is empty ("start typing"): a library shows its music.
+    - **Shelves** (`#sfShelves`, `_sfShelves`, `_sfShelfKeep`, pure): All
+      Songs; the coming service's season (`lhcSeasonOn`, below), the songs
+      tagged for exactly that Sunday first (`_sfShelfExact`); Hymns (any
+      style with "hymn"); Contemporary (contemporary and NOT a hymn, so the
+      two never overlap); Seasonal (a season other than All Seasons or an
+      ordinary Sunday); My Favourites. A shelf with nothing on it is not
+      drawn, except All Songs and Favourites. `STATE.filters.shelf` filters
+      before the sort (`applyFiltersAndSort`); All Songs and Clear search
+      let go of it.
+    - **Tabs** (`#sfTabsRow`, `sfTab`): All Songs (the sort chosen), Recently
+      Added (the `latest` sort), A-Z (headed by letter, `_sfGroupOf`), By
+      Key (`_sfForTab`: C to B, majors then minors, no key last, the list's
+      order kept within a key). Grid or list (`sfSetView`). Tab, view and
+      favourites are this DEVICE's (`lhc_sf_tab`, `lhc_sf_view`,
+      `lhc_song_favs`; `_sfLs` falls back to memory), as the Liturgy
+      Library's stars are (gotcha 98).
+    - **A card** (`renderSongCard`): a drawn cover (`lhcSongArt`, pure and
+      global: its family -- the song's first season, else a hymn, else one
+      of six mixes -- gives its colours and mark, its id hashed (FNV-1a) its
+      pattern, so a song looks the same every time and two of a kind differ;
+      no title in it, nothing to escape), a play mark when it has a video,
+      title, artist, key, feel, a heart (`sfToggleFav`) and ⋯ (`sfMore`: a
+      phone's own action sheet, a desk's `#sfMoreMenu` -- open, add to a
+      service, the document, share, edit, favourite). The list view is the
+      row it always was (`renderSongListItem`). `_staggerListItems` writes
+      an inline `transform`, so the hover lift is `!important`. The open
+      song's header shows the same cover (`lpSongArt.has-art`).
+    - **The rail** (`#sfSideRail`, `_sfRenderRail`, from 1280px while no
+      song is open): Add a song (the four ways, the three steps, Watch how);
+      Coming services -- the next three orders by WO's own year rule
+      (`WO.orderWhen`, exported, never a copy: gotcha 100), no songbook's
+      `standalone_` pseudo-order, each opening its Songbook
+      (`_sfComingOrders`, pure); Songbooks (`_homeRecentBooks`).
+    - **"This Sunday"** is `lhcSeasonOn(date)` (pure, global): the coming
+      SERVICE worked out from the date alone -- Christmas Eve, Ash
+      Wednesday, Maundy Thursday and Good Friday before the Sunday after
+      them -- with Easter by the Gregorian computus (`_lhcEaster`), Advent
+      from the first Sunday on or after 27 November, the Transfiguration the Sunday before
+      Ash Wednesday, Christ the King and Reformation by date. Answers `{
+      key, label, name, date, tags, match }`: `tags` the Add Song form's own
+      season value for that Sunday ("Advent 3rd Sunday"), `match` a test for
+      every value of its season. It does not read the Roster, so a day the
+      church keeps otherwise is not known.
+    - **Adding a song.** The chooser (`#addSongChooser .asc-content--ml`) is
+      four ways in -- Paste words & chords (marked easiest), From a link,
+      Upload a file, Scan a chord sheet -- then photograph sheet music or type
+      it in, the three steps, and Watch how. The form keeps every section
+      and field it had (Save, the scan, the Songbook's hand-over); it opens
+      with a strip of the four steps (`#asmGuide`, lit by `_asmGuideMark`),
+      a duplicate check under the title (`_asmDupes`: titles starting the
+      same way, via `_sfTitleKey`; open one instead, asked first when there
+      is work), and on a desk two columns, Lyrics & Chords on the right and
+      sticky. Its section is now a **paste box** (`#asmPaste`): a link field
+      (`_asmLinkTake`: a video into the song's media, anything else its
+      links, Open page beside it, a YouTube title offered), Edit / Preview
+      (`asmPastePane`; the preview in the Songbook's colours, escaped), the
+      textarea `#newSongPasteBox`, the note, and Open the full editor. The
+      words are kept where they always were (`_asmSetNewLyrics`: song data,
+      the hidden field); the box is a fourth copy, written from there
+      (`_asmPasteSync`, also from `saveLyricsEditor` in mode `new`) except
+      while it is what is being typed in (`_asmPasteTyping`). Section tags go
+      through `lhcNormaliseSectionTags` on the way in (gotcha 123). A click
+      on the backdrop with work in the form asks first (`lhcAskToast`);
+      `openAddSongForm` empties the box (`_asmPasteReset`).
+    - **A paste is tidied** (`lhcPasteSong(raw, { title })`, pure, global):
+      CRLF, zero-width characters and NBSPs (chord rows copied from a web
+      page are full of them) to spaces; a tab to the next column of four;
+      `[ch]`/`[tab]` tags off. ChordPro: `{title}`, `{artist}`, `{key}`...
+      read, `{soc}`/`{sov}`/`{sob}` a section, `[G]word` set as a chord line
+      over its words (`_lhcPasteInline`, a chord that would touch the one
+      before moved right). A section line ("Verse 1:") is `[Verse 1]`
+      (`lhcSectionTag`); a cue ("Chorus x2", "Repeat Chorus") is put in
+      brackets so the projection's parenthetical strip keeps it off the wall
+      (gotcha 90) -- the pattern refuses "x2" as a second word with a
+      lookahead, never a lookbehind (gotcha 71). Key, Tempo/BPM, Time and
+      Capo lines are read and taken out (the key as the form's own option,
+      `lhcKeyOption`: Bb is A#, Ebm D#m); copyright lines (CCLI, ©, "used by
+      permission") and a chord site's buttons ("Print", "Transpose",
+      "Autoscroll", "Rating:") are left out and counted. **The heading**:
+      "X Chords by Y", a first line then "by Y", the title already typed, or
+      -- with no title typed -- a short line on its own over at least four
+      lines; never past the first chord line, and never over a title
+      typed. Blank lines: none at the ends, never two together; indentation
+      the whole song shares goes. A chord row's own spacing is never
+      touched (gotcha 38). `_asmPasteHandle` puts the words in place of
+      what was there, or at the cursor, fills only EMPTY fields (a select
+      only with a value it offers), and says what it did;
+      **Paste exactly as copied** (`asmPasteAsCopied`) puts back the raw
+      words and empties the fields that paste filled.
+    - **The guide** (`lhcSongGuideOpen`, `#lhcSongGuide` on `<body>`, built
+      once by `_sgBuild`): a drawn browser with a public-domain hymn's chord
+      sheet, the form beside it, a cursor, the keys pressed, and the four
+      steps with a caption -- `_SG_FRAMES` (`[at ms, step, classes, cursor
+      place]`, 12.6 seconds), Replay, and Got it, which opens the form at
+      the paste box. Played the first time Paste is chosen on a device
+      (`lhc_song_guide_seen_v1`, `_sgSeen`), and from every Watch how.
+      Reduced motion shows the last frame still (`sg--still`). It is an
+      animation in the page, not a video file: nothing to host, and it is
+      the app's own form it shows.
+    - Ctrl+K (⌘K) focuses the search as / does.
+    `tools/song-finder-library-harness.js` checks it (160 checks: the paste
+    over the real chord chain and section tags, the season over a year of
+    dates, the covers, shelves, tabs and coming services RUN, the paste box
+    against a stand-in DOM, the guide's frames, the wiring), with 22
     mutation cases.
 
 ## Quick Commands for Claude Code

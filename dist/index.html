@@ -7179,7 +7179,7 @@
       </section>
 
       <!-- ==================== VIEW: SONG FINDER ==================== -->
-      <section id="songFinderView">
+      <section id="songFinderView" class="sf-ml">
 
         <!-- Mobile-only tab bar: Songs / Songbooks -->
         <div id="mobileSongsTabBar" style="display:none;">
@@ -7190,11 +7190,42 @@
         <!-- Search & Filters Card -->
         <div id="sfSearchCard" class="lhc-card" style="margin-bottom: 16px;">
           <div id="sfCommandHeader">
+          <div class="sf-hero-art" aria-hidden="true">
+            <svg viewBox="0 0 420 220" preserveAspectRatio="xMaxYMid slice" focusable="false">
+              <defs>
+                <radialGradient id="sfhGlow" cx="72%" cy="46%" r="62%"><stop offset="0" stop-color="#ffb86b" stop-opacity=".5"/><stop offset=".45" stop-color="#e0457b" stop-opacity=".22"/><stop offset="1" stop-color="#2a0f2e" stop-opacity="0"/></radialGradient>
+                <linearGradient id="sfhRay" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#ffd9a8" stop-opacity=".28"/></linearGradient>
+                <radialGradient id="sfhLabel" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#ffd38a"/><stop offset="1" stop-color="#c2410c"/></radialGradient>
+              </defs>
+              <rect width="420" height="220" fill="url(#sfhGlow)"/>
+              <g fill="url(#sfhRay)"><path d="M322 112 L120 -10 L176 -10 Z"/><path d="M322 112 L40 60 L60 92 Z"/><path d="M322 112 L150 230 L206 230 Z"/></g>
+              <g class="sfh-disc">
+                <circle cx="322" cy="112" r="96" fill="#140a18"/>
+                <circle cx="322" cy="112" r="96" fill="none" stroke="#fff" stroke-opacity=".10"/>
+                <circle cx="322" cy="112" r="84" fill="none" stroke="#fff" stroke-opacity=".07"/>
+                <circle cx="322" cy="112" r="72" fill="none" stroke="#fff" stroke-opacity=".07"/>
+                <circle cx="322" cy="112" r="60" fill="none" stroke="#fff" stroke-opacity=".07"/>
+                <circle cx="322" cy="112" r="48" fill="none" stroke="#fff" stroke-opacity=".07"/>
+                <path d="M262 60 A80 80 0 0 1 380 66" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="3" stroke-linecap="round"/>
+                <circle cx="322" cy="112" r="30" fill="url(#sfhLabel)"/>
+                <path d="M322 92 v28 M313 102 h18" stroke="#fff" stroke-opacity=".85" stroke-width="3" stroke-linecap="round"/>
+                <circle cx="322" cy="112" r="3.5" fill="#140a18"/>
+              </g>
+              <g fill="#fff">
+                <text x="168" y="70" font-size="26" fill-opacity=".55">&#9834;</text>
+                <text x="214" y="176" font-size="20" fill-opacity=".4">&#9835;</text>
+                <text x="128" y="150" font-size="16" fill-opacity=".3">&#9834;</text>
+                <circle cx="150" cy="34" r="1.6" fill-opacity=".8"/><circle cx="238" cy="24" r="1.2" fill-opacity=".7"/>
+                <circle cx="198" cy="118" r="1.4" fill-opacity=".6"/><circle cx="96" cy="94" r="1.1" fill-opacity=".6"/>
+                <circle cx="410" cy="200" r="1.5" fill-opacity=".7"/>
+              </g>
+            </svg>
+          </div>
           <div id="sfCommandTopRow" class="flex items-center justify-between flex-wrap gap-3 mb-4">
             <div class="sf-command-copy">
-              <p class="lhc-section-title"><i class="fa-solid fa-wave-square"></i> Worship music catalogue</p>
-              <h3 class="font-cinzel text-lg font-bold text-slate-800">Your service starts with the right song.</h3>
-              <p class="sf-command-subtitle">Search lyrics, themes, scripture and resources in one curated library.</p>
+              <p class="lhc-section-title"><i class="fa-solid fa-wave-square"></i> Worship music library</p>
+              <h3 class="font-cinzel text-lg font-bold text-slate-800">Music Library</h3>
+              <p class="sf-command-subtitle">Discover, organise and prepare songs for worship.</p>
             </div>
             <div id="sfCommandActions" class="flex gap-2 flex-wrap items-center">
               <!-- The songbooks and service orders live at the FOOT of this
@@ -7233,9 +7264,10 @@
                 id="searchInput" 
                 type="search" 
                 class="form-input pl-11 pr-10" 
-                placeholder="Type the first letters of a song title..."
+                placeholder="Search songs by the start of their title…"
                 autocomplete="off"
               >
+              <kbd class="sf-kbd" aria-hidden="true">Ctrl K</kbd>
               <button id="clearSearchBtn" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 hidden" title="Clear search">
                 <i class="fa-solid fa-xmark"></i>
               </button>
@@ -7248,8 +7280,8 @@
                  the list still pushes the filters down. -->
             <div id="searchSuggestions"></div>
             <div class="sf-search-foot">
-              <span><i class="fa-solid fa-wand-magic-sparkles"></i> Try “Advent”, “Psalm 23” or an artist name</span>
-              <span class="sf-key-hint">/ to focus</span>
+              <span><i class="fa-solid fa-wand-magic-sparkles"></i> Finds songs by the first letters of their title</span>
+              <span class="sf-key-hint">Ctrl K or / to focus</span>
             </div>
           </div>
           <span id="sfMetricsDesktopHome" style="display:none;"></span>
@@ -7352,16 +7384,14 @@
           </div>
         </div>
 
+        <!-- The Music Library's shelves: collections at a glance (gotcha 156). -->
+        <div id="sfShelves" class="sf-shelves" aria-label="Song collections"></div>
+
         <div id="sfResultsGrid">
         <!-- Song List Container (List View, not Grid) -->
         <div id="sfSongListCard" class="lhc-card" style="padding: 0; overflow: hidden;">
-          <div class="sf-catalog-head">
-            <div>
-              <span class="sf-eyebrow">Catalogue</span>
-              <h4>Browse songs</h4>
-            </div>
-            <span class="sf-catalog-hint"><i class="fa-solid fa-arrow-pointer"></i> Select to open</span>
-          </div>
+          <!-- The order and grouping, and cards or rows (gotcha 156). -->
+          <div id="sfTabsRow" class="sf-tabs-row"></div>
           <div id="songListContainer"></div>
 
           <!-- Empty State / Placeholder -->
@@ -7614,6 +7644,9 @@
     </div>
   </div>
         </div>
+        <!-- Add a song, the coming services and the songbooks, beside the
+             list on a wide screen while no song is open (gotcha 156). -->
+        <aside id="sfSideRail" class="sf-rail" aria-label="Add songs and open songbooks"></aside>
         </div>
 
         <!-- Desktop home for the library metrics. The brief puts statistics
@@ -11219,31 +11252,41 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
   <!-- The first question when adding a song. Scanning only pre-fills the same
        form; nothing is saved until Save Song is pressed. -->
   <div id="addSongChooser" class="modal-overlay" style="z-index:10006;">
-    <div class="modal-content asc-content">
+    <div class="modal-content asc-content asc-content--ml">
       <div class="asc-head">
         <h3><i class="fa-solid fa-music" aria-hidden="true"></i> Add a song</h3>
         <button type="button" class="asc-close" aria-label="Close" onclick="closeAddSongChooser()">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
-      <p class="asc-sub">Start from a photo or a PDF of a chord sheet, or fill the form in yourself.</p>
-      <button type="button" class="asc-opt is-primary" onclick="addSongScan(&#39;camera&#39;,&#39;chords&#39;)">
-        <span class="asc-ico"><i class="fa-solid fa-camera" aria-hidden="true"></i></span>
-        <span class="asc-txt"><b>Scan a chord sheet</b><small>Lyrics and chords, up to 4 pages</small></span>
+      <p class="asc-sub">Pick how the song comes in. Nothing is saved until you press Save Song.</p>
+      <div class="asc-grid">
+        <button type="button" class="asc-opt is-primary" onclick="addSongPaste()">
+          <span class="asc-ico asc-ico-paste"><i class="fa-solid fa-paste" aria-hidden="true"></i></span>
+          <span class="asc-txt"><b>Paste words &amp; chords <span class="asc-rec">EASIEST</span></b><small>Copied from a website or a document</small></span>
+        </button>
+        <button type="button" class="asc-opt" onclick="addSongFromLink()">
+          <span class="asc-ico asc-ico-link"><i class="fa-solid fa-link" aria-hidden="true"></i></span>
+          <span class="asc-txt"><b>From a link</b><small>YouTube or a chord page, kept with the song</small></span>
+        </button>
+        <button type="button" class="asc-opt" onclick="addSongScan(&#39;file&#39;,&#39;chords&#39;)">
+          <span class="asc-ico asc-ico-up"><i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i></span>
+          <span class="asc-txt"><b>Upload a file</b><small>PDF, Word or a picture &mdash; every page is read</small></span>
+        </button>
+        <button type="button" class="asc-opt" onclick="addSongScan(&#39;camera&#39;,&#39;chords&#39;)">
+          <span class="asc-ico asc-ico-cam"><i class="fa-solid fa-camera" aria-hidden="true"></i></span>
+          <span class="asc-txt"><b>Scan a chord sheet</b><small>With the camera, up to 4 pages</small></span>
+        </button>
+      </div>
+      <div class="asc-more">
+        <button type="button" onclick="addSongScan(&#39;camera&#39;,&#39;document&#39;)">Photograph sheet music (kept as a document)</button>
+        <button type="button" onclick="addSongManually()">Type it in yourself</button>
+      </div>
+      <ol class="asc-steps" aria-label="Three steps"><li>Import</li><li>Review &amp; edit</li><li>Save</li></ol>
+      <button type="button" class="asc-watch" onclick="lhcSongGuideOpen()">
+        <span class="asc-watch-ico"><i class="fa-solid fa-play" aria-hidden="true"></i></span>
+        <span><b>Watch how to add a song</b><small>Copy it from a website, paste it, save it &mdash; 30 seconds</small></span>
       </button>
-      <button type="button" class="asc-opt" onclick="addSongScan(&#39;camera&#39;,&#39;document&#39;)">
-        <span class="asc-ico asc-ico-score"><i class="fa-solid fa-music" aria-hidden="true"></i></span>
-        <span class="asc-txt"><b>Photograph sheet music</b><small>Kept as a document to open, not transcribed</small></span>
-      </button>
-      <button type="button" class="asc-opt" onclick="addSongScan(&#39;file&#39;,&#39;chords&#39;)">
-        <span class="asc-ico asc-ico-pdf"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i></span>
-        <span class="asc-txt"><b>Upload a PDF or picture</b><small>A song sheet already on this device &mdash; every page of a PDF is read</small></span>
-      </button>
-      <button type="button" class="asc-opt" onclick="addSongManually()">
-        <span class="asc-ico"><i class="fa-solid fa-keyboard" aria-hidden="true"></i></span>
-        <span class="asc-txt"><b>Enter manually</b><small>Type the details in</small></span>
-      </button>
-      <p class="asc-foot"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> A scan fills the form in for you to check. Nothing is saved until you press Save Song.</p>
       <input type="file" id="asScanCamera" accept="image/*" capture="environment" style="display:none" onchange="asHandleScanFile(this)">
       <input type="file" id="asScanFile" accept="image/*,.pdf,.docx" multiple style="display:none" onchange="asHandleScanFile(this)">
     </div>  </div>
@@ -11280,10 +11323,17 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
           <span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;background:linear-gradient(135deg,#0e9f6e,#34c48f);border-radius:10px;flex-shrink:0;">
             <i class="fa-solid fa-music" style="color:#fff;font-size:0.9rem;"></i>
           </span>
-          Add New Song
+          <span class="asm-h-txt">Add a Song<small>Grow your music library for worship and ministry.</small></span>
         </h3>
+        <button type="button" class="asm-h-watch" onclick="lhcSongGuideOpen()"><i class="fa-solid fa-circle-play" aria-hidden="true"></i> Watch how</button>
         <button id="closeAddSongBtn" class="lhc-pill-button" title="Close" style="flex-shrink:0;"><i class="fa-solid fa-xmark"></i></button>
       </div>
+      <ol class="asm-guide" id="asmGuide" aria-label="How to add a song">
+        <li data-g="1"><b>1</b><span>Find it online</span></li>
+        <li data-g="2"><b>2</b><span>Copy words &amp; chords</span></li>
+        <li data-g="3"><b>3</b><span>Paste into Lyrics &amp; Chords</span></li>
+        <li data-g="4"><b>4</b><span>Check, then Save</span></li>
+      </ol>
 
       <!-- Scrollable body. Chunk 3: the step nav is a sibling of the scroller
            so it stays put while the form scrolls. It resolves its own modal
@@ -11310,6 +11360,7 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
               <div>
                 <label class="form-label" for="newSongTitle">Title <span style="color:#ef4444;">*</span></label>
                 <input id="newSongTitle" class="form-input" placeholder="Song title (required)" autocomplete="off">
+                <div id="newSongDupes" class="asm-dupes" hidden aria-live="polite"></div>
               </div>
               <div>
                 <label class="form-label" for="newSongArtist">Artist / Composer</label>
@@ -11518,9 +11569,35 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
             </div>
           </div>
 
-          <!-- § Lyrics / Chords -->
-          <div class="asm-section">
+          <!-- § Lyrics / Chords. A paste box in the form itself: copy the song
+               from a website, paste it here, and it is tidied as it lands
+               (lhcPasteSong, gotcha 156). The full editor is a button away. -->
+          <div class="asm-section asm-section--lyrics">
             <div class="asm-section-title"><i class="fa-solid fa-file-lines"></i> Lyrics &amp; Chords</div>
+            <div class="asm-paste" id="asmPaste">
+              <div class="asm-paste-link">
+                <i class="fa-solid fa-link" aria-hidden="true"></i>
+                <input id="newSongLinkInput" type="url" inputmode="url" autocomplete="off" placeholder="Paste a link to the song (optional): YouTube or a chord page" aria-label="A link to the song">
+                <button type="button" id="newSongLinkOpen" hidden>Open page</button>
+              </div>
+              <p id="newSongLinkHint" class="asm-link-hint" hidden></p>
+              <div class="asm-paste-tabs" role="tablist" aria-label="Lyrics and chords">
+                <button type="button" class="asm-paste-tab is-on" role="tab" aria-selected="true" data-pane="edit" onclick="asmPastePane('edit')">Edit</button>
+                <button type="button" class="asm-paste-tab" role="tab" aria-selected="false" data-pane="preview" onclick="asmPastePane('preview')">Preview</button>
+                <span class="asm-paste-tip">Paste with <kbd>Ctrl</kbd> <kbd>V</kbd> &mdash; chords stay over their words</span>
+              </div>
+              <textarea id="newSongPasteBox" class="asm-paste-box" spellcheck="false" autocomplete="off" aria-label="Lyrics and chords" placeholder="Copy the words and chords from any website, then paste them here.
+
+[Verse 1]
+G              G7  C         G
+Amazing grace, how sweet the sound"></textarea>
+              <div id="newSongPastePreview" class="asm-paste-preview" hidden></div>
+              <div id="newSongPasteNote" class="asm-paste-note" hidden aria-live="polite"></div>
+              <div class="asm-paste-actions">
+                <button type="button" onclick="openLyricsEditor('new')"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Open the full editor</button>
+                <button type="button" onclick="lhcSongGuideOpen()"><i class="fa-solid fa-circle-play" aria-hidden="true"></i> Watch how</button>
+              </div>
+            </div>
             <button type="button" class="lyrics-edit-trigger" onclick="openLyricsEditor('new')">
               <i class="fa-solid fa-pen-to-square"></i><span>Open Lyrics Editor</span>
             </button>
@@ -20171,6 +20248,441 @@ window.addSongManually = function() {
   openAddSongForm(null);
 };
 
+// ── Adding a song, made simple (gotcha 156) ─────────────────────────────────
+//
+// The operator, 2026-12-13: adding a song should be "very simple and
+// straightforward, especially when copy and pasting the songs from online",
+// with an animated guide to teach it. So the way in most people take is a
+// paste box inside the Add Song form itself -- not an editor behind a button
+// -- and what is pasted is tidied as it lands (lhcPasteSong): the website's
+// buttons and copyright lines out, the chords left over their words, the
+// title, artist, key and tempo the page gave put into their fields. The form
+// is the same form, saved by the same saveNewSong; this only fills it.
+
+var _SG_SEEN_KEY = 'lhc_song_guide_seen_v1';
+function _sgSeen() { try { return localStorage.getItem(_SG_SEEN_KEY) === '1'; } catch (e) { return !!window._sgSeenMem; } }
+function _sgMarkSeen() { window._sgSeenMem = true; try { localStorage.setItem(_SG_SEEN_KEY, '1'); } catch (e) {} }
+
+// The chooser's (and the Songs page rail's) first way in. The first time on
+// a device the guide plays first; "Got it" then opens the form.
+window.addSongPaste = function() {
+  if (typeof closeAddSongChooser === 'function') closeAddSongChooser();
+  var go = function() {
+    openAddSongForm(null);
+    setTimeout(function() {
+      var box = document.getElementById('newSongPasteBox');
+      if (!box) return;
+      try { box.scrollIntoView({ block: 'center' }); } catch (e) {}
+      box.focus();
+    }, 60);
+  };
+  if (!_sgSeen()) { lhcSongGuideOpen(go); return; }
+  go();
+};
+window.addSongFromLink = function() {
+  if (typeof closeAddSongChooser === 'function') closeAddSongChooser();
+  openAddSongForm(null);
+  setTimeout(function() {
+    var inp = document.getElementById('newSongLinkInput');
+    if (!inp) return;
+    try { inp.scrollIntoView({ block: 'center' }); } catch (e) {}
+    inp.focus();
+  }, 60);
+};
+
+// ---- the paste box ---------------------------------------------------------
+var _asmPasteLast = null;   // the last paste, so it can be put back as copied
+var _asmPasteTyping = false;
+
+function _asmPasteEl(id) { return document.getElementById(id); }
+
+// The lyrics are kept in three places (see _asmSetNewLyrics); the box is a
+// fourth, and is written from there unless it is what was typed in.
+function _asmPasteSync(text) {
+  _asmGuideMark(text);
+  if (_asmPasteTyping) return;
+  var box = _asmPasteEl('newSongPasteBox');
+  if (box && box.value !== (text || '')) box.value = text || '';
+  _asmPastePreview();
+}
+
+// The form's four steps say where you are: until there are words, pasting
+// them is the step; once there are, checking and saving is.
+function _asmGuideMark(text) {
+  var g = _asmPasteEl('asmGuide');
+  if (!g) return;
+  var have = !!String(text == null ? '' : text).trim();
+  g.querySelectorAll('li[data-g]').forEach(function(li) {
+    var n = +li.getAttribute('data-g');
+    li.classList.toggle('is-done', have ? n < 4 : n < 3);
+    li.classList.toggle('is-on', have ? n === 4 : n === 3);
+  });
+}
+function _asmPasteCommit() {
+  var box = _asmPasteEl('newSongPasteBox');
+  if (!box) return;
+  var text = typeof lhcNormaliseSectionTags === 'function' ? lhcNormaliseSectionTags(box.value) : box.value;
+  _asmPasteTyping = true;
+  try { _asmSetNewLyrics(text); } finally { _asmPasteTyping = false; }
+  _asmPastePreview();
+}
+
+// What the words will look like: the songbook's colours over the same lines.
+function _asmPastePreviewHtml(text) {
+  var lines = String(text || '').split('\n'), h = '';
+  lines.forEach(function(l, i) {
+    var t = l.trim();
+    if (!t) { h += '<div class="pv-gap"></div>'; return; }
+    if (/^\[.+\]$/.test(t)) { h += '<div class="pv-tag"><span>' + escapeHtml(t.slice(1, -1)) + '</span></div>'; return; }
+    if (/^\(.*\)$/.test(t)) { h += '<div class="pv-cue">' + escapeHtml(t) + '</div>'; return; }
+    var chord = typeof isChordLineGlobal === 'function' && isChordLineGlobal(l, lines[i + 1] || '');
+    h += '<div class="' + (chord ? 'pv-ch' : 'pv-w') + '">' + escapeHtml(l) + '</div>';
+  });
+  return h || '<p class="pv-empty">Nothing pasted yet.</p>';
+}
+function _asmPastePreview() {
+  var pv = _asmPasteEl('newSongPastePreview'), box = _asmPasteEl('newSongPasteBox');
+  if (pv && box && !pv.hidden) pv.innerHTML = _asmPastePreviewHtml(box.value);
+}
+window.asmPastePane = function(which) {
+  var pv = _asmPasteEl('newSongPastePreview'), box = _asmPasteEl('newSongPasteBox');
+  if (!pv || !box) return;
+  var prev = which === 'preview';
+  pv.hidden = !prev;
+  box.hidden = prev;
+  document.querySelectorAll('#asmPaste .asm-paste-tab').forEach(function(b) {
+    var on = b.getAttribute('data-pane') === which;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  if (prev) pv.innerHTML = _asmPastePreviewHtml(box.value); else box.focus();
+};
+
+function _asmFillIfEmpty(id, value, filled, label) {
+  var el = _asmPasteEl(id);
+  if (!el || !value || String(el.value || '').trim()) return;
+  if (el.tagName === 'SELECT' && !Array.prototype.some.call(el.options, function(o) { return o.value === value; })) return;
+  el.value = value;
+  filled.push({ id: id, label: label });
+  try { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+}
+
+function _asmPasteNote(r, filled, raw) {
+  var note = _asmPasteEl('newSongPasteNote');
+  if (!note) return;
+  var bits = [];
+  if (r.chordLines) bits.push('chords kept over their words');
+  if (r.chordPro) bits.push('inline chords set over their words');
+  if (r.sections) bits.push(r.sections + (r.sections === 1 ? ' section' : ' sections') + ' marked');
+  if (r.dropped.ui) bits.push('the website’s buttons left out');
+  if (r.dropped.copyright) bits.push('copyright lines left out (they would show on the screen)');
+  if (r.capo) bits.push('Capo ' + r.capo + ' on the page, not kept');
+  var said = filled.length ? 'Filled in: ' + filled.map(function(f) { return f.label; }).join(', ') + '.' : '';
+  note.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>' +
+    (bits.length ? 'Tidied: ' + escapeHtml(bits.join(' · ')) + '. ' : 'Pasted. ') + escapeHtml(said) +
+    ' Check it over in Preview.</span>' +
+    (raw !== r.lyrics ? '<button type="button" onclick="asmPasteAsCopied()">Paste exactly as copied</button>' : '');
+  note.hidden = false;
+}
+
+function _asmPasteHandle(raw) {
+  var box = _asmPasteEl('newSongPasteBox'), title = _asmPasteEl('newSongTitle');
+  if (!box) return;
+  var r = lhcPasteSong(raw, { title: title ? title.value.trim() : '' });
+  var before = box.value, s = box.selectionStart || 0, en = box.selectionEnd || 0;
+  var whole = !before.trim() || (s === 0 && en === before.length);
+  box.value = whole ? r.lyrics : before.slice(0, s) + r.lyrics + before.slice(en);
+  var at = whole ? box.value.length : s + r.lyrics.length;
+  try { box.setSelectionRange(at, at); } catch (e) {}
+  var filled = [];
+  _asmFillIfEmpty('newSongTitle', r.title, filled, 'title');
+  _asmFillIfEmpty('newSongArtist', r.artist, filled, 'artist');
+  _asmFillIfEmpty('newSongKey', r.key, filled, 'key');
+  _asmFillIfEmpty('newSongBpm', r.bpm, filled, 'tempo');
+  _asmFillIfEmpty('newSongTimeSignature', r.time, filled, 'time signature');
+  _asmPasteLast = { raw: raw, before: before, s: s, en: en, whole: whole, filled: filled };
+  _asmPasteCommit();
+  _asmPasteNote(r, filled, String(raw).replace(/\r\n?/g, '\n').replace(/\s+$/, ''));
+}
+
+// Undo the tidy: the words exactly as they were copied, and the fields this
+// paste filled in emptied again.
+window.asmPasteAsCopied = function() {
+  var p = _asmPasteLast, box = _asmPasteEl('newSongPasteBox');
+  if (!p || !box) return;
+  var raw = String(p.raw).replace(/\r\n?/g, '\n');
+  box.value = p.whole ? raw : p.before.slice(0, p.s) + raw + p.before.slice(p.en);
+  p.filled.forEach(function(f) {
+    var el = _asmPasteEl(f.id);
+    if (el) { el.value = ''; try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} }
+  });
+  _asmPasteLast = null;
+  _asmPasteCommit();
+  var note = _asmPasteEl('newSongPasteNote');
+  if (note) { note.innerHTML = '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Pasted exactly as copied.</span>'; note.hidden = false; }
+};
+
+// A link: a video goes to the song's media, anything else to its links --
+// the same lists the Resources section adds to -- and the page can be opened
+// beside the form to copy the words from.
+function _asmLinkTake(url) {
+  url = String(url || '').trim();
+  var hint = _asmPasteEl('newSongLinkHint'), open = _asmPasteEl('newSongLinkOpen');
+  if (!/^https?:\/\/\S+$/i.test(url)) {
+    if (hint && url) { hint.textContent = 'That does not look like a web address. It should start with https://'; hint.hidden = false; }
+    return;
+  }
+  var info = window.detectMediaType ? window.detectMediaType(url) : null;
+  var media = info && /^(youtube|spotify|audio|video)$/.test(info.type);
+  var nd = window.songData && window.songData.new;
+  var have = nd && ((nd.youtube || []).indexOf(url) >= 0 || (nd.attachments || []).some(function(a) { return a && (a.url === url || a === url); }));
+  if (!have) {
+    var field = _asmPasteEl(media ? 'newSongYoutubeInput' : 'newSongDocUrl');
+    if (field) { field.value = url; if (media) addYoutubeLink('new'); else addAttachment('new'); }
+  }
+  if (open) { open.hidden = false; open.onclick = function() { window.open(url, '_blank', 'noopener'); }; }
+  if (hint) {
+    hint.textContent = (media ? 'Video added to the song. ' : 'Link added to the song. ') + 'Open the page, copy the words and chords, then paste them below.';
+    hint.hidden = false;
+  }
+  var title = _asmPasteEl('newSongTitle');
+  if (info && info.type === 'youtube' && title && !title.value.trim() && typeof fetchYoutubeTitle === 'function') {
+    fetchYoutubeTitle(url, function(t) {
+      var clean = String(t || '').replace(/\s*[\(\[][^\)\]]*(official|lyric|video|audio|live|music|visuali[sz]er)[^\)\]]*[\)\]]/ig, '').replace(/\s+/g, ' ').trim();
+      if (!clean || /^youtube video$/i.test(clean) || title.value.trim() || !hint) return;
+      hint.innerHTML = escapeHtml(hint.textContent) + ' <button type="button" class="asm-link-use">Use “' + escapeHtml(clean) + '” as the title</button>';
+      var b = hint.querySelector('.asm-link-use');
+      if (b) b.onclick = function() {
+        if (!title.value.trim()) { title.value = clean; try { title.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} }
+        b.remove();
+      };
+    });
+  }
+  var inp = _asmPasteEl('newSongLinkInput'); if (inp) inp.value = '';
+}
+
+// Songs already in the library whose titles start the same way, as the
+// title is typed: the duplicate is caught before it is made.
+function _asmDupes() {
+  var host = _asmPasteEl('newSongDupes'), title = _asmPasteEl('newSongTitle');
+  if (!host || !title) return;
+  var key = typeof window._sfTitleKey === 'function' ? window._sfTitleKey(title.value) : String(title.value || '').toLowerCase().trim();
+  var songs = (window.LHC_STATE && window.LHC_STATE.songs) || [];
+  if (key.length < 3) { host.hidden = true; host.innerHTML = ''; return; }
+  var hits = songs.filter(function(s) {
+    var k = typeof window._sfTitleKey === 'function' ? window._sfTitleKey(s.title) : String(s.title || '').toLowerCase();
+    return k.indexOf(key) === 0 || (key.length >= 5 && k.indexOf(key) >= 0);
+  }).slice(0, 3);
+  if (!hits.length) { host.hidden = true; host.innerHTML = ''; return; }
+  host.innerHTML = '<span class="asm-dupes-t"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Already in the library?</span>' +
+    hits.map(function(s) {
+      return '<button type="button" class="asm-dupe" data-id="' + escapeHtml(s.id) + '" title="Open it instead (this form closes)">' +
+        '<b>' + escapeHtml(s.title) + '</b>' + (s.artist ? '<small>' + escapeHtml(s.artist) + '</small>' : '') + '</button>';
+    }).join('');
+  host.hidden = false;
+  host.querySelectorAll('.asm-dupe').forEach(function(b) {
+    b.onclick = function() {
+      var s = songs.find(function(x) { return String(x.id) === b.getAttribute('data-id'); });
+      if (!s) return;
+      var open = function() { closeModal('addSongModal'); if (typeof openLyricsPreviewModal === 'function') openLyricsPreviewModal(s); };
+      if (!_asmHasWork() || typeof window.lhcAskToast !== 'function') { open(); return; }
+      window.lhcAskToast({ title: 'Open “' + s.title + '” instead?', message: 'This form closes and what you have typed here is not saved.',
+        icon: 'fa-music', okIcon: 'fa-arrow-right', okLabel: 'Open it', cancelLabel: 'Keep adding' }).then(function(ok) { if (ok) open(); });
+    };
+  });
+}
+
+function _asmHasWork() {
+  var v = function(id) { var e = _asmPasteEl(id); return e ? String(e.value || '').trim() : ''; };
+  return !!(v('newSongTitle') || v('newSongPasteBox') || v('newSongLyricsData') || v('newSongArtist'));
+}
+
+// Bound once, the first time the form opens.
+function _asmPasteInit() {
+  var modal = _asmPasteEl('addSongModal');
+  if (!modal || modal._asmPasteBound) return;
+  modal._asmPasteBound = true;
+  var box = _asmPasteEl('newSongPasteBox');
+  if (box) {
+    box.addEventListener('paste', function(e) {
+      var cd = e.clipboardData || window.clipboardData;
+      var raw = cd && cd.getData ? (cd.getData('text/plain') || cd.getData('text') || '') : '';
+      if (!raw) return;
+      e.preventDefault();
+      _asmPasteHandle(raw);
+    });
+    var t = null;
+    box.addEventListener('input', function() {
+      clearTimeout(t);
+      t = setTimeout(_asmPasteCommit, 250);
+    });
+    box.addEventListener('blur', function() { clearTimeout(t); _asmPasteCommit(); });
+  }
+  var link = _asmPasteEl('newSongLinkInput');
+  if (link) {
+    link.addEventListener('paste', function() { setTimeout(function() { _asmLinkTake(link.value); }, 0); });
+    link.addEventListener('change', function() { _asmLinkTake(link.value); });
+    link.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); _asmLinkTake(link.value); } });
+  }
+  var title = _asmPasteEl('newSongTitle');
+  if (title) {
+    var dt = null;
+    title.addEventListener('input', function() { clearTimeout(dt); dt = setTimeout(_asmDupes, 200); });
+  }
+  // A click beside the form no longer throws a pasted song away unasked.
+  modal.onclick = function(e) {
+    if (e.target !== modal) return;
+    if (!_asmHasWork() || typeof window.lhcAskToast !== 'function') { closeModal('addSongModal'); return; }
+    window.lhcAskToast({ title: 'Close without saving?', message: 'This song is not in the library yet. What you have typed and pasted here will be lost.',
+      icon: 'fa-music', okIcon: 'fa-xmark', okLabel: 'Close it', cancelLabel: 'Keep editing' }).then(function(ok) { if (ok) closeModal('addSongModal'); });
+  };
+}
+
+// Every open of the form starts clean.
+function _asmPasteReset() {
+  _asmPasteInit();
+  _asmPasteLast = null;
+  ['newSongLinkInput'].forEach(function(id) { var e = _asmPasteEl(id); if (e) e.value = ''; });
+  ['newSongPasteNote', 'newSongLinkHint', 'newSongDupes'].forEach(function(id) { var e = _asmPasteEl(id); if (e) { e.hidden = true; e.innerHTML = ''; } });
+  var open = _asmPasteEl('newSongLinkOpen'); if (open) open.hidden = true;
+  if (typeof asmPastePane === 'function') asmPastePane('edit');
+  var box = _asmPasteEl('newSongPasteBox'); if (box) box.blur();
+}
+
+// ---- the guide ---------------------------------------------------------------
+//
+// An animation drawn in the page, not a video file: it works offline, costs
+// nothing to load, and says exactly what this app does. A song on any chord
+// website (a public-domain hymn, its chords lined up over the words), the
+// words selected and copied, pasted into the form, tidied -- the page's
+// buttons gone, the chords teal over their words, the title and key filled
+// in -- and saved. Four steps, one caption each, played once and replayed on
+// demand; with reduced motion asked for it is the last frame and the four
+// steps written out.
+var _SG_STEPS = [
+  'Find the song on any chord or lyrics website.',
+  'Select the words and chords, then copy them: Ctrl+C (⌘C on a Mac), or hold and tap Copy on a phone.',
+  'Paste into Lyrics & Chords: Ctrl+V. The app tidies it — chords stay over their words, and the title, artist and key fill in.',
+  'Check it over in Preview, then press Save Song.'
+];
+var _sgTimers = [], _sgThen = null;
+
+function _sgPad(n) { var s = ''; while (s.length < n) s += ' '; return s; }
+function _sgBuild() {
+  var el = document.getElementById('lhcSongGuide');
+  if (el) return el;
+  var c1 = 'G' + _sgPad(14) + 'G7' + _sgPad(2) + 'C' + _sgPad(9) + 'G';
+  var c2 = 'G' + _sgPad(24) + 'D';
+  var w1 = 'Amazing grace, how sweet the sound', w2 = 'That saved a wretch like me';
+  var sheet = function(cls) {
+    return '<div class="' + cls + ' sg-tagl">[Verse 1]</div>' +
+      '<div class="' + cls + ' sg-ch">' + c1 + '</div><div class="' + cls + '">' + w1 + '</div>' +
+      '<div class="' + cls + ' sg-ch">' + c2 + '</div><div class="' + cls + '">' + w2 + '</div>';
+  };
+  el = document.createElement('div');
+  el.id = 'lhcSongGuide';
+  el.className = 'sg-overlay';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-labelledby', 'sgTitle');
+  el.innerHTML =
+    '<div class="sg-box">' +
+      '<div class="sg-head"><div><span class="sg-eyebrow">Add a song in four steps</span><h3 id="sgTitle">Copy it from a website, paste it, save it</h3></div>' +
+      '<button type="button" class="sg-x" aria-label="Close the guide" onclick="lhcSongGuideClose()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>' +
+      '<div class="sg-stage" id="sgStage" data-phase="0" data-cur="out" aria-hidden="true">' +
+        '<div class="sg-web"><div class="sg-bar"><i></i><i></i><i></i><span class="sg-url"><span class="fa-solid fa-lock"></span> any-chord-website.example/amazing-grace</span></div>' +
+          '<div class="sg-page"><div class="sg-junk"><span>Transpose</span><span>Print</span><span>Autoscroll</span></div>' +
+          '<div class="sg-h">Amazing Grace Chords by John Newton</div><div class="sg-meta">Key: G &nbsp;&middot;&nbsp; Capo: none</div>' +
+          '<div class="sg-sheet"><span class="sg-sel"></span>' + sheet('sg-l') + '</div></div></div>' +
+        '<div class="sg-app"><div class="sg-app-head"><span class="fa-solid fa-music"></span> Add a Song</div>' +
+          '<div class="sg-f"><label>Title</label><div class="sg-in"><span class="sg-fill">Amazing Grace</span></div></div>' +
+          '<div class="sg-two"><div class="sg-f"><label>Artist</label><div class="sg-in"><span class="sg-fill">John Newton</span></div></div>' +
+          '<div class="sg-f"><label>Key</label><div class="sg-in"><span class="sg-fill">G</span></div></div></div>' +
+          '<div class="sg-f sg-f-lyr"><label>Lyrics &amp; Chords</label><div class="sg-paste"><span class="sg-ph">Paste the words and chords here</span>' +
+            '<div class="sg-out">' + sheet('sg-o') + '</div></div>' +
+            '<div class="sg-tidy"><span class="fa-solid fa-wand-magic-sparkles"></span> Tidied: chords over their words &middot; title and key filled in</div></div>' +
+          '<div class="sg-save-row"><span class="sg-save">Save Song</span></div>' +
+          '<div class="sg-toast"><span class="fa-solid fa-circle-check"></span> Song added to the library</div></div>' +
+        '<div class="sg-cursor"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M5 3l14 8-6 1.6L10 19z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="sg-ripple"></span></div>' +
+        '<div class="sg-keys"><kbd>Ctrl</kbd><span>+</span><kbd class="sg-k">C</kbd></div>' +
+      '</div>' +
+      '<ol class="sg-steps">' + _SG_STEPS.map(function(t, i) {
+        return '<li data-s="' + (i + 1) + '"><b>' + (i + 1) + '</b><span>' + ['Find the song online', 'Copy the words & chords', 'Paste into Lyrics & Chords', 'Check, then Save'][i] + '</span><em>' + escapeHtml(t) + '</em></li>';
+      }).join('') + '</ol>' +
+      '<p class="sg-cap" id="sgCap" aria-live="polite"></p>' +
+      '<div class="sg-foot"><button type="button" class="sg-replay" onclick="lhcSongGuideReplay()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Replay</button>' +
+      '<button type="button" class="sg-go" id="sgGo" onclick="lhcSongGuideDone()">Got it</button></div>' +
+    '</div>';
+  el.addEventListener('click', function(e) { if (e.target === el) lhcSongGuideClose(); });
+  el.addEventListener('keydown', function(e) { if (e.key === 'Escape') { e.stopPropagation(); lhcSongGuideClose(); } });
+  document.body.appendChild(el);
+  return el;
+}
+
+// The frames, in order: [ms after start, step, phase classes, cursor spot].
+var _SG_FRAMES = [
+  [0,     1, '',                                   'page'],
+  [1700,  2, 'is-selecting',                       'sheet'],
+  [2500,  2, 'is-selecting is-selected',           'sheetEnd'],
+  [3400,  2, 'is-selected is-copy',                'sheetEnd'],
+  [4600,  3, 'is-app',                             'box'],
+  [5600,  3, 'is-app is-click is-paste',           'box'],
+  [6300,  3, 'is-app is-pasted',                   'box'],
+  [7400,  3, 'is-app is-pasted is-tidy',           'box'],
+  [9200,  4, 'is-app is-pasted is-tidy',           'save'],
+  [10000, 4, 'is-app is-pasted is-tidy is-saving', 'save'],
+  [10500, 4, 'is-app is-pasted is-tidy is-saved',  'save'],
+  [12600, 4, 'is-app is-pasted is-tidy is-saved is-done', 'out']
+];
+function _sgShow(frame) {
+  var stage = document.getElementById('sgStage'), el = document.getElementById('lhcSongGuide');
+  if (!stage || !el) return;
+  stage.className = 'sg-stage ' + frame[2];
+  stage.setAttribute('data-phase', String(frame[1]));
+  stage.setAttribute('data-cur', frame[3]);
+  var k = stage.querySelector('.sg-k');
+  if (k) k.textContent = /is-paste|is-pasted/.test(frame[2]) ? 'V' : 'C';
+  el.querySelectorAll('.sg-steps li').forEach(function(li) {
+    var s = +li.getAttribute('data-s');
+    li.classList.toggle('is-on', s === frame[1]);
+    li.classList.toggle('is-done', s < frame[1] || / is-done/.test(' ' + frame[2]));
+  });
+  var cap = document.getElementById('sgCap');
+  if (cap) cap.textContent = _SG_STEPS[frame[1] - 1];
+}
+function _sgStop() { _sgTimers.forEach(clearTimeout); _sgTimers = []; }
+function _sgPlay() {
+  _sgStop();
+  var el = document.getElementById('lhcSongGuide');
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (el) el.classList.toggle('sg--still', !!still);
+  if (still) { _sgShow(_SG_FRAMES[_SG_FRAMES.length - 1]); return; }
+  _SG_FRAMES.forEach(function(f) { _sgTimers.push(setTimeout(function() { _sgShow(f); }, f[0])); });
+}
+window.lhcSongGuideOpen = function(then) {
+  var el = _sgBuild();
+  _sgThen = typeof then === 'function' ? then : null;
+  var go = document.getElementById('sgGo');
+  if (go) go.innerHTML = _sgThen ? 'Got it — paste my song <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>' : 'Got it';
+  el.classList.add('show');
+  _sgShow(_SG_FRAMES[0]);
+  _sgPlay();
+  _sgMarkSeen();
+  setTimeout(function() { var b = document.getElementById('sgGo'); if (b) b.focus(); }, 30);
+};
+window.lhcSongGuideReplay = function() { _sgPlay(); };
+window.lhcSongGuideClose = function() {
+  _sgStop();
+  _sgThen = null;
+  var el = document.getElementById('lhcSongGuide');
+  if (el) el.classList.remove('show');
+};
+window.lhcSongGuideDone = function() {
+  var then = _sgThen;
+  lhcSongGuideClose();
+  if (then) then();
+};
+
 // ---- pages for one scan -------------------------------------------------
 //
 // A hymn runs over two or three pages more often than not, and photographing
@@ -20986,6 +21498,7 @@ function _asmSetNewLyrics(text) {
   } else if (summary) {
     summary.classList.add('hidden');
   }
+  if (typeof _asmPasteSync === 'function') _asmPasteSync(text);
 }
 
 // What the scan was actually given. The pages are cleared before the form
@@ -24214,6 +24727,343 @@ function lhcNormaliseSectionTags(text) {
 window.lhcNormaliseSectionTags = lhcNormaliseSectionTags;
 
 // ---------------------------------------------------------------------------
+// The Music Library (gotcha 156): three pure helpers the Songs page and the
+// Add Song form draw on, kept at the top level so a harness runs them as
+// they are written.
+
+// ---- words and chords pasted from a website -------------------------------
+//
+// What a chord site puts on the clipboard is the song AND the page round it:
+// its buttons ("Print", "Transpose"), its labels ("Key: G", "Capo 2"), the
+// copyright lines meant for the foot of a printed sheet, non-breaking spaces
+// where the chords were lined up, and sometimes ChordPro ("[G]Amazing
+// [C]grace"). lhcPasteSong hands back the SONG -- every chord line kept where
+// it sat over its words (gotcha 38), sections marked the one way the app
+// reads them (lhcSectionTag) -- and what the page said about it, for the
+// form's fields.
+//
+// It never takes a title from a line that could be sung: only a "Title:"
+// label, a chord site's "<title> Chords by <artist>" heading, a first line
+// with "by <name>" under it, or a lone short first line set apart by a blank
+// line with a song under it -- and that last one only while the form has no
+// title of its own. opts.title is the form's title: a first line that says
+// the same is the heading, and goes.
+var _LHC_PASTE_UI = /^(?:chords?|tabs?|lyrics|print|transpose|auto ?scroll|font(?: size)?|simplify|report(?: bad tab)?|rate this(?: tab)?|add to (?:playlist|favou?rites)|download(?: pdf)?|share|edit|show more|hide chords|show chords)$/i;
+var _LHC_PASTE_UI_LABEL = /^(?:tuning|difficulty|strumming(?: pattern)?|last (?:update|edited)|views?|rating)\s*:/i;
+var _LHC_PASTE_COUNT = /^\d[\d,.]*\s*k?\s*(?:views?|ratings?)$/i;
+var _LHC_PASTE_COPY = /^(?:©|\(c\)\s|copyright\b|ccli\b|for use solely with|all rights reserved|used by permission|administered by|admin\.? by|songselect\b)|\bccli\s*(?:song|licen[cs]e|#)/i;
+var _LHC_KEY_SHARP = { CB: 'B', DB: 'C#', EB: 'D#', FB: 'E', GB: 'F#', AB: 'G#', BB: 'A#', 'E#': 'F', 'B#': 'C' };
+
+// "Bb", "B flat", "Ebm", "F# minor" -> the Add Song form's own option ("A#",
+// "D#m", "F#m"). '' when it is not a key.
+function lhcKeyOption(text) {
+  var t = String(text == null ? '' : text).trim().replace(/♯/g, '#').replace(/♭/g, 'b');
+  var m = t.match(/^([A-Ga-g])\s*(#|b|sharp|flat)?\s*(m|min|minor|maj|major)?\.?$/i);
+  if (!m) return '';
+  var acc = !m[2] ? '' : (/^(#|sharp)$/i.test(m[2]) ? '#' : 'b');
+  var root = m[1].toUpperCase() + acc;
+  root = _LHC_KEY_SHARP[root.toUpperCase()] || root;
+  return root + (m[3] && /^m(in(or)?)?$/i.test(m[3]) ? 'm' : '');
+}
+
+// "[G]Amazing [C]grace" -> { chords: 'G      C', words: 'Amazing grace' }, or
+// null when a bracket on the line is not a chord. A chord that would touch
+// the one before it moves right, never into it.
+function _lhcPasteInline(line) {
+  var re = /\[([^\]\s]{1,12})\]/g, m, chords = '', words = '', last = 0, any = false;
+  while ((m = re.exec(line))) {
+    if (!isChordToken(m[1])) return null;
+    words += line.slice(last, m.index);
+    var col = words.length;
+    if (chords.length && col <= chords.length) col = chords.length + 1;
+    while (chords.length < col) chords += ' ';
+    chords += m[1];
+    last = re.lastIndex;
+    any = true;
+  }
+  if (!any) return null;
+  words += line.slice(last);
+  return { chords: chords, words: words.replace(/\s+$/, '') };
+}
+
+function _lhcPasteSame(a, b) {
+  var k = function(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+  return !!k(a) && k(a) === k(b);
+}
+
+function lhcPasteSong(raw, opts) {
+  opts = opts || {};
+  var out = {
+    lyrics: '', title: '', artist: '', key: '', bpm: '', time: '', capo: '',
+    sections: 0, chordLines: 0, chordPro: false, dropped: { ui: 0, copyright: 0 }, titleFrom: ''
+  };
+  var src = String(raw == null ? '' : raw)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[​-‍﻿⁠]/g, '')
+    .replace(/[  -   　]/g, ' ')
+    .replace(/\[\/?(?:ch|tab)\]/gi, '');
+  // A tab is taken to the next column of four, so chords a page lined up
+  // with tabs stay over the words they were lined up with.
+  var lines = src.split('\n').map(function(l) {
+    if (l.indexOf('\t') < 0) return l.replace(/\s+$/, '');
+    var o = '';
+    for (var i = 0; i < l.length; i++) {
+      if (l.charAt(i) === '\t') { do { o += ' '; } while (o.length % 4); } else o += l.charAt(i);
+    }
+    return o.replace(/\s+$/, '');
+  });
+
+  var meta = function(k, v) { v = String(v || '').trim(); if (v && !out[k]) out[k] = v; };
+  var DIR = { title: 'title', t: 'title', subtitle: 'artist', st: 'artist', artist: 'artist', composer: 'artist',
+              key: 'key', tempo: 'bpm', time: 'time', capo: 'capo' };
+  var OPEN = { soc: 'Chorus', start_of_chorus: 'Chorus', sov: 'Verse', start_of_verse: 'Verse',
+               sob: 'Bridge', start_of_bridge: 'Bridge' };
+  var body = [];
+  lines.forEach(function(line) {
+    var t = line.trim();
+    if (!t) { body.push(''); return; }
+    var d = t.match(/^\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}$/i);
+    if (d) {
+      var name = d[1].toLowerCase();
+      out.chordPro = true;
+      if (DIR[name]) { meta(DIR[name], d[2]); return; }
+      if (OPEN[name]) { body.push('[' + OPEN[name] + ']'); out.sections++; return; }
+      if (/^(c|comment|ci|comment_italic)$/.test(name) && d[2]) {
+        var tag0 = lhcSectionTag(d[2]);
+        if (tag0) { body.push(tag0); out.sections++; } else body.push('(' + d[2] + ')');
+      }
+      return;
+    }
+    var tag = lhcSectionTag(t);
+    if (tag) { body.push(tag); out.sections++; return; }
+    // "Chorus x2", "Repeat Chorus": a cue for the band, written in brackets
+    // so it is never put up on the screen (gotcha 90 strips parentheticals).
+    var rep = t.match(/^\(?\s*(repeat\s+(?:the\s+)?)?([A-Za-z]+(?:[ -](?!x\s*\d)[A-Za-z]+)?)\s*(\d*)\s*(x\s*\d+|\d+\s*x|\(\s*x?\s*\d+\s*x?\s*\))?\s*\)?$/i);
+    if (rep && (rep[1] || rep[4]) && lhcSectionTag(rep[2] + (rep[3] ? ' ' + rep[3] : ''))) {
+      body.push(/^\(.*\)$/.test(t) ? t : '(' + t + ')');
+      return;
+    }
+    var mk = t.match(/^(?:original\s+)?key(?:\s+of)?\s*[:\-]?\s*([A-G][#b♯♭]?\s*(?:m|min|minor|maj|major)?)\.?$/i);
+    if (mk && lhcKeyOption(mk[1])) { meta('key', mk[1]); return; }
+    var mb = t.match(/^(?:tempo|bpm)\s*[:\-]?\s*(\d{2,3})(?:\s*bpm)?\.?$/i) || t.match(/^(\d{2,3})\s*bpm$/i);
+    if (mb) { meta('bpm', mb[1]); return; }
+    var mt = t.match(/^(?:time(?:\s*signature)?|meter)\s*[:\-]?\s*(\d{1,2}\/\d{1,2})$/i);
+    if (mt) { meta('time', mt[1]); return; }
+    var mc = t.match(/^capo\s*[:\-]?\s*(\d{1,2})(?:\s*(?:st|nd|rd|th))?(?:\s*fret)?$/i);
+    if (mc) { meta('capo', mc[1]); return; }
+    if (/^(?:capo\s*[:\-]?\s*)?(?:no capo|capo\s*[:\-]?\s*(?:none|0))$/i.test(t)) return;
+    var mti = t.match(/^title\s*:\s*(.+)$/i);
+    if (mti) { meta('title', mti[1]); return; }
+    var mar = t.match(/^(?:artist|author|composer|writers?|songwriters?)\s*:\s*(.+)$/i) ||
+              t.match(/^(?:words\s*(?:and|&)\s*music|written|music\s*(?:and|&)\s*lyrics)\s+by\s*:?\s*(.+)$/i);
+    if (mar) { meta('artist', mar[1]); return; }
+    if (_LHC_PASTE_COPY.test(t)) { out.dropped.copyright++; return; }
+    if (_LHC_PASTE_UI.test(t) || _LHC_PASTE_UI_LABEL.test(t) || _LHC_PASTE_COUNT.test(t)) { out.dropped.ui++; return; }
+    if (/\[[^\]\s]{1,12}\]/.test(line)) {
+      var il = _lhcPasteInline(line);
+      if (il) {
+        out.chordPro = true;
+        body.push(il.chords);
+        if (il.words.trim()) body.push(il.words);
+        return;
+      }
+    }
+    body.push(line);
+  });
+
+  // The page's heading. Only the first few lines are looked at, and never
+  // past the first chord line or section: by then the song has begun.
+  var first = -1, second = -1;
+  for (var i = 0; i < body.length; i++) {
+    if (!body[i].trim()) continue;
+    if (first < 0) first = i; else { second = i; break; }
+  }
+  var plain = function(i) {
+    if (i < 0) return false;
+    var s = body[i].trim();
+    return !!s && !/^\[.*\]$/.test(s) && !/^\(.*\)$/.test(s) && !isChordLineGlobal(body[i], body[i + 1] || '');
+  };
+  if (plain(first)) {
+    var h = body[first].trim();
+    var site = h.match(/^(.{2,80}?)\s+(?:guitar\s+|ukulele\s+|piano\s+)?(?:chords?|tabs?|lyrics(?:\s+(?:and|&)\s+chords)?)\s+by\s+(.{2,60})$/i);
+    var byNext = plain(second) && /^by\s+\S/i.test(body[second].trim()) && h.length <= 60 ? body[second].trim().replace(/^by\s+/i, '') : '';
+    if (site) {
+      meta('title', site[1]); meta('artist', site[2]);
+      body[first] = null; out.titleFrom = 'heading';
+    } else if (byNext) {
+      meta('title', h); meta('artist', byNext);
+      body[first] = null; body[second] = null; out.titleFrom = 'heading';
+    } else if (opts.title && _lhcPasteSame(h, opts.title)) {
+      body[first] = null; out.titleFrom = 'same';
+    } else if (!opts.title && !out.title && h.length <= 60 && !/[,;]$/.test(h) &&
+               first + 1 < body.length && body[first + 1] === '') {
+      var rest = body.slice(first + 1).filter(function(l) { return l && l.trim(); }).length;
+      if (rest >= 4) { meta('title', h); body[first] = null; out.titleFrom = 'line'; }
+    }
+  }
+  body = body.filter(function(l) { return l !== null; });
+
+  // Blank lines: none at either end, never two in a row (a blank line is
+  // where a slide breaks, and two say nothing one does not).
+  var tidy = [];
+  body.forEach(function(l) {
+    if (!l.trim()) { if (tidy.length && tidy[tidy.length - 1] !== '') tidy.push(''); return; }
+    tidy.push(l);
+  });
+  while (tidy.length && tidy[tidy.length - 1] === '') tidy.pop();
+  // Indentation the whole song shares came from the page, not the song.
+  var indent = Infinity;
+  tidy.forEach(function(l) { if (l) indent = Math.min(indent, l.match(/^ */)[0].length); });
+  if (indent > 0 && indent < Infinity) tidy = tidy.map(function(l) { return l ? l.slice(indent) : l; });
+  tidy.forEach(function(l, i) { if (l && !/^\[.*\]$/.test(l.trim()) && isChordLineGlobal(l, tidy[i + 1] || '')) out.chordLines++; });
+
+  out.lyrics = tidy.join('\n');
+  out.key = out.key ? lhcKeyOption(out.key) : '';
+  if (out.bpm && !(+out.bpm >= 20 && +out.bpm <= 300)) out.bpm = '';
+  return out;
+}
+window.lhcPasteSong = lhcPasteSong;
+window.lhcKeyOption = lhcKeyOption;
+
+// ---- the season of the coming service ------------------------------------
+//
+// Worked out from the date alone, so the Songs page can say "for this
+// Sunday" without waiting on the roster. The coming SERVICE, not merely the
+// coming Sunday: Christmas Eve, Ash Wednesday, Maundy Thursday and Good
+// Friday come first when one falls before it. Answers
+//   { key, label, name, date, tags, match }
+// key: advent christmas epiphany lent holyweek easter pentecost trinity
+//      christking reformation ordinary
+// tags: the Add Song form's season values for exactly this service
+// match: a test for every value of its season (any Sunday of Advent).
+function _lhcEaster(y) {
+  var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+  var f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  var h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  var l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  var n = h + l - 7 * m + 114;
+  return new Date(y, Math.floor(n / 31) - 1, (n % 31) + 1);
+}
+function lhcSeasonOn(when) {
+  var d0 = new Date(when == null ? Date.now() : when);
+  var d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate());
+  var add = function(x, n) { return new Date(x.getFullYear(), x.getMonth(), x.getDate() + n); };
+  var same = function(a, b) { return a.getTime() === b.getTime(); };
+  var weeks = function(a, b) { return Math.round((a - b) / (7 * 86400000)); };
+  var ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
+  var s = add(d, (7 - d.getDay()) % 7);
+  var y = s.getFullYear();
+  var E = _lhcEaster(y), ash = add(E, -46), palm = add(E, -7), pent = add(E, 49), trin = add(E, 56);
+  var nov27 = new Date(y, 10, 27), adv1 = add(nov27, (7 - nov27.getDay()) % 7);
+  var ck = add(adv1, -7), oct31 = new Date(y, 9, 31), ref = add(oct31, -oct31.getDay());
+  var eve = new Date(d.getFullYear(), 11, 24);
+  var R = function(key, label, name, date, tags, match) { return { key: key, label: label, name: name, date: date, tags: tags, match: match }; };
+  var LENT = /^(lent|maundy thursday|good friday)$/i;
+  // A weekday service before the Sunday comes first.
+  var Ed = _lhcEaster(d.getFullYear()), ashd = add(Ed, -46), mt = add(Ed, -3), gf = add(Ed, -2);
+  if (d <= eve && eve < s && d.getMonth() === 11) return R('christmas', 'Christmas', 'Christmas Eve', eve, ['Christmas'], /^christmas$/i);
+  if (d <= ashd && ashd < s) return R('lent', 'Lent', 'Ash Wednesday', ashd, ['Lent'], LENT);
+  if (d <= mt && mt < s) return R('holyweek', 'Holy Week', 'Maundy Thursday', mt, ['Maundy Thursday'], LENT);
+  if (d <= gf && gf < s) return R('holyweek', 'Holy Week', 'Good Friday', gf, ['Good Friday'], LENT);
+  var md = (s.getMonth() + 1) * 100 + s.getDate();
+  if (md >= 1224 || md <= 105) return R('christmas', 'Christmas', 'Christmas', s, ['Christmas'], /^christmas$/i);
+  if (s >= adv1) {
+    var n = weeks(s, adv1) + 1;
+    return R('advent', 'Advent', ORD[n] + ' Sunday of Advent', s, ['Advent ' + ORD[n] + ' Sunday'], /^advent\b/i);
+  }
+  if (s < ash) return R('epiphany', 'Epiphany', same(s, add(ash, -3)) ? 'Transfiguration' : 'Epiphany', s, ['Epiphany'], /^epiphany$/i);
+  if (s < palm) return R('lent', 'Lent', ORD[weeks(s, add(ash, 4)) + 1] + ' Sunday in Lent', s, ['Lent'], LENT);
+  if (same(s, palm)) return R('holyweek', 'Holy Week', 'Palm Sunday', s, ['Lent'], LENT);
+  if (same(s, E)) return R('easter', 'Easter', 'Easter Day', s, ['Easter'], /^easter$/i);
+  if (s < pent) return R('easter', 'Easter', ORD[weeks(s, E) + 1] + ' Sunday of Easter', s, ['Easter'], /^easter$/i);
+  if (same(s, pent)) return R('pentecost', 'Pentecost', 'Day of Pentecost', s, ['Pentecost'], /^pentecost$/i);
+  if (same(s, trin)) return R('trinity', 'Holy Trinity', 'Holy Trinity Sunday', s, ['Holy Trinity Sunday'], /^holy trinity sunday$/i);
+  if (same(s, ck)) return R('christking', 'Christ the King', 'Christ the King Sunday', s, ['Christ the King Sunday'], /^christ the king sunday$/i);
+  if (same(s, ref)) return R('reformation', 'Reformation', 'Reformation Sunday', s, ['Reformation Sunday'], /^reformation sunday$/i);
+  return R('ordinary', 'Ordinary Time', 'Sunday after Pentecost', s, ['Ordinary Sunday'], /^ordinary sunday$/i);
+}
+window.lhcSeasonOn = lhcSeasonOn;
+
+// ---- a cover for every song ------------------------------------------------
+//
+// Drawn, never fetched: a song has no picture of its own and a library page
+// of grey squares says nothing. The colours and the mark say what the song
+// is FOR -- its season first, else whether it is a hymn -- so a page of them
+// reads at a glance; the pattern is the song's own (its id, hashed), so two
+// songs of a kind still look like two songs. Pure: a song in, HTML out, the
+// same HTML every time.
+var _LHC_ART = {
+  advent:    { c: ['#1e1b4b', '#4338ca', '#c7d2fe'], i: 'fa-hourglass-half', t: 'Advent' },
+  christmas: { c: ['#450a0a', '#b91c1c', '#fcd34d'], i: 'fa-star', t: 'Christmas' },
+  epiphany:  { c: ['#172554', '#1d4ed8', '#fde68a'], i: 'fa-crown', t: 'Epiphany' },
+  lent:      { c: ['#2e1065', '#6d28d9', '#ddd6fe'], i: 'fa-cross', t: 'Lent' },
+  easter:    { c: ['#78350f', '#f59e0b', '#fef3c7'], i: 'fa-sun', t: 'Easter' },
+  pentecost: { c: ['#450a0a', '#dc2626', '#fdba74'], i: 'fa-fire-flame-curved', t: 'Pentecost' },
+  trinity:   { c: ['#052e16', '#15803d', '#bbf7d0'], i: 'fa-dove', t: 'Trinity' },
+  hymn:      { c: ['#3b0a1e', '#9f1239', '#fcd34d'], i: 'fa-church', t: 'Hymn' }
+};
+var _LHC_ART_MIX = [
+  { c: ['#0c4a6e', '#0891b2', '#a5f3fc'], i: 'fa-guitar' },
+  { c: ['#4a044e', '#c026d3', '#f5d0fe'], i: 'fa-microphone-lines' },
+  { c: ['#1e3a8a', '#6366f1', '#c7d2fe'], i: 'fa-music' },
+  { c: ['#064e3b', '#10b981', '#a7f3d0'], i: 'fa-headphones' },
+  { c: ['#7c2d12', '#ea580c', '#fed7aa'], i: 'fa-hands-praying' },
+  { c: ['#312e81', '#a855f7', '#fbcfe8'], i: 'fa-compact-disc' }
+];
+function _lhcArtHash(s) {
+  var h = 2166136261;
+  s = String(s || '');
+  for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+}
+// What a song is FOR: its first season (not "All Seasons" or an ordinary
+// Sunday), else 'hymn' for a hymn of either kind, else ''.
+function lhcSongFamily(song) {
+  var seasons = String((song && song.season) || '').split(/[,;\/]+/);
+  for (var i = 0; i < seasons.length; i++) {
+    var v = seasons[i].trim().toLowerCase();
+    if (/^advent/.test(v)) return 'advent';
+    if (v === 'christmas') return 'christmas';
+    if (v === 'epiphany') return 'epiphany';
+    if (/^(lent|maundy thursday|good friday)$/.test(v)) return 'lent';
+    if (v === 'easter') return 'easter';
+    if (v === 'pentecost') return 'pentecost';
+    if (v === 'holy trinity sunday') return 'trinity';
+  }
+  return /hymn/i.test(String((song && (song.style || song.category)) || '')) ? 'hymn' : '';
+}
+function lhcSongArt(song) {
+  var h = _lhcArtHash((song && (song.id || song.title)) || '');
+  var fam = lhcSongFamily(song);
+  var p = fam ? _LHC_ART[fam] : _LHC_ART_MIX[h % _LHC_ART_MIX.length];
+  var c3 = p.c[2], k = (h >>> 3) % 4, svg = '';
+  var cx = 20 + ((h >>> 5) % 60), cy = 15 + ((h >>> 9) % 50);
+  if (k === 0) {
+    for (var r = 14; r < 130; r += 16) svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + c3 + '" stroke-opacity="' + (0.34 - r / 520).toFixed(2) + '" stroke-width="1.4"/>';
+  } else if (k === 1) {
+    for (var w = 0; w < 6; w++) {
+      var yy = 22 + w * 13, a = 6 + ((h >>> (w + 2)) % 9);
+      svg += '<path d="M-5 ' + yy + ' C 20 ' + (yy - a) + ', 45 ' + (yy + a) + ', 70 ' + yy + ' S 105 ' + (yy - a) + ', 110 ' + yy + '" fill="none" stroke="' + c3 + '" stroke-opacity="' + (0.16 + w * 0.04).toFixed(2) + '" stroke-width="1.3"/>';
+    }
+  } else if (k === 2) {
+    for (var ray = 0; ray < 12; ray++) {
+      var ang = (ray / 12) * Math.PI * 2 + (h % 7) / 7;
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(ang) * 160).toFixed(1) + '" y2="' + (cy + Math.sin(ang) * 160).toFixed(1) + '" stroke="' + c3 + '" stroke-opacity="' + (ray % 2 ? 0.1 : 0.22) + '" stroke-width="' + (ray % 2 ? 6 : 2) + '"/>';
+    }
+  } else {
+    for (var gx = 0; gx < 6; gx++) for (var gy = 0; gy < 6; gy++) {
+      if ((h >>> ((gx * 6 + gy) % 24)) & 1) svg += '<circle cx="' + (10 + gx * 16) + '" cy="' + (10 + gy * 16) + '" r="' + (1.6 + ((gx + gy + h) % 3)) + '" fill="' + c3 + '" fill-opacity="0.28"/>';
+    }
+  }
+  return '<div class="sf-art sf-art--' + (fam || 'mix') + '" style="--a1:' + p.c[0] + ';--a2:' + p.c[1] + ';--a3:' + c3 + ';" aria-hidden="true">' +
+    '<svg class="sf-art__pat" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" focusable="false">' + svg + '</svg>' +
+    '<i class="sf-art__mark fa-solid ' + p.i + '"></i>' +
+    (p.t ? '<span class="sf-art__tag">' + p.t + '</span>' : '') + '</div>';
+}
+window.lhcSongArt = lhcSongArt;
+window.lhcSongFamily = lhcSongFamily;
+
+// ---------------------------------------------------------------------------
 // READING A CHORD SHEET OUT OF THE FILE ITSELF
 //
 // A photograph has to go to the model. A PDF with a real text layer, or a Word
@@ -25609,6 +26459,8 @@ function saveLyricsEditor() {
   // Update hidden field
   var hiddenField = document.getElementById(currentLyricsMode + 'SongLyricsData');
   if (hiddenField) hiddenField.value = lyrics;
+  // The Add Song form's paste box shows the same words (gotcha 156).
+  if (currentLyricsMode === 'new' && typeof _asmPasteSync === 'function') _asmPasteSync(lyrics);
   
   // Update summary
   var summary = document.getElementById(currentLyricsMode + 'SongLyricsSummary');
@@ -26008,7 +26860,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     songs: [],
     filteredSongs: [],
     songMeta: { themes: [], keys: [], styles: [], tempos: [], seasons: [], scriptures: [] },
-    filters: { q: '', themes: [], keys: [], style: '', styleEras: [], tempos: [], seasons: [], scriptures: [], sort: 'title-asc' },
+    filters: { q: '', themes: [], keys: [], style: '', styleEras: [], tempos: [], seasons: [], scriptures: [], shelf: '', sort: 'title-asc' },
     orders: [],
     currentOrder: null,
     rosterMonth: new Date().getMonth(),
@@ -26753,6 +27605,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
     return t.toLowerCase().replace(/\s+/g, ' ').replace(_SF_LEAD, '');
   }
+  window._sfTitleKey = _sfTitleKey;
   function _sfTitleStarts(song, query) {
     var q = _sfTitleKey(query);
     if (q) return _sfTitleKey(song && song.title).indexOf(q) === 0;
@@ -26821,6 +27674,13 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       return f.scriptures.some(function(sel) { return songRefs.indexOf(sel.toLowerCase()) >= 0; });
     });
 
+    // A shelf of the Music Library (gotcha 156): a collection, on top of
+    // whatever else is chosen.
+    if (f.shelf) {
+      var _shelfCtx = { favs: _sfFavs(), now: _sfNow() };
+      result = result.filter(function(s) { return _sfShelfKeep(s, f.shelf, _shelfCtx); });
+    }
+
     var sortVal = f.sort || 'title-asc';
     if (sortVal === 'latest') {
       result.sort(function(a, b) {
@@ -26838,6 +27698,14 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
         var cmp = aVal.localeCompare(bVal);
         return sortDir === 'desc' ? -cmp : cmp;
       });
+    }
+
+    // This Sunday's shelf: the songs tagged for exactly this service first,
+    // then the rest of its season, each part in the order chosen.
+    if (f.shelf === 'now') {
+      var _nowS = _sfNow();
+      result = result.filter(function(s) { return _sfShelfExact(s, _nowS); })
+        .concat(result.filter(function(s) { return !_sfShelfExact(s, _nowS); }));
     }
 
     STATE.filteredSongs = result;
@@ -26920,18 +27788,367 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     return !!(c && c.children && c.children.length);
   }
 
+
+  // ── The Music Library (gotcha 156) ───────────────────────────────────────
+  // The operator, 2026-12-13, with two drawings: a library "almost like
+  // Spotify" that shows at a glance which songs suit the coming service, and
+  // adding a song made simple. Shelves are collections (this Sunday's season,
+  // hymns, contemporary, seasonal, favourites), the tabs say how the list is
+  // ordered, each song is a card with a drawn cover (lhcSongArt) or the row it
+  // always was, and the rail beside the list adds a song or opens a songbook.
+  // Nothing here writes to the database: a favourite is this device's, like
+  // the Liturgy Library's stars (gotcha 98).
+  var _SF_VIEW_KEY = 'lhc_sf_view', _SF_TAB_KEY = 'lhc_sf_tab', _SF_FAV_KEY = 'lhc_song_favs';
+  var _sfMem = {};
+  function _sfLs(k, v) {
+    try {
+      if (arguments.length > 1) { localStorage.setItem(k, v); _sfMem[k] = v; }
+      var got = localStorage.getItem(k);
+      return got == null ? (_sfMem[k] == null ? null : _sfMem[k]) : got;
+    } catch (e) {
+      if (arguments.length > 1) _sfMem[k] = v;
+      return _sfMem[k] == null ? null : _sfMem[k];
+    }
+  }
+  function _sfView() { return _sfLs(_SF_VIEW_KEY) === 'list' ? 'list' : 'grid'; }
+  function _sfTab() { var t = _sfLs(_SF_TAB_KEY); return /^(all|recent|az|key)$/.test(t || '') ? t : 'all'; }
+  function _sfFavs() {
+    var a;
+    try { a = JSON.parse(_sfLs(_SF_FAV_KEY) || '[]'); } catch (e) { a = []; }
+    return Array.isArray(a) ? a.map(String) : [];
+  }
+  function _sfNow() { return typeof window.lhcSeasonOn === 'function' ? window.lhcSeasonOn(new Date()) : null; }
+
+  // Does a song belong on a shelf? ctx: { favs: [id], now: lhcSeasonOn(...) }.
+  // Hymns and Contemporary do not overlap: a contemporary hymn is a hymn.
+  function _sfShelfKeep(song, shelf, ctx) {
+    if (!shelf) return true;
+    var style = String(song.style || song.category || '').toLowerCase();
+    var seasons = String(song.season || '').split(/[,;\/]+/).map(function(v) { return v.trim(); }).filter(Boolean);
+    if (shelf === 'hymns') return style.indexOf('hymn') >= 0;
+    if (shelf === 'contemporary') return style.indexOf('contemporary') >= 0 && style.indexOf('hymn') < 0;
+    if (shelf === 'seasonal') return seasons.some(function(v) { return !/^(all seasons|ordinary sunday)$/i.test(v); });
+    if (shelf === 'favs') return ((ctx && ctx.favs) || []).indexOf(String(song.id)) >= 0;
+    if (shelf === 'now') {
+      var now = ctx && ctx.now;
+      return !!now && seasons.some(function(v) { return now.match.test(v); });
+    }
+    return true;
+  }
+  // Tagged for exactly the coming service ("Advent 3rd Sunday"), not just its
+  // season: listed first on This Sunday's shelf.
+  function _sfShelfExact(song, now) {
+    if (!now) return false;
+    var seasons = String(song.season || '').toLowerCase().split(/[,;\/]+/).map(function(v) { return v.trim(); });
+    return now.tags.some(function(t) { return seasons.indexOf(t.toLowerCase()) >= 0; });
+  }
+
+  // The shelves, counted. A shelf with nothing on it is not drawn -- but All
+  // Songs and Favourites always are (an empty Favourites says how to fill it).
+  function _sfShelves(songs, now, favs) {
+    var ctx = { favs: favs, now: now };
+    var n = function(k) { return songs.filter(function(s) { return _sfShelfKeep(s, k, ctx); }).length; };
+    var d = now && now.date ? now.date : null;
+    var when = d ? d.getDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()] : '';
+    var list = [{ key: '', label: 'All Songs', sub: 'The whole library', icon: 'fa-layer-group', n: songs.length }];
+    if (now) list.push({ key: 'now', label: now.label, sub: now.name + (when ? ' · ' + when : ''), icon: 'fa-calendar-day', n: n('now'), fam: now.key });
+    list.push({ key: 'hymns', label: 'Hymns', sub: 'Traditional and new', icon: 'fa-church', n: n('hymns') });
+    list.push({ key: 'contemporary', label: 'Contemporary', sub: 'Worship songs', icon: 'fa-guitar', n: n('contemporary') });
+    list.push({ key: 'seasonal', label: 'Seasonal', sub: 'Advent to Pentecost', icon: 'fa-leaf', n: n('seasonal') });
+    list.push({ key: 'favs', label: 'My Favourites', sub: 'Kept on this device', icon: 'fa-heart', n: n('favs') });
+    return list.filter(function(s) { return s.n > 0 || s.key === '' || s.key === 'favs'; });
+  }
+
+  // The order a tab asks for, and the heading each song comes under.
+  var _SF_KEY_ORDER = ['C','C#','Db','D','D#','Eb','E','F','F#','Gb','G','G#','Ab','A','A#','Bb','B'];
+  function _sfKeyGroup(key) {
+    var k = String(key || '').trim().split(/[\s,;\/]+/)[0];
+    if (!k) return 'No key set';
+    var m = k.match(/^([A-G][#b♯♭]?)(m(?!aj))?/);
+    if (!m) return 'No key set';
+    return (m[1].replace('♯', '#').replace('♭', 'b')) + (m[2] ? ' minor' : ' major');
+  }
+  function _sfKeyRank(group) {
+    if (group === 'No key set') return 999;
+    var root = group.split(' ')[0], i = _SF_KEY_ORDER.indexOf(root);
+    return (i < 0 ? 50 : i) + (/minor$/.test(group) ? 100 : 0);
+  }
+  function _sfForTab(list, tab) {
+    if (tab !== 'key') return list;
+    return list.map(function(s, i) { return { s: s, i: i, g: _sfKeyGroup(s.key) }; })
+      .sort(function(a, b) { return (_sfKeyRank(a.g) - _sfKeyRank(b.g)) || (a.i - b.i); })
+      .map(function(x) { return x.s; });
+  }
+  function _sfGroupOf(song, tab) {
+    if (tab === 'key') return _sfKeyGroup(song.key);
+    if (tab !== 'az') return null;
+    var c = _sfTitleKey(song.title || '').charAt(0).toUpperCase();
+    return /[A-Z]/.test(c) ? c : '#';
+  }
+
+  // One song, as a card or as the row it always was.
+  function _sfItemHtml(song) { return _sfView() === 'grid' ? renderSongCard(song) : renderSongListItem(song); }
+  function _sfListHtml(list) {
+    var tab = _sfTab(), html = '', last = null;
+    _sfForTab(list, tab).forEach(function(song) {
+      var g = _sfGroupOf(song, tab);
+      if (g !== null && g !== last) { html += '<div class="song-atlas-section-header">' + escapeHtml(g) + '</div>'; last = g; }
+      html += _sfItemHtml(song);
+    });
+    return html;
+  }
+
+  function renderSongCard(song) {
+    var id = escapeHtml(song.id);
+    var media = _sfExpandMedia(song);
+    var hasVideo = media.some(function(u) { return /youtube|youtu\.be/i.test(u); });
+    var sel = STATE.lyricsCurrentSong && STATE.lyricsCurrentSong.id === song.id;
+    var fav = _sfFavs().indexOf(String(song.id)) >= 0;
+    var feel = String(song.tempo || '').split(/[,;\/]/)[0].trim();
+    var meta = '';
+    if (song.key) meta += '<span class="sf-card-key" title="Key">' + escapeHtml(song.key) + '</span>';
+    if (song.bpm) meta += '<span class="sf-card-feel">' + escapeHtml(String(song.bpm)) + ' BPM</span>';
+    else if (feel) meta += '<span class="sf-card-feel">' + escapeHtml(feel) + '</span>';
+    var h = '<article class="song-list-item sf-card' + (sel ? ' is-selected' : '') + '" data-song-id="' + id + '" tabindex="0">';
+    h += '<div class="sf-card-art">' + lhcSongArt(song);
+    h += '<button type="button" class="sf-card-play btn-lyrics-preview" data-id="' + id + '" title="Open the song" aria-label="Open ' + escapeHtml(song.title || 'song') + '"><i class="fa-solid fa-play" aria-hidden="true"></i></button>';
+    if (hasVideo) h += '<span class="sf-card-badge" title="Has a video"><i class="fa-brands fa-youtube" aria-hidden="true"></i></span>';
+    h += '</div><div class="sf-card-body">';
+    h += '<div class="sf-card-title song-title-link" data-id="' + id + '">' + escapeHtml(song.title || 'Untitled') + '</div>';
+    h += '<div class="sf-card-artist">' + escapeHtml(song.artist || 'Unknown artist') + '</div>';
+    h += '<div class="sf-card-meta">' + meta + '<span class="sf-card-acts">';
+    h += '<button type="button" class="sf-fav-btn' + (fav ? ' is-on' : '') + '" data-id="' + id + '" aria-pressed="' + fav + '" title="' + (fav ? 'Remove from My Favourites' : 'Add to My Favourites (kept on this device)') + '"><i class="fa-' + (fav ? 'solid' : 'regular') + ' fa-heart" aria-hidden="true"></i></button>';
+    h += '<button type="button" class="sf-more-btn" data-id="' + id + '" title="More" aria-label="More for ' + escapeHtml(song.title || 'this song') + '" aria-haspopup="menu"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>';
+    h += '</span></div></div></article>';
+    return h;
+  }
+
+  function _sfSongById(id) { return (STATE.songs || []).find(function(s) { return String(s.id) === String(id); }) || null; }
+
+  function sfToggleFav(id, btn) {
+    var favs = _sfFavs(), i = favs.indexOf(String(id)), on = i < 0;
+    if (on) favs.push(String(id)); else favs.splice(i, 1);
+    _sfLs(_SF_FAV_KEY, JSON.stringify(favs));
+    document.querySelectorAll('#songListContainer .sf-fav-btn[data-id]').forEach(function(b) {
+      if (b.getAttribute('data-id') !== String(id)) return;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.title = on ? 'Remove from My Favourites' : 'Add to My Favourites (kept on this device)';
+      var ic = b.querySelector('i'); if (ic) ic.className = 'fa-' + (on ? 'solid' : 'regular') + ' fa-heart';
+    });
+    if (STATE.filters.shelf === 'favs' && !on) renderSongs(true);
+    else _sfRenderShelves();
+    var s = _sfSongById(id);
+    if (s) showToast(on ? '“' + s.title + '” is in My Favourites on this device' : 'Taken out of My Favourites', on ? 'success' : 'info');
+  }
+  window.sfToggleFav = sfToggleFav;
+
+  // The card's ⋯: a sheet from below on a phone (the one the rows already
+  // used), a small menu by the button on a desk.
+  function _sfMoreClose() {
+    var m = document.getElementById('sfMoreMenu');
+    if (m) m.remove();
+    document.removeEventListener('mousedown', _sfMoreAway, true);
+    document.removeEventListener('keydown', _sfMoreKey, true);
+    window.removeEventListener('scroll', _sfMoreClose, true);
+  }
+  function _sfMoreAway(e) { var m = document.getElementById('sfMoreMenu'); if (m && !m.contains(e.target)) _sfMoreClose(); }
+  function _sfMoreKey(e) { if (e.key === 'Escape') _sfMoreClose(); }
+  function sfMore(id, btn) {
+    var song = _sfSongById(id);
+    if (!song) return;
+    if (window.innerWidth <= 768) { showMobileSongActions(song); return; }
+    _sfMoreClose();
+    var media = _sfExpandMedia(song).filter(function(u) { return /youtube|youtu\.be/i.test(u); });
+    var docs = _sfExpandAttachments(song).map(function(a) { return a.url; }).filter(Boolean);
+    var fav = _sfFavs().indexOf(String(id)) >= 0;
+    var item = function(act, icon, label) {
+      return '<button type="button" role="menuitem" data-act="' + act + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i><span>' + label + '</span></button>';
+    };
+    var m = document.createElement('div');
+    m.id = 'sfMoreMenu';
+    m.className = 'sf-more-menu';
+    m.setAttribute('role', 'menu');
+    m.innerHTML = item('open', 'fa-music', 'Open the song') +
+      item('add', 'fa-plus', 'Add to a service or songbook') +
+      (media.length ? item('video', 'fa-circle-play', media.length > 1 ? 'Watch a video (' + media.length + ')' : 'Watch the video') : '') +
+      (docs.length ? item('docs', 'fa-paperclip', docs.length > 1 ? 'Open a document (' + docs.length + ')' : 'Open the document') : '') +
+      item('share', 'fa-share-nodes', 'Share') +
+      item('edit', 'fa-pen', 'Edit details') +
+      item('fav', 'fa-heart', fav ? 'Remove from My Favourites' : 'Add to My Favourites');
+    document.body.appendChild(m);
+    var r = btn.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+    var left = Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw));
+    var top = r.bottom + 6 + mh > window.innerHeight - 8 ? Math.max(8, r.top - mh - 6) : r.bottom + 6;
+    m.style.left = left + 'px';
+    m.style.top = top + 'px';
+    m.onclick = function(e) {
+      var b = e.target.closest('button[data-act]');
+      if (!b) return;
+      var act = b.getAttribute('data-act');
+      _sfMoreClose();
+      var at = { clientX: r.left, clientY: r.bottom, target: btn };
+      if (act === 'open') openLyricsPreviewModal(song);
+      else if (act === 'add') showAddToSongbookPicker(at, song.id);
+      else if (act === 'video') { if (media.length === 1) openYoutubePreviewModal(media[0], song.title); else showLinkSelectorPopup(at, media, 'youtube', song.title); }
+      else if (act === 'docs') { if (docs.length === 1) openDocPreviewModal(docs[0], song.title); else showLinkSelectorPopup(at, docs, 'doc', song.title); }
+      else if (act === 'share') openShareSongModal(song.id);
+      else if (act === 'edit') openEditSongModal(song);
+      else if (act === 'fav') sfToggleFav(song.id);
+    };
+    var first = m.querySelector('button'); if (first) first.focus();
+    setTimeout(function() {
+      document.addEventListener('mousedown', _sfMoreAway, true);
+      document.addEventListener('keydown', _sfMoreKey, true);
+      window.addEventListener('scroll', _sfMoreClose, true);
+    }, 0);
+  }
+  window.sfMore = sfMore;
+
+  // ── shelves, tabs and the rail ──────────────────────────────────────────
+  function _sfRenderShelves() {
+    var host = document.getElementById('sfShelves');
+    if (!host) return;
+    var shelf = STATE.filters.shelf || '';
+    var list = _sfShelves(STATE.songs || [], _sfNow(), _sfFavs());
+    if (shelf && !list.some(function(s) { return s.key === shelf; })) { STATE.filters.shelf = shelf = ''; }
+    host.innerHTML = list.map(function(s) {
+      var on = s.key === shelf;
+      return '<button type="button" class="sf-shelf sf-shelf--' + (s.key || 'all') + (s.fam ? ' sf-shelf--fam-' + s.fam : '') + (on ? ' is-on' : '') +
+        '" data-shelf="' + escapeHtml(s.key) + '" aria-pressed="' + on + '" onclick="sfShelf(\'' + escapeHtml(s.key) + '\')">' +
+        '<span class="sf-shelf-ico"><i class="fa-solid ' + s.icon + '" aria-hidden="true"></i></span>' +
+        '<span class="sf-shelf-txt"><b>' + escapeHtml(s.label) + '</b><small>' + escapeHtml(s.sub) + '</small></span>' +
+        '<span class="sf-shelf-n">' + s.n + '</span></button>';
+    }).join('');
+  }
+  function sfShelf(key) {
+    key = String(key || '');
+    STATE.filters.shelf = (STATE.filters.shelf === key && key) ? '' : key;
+    renderSongs(true);
+    var card = document.getElementById('sfSongListCard');
+    if (card && card.getBoundingClientRect().top > window.innerHeight * 0.85) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  window.sfShelf = sfShelf;
+
+  function _sfRenderTabs(count) {
+    var host = document.getElementById('sfTabsRow');
+    if (!host) return;
+    var tab = _sfTab(), view = _sfView();
+    var T = [['all', 'All Songs'], ['recent', 'Recently Added'], ['az', 'A–Z'], ['key', 'By Key']];
+    var shelf = STATE.filters.shelf || '';
+    var shelfName = shelf ? ((_sfShelves(STATE.songs || [], _sfNow(), _sfFavs()).find(function(s) { return s.key === shelf; }) || {}).label || '') : '';
+    host.innerHTML = '<div class="sf-tabs" role="tablist" aria-label="Order the songs">' + T.map(function(t) {
+      var on = t[0] === tab;
+      return '<button type="button" role="tab" class="sf-tab' + (on ? ' is-on' : '') + '" aria-selected="' + on + '" onclick="sfTab(\'' + t[0] + '\')">' + t[1] +
+        (t[0] === 'all' ? ' <span class="sf-tab-n">' + (STATE.songs || []).length + '</span>' : '') + '</button>';
+    }).join('') + '</div>' +
+      '<div class="sf-tabs-end"><span class="sf-tabs-count">' + (shelfName ? escapeHtml(shelfName) + ' · ' : '') + count + (count === 1 ? ' song' : ' songs') + '</span>' +
+      '<div class="sf-viewtoggle" role="group" aria-label="Show as">' +
+      '<button type="button" class="' + (view === 'grid' ? 'is-on' : '') + '" aria-pressed="' + (view === 'grid') + '" title="Cards" onclick="sfSetView(\'grid\')"><i class="fa-solid fa-grip" aria-hidden="true"></i></button>' +
+      '<button type="button" class="' + (view === 'list' ? 'is-on' : '') + '" aria-pressed="' + (view === 'list') + '" title="List" onclick="sfSetView(\'list\')"><i class="fa-solid fa-list" aria-hidden="true"></i></button>' +
+      '</div></div>';
+  }
+  function sfTab(t) {
+    if (!/^(all|recent|az|key)$/.test(t)) return;
+    _sfLs(_SF_TAB_KEY, t);
+    STATE.filters.sort = t === 'recent' ? 'latest' : 'title-asc';
+    var sb = document.getElementById('sortBy'); if (sb) sb.value = STATE.filters.sort;
+    renderSongs(true);
+  }
+  window.sfTab = sfTab;
+  function sfSetView(v) {
+    _sfLs(_SF_VIEW_KEY, v === 'list' ? 'list' : 'grid');
+    renderSongs(true);
+  }
+  window.sfSetView = sfSetView;
+
+  // The next services that have an order, soonest first. WO knows an order's
+  // year (gotcha 100); without it there is nothing to say.
+  function _sfComingOrders(orders, when, now, n) {
+    if (typeof when !== 'function') return [];
+    var today = new Date(now == null ? Date.now() : now); today.setHours(0, 0, 0, 0);
+    return (orders || []).filter(function(o) { return o && o.id && String(o.id).indexOf('standalone_') !== 0; })
+      .map(function(o) { return { o: o, t: when(o) }; })
+      .filter(function(x) { return !isNaN(x.t) && x.t >= today.getTime(); })
+      .sort(function(a, b) { return a.t - b.t; })
+      .slice(0, n || 3);
+  }
+
+  function _sfRenderRail() {
+    var host = document.getElementById('sfSideRail');
+    if (!host) return;
+    var M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var coming = _sfComingOrders(STATE.orders, window.WO && window.WO.orderWhen, Date.now(), 3);
+    var books = [];
+    try {
+      var opened = JSON.parse(localStorage.getItem('lhc_recent_songbooks') || '[]');
+      var cache = JSON.parse(localStorage.getItem('lhc_home_recent_songbooks') || 'null') || {};
+      if (Array.isArray(cache)) cache = { newest: cache, known: null };
+      var byId = null;
+      if (STATE.orders && STATE.orders.length) { byId = {}; STATE.orders.forEach(function(o) { if (o && o.id) byId[o.id] = o; }); }
+      books = _homeRecentBooks(Array.isArray(opened) ? opened : [], byId, cache.known || null, cache.newest || []);
+    } catch (e) { books = []; }
+    var opt = function(fn, icon, b, small, cls) {
+      return '<button type="button" class="sf-rail-opt' + (cls ? ' ' + cls : '') + '" onclick="' + fn + '"><span class="sf-rail-opt-ico"><i class="fa-solid ' + icon + '" aria-hidden="true"></i></span><span><b>' + b + '</b><small>' + small + '</small></span></button>';
+    };
+    var h = '<section class="sf-rail-card sf-rail-add" aria-label="Add a song">' +
+      '<h4><i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Add a song</h4>' +
+      '<div class="sf-rail-opts">' +
+      opt('addSongPaste()', 'fa-paste', 'Paste words &amp; chords', 'Copied from a website', 'is-primary') +
+      opt('addSongFromLink()', 'fa-link', 'From a link', 'YouTube or a chord page') +
+      opt("addSongScan('file','chords')", 'fa-file-arrow-up', 'Upload a file', 'PDF, Word or a picture') +
+      opt("addSongScan('camera','chords')", 'fa-camera', 'Scan a sheet', 'With the camera') +
+      '</div><ol class="sf-rail-steps"><li>Import</li><li>Review &amp; edit</li><li>Save</li></ol>' +
+      '<button type="button" class="sf-rail-watch" onclick="lhcSongGuideOpen()"><i class="fa-solid fa-circle-play" aria-hidden="true"></i> Watch how it works <span>30 sec</span></button>' +
+      '</section>';
+    h += '<section class="sf-rail-card" aria-label="Coming services"><h4><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Coming services</h4>';
+    if (coming.length) {
+      h += '<div class="sf-rail-list">' + coming.map(function(x) {
+        var d = new Date(x.t), o = x.o;
+        return '<button type="button" class="sf-rail-row" onclick="openSongbookFromOrder(\'' + escapeHtml(String(o.id).replace(/\\/g, '\\\\').replace(/'/g, "\\'")) + '\')" title="Open its songbook">' +
+          '<span class="sf-rail-date"><b>' + d.getDate() + '</b><small>' + M[d.getMonth()] + '</small></span>' +
+          '<span class="sf-rail-row-txt"><b>' + escapeHtml(_homeOrderChipName(o)) + '</b><small>' + escapeHtml(o.type ? String(o.type).charAt(0).toUpperCase() + String(o.type).slice(1) + ' service' : 'Service') + ' · songbook</small></span>' +
+          '<i class="fa-solid fa-play sf-rail-go" aria-hidden="true"></i></button>';
+      }).join('') + '</div>';
+    } else {
+      h += '<p class="sf-rail-empty">No coming service has an order yet.</p>';
+    }
+    h += '</section>';
+    h += '<section class="sf-rail-card" aria-label="Your songbooks"><h4><i class="fa-solid fa-book-open" aria-hidden="true"></i> Songbooks <button type="button" class="sf-rail-all" onclick="sfGoToSongbooks()">All</button></h4>';
+    if (books.length) {
+      h += '<div class="sf-rail-list">' + books.map(function(b) {
+        var fn = b.kind === 'songbook'
+          ? "openStandaloneSongbook('sb-" + escapeHtml(String(b.id).replace(/\\/g, '\\\\').replace(/'/g, "\\'")) + "')"
+          : "openSongbookFromOrder('" + escapeHtml(String(b.id).replace(/\\/g, '\\\\').replace(/'/g, "\\'")) + "')";
+        return '<button type="button" class="sf-rail-row" onclick="' + fn + '">' +
+          '<span class="sf-rail-book"><i class="fa-solid ' + (b.kind === 'songbook' ? 'fa-book' : 'fa-church') + '" aria-hidden="true"></i></span>' +
+          '<span class="sf-rail-row-txt"><b>' + escapeHtml(b.name) + '</b><small>' + (b.kind === 'songbook' ? 'My songbook' : 'Service songbook') + '</small></span>' +
+          '<i class="fa-solid fa-chevron-right sf-rail-go" aria-hidden="true"></i></button>';
+      }).join('') + '</div>';
+    } else {
+      h += '<p class="sf-rail-empty">Songbooks you open show here.</p>';
+    }
+    h += '</section>';
+    host.innerHTML = h;
+  }
+
+  // Everything round the list, drawn again whenever the list is.
+  function _sfRenderChrome(count) {
+    var c = document.getElementById('songListContainer');
+    if (c) c.classList.toggle('sf-is-grid', _sfView() === 'grid');
+    _sfRenderShelves();
+    _sfRenderTabs(count);
+    _sfRenderRail();
+  }
+  window._sfRenderChrome = _sfRenderChrome;
+
   function renderSongs(forceShow) {
     var container = $('songListContainer');
     var emptyState = $('songEmptyState');
-    var q = STATE.filters.q;
 
-    if (!q && !forceShow) {
-      if (container) container.innerHTML = '';
-      if (emptyState) emptyState.style.display = 'block';
-      updateResultCounts(0);
-      return;
-    }
-
+    // The library is always on the page (gotcha 156). An empty search box
+    // used to empty the list and ask you to start typing; a music library
+    // shows its music, and the search narrows it.
     if (emptyState) emptyState.style.display = 'none';
 
     var filtered = applyFiltersAndSort();
@@ -26951,6 +28168,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
           action: '<button type="button" class="sf-state-btn" onclick="_sfClearAndShowAll()">Clear search and filters</button>'
         });
       }
+      _sfRenderChrome(0);
       return;
     }
 
@@ -26968,10 +28186,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     var RENDER_CAP = 300;
     var capped = filtered.length > RENDER_CAP;
     var songsToShow = capped ? filtered.slice(0, RENDER_CAP) : filtered;
-    var html = '';
-    songsToShow.forEach(function(song) {
-      html += renderSongListItem(song);
-    });
+    var html = _sfListHtml(songsToShow);
     if (capped) {
       html += '<div class="sf-cap-notice">' +
         '<span>Showing ' + RENDER_CAP + ' of ' + filtered.length + ' matches.</span>' +
@@ -26983,6 +28198,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       bindSongItemEvents();
       _staggerListItems(container, '.song-list-item, .all-songs-row');
     }
+    _sfRenderChrome(filtered.length);
   }
 
   // Render every match, cap and all. Only reachable from the notice the cap
@@ -26991,11 +28207,10 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     var container = $('songListContainer');
     if (!container) return;
     var filtered = applyFiltersAndSort();
-    var html = '';
-    filtered.forEach(function(song) { html += renderSongListItem(song); });
-    container.innerHTML = html;
+    container.innerHTML = _sfListHtml(filtered);
     bindSongItemEvents();
     _staggerListItems(container, '.song-list-item, .all-songs-row');
+    _sfRenderChrome(filtered.length);
   }
   window._sfRenderAllMatches = _sfRenderAllMatches;
 
@@ -27008,6 +28223,8 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       return;
     }
     if (emptyState) emptyState.style.display = 'none';
+    // All Songs is the whole library: no shelf.
+    STATE.filters.shelf = '';
 
     var sortVal = STATE.filters.sort || 'title-asc';
     var sorted = STATE.songs.slice();
@@ -27031,16 +28248,8 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     // (renderSongListItem), with a light alphabet-letter divider between
     // groups for wayfinding. Same card markup + bindSongItemEvents() means
     // identical click/preview/add-to/doc/youtube behavior to search mode.
-    var html = '';
-    var lastInitial = null;
-    sorted.forEach(function(song) {
-      var initial = (song.title || '?')[0].toUpperCase();
-      if (initial !== lastInitial) {
-        html += '<div class="song-atlas-section-header">' + escapeHtml(initial) + '</div>';
-        lastInitial = initial;
-      }
-      html += renderSongListItem(song);
-    });
+    // Cards or rows, headed as the tab asks (A-Z by letter, By Key by key).
+    var html = _sfListHtml(sorted);
 
     if (container) {
       container.innerHTML = html;
@@ -27048,6 +28257,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       _staggerListItems(container, '.song-list-item');
     }
     updateResultCounts(sorted.length);
+    _sfRenderChrome(sorted.length);
   }
 
   // ── Songbooks subsection ────────────────────────────────────────────────
@@ -28637,6 +29847,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     STATE.filters.tempos = [];
     STATE.filters.seasons = [];
     STATE.filters.scriptures = [];
+    STATE.filters.shelf = '';
     // Reset multi-select display labels
     var d;
     d = document.getElementById('filterThemeDisplay'); if (d) d.textContent = 'All';
@@ -28751,6 +29962,14 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
         var song = STATE.songs.find(function(s) { return s.id === btn.dataset.id; });
         if (song) openLyricsPreviewModal(song);
       };
+    });
+
+    // The cards' heart and ⋯ (gotcha 156).
+    $$('#songListContainer .sf-fav-btn').forEach(function(btn) {
+      btn.onclick = function(e) { e.stopPropagation(); sfToggleFav(btn.dataset.id, btn); };
+    });
+    $$('#songListContainer .sf-more-btn').forEach(function(btn) {
+      btn.onclick = function(e) { e.stopPropagation(); sfMore(btn.dataset.id, btn); };
     });
 
     // WhatsApp share buttons — send a deep link to this exact song dossier.
@@ -30198,7 +31417,11 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     if (crumb) crumb.textContent = song.title || 'Song';
 
     var art = document.getElementById('lpSongArt');
-    if (art) art.textContent = (song.title || '?').charAt(0).toUpperCase();
+    // The song's drawn cover, as its card in the library has it (gotcha 156).
+    if (art) {
+      if (typeof window.lhcSongArt === 'function') { art.innerHTML = window.lhcSongArt(song); art.classList.add('has-art'); }
+      else art.textContent = (song.title || '?').charAt(0).toUpperCase();
+    }
 
     var styleBadge = document.getElementById('lpStyleBadge');
     if (styleBadge) {
@@ -32696,7 +33919,9 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     // Familiar catalogue shortcut: slash focuses search unless the user is
     // already typing in a form field or editor.
     document.addEventListener('keydown', function(e) {
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Ctrl+K (Cmd+K on a Mac) as well as "/", as the search box says.
+      var ck = (e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K');
+      if (!ck && (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey)) return;
       var tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || (document.activeElement && document.activeElement.isContentEditable)) return;
       if (!document.getElementById('songFinderView') || document.getElementById('songFinderView').style.display === 'none') return;
@@ -32708,13 +33933,21 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     ['sortBy'].forEach(function(id) {
       var el = $(id); if (el) el.onchange = function(e) {
         var k = id.replace('filter','').toLowerCase();
-        if (k === 'sortby') STATE.filters.sort = e.target.value;
+        if (k === 'sortby') {
+          STATE.filters.sort = e.target.value;
+          // The tabs follow: Latest is Recently Added, anything else is not.
+          if (e.target.value === 'latest') _sfLs(_SF_TAB_KEY, 'recent');
+          else if (_sfTab() === 'recent') _sfLs(_SF_TAB_KEY, 'all');
+        }
         else STATE.filters[k] = e.target.value;
         // When no search query, re-sort the all-songs view
         if (k === 'sortby' && !STATE.filters.q) { showAllSongs(); return; }
         renderSongs(true);
       };
     });
+
+    // A device left on Recently Added opens on it (gotcha 156).
+    if (_sfTab() === 'recent') { STATE.filters.sort = 'latest'; var _sb0 = $('sortBy'); if (_sb0) _sb0.value = 'latest'; }
 
     // Adding a song now starts with a question: scan a sheet, or type it in.
     // The form itself is unchanged either way -- scanning only pre-fills it,
@@ -32748,6 +33981,8 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       }
       if (typeof _asmSetNewLyrics === 'function') _asmSetNewLyrics('');
       _asmSetSuitability('newSongSuitability', []);
+      // The paste box, the link and the notes about them start clean too.
+      if (typeof _asmPasteReset === 'function') _asmPasteReset();
       if (prefill) _asmApplyScan(prefill);
       else _asmClearScanBanner();
     };
@@ -113360,7 +114595,7 @@ var WO = (function() {
     lbdFillReadings: lbdFillReadings,
     followRosterNow: function() { return _woFollow('manual').then(function(n) { return Promise.resolve(fillReadingsFromRoster({ quiet: true, auto: true })).catch(function() {}).then(function() { return n; }); }); },
     svlOutline: _svlOutline, svlCounts: _svlCounts, svlOutlineHtml: _svlOutlineHtml, svlItemToggle: _svlItemToggle, lbdSvlItem: lbdSvlItem,
-    orderForIso: _woOrderForIso, orderInfoForIso: _woOrderInfoForIso, createOrderForIso: _woCreateOrderForIso, svlUseFromLibrary: svlUseFromLibrary, exportDoc: _woExportDoc,
+    orderWhen: _woOrderWhen, orderForIso: _woOrderForIso, orderInfoForIso: _woOrderInfoForIso, createOrderForIso: _woCreateOrderForIso, svlUseFromLibrary: svlUseFromLibrary, exportDoc: _woExportDoc,
     libSongWords: _woLibSongWords, sbFontGrid: function() { return _sbmFontGrid(); },
     // A section's parts in their one order (gotcha 154).
     mixOrder: _woMixOrder,
@@ -163200,6 +164435,545 @@ window.LHC_Offline = (function () {
   .blt-btn { min-height: 38px; padding: 0 11px; font-size: .78rem; }
   .blt-stage { padding: 12px 6px 0; }
 }
+</style>
+<style id="sf-music-library-css">
+  /* ==========================================================================
+     THE MUSIC LIBRARY (gotcha 156) -- the Songs page as the operator drew it
+     on 2026-12-13: dark like a music app, a hero with the search in it,
+     shelves of collections, cards with drawn covers, and a rail to add a song.
+     Every rule is under #songFinderView.sf-ml (two ids' worth of weight with
+     the class) so it sits over premium-song-library-styles without touching
+     its layout machinery: the dossier split, the phone sheet, the container
+     query that splits the LIST view in two (songbooks-ribbon-harness).
+     ========================================================================== */
+  #songFinderView.sf-ml {
+    --ml-panel:#22122e; --ml-panel2:#2c173a; --ml-line:rgba(255,255,255,.09); --ml-line2:rgba(255,255,255,.17);
+    --ml-text:#f7f1fb; --ml-muted:#cbbcd8; --ml-soft:#a897b8; --ml-green:#1ed760; --ml-green-d:#16b350; --ml-gold:#f5c76b;
+    /* The page's own tokens, re-pointed for a dark surface. */
+    --sf-navy:#f7f1fb; --sf-ink:#efe6f6; --sf-muted:#cbbcd8; --sf-soft:#a897b8; --sf-line:rgba(255,255,255,.09); --sf-line-2:rgba(255,255,255,.17);
+    color:var(--ml-text);
+    padding:clamp(6px,1.1vw,16px);
+    border-radius:26px;
+    background:
+      radial-gradient(1100px 520px at 88% -12%, rgba(224,69,123,.22), transparent 60%),
+      radial-gradient(900px 520px at -12% 28%, rgba(124,58,237,.18), transparent 60%),
+      linear-gradient(180deg,#1b0c24 0%,#120818 100%);
+  }
+  /* The light islands on the dark page -- the open song, the songbooks, the
+     dropdowns and suggestions -- keep the page's own dark-on-light tokens. */
+  #songFinderView.sf-ml #sfWorkspacePanel, #songFinderView.sf-ml #sfSongbooksCard,
+  #songFinderView.sf-ml .theme-dropdown, #songFinderView.sf-ml #searchSuggestions {
+    --sf-navy:#06180d; --sf-ink:#0d2314; --sf-muted:#5f6b91; --sf-soft:#68739a; --sf-line:#e4efe8; --sf-line-2:#d3e7da; --sf-blue-deep:#188e44;
+    color:#0d2314;
+  }
+  @media (max-width:768px) {
+    #songFinderView.sf-ml #sfFilterGrid { --sf-navy:#06180d; --sf-ink:#0d2314; --sf-muted:#5f6b91; --sf-soft:#68739a; --sf-line:#e4efe8; --sf-line-2:#d3e7da; }
+  }
+  #songFinderView.sf-ml #sfSearchCard { background:transparent !important; border:0 !important; box-shadow:none !important; margin-bottom:4px !important; }
+
+  /* ── the hero ── */
+  #songFinderView.sf-ml #sfCommandHeader {
+    min-height:210px; padding:clamp(18px,2.6vw,34px); border:1px solid var(--ml-line); border-radius:22px;
+    background:
+      radial-gradient(520px 260px at 78% 40%, rgba(255,170,110,.18), transparent 70%),
+      linear-gradient(115deg,#26102c 0%,#4a1238 46%,#7c1f46 100%);
+    box-shadow:0 24px 60px rgba(0,0,0,.35);
+    --sf-muted:#e7d6ef; --sf-soft:#d9c6e4; --sf-blue-deep:#f5c76b;
+  }
+  #songFinderView.sf-ml #sfCommandHeader::before { display:none; }
+  #songFinderView.sf-ml #sfCommandHeader > .sf-hero-art {
+    position:absolute; z-index:0; top:0; right:0; bottom:0; width:min(56%,600px); pointer-events:none;
+    -webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 38%); mask-image:linear-gradient(90deg,transparent 0%,#000 38%);
+  }
+  #songFinderView.sf-ml .sf-hero-art svg { width:100%; height:100%; display:block; }
+  #songFinderView.sf-ml .sf-hero-art .sfh-disc { transform-box:fill-box; transform-origin:center; animation:sfhSpin 38s linear infinite; }
+  @keyframes sfhSpin { to { transform:rotate(360deg); } }
+  #songFinderView.sf-ml #sfCommandHeader .lhc-section-title { color:var(--ml-gold); }
+  #songFinderView.sf-ml #sfCommandHeader h3.font-cinzel {
+    font-family:'Playfair Display',Georgia,serif; font-weight:800; color:#fff; letter-spacing:-.01em;
+    font-size:clamp(2rem,3.6vw,3.1rem); line-height:1.05; text-shadow:0 4px 24px rgba(0,0,0,.35);
+  }
+  #songFinderView.sf-ml .sf-command-subtitle { color:#ead9f2; font-size:.95rem; }
+  #songFinderView.sf-ml #sfCommandHeader .lhc-pill-button {
+    background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.18); color:#fff; box-shadow:none;
+    -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+  }
+  #songFinderView.sf-ml #sfCommandHeader .lhc-pill-button:hover { background:rgba(255,255,255,.17); border-color:rgba(255,255,255,.3); color:#fff; }
+  #songFinderView.sf-ml #sfCommandHeader #clearSongsBtn { background:rgba(255,255,255,.06) !important; color:#e7d6ef !important; border-color:rgba(255,255,255,.14) !important; }
+  #songFinderView.sf-ml #sfCommandHeader #openAddSongBtn {
+    background:linear-gradient(135deg,var(--ml-green),var(--ml-green-d)) !important; color:#062312 !important;
+    border:0 !important; font-weight:800; box-shadow:0 12px 28px rgba(30,215,96,.30);
+  }
+  #songFinderView.sf-ml .sf-jump-count { background:rgba(255,255,255,.18); color:#fff; }
+  #songFinderView.sf-ml #sfCommandHeader .sf-search-field { max-width:720px; margin-top:14px; }
+  #songFinderView.sf-ml #sfCommandHeader #searchInput {
+    background:rgba(12,5,16,.55); color:#fff; border:1px solid rgba(255,255,255,.2); border-radius:14px;
+    box-shadow:0 14px 34px rgba(0,0,0,.28); padding-right:104px !important;
+  }
+  #songFinderView.sf-ml #sfCommandHeader #searchInput::placeholder { color:#bfaecc; }
+  #songFinderView.sf-ml #sfCommandHeader #searchInput:focus { border-color:var(--ml-gold); box-shadow:0 0 0 4px rgba(245,199,107,.22),0 14px 34px rgba(0,0,0,.28); }
+  #songFinderView.sf-ml #sfCommandHeader .sf-search-field .absolute.left-4 { color:var(--ml-gold); }
+  #songFinderView.sf-ml #clearSearchBtn { color:#d9c6e4; }
+  #songFinderView.sf-ml .sf-kbd {
+    position:absolute; right:42px; top:50%; transform:translateY(-50%); pointer-events:none;
+    padding:3px 8px; border-radius:7px; border:1px solid rgba(255,255,255,.22); background:rgba(255,255,255,.08);
+    color:#d9c6e4; font:600 .7rem/1.2 'Poppins',system-ui,sans-serif; white-space:nowrap;
+  }
+  #songFinderView.sf-ml #searchInput:not(:placeholder-shown) ~ .sf-kbd { display:none; }
+  #songFinderView.sf-ml .sf-search-foot, #songFinderView.sf-ml .sf-library-metrics { display:none !important; }
+
+  /* ── the filters: a row of chips on a desk; the phone keeps its sheet ── */
+  #songFinderView.sf-ml #sfFilterBar { background:transparent; padding:10px 2px 0; }
+  #songFinderView.sf-ml #sfResultsRow { border-bottom:0; color:var(--ml-soft); }
+  #songFinderView.sf-ml #resultCount, #songFinderView.sf-ml #totalCount { color:var(--ml-text); }
+  @media (min-width:769px) {
+    #songFinderView.sf-ml #sfResultsRow > div:nth-child(2) { display:none; }
+    #songFinderView.sf-ml #sfFilterGrid { display:flex !important; flex-wrap:wrap; gap:8px; margin:6px 0 2px !important; }
+    #songFinderView.sf-ml #sfFilterGrid > div:not(.sf-sheet-header):not(.sf-filter-spacer) {
+      position:relative; display:flex; align-items:center; flex-wrap:nowrap; gap:2px 6px; min-height:38px; padding:2px 4px 2px 14px;
+      border:1px solid var(--ml-line2); border-radius:999px; background:rgba(255,255,255,.05);
+    }
+    #songFinderView.sf-ml #sfFilterGrid > div:hover { background:rgba(255,255,255,.09); }
+    #songFinderView.sf-ml #sfFilterGrid .form-label { margin:0 !important; color:var(--ml-muted); font-size:.72rem; font-weight:700; letter-spacing:0; text-transform:none; white-space:nowrap; }
+    #songFinderView.sf-ml #sfFilterGrid .form-label i { color:var(--ml-gold); }
+    #songFinderView.sf-ml #sfFilterGrid .form-input {
+      min-height:0 !important; height:30px; padding:0 24px 0 6px !important; border:0 !important; border-radius:999px;
+      background-color:transparent !important; color:#fff; font-size:.8rem; font-weight:600; box-shadow:none !important; max-width:170px;
+    }
+    #songFinderView.sf-ml #sfFilterGrid select.form-input option { color:#1a0c22; }
+    #songFinderView.sf-ml #sfFilterGrid .sf-filter-spacer, #songFinderView.sf-ml #sfFilterGrid .sf-sheet-header { display:none !important; }
+    #songFinderView.sf-ml #filterScriptureChips:empty { display:none !important; }
+  }
+
+  /* ── the shelves ── */
+  #songFinderView.sf-ml .sf-shelves {
+    display:grid; grid-auto-flow:column; grid-auto-columns:minmax(158px,1fr); gap:12px;
+    margin:14px 0 8px; padding:2px 2px 10px; overflow-x:auto; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.2) transparent;
+  }
+  #songFinderView.sf-ml .sf-shelves:empty { display:none; }
+  #songFinderView.sf-ml .sf-shelf {
+    --sh:linear-gradient(135deg,#3b1650,#7c2d6b);
+    position:relative; display:grid; grid-template-columns:1fr auto; grid-template-rows:auto 1fr; align-items:start; gap:10px 8px;
+    min-height:104px; padding:12px 14px 13px; border:1px solid rgba(255,255,255,.12); border-radius:16px;
+    background:var(--sh); color:#fff; text-align:left; overflow:hidden; cursor:pointer;
+    box-shadow:0 10px 26px rgba(0,0,0,.28); transition:transform .18s ease, box-shadow .18s ease;
+  }
+  #songFinderView.sf-ml .sf-shelf::after {
+    content:''; position:absolute; right:-36px; bottom:-46px; width:130px; height:130px; border-radius:50%;
+    background:radial-gradient(circle, rgba(255,255,255,.24), transparent 66%); pointer-events:none;
+  }
+  #songFinderView.sf-ml .sf-shelf:hover { transform:translateY(-2px); box-shadow:0 16px 32px rgba(0,0,0,.36); }
+  #songFinderView.sf-ml .sf-shelf.is-on { outline:2px solid #fff; outline-offset:2px; }
+  #songFinderView.sf-ml .sf-shelf:focus-visible { outline:3px solid var(--ml-gold); outline-offset:2px; }
+  #songFinderView.sf-ml .sf-shelf-ico { grid-row:1; grid-column:1; width:38px; height:38px; display:grid; place-items:center; border-radius:12px; background:rgba(255,255,255,.17); font-size:1.05rem; }
+  #songFinderView.sf-ml .sf-shelf-txt { grid-row:2; grid-column:1 / -1; align-self:end; min-width:0; }
+  #songFinderView.sf-ml .sf-shelf-txt b { display:block; font-size:.98rem; font-weight:800; line-height:1.2; }
+  #songFinderView.sf-ml .sf-shelf-txt small { display:block; margin-top:2px; font-size:.7rem; color:rgba(255,255,255,.82); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #songFinderView.sf-ml .sf-shelf-n { grid-row:1; grid-column:2; font-size:1.4rem; font-weight:800; line-height:1; }
+  #songFinderView.sf-ml .sf-shelf--hymns { --sh:linear-gradient(135deg,#4a0e1e,#b45309); }
+  #songFinderView.sf-ml .sf-shelf--contemporary { --sh:linear-gradient(135deg,#0c4a6e,#7c3aed); }
+  #songFinderView.sf-ml .sf-shelf--seasonal { --sh:linear-gradient(135deg,#064e3b,#ca8a04); }
+  #songFinderView.sf-ml .sf-shelf--favs { --sh:linear-gradient(135deg,#831843,#e11d48); }
+  #songFinderView.sf-ml .sf-shelf--now { --sh:linear-gradient(135deg,#134e4a,#0d9488); }
+  #songFinderView.sf-ml .sf-shelf--fam-advent { --sh:linear-gradient(135deg,#1e1b4b,#4f46e5); }
+  #songFinderView.sf-ml .sf-shelf--fam-christmas { --sh:linear-gradient(135deg,#7f1d1d,#d97706); }
+  #songFinderView.sf-ml .sf-shelf--fam-lent, #songFinderView.sf-ml .sf-shelf--fam-holyweek { --sh:linear-gradient(135deg,#2e1065,#7c3aed); }
+  #songFinderView.sf-ml .sf-shelf--fam-easter { --sh:linear-gradient(135deg,#92400e,#f59e0b); }
+  #songFinderView.sf-ml .sf-shelf--fam-pentecost { --sh:linear-gradient(135deg,#7f1d1d,#ea580c); }
+  #songFinderView.sf-ml.mobile-books-mode .sf-shelves { display:none !important; }
+
+  /* ── the list's frame, its tabs and the rail ── */
+  #songFinderView.sf-ml #sfSongListCard { background:transparent !important; border:0 !important; box-shadow:none !important; overflow:visible !important; }
+  #songFinderView.sf-ml .sf-tabs-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:14px; padding:2px 2px 12px; border-bottom:1px solid var(--ml-line); }
+  #songFinderView.sf-ml .sf-tabs { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; }
+  #songFinderView.sf-ml .sf-tab { padding:8px 14px; border:0; border-radius:999px; background:transparent; color:var(--ml-muted); font-size:.84rem; font-weight:700; white-space:nowrap; cursor:pointer; }
+  #songFinderView.sf-ml .sf-tab:hover { color:#fff; background:rgba(255,255,255,.07); }
+  #songFinderView.sf-ml .sf-tab.is-on { background:#fff; color:#1b0c24; }
+  #songFinderView.sf-ml .sf-tab-n { font-weight:600; opacity:.65; }
+  #songFinderView.sf-ml .sf-tabs-end { display:flex; align-items:center; gap:10px; }
+  #songFinderView.sf-ml .sf-tabs-count { color:var(--ml-soft); font-size:.78rem; white-space:nowrap; }
+  #songFinderView.sf-ml .sf-viewtoggle { display:flex; gap:2px; padding:3px; border-radius:10px; background:rgba(255,255,255,.07); }
+  #songFinderView.sf-ml .sf-viewtoggle button { width:34px; height:28px; border:0; border-radius:7px; background:transparent; color:var(--ml-muted); cursor:pointer; }
+  #songFinderView.sf-ml .sf-viewtoggle button.is-on { background:rgba(255,255,255,.17); color:#fff; }
+  #songFinderView.sf-ml #songEmptyState { display:none !important; }
+  #songFinderView.sf-ml .song-atlas-section-header {
+    grid-column:1 / -1; margin:10px 2px 2px; padding:0 0 6px; border-bottom:1px solid var(--ml-line); background:transparent;
+    color:var(--ml-gold); font:800 1.15rem/1.2 'Playfair Display',Georgia,serif; letter-spacing:0;
+  }
+  #lpSongHeader .lp-song-art.has-art { position:relative; overflow:hidden; background:none; box-shadow:0 8px 18px rgba(0,0,0,.25); }
+  #lpSongHeader .lp-song-art.has-art .sf-art__mark { left:auto; right:12%; bottom:10%; font-size:1.35rem; }
+  #lpSongHeader .lp-song-art.has-art .sf-art__tag { display:none; }
+  #songFinderView.sf-ml .sf-state { color:var(--ml-muted); }
+  #songFinderView.sf-ml .sf-state h4 { color:#fff; }
+
+  /* ── the cards ── */
+  #songFinderView.sf-ml #songListContainer.sf-is-grid {
+    display:grid !important; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:16px 14px; padding:0 !important;
+  }
+  #songFinderView.sf-ml .sf-card {
+    position:relative; display:flex; flex-direction:column; gap:9px; min-width:0; margin:0; padding:10px 10px 11px;
+    border:1px solid transparent; border-radius:14px; background:rgba(255,255,255,.035); cursor:pointer;
+    box-shadow:none; transition:background .18s ease, transform .18s ease, border-color .18s ease;
+  }
+  #songFinderView.sf-ml .sf-card:hover { background:rgba(255,255,255,.085); transform:translateY(-3px) !important; border-color:transparent; box-shadow:none; }
+  #songFinderView.sf-ml .sf-card.is-selected { border-color:var(--ml-green); background:rgba(30,215,96,.09); box-shadow:none; }
+  #songFinderView.sf-ml .sf-card:focus-visible { outline:3px solid var(--ml-gold); outline-offset:2px; }
+  #songFinderView.sf-ml #songListContainer { background:transparent !important; }
+  #songFinderView.sf-ml .sf-card { align-items:stretch; }
+  #songFinderView.sf-ml .sf-card-art { position:relative; width:100%; flex:none; aspect-ratio:1 / 1; border-radius:10px; overflow:hidden; box-shadow:0 12px 26px rgba(0,0,0,.45); }
+  .sf-art {
+    position:absolute; inset:0; overflow:hidden; color:#fff;
+    background:radial-gradient(circle at 80% 16%, rgba(255,255,255,.30), transparent 46%), linear-gradient(140deg,var(--a2) 0%,var(--a1) 80%);
+  }
+  .sf-art__pat { position:absolute; inset:0; width:100%; height:100%; }
+  .sf-art__mark { position:absolute; left:10%; bottom:9%; font-size:2.5rem; color:var(--a3); filter:drop-shadow(0 6px 14px rgba(0,0,0,.35)); }
+  .sf-art__tag {
+    position:absolute; left:9%; top:9%; padding:3px 8px; border-radius:999px; background:rgba(0,0,0,.24);
+    color:#fff; font:800 .58rem/1.2 'Poppins',system-ui,sans-serif; letter-spacing:.14em; text-transform:uppercase;
+  }
+  #songFinderView.sf-ml .sf-card-play {
+    position:absolute; right:9px; bottom:9px; z-index:2; width:44px; height:44px; padding:0; display:grid; place-items:center;
+    border:0; border-radius:50%; background:var(--ml-green); color:#062312; font-size:.95rem; cursor:pointer;
+    box-shadow:0 10px 20px rgba(0,0,0,.45); opacity:0; transform:translateY(8px); transition:opacity .2s ease, transform .2s ease;
+  }
+  #songFinderView.sf-ml .sf-card:hover .sf-card-play, #songFinderView.sf-ml .sf-card:focus-within .sf-card-play { opacity:1; transform:none; }
+  #songFinderView.sf-ml .sf-card-play:hover { transform:scale(1.06) !important; background:#3be477; }
+  #songFinderView.sf-ml .sf-card-badge {
+    position:absolute; top:8px; right:8px; z-index:1; width:24px; height:24px; display:grid; place-items:center;
+    border-radius:50%; background:rgba(0,0,0,.4); color:#ff4d4d; font-size:.72rem;
+  }
+  #songFinderView.sf-ml .sf-card-body { min-width:0; }
+  #songFinderView.sf-ml .sf-card-title {
+    color:#fff; font-size:.92rem; font-weight:750; line-height:1.25; cursor:pointer; white-space:normal;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; text-decoration:none;
+  }
+  #songFinderView.sf-ml .sf-card-title:hover { text-decoration:underline; }
+  #songFinderView.sf-ml .sf-card-artist { margin-top:2px; color:var(--ml-soft); font-size:.76rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #songFinderView.sf-ml .sf-card-meta { display:flex; align-items:center; gap:6px; margin-top:7px; min-height:28px; }
+  #songFinderView.sf-ml .sf-card-key { padding:1px 7px; border:1px solid rgba(245,199,107,.55); border-radius:6px; color:var(--ml-gold); font-size:.7rem; font-weight:800; }
+  #songFinderView.sf-ml .sf-card-feel { color:var(--ml-soft); font-size:.7rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  #songFinderView.sf-ml .sf-card-acts { display:flex; gap:2px; margin-left:auto; flex:none; }
+  #songFinderView.sf-ml .sf-fav-btn, #songFinderView.sf-ml .sf-more-btn {
+    width:30px; height:30px; padding:0; display:grid; place-items:center; border:0; border-radius:50%;
+    background:transparent; color:var(--ml-soft); cursor:pointer; font-size:.9rem;
+  }
+  #songFinderView.sf-ml .sf-fav-btn:hover, #songFinderView.sf-ml .sf-more-btn:hover { background:rgba(255,255,255,.1); color:#fff; }
+  #songFinderView.sf-ml .sf-fav-btn.is-on { color:#ff4d79; }
+
+  /* The rows, when the list is chosen: the same page, darker. */
+  #songFinderView.sf-ml .song-list-item:not(.sf-card) { background:rgba(255,255,255,.045); border-color:var(--ml-line); color:var(--ml-text); }
+  #songFinderView.sf-ml .song-list-item:not(.sf-card):hover { background:rgba(255,255,255,.08); border-color:var(--ml-line2); }
+  #songFinderView.sf-ml .song-list-item:not(.sf-card).is-selected { background:rgba(30,215,96,.09); border-color:var(--ml-green); box-shadow:inset 4px 0 var(--ml-green); }
+  #songFinderView.sf-ml .song-list-item .song-title-link { color:#fff; }
+  #songFinderView.sf-ml .song-list-item .sf-song-artist, #songFinderView.sf-ml .song-list-item .sf-song-scripture { color:var(--ml-soft); }
+  #songFinderView.sf-ml .song-list-item .meta-pill { background:rgba(255,255,255,.08) !important; color:var(--ml-muted) !important; border-color:rgba(255,255,255,.12) !important; }
+  #songFinderView.sf-ml .song-list-item .sf-resource-status span { color:var(--ml-soft); }
+  #songFinderView.sf-ml .song-list-item .sf-resource-status span.is-ready { color:#7ee2a5; }
+  #songFinderView.sf-ml .song-list-item .sf-action-icon, #songFinderView.sf-ml .song-list-item .sf-open-song, #songFinderView.sf-ml .song-list-item .sf-action-share {
+    background:rgba(255,255,255,.07); border-color:rgba(255,255,255,.14); color:#f1e6f7;
+  }
+  #songFinderView.sf-ml .song-list-item .sf-key-badge { background:transparent; border:1px solid rgba(245,199,107,.55); color:var(--ml-gold); }
+
+  /* ── the rail ── */
+  #songFinderView.sf-ml #sfSideRail { display:none; }
+  @media (min-width:1280px) {
+    #songFinderView.sf-ml #sfResultsGrid:not(.sf-song-active) > #sfSideRail { display:flex; flex-direction:column; gap:14px; flex:0 0 300px; min-width:0; }
+  }
+  #songFinderView.sf-ml .sf-rail-card { padding:16px; border:1px solid var(--ml-line); border-radius:18px; background:linear-gradient(180deg,var(--ml-panel2),var(--ml-panel)); }
+  #songFinderView.sf-ml .sf-rail-card h4 { display:flex; align-items:center; gap:8px; margin:0 0 12px; color:#fff; font-size:.95rem; font-weight:800; }
+  #songFinderView.sf-ml .sf-rail-card h4 > i { color:var(--ml-gold); }
+  #songFinderView.sf-ml .sf-rail-all { margin-left:auto; padding:3px 10px; border:1px solid var(--ml-line2); border-radius:999px; background:transparent; color:var(--ml-muted); font-size:.72rem; font-weight:700; cursor:pointer; }
+  #songFinderView.sf-ml .sf-rail-opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #songFinderView.sf-ml .sf-rail-opt {
+    display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-height:92px; padding:11px; text-align:left;
+    border:1px solid var(--ml-line2); border-radius:13px; background:rgba(255,255,255,.04); color:#fff; cursor:pointer;
+    transition:background .15s ease, border-color .15s ease, transform .15s ease;
+  }
+  #songFinderView.sf-ml .sf-rail-opt:hover { background:rgba(255,255,255,.09); transform:translateY(-1px); }
+  #songFinderView.sf-ml .sf-rail-opt.is-primary { border-color:rgba(30,215,96,.6); background:rgba(30,215,96,.1); }
+  #songFinderView.sf-ml .sf-rail-opt-ico { width:32px; height:32px; display:grid; place-items:center; border-radius:9px; background:rgba(255,255,255,.1); color:var(--ml-gold); }
+  #songFinderView.sf-ml .sf-rail-opt.is-primary .sf-rail-opt-ico { background:var(--ml-green); color:#062312; }
+  #songFinderView.sf-ml .sf-rail-opt b { display:block; font-size:.78rem; line-height:1.2; }
+  #songFinderView.sf-ml .sf-rail-opt small { display:block; margin-top:2px; color:var(--ml-soft); font-size:.66rem; line-height:1.25; }
+  #songFinderView.sf-ml .sf-rail-steps { display:flex; gap:4px; margin:12px 0 10px; padding:0; list-style:none; counter-reset:sfst; }
+  #songFinderView.sf-ml .sf-rail-steps li { flex:1; position:relative; text-align:center; color:var(--ml-muted); font-size:.66rem; font-weight:700; counter-increment:sfst; }
+  #songFinderView.sf-ml .sf-rail-steps li::before {
+    content:counter(sfst); display:grid; place-items:center; width:22px; height:22px; margin:0 auto 4px; border-radius:50%;
+    background:rgba(255,255,255,.1); color:#fff; font-size:.68rem; position:relative; z-index:1;
+  }
+  #songFinderView.sf-ml .sf-rail-steps li:first-child::before { background:var(--ml-green); color:#062312; }
+  #songFinderView.sf-ml .sf-rail-steps li + li::after { content:''; position:absolute; top:11px; right:50%; width:100%; height:2px; background:rgba(255,255,255,.12); }
+  #songFinderView.sf-ml .sf-rail-watch {
+    display:flex; align-items:center; gap:8px; width:100%; padding:9px 12px; border:1px dashed rgba(255,255,255,.22); border-radius:11px;
+    background:transparent; color:#fff; font-size:.78rem; font-weight:700; cursor:pointer;
+  }
+  #songFinderView.sf-ml .sf-rail-watch i { color:var(--ml-green); font-size:1rem; }
+  #songFinderView.sf-ml .sf-rail-watch span { margin-left:auto; padding:1px 7px; border-radius:999px; background:rgba(255,255,255,.1); color:var(--ml-muted); font-size:.65rem; }
+  #songFinderView.sf-ml .sf-rail-list { display:flex; flex-direction:column; gap:6px; }
+  #songFinderView.sf-ml .sf-rail-row {
+    display:flex; align-items:center; gap:10px; width:100%; padding:8px; text-align:left; border:0; border-radius:11px;
+    background:rgba(255,255,255,.035); color:#fff; cursor:pointer;
+  }
+  #songFinderView.sf-ml .sf-rail-row:hover { background:rgba(255,255,255,.09); }
+  #songFinderView.sf-ml .sf-rail-date { flex:none; width:40px; height:44px; display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:9px; background:linear-gradient(160deg,#f5c76b,#d99a2b); color:#2a1404; }
+  #songFinderView.sf-ml .sf-rail-date b { font-size:1rem; line-height:1; }
+  #songFinderView.sf-ml .sf-rail-date small { font-size:.58rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; }
+  #songFinderView.sf-ml .sf-rail-book { flex:none; width:40px; height:40px; display:grid; place-items:center; border-radius:9px; background:linear-gradient(140deg,#7c3aed,#db2777); }
+  #songFinderView.sf-ml .sf-rail-row-txt { flex:1; min-width:0; }
+  #songFinderView.sf-ml .sf-rail-row-txt b { display:block; font-size:.8rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #songFinderView.sf-ml .sf-rail-row-txt small { display:block; color:var(--ml-soft); font-size:.68rem; }
+  #songFinderView.sf-ml .sf-rail-go { color:var(--ml-soft); font-size:.75rem; }
+  #songFinderView.sf-ml .sf-rail-empty { margin:0; color:var(--ml-soft); font-size:.78rem; }
+
+  /* ── the songbooks below, and the phone's own pieces ── */
+  #songFinderView.sf-ml #sfSongbooksCard { border-radius:20px; }
+  #songFinderView.sf-ml #mobileSongsTabBar .mobile-songs-tab { color:var(--ml-muted); }
+  #songFinderView.sf-ml #mobileSongsTabBar .mobile-songs-tab.active { color:#fff; }
+
+  /* The card's ⋯ menu, on <body>. */
+  .sf-more-menu {
+    position:fixed; z-index:9050; min-width:230px; padding:6px; border:1px solid rgba(255,255,255,.12); border-radius:12px;
+    background:#2a1636; box-shadow:0 22px 50px rgba(0,0,0,.45); font-family:'Poppins',system-ui,sans-serif;
+  }
+  .sf-more-menu button {
+    display:flex; align-items:center; gap:10px; width:100%; padding:9px 10px; border:0; border-radius:8px;
+    background:transparent; color:#f4eaf8; font-size:.82rem; text-align:left; cursor:pointer;
+  }
+  .sf-more-menu button i { width:16px; color:#f5c76b; text-align:center; }
+  .sf-more-menu button:hover, .sf-more-menu button:focus-visible { background:rgba(255,255,255,.1); outline:none; }
+
+  @media (max-width:768px) {
+    #songFinderView.sf-ml { border-radius:18px; padding:6px; }
+    #songFinderView.sf-ml #sfCommandHeader { min-height:0; border-radius:18px; padding:16px 14px; }
+    #songFinderView.sf-ml #sfCommandHeader > .sf-hero-art { width:62%; opacity:.22; }
+    #songFinderView.sf-ml #sfCommandHeader h3.font-cinzel { font-size:1.75rem; }
+    #songFinderView.sf-ml .sf-kbd { display:none; }
+    #songFinderView.sf-ml #sfCommandHeader #searchInput { padding-right:44px !important; }
+    #songFinderView.sf-ml .sf-shelves { grid-auto-columns:minmax(150px,46%); gap:10px; }
+    #songFinderView.sf-ml .sf-shelf { min-height:96px; padding:11px 12px 12px; }
+    #songFinderView.sf-ml .sf-shelf-ico { width:34px; height:34px; }
+    #songFinderView.sf-ml .sf-tabs-row { gap:8px; }
+    #songFinderView.sf-ml .sf-tabs { width:100%; }
+    #songFinderView.sf-ml .sf-tabs-end { width:100%; justify-content:space-between; }
+    #songFinderView.sf-ml #songListContainer.sf-is-grid { grid-template-columns:repeat(auto-fill,minmax(146px,1fr)); gap:12px 10px; }
+    #songFinderView.sf-ml .sf-card { padding:8px 8px 9px; }
+    #songFinderView.sf-ml .sf-art__mark { font-size:2rem; }
+    #songFinderView.sf-ml #sfMobilePrioritySlot #sfFilterGrid .form-label { color:#eadcf2; }
+    #songFinderView.sf-ml #sfMobilePrioritySlot #sfFilterGrid .form-label i { color:var(--ml-gold); }
+  }
+  @media (hover:none) {
+    #songFinderView.sf-ml .sf-card-play { opacity:1; transform:none; width:38px; height:38px; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    #songFinderView.sf-ml .sf-hero-art .sfh-disc { animation:none; }
+    #songFinderView.sf-ml .sf-card, #songFinderView.sf-ml .sf-shelf, #songFinderView.sf-ml .sf-card-play { transition:none !important; }
+  }
+
+  /* ==========================================================================
+     ADDING A SONG (gotcha 156): the chooser as four ways in, the form with a
+     paste box in it, and the guide. Light and green, as the second drawing.
+     ========================================================================== */
+  #addSongChooser .asc-content.asc-content--ml { width:min(560px,94vw); padding:20px; border-radius:22px; }
+  #addSongChooser .asc-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0 10px; }
+  #addSongChooser .asc-grid .asc-opt { margin:0; flex-direction:column; align-items:flex-start; gap:8px; min-height:118px; padding:14px; }
+  #addSongChooser .asc-grid .asc-opt .asc-txt b { font-size:.92rem; }
+  #addSongChooser .asc-grid .asc-opt .asc-txt small { font-size:.74rem; }
+  #addSongChooser .asc-ico-link { background:#e0f2fe !important; color:#0369a1 !important; }
+  #addSongChooser .asc-ico-up { background:#fef3c7 !important; color:#b45309 !important; }
+  #addSongChooser .asc-ico-cam { background:#ede9fe !important; color:#6d28d9 !important; }
+  #addSongChooser .asc-ico-paste { background:#16a34a !important; color:#fff !important; }
+  #addSongChooser .asc-rec { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px; background:#dcfce7; color:#166534; font-size:.62rem; font-weight:800; letter-spacing:.04em; vertical-align:middle; }
+  #addSongChooser .asc-more { display:flex; flex-wrap:wrap; justify-content:center; gap:6px 14px; margin:2px 0 12px; font-size:.78rem; color:#64748b; }
+  #addSongChooser .asc-more button { border:0; background:none; padding:4px 2px; color:#15803d; font-weight:700; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+  #addSongChooser .asc-steps { display:flex; gap:6px; margin:0 0 12px; padding:0; list-style:none; counter-reset:ascst; }
+  #addSongChooser .asc-steps li { flex:1; display:flex; align-items:center; gap:7px; padding:8px 10px; border-radius:10px; background:#f1f5f2; color:#334155; font-size:.74rem; font-weight:700; counter-increment:ascst; }
+  #addSongChooser .asc-steps li::before { content:counter(ascst); flex:none; width:20px; height:20px; display:grid; place-items:center; border-radius:50%; background:#cbd5d0; color:#fff; font-size:.66rem; }
+  #addSongChooser .asc-steps li:first-child::before { background:#16a34a; }
+  #addSongChooser .asc-watch {
+    display:flex; align-items:center; gap:12px; width:100%; padding:12px 14px; border:0; border-radius:14px; cursor:pointer; text-align:left;
+    background:linear-gradient(120deg,#2a0f2e,#6d1a3c); color:#fff; box-shadow:0 12px 26px rgba(74,18,56,.28);
+  }
+  #addSongChooser .asc-watch-ico { flex:none; width:40px; height:40px; display:grid; place-items:center; border-radius:50%; background:#1ed760; color:#062312; font-size:1rem; }
+  #addSongChooser .asc-watch b { display:block; font-size:.9rem; }
+  #addSongChooser .asc-watch small { display:block; color:#e7d6ef; font-size:.72rem; }
+  @media (max-width:640px) { #addSongModal .asm-h-txt small { display:none; } #addSongModal .asm-h-watch { padding:7px 10px; } }
+  @media (max-width:420px) { #addSongChooser .asc-grid { grid-template-columns:1fr; } #addSongChooser .asc-grid .asc-opt { min-height:0; flex-direction:row; align-items:center; } }
+
+  #addSongModal .asm-header h3 .asm-h-txt { display:flex; flex-direction:column; line-height:1.15; background:none !important; box-shadow:none !important; }
+  #addSongModal .asm-h-txt small { margin-top:3px; font-family:'Lato',system-ui,sans-serif; font-size:.78rem; font-weight:500; color:#c7d2fe; letter-spacing:0; text-transform:none; }
+  #addSongModal .asm-h-watch {
+    margin-left:auto; margin-right:8px; display:inline-flex; align-items:center; gap:7px; padding:8px 13px; border:1px solid #bbf7d0; border-radius:999px;
+    background:#f0fdf4; color:#15803d; font-size:.78rem; font-weight:800; cursor:pointer; white-space:nowrap;
+  }
+  #addSongModal .asm-guide { display:flex; gap:8px; margin:0; padding:10px 18px; list-style:none; border-bottom:1px solid #e4efe8; background:linear-gradient(90deg,#f0fdf4,#fff); overflow-x:auto; scrollbar-width:none; }
+  #addSongModal .asm-guide li { flex:1 0 auto; display:flex; align-items:center; gap:8px; color:#475569; font-size:.76rem; font-weight:700; white-space:nowrap; }
+  #addSongModal .asm-guide li + li::before { content:''; flex:1 1 18px; min-width:14px; height:2px; border-radius:2px; background:#d1e7da; }
+  #addSongModal .asm-guide li b { flex:none; width:22px; height:22px; display:grid; place-items:center; border-radius:50%; background:#e2e8f0; color:#475569; font-size:.68rem; }
+  #addSongModal .asm-guide li.is-done b { background:#16a34a; color:#fff; }
+  #addSongModal .asm-guide li.is-on b { background:#fff; color:#15803d; box-shadow:0 0 0 2px #16a34a; }
+  #addSongModal .asm-stepnav { display:none !important; }
+  #addSongModal .asm-dupes { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; padding:8px 10px; border-radius:10px; background:#fffbeb; border:1px solid #fde68a; }
+  #addSongModal .asm-dupes[hidden] { display:none; }
+  #addSongModal .asm-dupes-t { color:#92400e; font-size:.74rem; font-weight:800; margin-right:4px; }
+  #addSongModal .asm-dupe { display:inline-flex; align-items:baseline; gap:6px; padding:4px 10px; border:1px solid #fcd34d; border-radius:999px; background:#fff; color:#1f2937; font-size:.76rem; cursor:pointer; }
+  #addSongModal .asm-dupe small { color:#6b7280; font-size:.68rem; }
+  #addSongModal .asm-section--lyrics .asm-section-title { justify-content:flex-start; }
+  #addSongModal .asm-section--lyrics .lyrics-edit-trigger { display:none; }
+  #addSongModal .asm-section--lyrics .preview-section { display:none; }
+  #addSongModal .asm-paste { display:flex; flex-direction:column; gap:8px; }
+  #addSongModal .asm-paste-link { display:flex; align-items:center; gap:8px; padding:4px 4px 4px 12px; border:1px solid #d1e7da; border-radius:12px; background:#fff; }
+  #addSongModal .asm-paste-link > i { color:#16a34a; }
+  #addSongModal .asm-paste-link input { flex:1; min-width:0; border:0 !important; box-shadow:none !important; padding:8px 4px !important; background:transparent; font-size:.84rem; }
+  #addSongModal .asm-paste-link input:focus { outline:none; }
+  #addSongModal .asm-paste-link button { flex:none; padding:7px 12px; border:0; border-radius:9px; background:#16a34a; color:#fff; font-size:.76rem; font-weight:800; cursor:pointer; }
+  #addSongModal .asm-paste-link button[hidden] { display:none; }
+  #addSongModal .asm-link-hint { margin:-2px 2px 0; color:#166534; font-size:.74rem; }
+  #addSongModal .asm-link-hint[hidden] { display:none; }
+  #addSongModal .asm-link-use { margin-left:4px; padding:2px 8px; border:1px solid #86efac; border-radius:999px; background:#f0fdf4; color:#166534; font-size:.72rem; font-weight:700; cursor:pointer; }
+  #addSongModal .asm-paste-tabs { display:flex; align-items:center; gap:4px; }
+  #addSongModal .asm-paste-tab { padding:6px 14px; border:0; border-radius:999px; background:transparent; color:#475569; font-size:.78rem; font-weight:800; cursor:pointer; }
+  #addSongModal .asm-paste-tab.is-on { background:#16a34a; color:#fff; }
+  #addSongModal .asm-paste-tip { margin-left:auto; color:#64748b; font-size:.7rem; }
+  #addSongModal .asm-paste-tip kbd { padding:1px 5px; border:1px solid #cbd5e1; border-bottom-width:2px; border-radius:5px; background:#fff; font:700 .66rem/1.2 'Poppins',system-ui,sans-serif; color:#334155; }
+  #addSongModal .asm-paste-box {
+    width:100%; min-height:300px; resize:vertical; padding:14px 16px; border:2px dashed #86efac; border-radius:14px;
+    background:#fcfffd; color:#111827; font:500 14px/1.55 'Roboto Mono','SFMono-Regular',Consolas,'Liberation Mono',monospace;
+    white-space:pre; overflow-wrap:normal; overflow-x:auto; tab-size:4;
+  }
+  #addSongModal .asm-paste-box:focus { outline:none; border-style:solid; border-color:#16a34a; box-shadow:0 0 0 4px rgba(22,163,74,.14); background:#fff; }
+  #addSongModal .asm-paste-box::placeholder { color:#94a3b8; }
+  #addSongModal .asm-paste-box[hidden], #addSongModal .asm-paste-preview[hidden], #addSongModal .asm-paste-note[hidden] { display:none; }
+  #addSongModal .asm-paste-preview {
+    min-height:300px; max-height:520px; overflow:auto; padding:14px 16px; border:1px solid #e2e8f0; border-radius:14px; background:#fff;
+    font:600 14px/1.5 'Roboto Mono','SFMono-Regular',Consolas,'Liberation Mono',monospace;
+  }
+  #addSongModal .asm-paste-preview .pv-ch { color:#04756f; white-space:pre; font-weight:800; }
+  #addSongModal .asm-paste-preview .pv-w { color:#000; white-space:pre-wrap; }
+  #addSongModal .asm-paste-preview .pv-cue { color:#64748b; font-style:italic; white-space:pre-wrap; }
+  #addSongModal .asm-paste-preview .pv-gap { height:.7em; }
+  #addSongModal .asm-paste-preview .pv-tag { margin:6px 0 4px; }
+  #addSongModal .asm-paste-preview .pv-tag span { display:inline-block; padding:2px 10px; border:1px solid #d4a853; border-radius:6px; color:#7f5d20; background:#fffbeb; font:700 .72rem/1.4 Georgia,serif; letter-spacing:.08em; text-transform:uppercase; }
+  #addSongModal .asm-paste-preview .pv-empty { margin:0; color:#94a3b8; font:500 .85rem/1.5 'Lato',system-ui,sans-serif; }
+  #addSongModal .asm-paste-note { display:flex; align-items:flex-start; flex-wrap:wrap; gap:6px 10px; padding:9px 12px; border-radius:11px; background:#f0fdf4; border:1px solid #bbf7d0; color:#14532d; font-size:.76rem; line-height:1.4; }
+  #addSongModal .asm-paste-note > i { margin-top:2px; color:#16a34a; }
+  #addSongModal .asm-paste-note > span { flex:1; min-width:180px; }
+  #addSongModal .asm-paste-note button { padding:3px 10px; border:1px solid #86efac; border-radius:999px; background:#fff; color:#166534; font-size:.72rem; font-weight:800; cursor:pointer; }
+  #addSongModal .asm-paste-actions { display:flex; flex-wrap:wrap; gap:8px; }
+  #addSongModal .asm-paste-actions button { display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border:1px solid #d1e7da; border-radius:10px; background:#fff; color:#166534; font-size:.76rem; font-weight:800; cursor:pointer; }
+  @media (min-width:1000px) {
+    #addSongModal .asm-content { width:min(1220px,96vw); }
+    #addSongModal .asm-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.08fr); grid-auto-flow:row dense; gap:10px 16px; align-items:start; }
+    #addSongModal .asm-body > * { grid-column:1; min-width:0; }
+    #addSongModal .asm-body > #asmScanBanner { grid-column:1 / -1; }
+    #addSongModal .asm-body > .asm-section--lyrics { grid-column:2; grid-row:span 8; position:sticky; top:0; }
+    #addSongModal .asm-body .asm-dual { grid-template-columns:1fr; }
+  }
+
+  /* ── the guide ── */
+  .sg-overlay { position:fixed; inset:0; z-index:10050; display:none; align-items:center; justify-content:center; padding:16px; background:rgba(14,6,18,.66); }
+  .sg-overlay.show { display:flex; }
+  .sg-box {
+    width:min(820px,100%); max-height:96vh; overflow:auto; padding:18px 20px 16px; border-radius:22px;
+    background:linear-gradient(180deg,#22102b,#160a1c); color:#f7f1fb; box-shadow:0 40px 120px rgba(0,0,0,.55);
+    font-family:'Poppins',system-ui,sans-serif;
+  }
+  .sg-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; }
+  .sg-eyebrow { color:#f5c76b; font-size:.7rem; font-weight:800; letter-spacing:.14em; text-transform:uppercase; }
+  .sg-head h3 { margin:2px 0 0; font:800 1.35rem/1.2 'Playfair Display',Georgia,serif; color:#fff; }
+  .sg-x { flex:none; width:36px; height:36px; border:0; border-radius:50%; background:rgba(255,255,255,.1); color:#fff; cursor:pointer; }
+  .sg-stage {
+    position:relative; aspect-ratio:16 / 9; overflow:hidden; border-radius:16px; container-type:inline-size;
+    background:radial-gradient(600px 300px at 80% 0%, rgba(224,69,123,.28), transparent 60%), #120818; border:1px solid rgba(255,255,255,.1);
+    font-size:11px; font-size:clamp(7px,1.75cqw,13px);
+  }
+  .sg-web, .sg-app { position:absolute; top:7%; height:86%; border-radius:12px; overflow:hidden; transition:transform .7s cubic-bezier(.3,.7,.2,1), opacity .6s ease, left .7s cubic-bezier(.3,.7,.2,1); }
+  .sg-web { left:5%; width:62%; background:#fff; color:#1f2937; box-shadow:0 20px 40px rgba(0,0,0,.45); }
+  .sg-bar { display:flex; align-items:center; gap:.4em; padding:.6em .8em; background:#eef1f5; border-bottom:1px solid #dde3ea; }
+  .sg-bar > i { width:.7em; height:.7em; border-radius:50%; background:#f87171; }
+  .sg-bar > i:nth-child(2) { background:#fbbf24; } .sg-bar > i:nth-child(3) { background:#34d399; }
+  .sg-url { margin-left:.6em; padding:.25em .8em; border-radius:999px; background:#fff; color:#64748b; font-size:.85em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sg-page { padding:.9em 1.2em; }
+  .sg-junk { display:flex; gap:.5em; margin-bottom:.6em; }
+  .sg-junk span { padding:.2em .7em; border-radius:6px; background:#f1f5f9; color:#64748b; font-size:.82em; }
+  .sg-h { font-weight:800; font-size:1.25em; color:#0f172a; }
+  .sg-meta { margin:.2em 0 .6em; color:#64748b; font-size:.85em; }
+  .sg-sheet { position:relative; padding:.3em .2em; }
+  .sg-l, .sg-o { position:relative; z-index:1; white-space:pre; font:500 1em/1.5 'Roboto Mono',Consolas,monospace; color:#111827; }
+  .sg-l.sg-ch { color:#2563eb; font-weight:700; }
+  .sg-l.sg-tagl { color:#334155; font-weight:700; }
+  .sg-sel { position:absolute; z-index:0; left:0; top:0; width:0; height:1.6em; background:rgba(59,130,246,.28); border-radius:3px; transition:width .5s ease, height .9s ease; }
+  .sg-stage.is-selecting .sg-sel { width:100%; }
+  .sg-stage.is-selected .sg-sel { width:100%; height:100%; }
+  .sg-app { left:100%; width:56%; background:#f6fbf8; color:#0f172a; box-shadow:0 20px 40px rgba(0,0,0,.45); padding:.9em 1em; opacity:0; }
+  .sg-stage.is-app .sg-web { transform:translateX(-30%) scale(.9); opacity:.35; }
+  .sg-stage.is-app .sg-app { left:38%; opacity:1; }
+  .sg-app-head { display:flex; align-items:center; gap:.5em; margin-bottom:.6em; font-weight:800; font-size:1.1em; color:#14532d; }
+  .sg-app-head span { color:#16a34a; }
+  .sg-f { margin-bottom:.45em; }
+  .sg-f label { display:block; margin-bottom:.15em; color:#64748b; font-size:.78em; font-weight:700; }
+  .sg-in { height:1.9em; display:flex; align-items:center; padding:0 .6em; border:1px solid #d1e7da; border-radius:7px; background:#fff; overflow:hidden; }
+  .sg-fill { opacity:0; transform:translateY(4px); transition:opacity .4s ease, transform .4s ease; font-weight:700; }
+  .sg-stage.is-tidy .sg-fill { opacity:1; transform:none; }
+  .sg-stage.is-tidy .sg-in { border-color:#86efac; background:#f0fdf4; }
+  .sg-two { display:grid; grid-template-columns:1.6fr 1fr; gap:.5em; }
+  .sg-paste { position:relative; height:7.6em; padding:.4em .6em; border:2px dashed #86efac; border-radius:9px; background:#fff; overflow:hidden; }
+  .sg-ph { position:absolute; left:.7em; top:.6em; color:#94a3b8; font-size:.85em; transition:opacity .3s; }
+  .sg-stage.is-pasted .sg-ph { opacity:0; }
+  .sg-out { opacity:0; transform:translateY(6px); transition:opacity .4s ease, transform .4s ease; font-size:.85em; }
+  .sg-stage.is-pasted .sg-out { opacity:1; transform:none; }
+  .sg-o.sg-ch { transition:color .5s ease; }
+  .sg-stage.is-tidy .sg-o.sg-ch { color:#04756f; font-weight:800; }
+  .sg-o.sg-tagl { display:inline-block; transition:all .5s ease; }
+  .sg-stage.is-tidy .sg-o.sg-tagl { padding:0 .5em; border:1px solid #d4a853; border-radius:4px; background:#fffbeb; color:#7f5d20; font-family:Georgia,serif; font-weight:700; letter-spacing:.06em; }
+  .sg-tidy { margin-top:.35em; color:#15803d; font-size:.78em; font-weight:700; opacity:0; transition:opacity .4s ease .2s; }
+  .sg-stage.is-tidy .sg-tidy { opacity:1; }
+  .sg-save-row { display:flex; justify-content:flex-end; margin-top:.4em; }
+  .sg-save { padding:.45em 1.2em; border-radius:8px; background:#16a34a; color:#fff; font-weight:800; transition:transform .15s ease, box-shadow .3s ease; }
+  .sg-stage[data-cur="save"] .sg-save { box-shadow:0 0 0 .3em rgba(22,163,74,.25); }
+  .sg-stage.is-saving .sg-save { transform:scale(.94); }
+  .sg-toast { position:absolute; left:50%; bottom:.8em; transform:translate(-50%,1.5em); padding:.5em 1em; border-radius:999px; background:#14532d; color:#fff; font-weight:700; font-size:.85em; opacity:0; transition:all .4s ease; white-space:nowrap; }
+  .sg-toast span { color:#4ade80; }
+  .sg-stage.is-saved .sg-toast { opacity:1; transform:translate(-50%,0); }
+  .sg-cursor { position:absolute; z-index:5; left:110%; top:110%; width:2.1em; height:2.1em; transition:left .9s cubic-bezier(.4,.1,.2,1), top .9s cubic-bezier(.4,.1,.2,1); filter:drop-shadow(0 3px 5px rgba(0,0,0,.5)); }
+  .sg-cursor svg { width:100%; height:100%; }
+  .sg-ripple { position:absolute; left:-.6em; top:-.6em; width:1.6em; height:1.6em; border-radius:50%; border:2px solid #f5c76b; opacity:0; }
+  .sg-stage.is-click .sg-ripple, .sg-stage.is-saving .sg-ripple { animation:sgRipple .6s ease-out; }
+  @keyframes sgRipple { from { opacity:1; transform:scale(.3); } to { opacity:0; transform:scale(1.8); } }
+  .sg-stage[data-cur="page"] .sg-cursor { left:40%; top:30%; }
+  .sg-stage[data-cur="sheet"] .sg-cursor { left:9%; top:47%; }
+  .sg-stage[data-cur="sheetEnd"] .sg-cursor { left:52%; top:78%; }
+  .sg-stage[data-cur="box"] .sg-cursor { left:62%; top:63%; }
+  .sg-stage[data-cur="save"] .sg-cursor { left:88%; top:82%; }
+  .sg-keys { position:absolute; z-index:6; left:50%; top:44%; display:flex; align-items:center; gap:.4em; padding:.6em 1em; border-radius:14px; background:rgba(15,6,20,.86); color:#fff; font-size:1.4em; font-weight:800; opacity:0; transform:translate(-50%,-50%) scale(.8); transition:opacity .25s ease, transform .25s ease; pointer-events:none; }
+  .sg-keys kbd { padding:.15em .55em; border:1px solid rgba(255,255,255,.35); border-bottom-width:3px; border-radius:8px; background:rgba(255,255,255,.1); font:inherit; }
+  .sg-stage.is-copy .sg-keys, .sg-stage.is-paste .sg-keys { opacity:1; transform:translate(-50%,-50%) scale(1); }
+  .sg-steps { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:14px 0 6px; padding:0; list-style:none; }
+  .sg-steps li { display:flex; align-items:center; gap:8px; padding:9px 10px; border-radius:12px; background:rgba(255,255,255,.05); color:#cbbcd8; font-size:.78rem; font-weight:700; line-height:1.25; transition:background .3s ease, color .3s ease; }
+  .sg-steps li b { flex:none; width:24px; height:24px; display:grid; place-items:center; border-radius:50%; background:rgba(255,255,255,.12); color:#fff; font-size:.72rem; }
+  .sg-steps li em { display:none; }
+  .sg-steps li.is-on { background:rgba(30,215,96,.14); color:#fff; }
+  .sg-steps li.is-on b, .sg-steps li.is-done b { background:#1ed760; color:#062312; }
+  .sg-cap { min-height:2.8em; margin:6px 2px 10px; color:#ead9f2; font-size:.9rem; line-height:1.45; }
+  .sg-foot { display:flex; justify-content:flex-end; gap:8px; }
+  .sg-replay, .sg-go { display:inline-flex; align-items:center; gap:8px; padding:10px 16px; border-radius:12px; font-size:.86rem; font-weight:800; cursor:pointer; }
+  .sg-replay { border:1px solid rgba(255,255,255,.22); background:transparent; color:#fff; }
+  .sg-go { border:0; background:#1ed760; color:#062312; }
+  .sg--still .sg-steps { grid-template-columns:1fr; }
+  .sg--still .sg-steps li { align-items:flex-start; }
+  .sg--still .sg-steps li > span { display:none; }
+  .sg--still .sg-steps li em { display:block; font-style:normal; font-weight:600; }
+  .sg--still .sg-cap { display:none; }
+  .sg--still .sg-stage *, .sg--still .sg-stage { transition:none !important; animation:none !important; }
+  @media (max-width:640px) {
+    .sg-box { padding:14px 12px 12px; border-radius:18px; }
+    .sg-stage { aspect-ratio:4 / 3; font-size:9px; font-size:clamp(7px,2.4cqw,13px); }
+    .sg-web { width:78%; left:4%; }
+    .sg-app { width:72%; }
+    .sg-stage.is-app .sg-app { left:24%; }
+    .sg-head h3 { font-size:1.1rem; }
+    .sg-steps { grid-template-columns:1fr 1fr; }
+    .sg-steps li { font-size:.72rem; padding:8px; }
+  }
 </style>
 <style id="sbv-css">
 /* ==================== THE SONG VIEW, AS THE OPERATOR DREW IT (2026-12-12) ====================
