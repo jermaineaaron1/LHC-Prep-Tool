@@ -392,7 +392,8 @@ console.log('\nThe wiring');
     (SRC.match(/#sbmRoot :is\(#sbmLyrics, \.sbm-card--follow > \.sbm-lyrics\)/g) || []).length >= 7 && !/#sbmRoot #sbmLyrics/.test(SRC));
   check('every saved medley is kept once per sequence of songs, and the editor shows the latest five, then the rest',
     has(/sup\.from\('saved_medleys'\)\.upsert\(row, \{ onConflict: 'song_key' \}\)/) && has(/var shown = _mdsAll \? _mdsRows : _mdsRows\.slice\(0, 5\);/) &&
-    has(/'See more \(' \+ \(_mdsRows\.length - 5\) \+ '\)'/) && has(/_mdsHtml\(\) \+\r?\n\s*'<div class="sbm-label md-ed__h2"><i class="fa-solid fa-plus"><\/i>Add a song from this '/));
+    // (2026-12-13: the sheet is one list of ticks; the songs not in the medley come before the saved ones.)
+    has(/'See more \(' \+ \(_mdsRows\.length - 5\) \+ '\)'/) && has(/\(cand \? '<div class="md-rows md-rows--rest">' \+ cand \+ '<\/div>' : ''\) \+\r?\n\s*_mdsHtml\(\) \+/));
   check('Save medley keeps it, and puts each song in its saved key when asked',
     has(/if \(ed\.keys && ed\.useKeys\) _mdsApplyKeys\(ed\.keys\);/) && has(/_mdsKeep\(ed\.songs\);\r?\n\s*\}/));
   check('Use adds a song the book lacks the way Add a song does, or onto a standalone book\'s list',

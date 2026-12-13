@@ -93,7 +93,9 @@ each chord placed over its letter.
    inline SVG, faded out at the foot). Then the book icon, "LHC Worship
    Songbook", and on a gold line the service's or songbook's name, then
    **⋯** (More, with a dot when the inbox has something) and **Close**.
-   Under that: **Songs** (the song list) and **‹ n of N ›** (`.sbv-nav`).
+   Under that: **Songs** (the song list) and **‹ n of N ›** (`.sbv-nav`):
+   back a red round button, on a green one, each named for the song it goes
+   to. A swipe across the header or the controls card changes song too.
    Then the note tile, the title in serif, "by" the artist, and the version
    being sung (`sbmVersions`). A medley's ribbon sits under the title.
 2. **Controls** (`.sbv-ctl`, cream). Four cells: **Transpose** (♭, the number,
@@ -132,16 +134,31 @@ controls card is cream there too.
   `textContent`, which drawings, the editors and the share read, is
   unchanged. The line itself has `font-size: 0` and each span is placed
   absolutely over the character its column names in the lyric line under it,
-  measured with a Range (`_sbvCharLeft`). `_sbvLayout` (pure) keeps a chord
+  measured with a Range (`_sbvCharBox`), on that character's ROW when the
+  line under it wraps. `_sbvLayout` (pure) keeps a chord
   past the end of the words at its distance in letters and moves on a chord
   that would touch the one before it. A span is moved only when its place
   changes, so the fit's own MutationObserver does not loop.
-- **Optical sizing is off** on the serif lines. Source Serif 4's optical
-  sizes make widths non-linear in the font size, so a pair set smaller by
-  the fit (`--sbm-fit`) wrapped anyway.
+- **One size, broken where it reads** (2026-12-13). Every lyric line is
+  19.5px (times the reader's size and the line's own format). A line too
+  long for the card is never set smaller: `_sbvBreaks` (pure) breaks it into
+  the fewest rows, choosing among those breaks the one that ends a row on
+  punctuation, else before a word a phrase starts with, and not after a
+  small word ("the", "we"); a short last row costs half. The breaks are
+  empty spans (`.sbv-brk`, a block as tall as the chord row; `.sbv-ind`, a
+  0.8em indent), so the line's text is unchanged. Lyrics Only is broken the
+  same way. Optical sizing stays off on the serif lines, so a width measured
+  on a canvas is the width drawn.
+- **A line's own format** (2026-12-13). A line held (a finger, until the
+  ring, then let go) or selected (a mouse) brings up the bar: A− / A+ (70%
+  to 180%), B, I, U, four colours and none, Clear, and ♭ ♯ for its chords
+  when it has some. Kept with the service's copy as `lineFmt`, by the line's
+  words and which time they come (`_sbvFmtKeys`), and seen by everyone in
+  the service. Undo puts the format and the chords back as they were before
+  the bar.
 - **Transpose and Key.** ♭ and ♯ are one tap each. A Key chosen moves by the
   difference from where the song is now (`sbmKeyPick`). The first transpose
-  on a device says once how to move only some lines.
+  on a device says once how to format a line or move only its chords.
 - **Jam Record.** One tap starts a whole-song take, with the Record sheet
   shut: the tile pulses red with a timer and five level bars from the
   microphone. A second tap stops it. The floating Stop pill stands down while
@@ -154,6 +171,18 @@ controls card is cream there too.
 - **Draw.** The Draw tile takes the pen out. While drawing, the tiles and
   the Book Mode button hide, and the draw bar gains a Drawings button. Holding
   the words two seconds still draws; a double-tap still edits (gotcha 86).
+- **Changing song** (2026-12-13). The red and green buttons, or a swipe
+  across the header or the controls card: left to right a song back, right
+  to left a song on (`_sbvSwipeDir`, at least 56px across, more across than
+  down, under 0.9s). A finger only, never over the words, and not while
+  drawing. The new song slides in from that side.
+- **Medleys** (2026-12-13). In the Songs list (and the desk's side list) a
+  small link sits on the line between two songs of one section: **Join**
+  makes them a medley (with the rest of either's medley), and on two songs
+  already one medley, **Medley** parts it there. **Medley** at the top ticks
+  songs in the order they are sung, then Make medley. The medley sheet is
+  one list of ticks, the ticked songs first with a grip to drag them into
+  order.
 - **More (⋯).** A first row of Share, WhatsApp, Undo, Redo, Refresh and, in a
   service's book, the Inbox with its count. Then the song list, Book Mode,
   Drawings, the medley, Save / Load Versions and the rest.

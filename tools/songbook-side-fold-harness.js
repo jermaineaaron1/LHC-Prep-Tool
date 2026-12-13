@@ -59,8 +59,10 @@ const unHtml = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&l
 console.log('\n1. The song list folds into a rail of the songs\' numbers');
 let side = null;
 try {
-  side = new Function('_sbmOrderBook', '_woMedleys', '_sbmSectionLabel', '_sbmPlaceLabel',
+  // (2026-12-13: the list carries medley links and a Medley tick mode; off here -- see songbook-phone-lines-harness.)
+  const mk = new Function('_sbmOrderBook', '_woMedleys', '_sbmSectionLabel', '_sbmPlaceLabel', '_sbmMdPick', '_sbmMdOk', '_sbmMdLinkHtml', '_sbmMdPickBarHtml',
     ESC + extractFn('escapeJsArg') + '\n' + extractFn('_woUnits') + '\n' + extractFn('_sbmSideHtml') + '\nreturn _sbmSideHtml;');
+  side = (a, b, c, d) => mk(a, b, c, d, null, () => false, () => '', () => '');
 } catch (e) { check('the list can be built', false, e.message); }
 const songs = [
   { id: 's1', title: 'Do You Hear What I Hear' },

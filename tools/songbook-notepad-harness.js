@@ -193,7 +193,8 @@ check('...and Edit opens the editor', /data-tile="edit" data-sbm-edit="' \+ esca
 check('Book Mode: holding the words opens the whole song, or says why not (two columns)',
   /_sbNpStart\(wrap, song, 'book', x, y\);/.test(fn('_sbBkHold')) && /two columns/.test(fn('_sbBkHold')) && /_sbBkHold\(line, x, y\);/.test(fn('_sbBkDown')));
 check('drawing keeps what was being typed first, and the line-transpose bar stands down while typing',
-  /if \(_sbNp\) _sbNpEnd\(true\);/.test(fn('sbmDraw')) && /_sbmDraw \|\| _sbNp \|\| ly\.classList\.contains\('sbm-lyrics--nochords'\)/.test(fn('_sbmXpOnSel')));
+  // (2026-12-13: Lyrics Only lines are picked too -- to format them -- so no nochords test.)
+  /if \(_sbNp\) _sbNpEnd\(true\);/.test(fn('sbmDraw')) && /sel\.rangeCount \|\| _sbmDraw \|\| _sbNp\) return;/.test(fn('_sbmXpOnSel')));
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 if (EXPECT_BROKEN) {

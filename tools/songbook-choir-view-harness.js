@@ -132,7 +132,7 @@ if (shiftSrc) {
 check('a selection in the song\'s words offers the bar, for the lines it takes in (not one it only touches)',
   has(/document\.addEventListener\('selectionchange', function\(\) \{ if \(_sbmBookOpen\(\)\) _sbmXpOnSel\(\); \}\);/) &&
   has(/rg\.compareBoundaryPoints\(Range\.END_TO_START, er\) < 0 && rg\.compareBoundaryPoints\(Range\.START_TO_END, er\) > 0/) &&
-  has(/onclick="WO\.sbmXpSel\(-1\)"/) && has(/onclick="WO\.sbmXpSel\(1\)"/) && has(/onclick="WO\.sbmXpSelUndo\(\)"/) && has(/onclick="WO\.sbmXpSelClose\(\)"/));
+  has(/'WO\.sbmXpSel\(-1\)'/) && has(/'WO\.sbmXpSel\(1\)'/) && has(/onclick="WO\.sbmXpSelUndo\(\)"/) && has(/onclick="WO\.sbmXpSelClose\(\)"/));
 check('...which reads the words the card is drawn from, one block a line, and refuses rather than guess',
   // The card's own source, shared with Book Mode since gotcha 64 (_sbmLyricsSource / _sbmLinesOf).
   has(/return song\.richLyrics \? _sbStripTrailingEmptyHtml\(song\.richLyrics\)/) && has(/box\.innerHTML = _sbmLyricsSource\(song\);/) &&
@@ -144,7 +144,8 @@ check('...saves them as the copy\'s words, as the Lyrics editor does, unless som
   has(/function _sbSetCopyWords\(song, lyrics\) \{/));
 check('...keeps the lines it moves tinted, and Undo puts them back as they first were',
   has(/forEach\(function\(el\) \{ el\.classList\.add\('sbm-xp-on'\); \}\);/) && has(/var before = X\.before;\r?\n\s*X\.before = null; X\.net = 0; X\.after = null;\r?\n\s*_sbSetCopyWords\(song, before\);/));
-check('...and the key control says it can be done', has(/Select some lines in the song to move only those/));
+// (2026-12-13: the bar formats the lines as well as moving their chords.)
+check('...and the key control says it can be done', has(/Select lines in the song to format them or move only their chords/));
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 if (EXPECT_BROKEN) {
