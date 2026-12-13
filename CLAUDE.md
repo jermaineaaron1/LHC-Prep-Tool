@@ -9357,6 +9357,61 @@ the anon key -- verify as `postgres`, not as the app.
     every view's wiring), with 13 mutation cases;
     `builder-section-drag-harness.js` runs the drags.
 
+155. **On a phone the song view keeps one size and breaks long lines; a
+    line's format is the service's; songs change by a swipe; medleys are
+    made in the Songs list.** From the operator (2026-12-13), three phone
+    screenshots after gotcha 153: the long lines came out smaller than "Thy
+    holy nativity:" (the fit set a pair too long for the row smaller,
+    gotcha 38), so a verse read in three sizes.
+    - **No line is set smaller.** `_sbmFitChordPairsIn` hands a serif card
+      (`sbv-serif`) to `_sbvFitPlace` BEFORE its Lyrics Only return, so
+      Lyrics Only is broken too, and `--sbm-fit` is taken off. `_sbvWrap`
+      measures each word's end on a canvas (`_sbmTextPx`, never the line as
+      laid out) and the chords' widths, and `_sbvBreaks` (pure) picks the
+      breaks: the fewest rows, then the cheapest -- a row ending on
+      punctuation, or before a word a phrase starts with (`_SBV_LEAD`), not
+      on a small word (`_SBV_WEAK`), the last row's slack half-weighted.
+      A break is two empty spans (`_sbvSetBreaks`: `.sbv-brk`, a block the
+      chord row's height; `.sbv-ind`, the 0.8em indent), never a change of
+      text, so drawings (`l:<i>/w:<n>`, gotcha 31), the editor at the line
+      and the share read what they read before. The card's MutationObserver
+      re-runs the fit, so the spans are left alone when the breaks are where
+      they were (`__sbvBrk`) and a chord is moved only when its place changes
+      (`__x`, `__y`). `_sbvPlace` groups the chords by the ROW their letter
+      is on (`_sbvCharBox`) and lays each row out on its own.
+    - **A line's format** -- size (70% to 180%), bold, italic, underline,
+      four colours -- is `song.lineFmt = { '<words>#<time they come>': { s,
+      b, i, u, c } }` on the service's copy (asked: everyone in the service
+      sees it), set by the transpose bar (`#sbmXpSel`, now "Format N lines")
+      on lines held or selected, Lyrics Only included and lines without
+      chords too (`_sbmXpPairOf`). `_sbvFmtChange` is the pure rule (bold on
+      a mix is bold for all; at the default, nothing is kept);
+      `_sbvFmtApply` puts it on as CSS variables (`--sbv-lf`, `-w`, `-i`,
+      `-u`, `-c`) before the lines are broken, the size on the chord line
+      above too. It travels every road a copy's `versionId` does (gotcha
+      46): `syncItems`, `collectOrderItems`, `_absorbOrderItem`, the shared
+      link, a standalone book's load, save and refresh, both polls, the quick
+      sync (`_SB_EDIT_KINDS` 'format', `sbApplyBroadcast` -> `p.fmt` ->
+      `_sbmRemoteRedraw`) and the Phone view. Undo restores `fmtBefore`.
+    - **Changing song**: the pager's back button is red and on is green;
+      `_sbvSwipeBind` takes a finger's swipe over `.sbv-head` / `.sbv-ctl`
+      only (`touch-action: pan-y` there), `_sbvSwipeDir` (pure) says which
+      way, and the click it ends in is swallowed. `sbmStep` marks the side
+      (`_sbvSwipeIn`) and the song slides in from it.
+    - **Medleys**: `_sbmMdLinkHtml` draws a link on the line between two
+      songs of one section (`_sbmSameSection`), in the Songs list and the
+      desk's side list. `_sbvLinkPlan` (pure) says join (each with the rest
+      of its medley, through `_woSaveMedley`) or part (`_woPartMedley`, one
+      `_woSongsChange`, so one Undo; a side of one song is no medley).
+      **Medley** ticks songs in sung order (`_sbmMdPick`, painted in place --
+      a redraw would lose the list's scroll) and Make medley saves them. The
+      medley sheet (`_mdEdRender`) is one list of ticks, the ticked first,
+      dragged by a grip (`_mdEdDragBind`, `_mdDropAt`; arrow keys on the
+      grip, `mdEdKey`).
+    `tools/songbook-phone-lines-harness.js` checks it (the breaks, the
+    format, the swipe, the links, ticking and the sheet RUN), with 19
+    mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

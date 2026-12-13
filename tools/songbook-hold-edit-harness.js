@@ -124,7 +124,8 @@ run('the hold', () => {
 
   ctx = mk(true); E = env(ctx);
   E.start(down('touch', words)); ctx.tick(1000);
-  check('a finger on a line with chords: the ring offers both', /Let go to pick this line/.test(ctx.rings[0].textContent) && /draw/.test(ctx.rings[0].textContent));
+  // (2026-12-13: a line held is picked to FORMAT -- size, bold, colour -- or to move its chords.)
+  check('a finger on a line with chords: the ring offers both', /Let go to format this line/.test(ctx.rings[0].textContent) && /draw/.test(ctx.rings[0].textContent));
   check('let go before the pen: the line is picked, and that is no tap', E.end(true) === true && ctx.log.join() === 'pick');
   ctx.tick(2000);
   check('...and the pen does not come later', ctx.log.join() === 'pick');
@@ -144,7 +145,7 @@ run('the hold', () => {
   check('drawing not set up: a mouse hold does nothing', !ctx.log.length && !ctx.ringOn());
   ctx = mk(false); E = env(ctx);
   E.start(down('touch', words)); ctx.tick(1000);
-  check('...a finger can still pick a line (the ring says only that)', /^Let go to pick this line$/.test(ctx.rings[0].textContent) && E.end(true) === true && ctx.log.join() === 'pick');
+  check('...a finger can still pick a line (the ring says only that)', /^Let go to format this line$/.test(ctx.rings[0].textContent) && E.end(true) === true && ctx.log.join() === 'pick');
   ctx = mk(true); E = env(ctx);
   E.start(down('mouse', words, { button: 2 })); E.start(down('touch', chordless, { isPrimary: false })); ctx.tick(3000);
   check('a right click, or a second finger, is no hold', !ctx.log.length);
@@ -159,7 +160,8 @@ run('the pick', () => {
   const K = ['other', 'chord', 'lyric', 'chord', 'lyric', 'other', 'lyric', 'chord'];
   check('the words: with the chords over them', JSON.stringify(M.pair(K, 2)) === '{"a":1,"b":2}');
   check('the chords: with the words under them', JSON.stringify(M.pair(K, 3)) === '{"a":3,"b":4}');
-  check('words with no chords over them: nothing to move', M.pair(K, 6) === null);
+  // (2026-12-13: words with no chords over them are picked too -- to format them.)
+  check('words with no chords over them: the words alone, to format', JSON.stringify(M.pair(K, 6)) === '{"a":6,"b":6}');
   check('a chord line with no words under it moves alone', JSON.stringify(M.pair(K, 7)) === '{"a":7,"b":7}');
   check('a heading or a blank line is not a line to pick', M.pair(K, 0) === null && M.pair(K, 5) === null);
   check('a second line: everything between', JSON.stringify(M.join({ a: 1, b: 2, net: 0 }, { a: 7, b: 7 })) === '{"a":1,"b":7}' &&
@@ -168,7 +170,8 @@ run('the pick', () => {
   check('...after the picked lines were moved: a fresh pick', JSON.stringify(M.join({ a: 1, b: 2, net: 2 }, { a: 7, b: 7 })) === '{"a":7,"b":7}');
   const pick = fn('_sbmXpPick');
   check('a pick is the transpose bar\'s own state, painted by it', /_sbmXp = \{ sid: song\.id, a: r\.a, b: r\.b, net: 0, before: null \};\n\s*_sbmXpPaint\(\);/.test(pick));
-  check('only the song\'s own card, with its chords shown', /ly\.classList\.contains\('sbm-lyrics--nochords'\)/.test(fn('_sbmXpPickable')) && /!card\.contains\(ly\)/.test(fn('_sbmXpPickable')));
+  // (2026-12-13: Lyrics Only too, since a line is picked to format it as well.)
+  check('only the song\'s own card, in either view', !/sbm-lyrics--nochords/.test(fn('_sbmXpPickable')) && /!card\.contains\(ly\)/.test(fn('_sbmXpPickable')));
 });
 
 // ------------------------------------------------------------ 2. the double-tap
@@ -278,8 +281,8 @@ check('two seconds to the pen, the ring at 450ms', has(/var _SBM_HOLD_DRAW_MS = 
 check('a touch screen: the words take a held finger, not the phone\'s own selection',
   has(/@media \(hover: none\) and \(pointer: coarse\) \{\n\s*#sbmRoot \.sbm-card \.sbm-lyrics, #sbmRoot \.sbm-card \.sbm-score \{ -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; \}/));
 // (2026-12-12, gotcha 153: said on the Transpose cell, and once as a tip on the first transpose.)
-check('...and says how a finger picks lines to move', /_sbmTouchUI\(\) \? 'Hold a line, then another, to move only those lines'/.test(LF) &&
-  /_sbmTouchUI\(\) \? 'Tip: to move only some lines, hold a line, then another'/.test(LF));
+check('...and says how a finger picks lines to format or move', /_sbmTouchUI\(\) \? 'Hold a line to format it or move only its chords'/.test(LF) &&
+  /_sbmTouchUI\(\) \? 'Tip: hold a line to format it or move only its chords'/.test(LF));
 check('Type is gone from the song view; Edit is a tile', /data-tile="edit"/.test(LF) && !/_sbmTypeChip\(/.test(LF) && !/WO\.sbmType\(\)/.test(LF));
 check('Book Mode keeps its own: a double-tap draws, holding types', /function _sbBkHold\(line, x, y\)/.test(LF) && /_sbNpStart\(wrap, song, 'book', x, y\);/.test(fn('_sbBkHold')));
 

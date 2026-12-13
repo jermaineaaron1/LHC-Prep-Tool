@@ -35330,7 +35330,9 @@ var SBQ = {
               // The version the copy sings: written when there is one, or when
               // there was and it went back to Standard, so every other row
               // merges to exactly what is stored and is not sent.
-              }, (snap.versionId || (base.customizations && base.customizations.versionId)) ? { versionId: snap.versionId || '' } : {}),
+              }, (snap.versionId || (base.customizations && base.customizations.versionId)) ? { versionId: snap.versionId || '' } : {},
+              // Its lines' own size and style (2026-12-13), written the same way.
+              (snap.lineFmt || (base.customizations && base.customizations.lineFmt)) ? { lineFmt: snap.lineFmt || null } : {}),
               content: Object.assign({}, base.content || {}, {
                 textAnnotations: snap.textAnnotations || [],
                 sbLyricsColumns: snap.sbLyricsColumns || 1,
@@ -39465,7 +39467,8 @@ var WO = (function() {
         richLyrics: cust.customRichLyrics || null,  // 343: restore Songbook-edited rich lyrics
         masterRichLyrics: null,
         liturgistNotes: cust.liturgistNotes || '',  // 557: restore per-song liturgist notes
-        versionId: cust.versionId || ''  // the version of the song it sings; '' = Standard
+        versionId: cust.versionId || '',  // the version of the song it sings; '' = Standard
+        lineFmt: cust.lineFmt || null     // its lines' own size and style (2026-12-13)
       };
       console.log('Loaded song:', songEntry.title, '| sectionId:', songEntry.sectionId, '| transposeSteps:', transposeSteps, '| hasCustomLyrics:', !!customLyrics, '| hasMasterLyrics:', !!masterLyrics);
       completeOrder.songs.push(songEntry);
@@ -41575,6 +41578,7 @@ var WO = (function() {
           // its name, so a song later deleted from the library is still named
           title:                   s.libTitle || s.title || '',
           artist:                  s.artist || '',
+          lineFmt:                 s.lineFmt || null,
           versionId:               s.versionId || '',
           // The book's shared choice of pages (gotcha 16): left out, every
           // close of the book put everyone back on Choir (review, 2026-11-12).
@@ -42293,7 +42297,9 @@ var WO = (function() {
           liturgistNotes: songData.liturgistNotes || '',  // 557: per-song liturgist notes & prayers
           // The version of the song it sings. Left out for Standard, which
           // is what a copy with none has always sung.
-          versionId: songData.versionId || undefined
+          versionId: songData.versionId || undefined,
+          // Its lines' own size and style (2026-12-13).
+          lineFmt: songData.lineFmt || undefined
         },
         slides: slidesData,
         lyrics: currentLyrics,
@@ -46738,6 +46744,22 @@ var WO = (function() {
         m.songIds = m.songs.map(function(x) { var e = _lbdSong(x); return (e && e.songId) || ''; });
       });
       currentOrderData.template.medleys = keep;
+    });
+  }
+  // A medley parted between two of its songs (2026-12-13, the Songs list's
+  // links): each side a medley of its own when it keeps two songs or more,
+  // else loose. One change, so one Undo.
+  function _woPartMedley(id, before, after) {
+    if (!currentOrderData) return false;
+    return _woSongsChange(function() {
+      if (!currentOrderData.template) currentOrderData.template = {};
+      var all = _woMedleys().filter(function(m) { return m.id !== id; }).map(function(m) { return { id: m.id, songs: m.songs.slice() }; });
+      if (before.length >= 2) all.push({ id: id, songs: before.slice() });
+      if (after.length >= 2) all.push({ id: 'md_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), songs: after.slice() });
+      if (_sbStandaloneId) all.forEach(function(m) {
+        m.songIds = m.songs.map(function(x) { var e = _lbdSong(x); return (e && e.songId) || ''; });
+      });
+      currentOrderData.template.medleys = all;
     });
   }
   // The last change _woSongsChange made to a standalone songbook, to undo.
@@ -55944,6 +55966,7 @@ var WO = (function() {
           slides: item.slides || [], savedSlides: item.slides || [],
           sectionId: item.sectionId || '', backgrounds: item.backgrounds || {},
           richLyrics: (cust.customRichLyrics) || null, masterRichLyrics: null,
+          lineFmt: cust.lineFmt || null,     // its lines' own size and style (2026-12-13)
           liturgistNotes: cust.liturgistNotes || '',
           // The version it sings: without it, any change made here wrote
           // every copy back to Standard (SBQ.syncItems clears a version the
@@ -56090,6 +56113,7 @@ var WO = (function() {
           richLyrics: saved.richLyrics || null, masterRichLyrics: null,
           liturgistNotes: saved.liturgistNotes || '',
           versionId: saved.versionId || '',
+          lineFmt: saved.lineFmt || null,
           // the library's own name, kept with the book's copy (and shown, if
           // the song is ever deleted from the library)
           libTitle: song.__removed ? song.__title : (song.title || ''),
@@ -56170,6 +56194,7 @@ var WO = (function() {
             if (typeof c.transposeSteps === 'number') song.transposeSteps = c.transposeSteps;
             if (c.liturgistNotes != null) song.liturgistNotes = c.liturgistNotes;
             if (typeof c.versionId === 'string') song.versionId = c.versionId;
+            if (c.lineFmt !== undefined) song.lineFmt = c.lineFmt || null;
             // syncItems splits a snapshot across TWO jsonb columns, and
             // this merge only ever read one of them. customizations holds
             // the five fields above; content holds the five below, and
@@ -57710,9 +57735,11 @@ var WO = (function() {
     return ls ? w + (ls / k) * text.length : w;
   }
   function _sbmFitChordPairsIn(ly) {
-    if (!ly || ly.classList.contains('sbm-lyrics--nochords')) return;
-    // The song view's serif (gotcha 153): each chord measured over its letter.
+    if (!ly) return;
+    // The song view's serif (gotcha 153): each long line broken at one size,
+    // each chord measured over its letter -- the Lyrics view's lines as well.
     if (ly.classList.contains('sbv-serif')) { if (ly.clientWidth) _sbvFitPlace(ly); return; }
+    if (ly.classList.contains('sbm-lyrics--nochords')) return;
     var avail = ly.clientWidth; if (!avail) return;
     var now = Date.now();
     Array.prototype.forEach.call(ly.querySelectorAll('.wo-lyrics-chord-line'), function(cl) {
@@ -58042,7 +58069,7 @@ var WO = (function() {
     if (H.draw) el.style.setProperty('--sbm-hold', (_SBM_HOLD_DRAW_MS - _SBM_HOLD_RING_MS) + 'ms');
     el.innerHTML = '<svg viewBox="0 0 80 80" focusable="false"><circle class="sbm-holdring__bg" cx="40" cy="40" r="34"/>' +
       (H.draw ? '<circle class="sbm-holdring__fill" cx="40" cy="40" r="34" pathLength="100"/>' : '') + '</svg>' +
-      '<span class="sbm-holdring__t">' + (H.draw ? (H.pick ? 'Let go to pick this line \u00b7 hold on to draw' : 'Keep holding to draw') : 'Let go to pick this line') + '</span>';
+      '<span class="sbm-holdring__t">' + (H.draw ? (H.pick ? 'Let go to format this line \u00b7 hold on to draw' : 'Keep holding to draw') : 'Let go to format this line') + '</span>';
     document.body.appendChild(el);
     H.ring = el;
     // Its words kept on the screen.
@@ -58072,16 +58099,16 @@ var WO = (function() {
     });
   }
 
-  // -- a line picked by a finger, for moving on its own --
+  // -- a line picked by a finger, to format it or move its chords --
   // Which lines a finger held on the line at i takes in (pure): a chord line
-  // and the words under it, or the words and the chords over them; null for
-  // a line that is neither, or a pair with no chords to move.
+  // and the words under it, the words and the chords over them, or words
+  // with no chords (they can be formatted); null for a line that is neither.
   function _sbmXpPairOf(kinds, i) {
     var k = kinds[i], a = i, b = i;
     if (k === 'chord') { if (kinds[i + 1] === 'lyric') b = i + 1; }
     else if (k === 'lyric') { if (kinds[i - 1] === 'chord') a = i - 1; }
     else return null;
-    return kinds.slice(a, b + 1).indexOf('chord') < 0 ? null : { a: a, b: b };
+    return { a: a, b: b };
   }
   // A second line held (pure): from the lines already picked through this
   // one; just this one when it is inside them, or when they have been moved.
@@ -58098,7 +58125,7 @@ var WO = (function() {
   // The line of the song's own card a finger is on, or -1.
   function _sbmXpPickable(card, target) {
     var ly = document.getElementById('sbmLyrics');
-    if (!ly || !card || !card.contains(ly) || ly.classList.contains('sbm-lyrics--nochords') || !target || !target.closest) return -1;
+    if (!ly || !card || !card.contains(ly) || !target || !target.closest) return -1;
     var blocks = _sbmXpBlocks(ly), i = blocks.indexOf(target.closest('#sbmLyrics > *'));
     return (i >= 0 && _sbmXpKinds(blocks)[i] !== 'other') ? i : -1;
   }
@@ -58106,7 +58133,7 @@ var WO = (function() {
     var i = _sbmXpPickable(card, target), song = _sbmSong(), ly = document.getElementById('sbmLyrics');
     if (i < 0 || !song || !ly || _sbmDraw || _sbNp) return false;
     var r = _sbmXpPairOf(_sbmXpKinds(_sbmXpBlocks(ly)), i);
-    if (!r) { showToast('That line has no chords to move', 'info'); return true; }
+    if (!r) return false;
     r = _sbmXpPickJoin((_sbmXp && _sbmXp.sid === song.id) ? _sbmXp : null, r);
     _sbmXp = { sid: song.id, a: r.a, b: r.b, net: 0, before: null };
     _sbmXpPaint();
@@ -59512,7 +59539,7 @@ var WO = (function() {
     ['tablet', 'Tablet', 768],
     ['sideways', 'Tablet sideways', 1024]
   ];
-  var _SBM_PHONE_FIELDS = ['choirView', 'sbmLyricsMode', 'sbLyricsColumns', 'transposeSteps', 'customLyrics', 'hasCustomLyrics', 'richLyrics', 'lyrics', 'masterLyrics', 'key', 'title', 'artist', 'theme', 'versionId'];
+  var _SBM_PHONE_FIELDS = ['choirView', 'sbmLyricsMode', 'sbLyricsColumns', 'lineFmt', 'transposeSteps', 'customLyrics', 'hasCustomLyrics', 'richLyrics', 'lyrics', 'masterLyrics', 'key', 'title', 'artist', 'theme', 'versionId'];
   var _sbmPhone = null;   // { el, frame, dev, ready, poll, last, reloadAt }
   var _sbmPhoneFollowT = 0, _sbmPhoneScrollT = 0, _sbmPhoneStrokeAt = 0;
   function _sbmPhoneFits() { return _sbmWideNow() && window.innerWidth >= 1000 && !window.__SBM_PREVIEW; }
@@ -59787,11 +59814,114 @@ var WO = (function() {
     _sbReorderSongs(from, toId);
   }
   function sbmDragEndSong() { _sbmDragId = null; document.querySelectorAll('.sbm-side__item.is-over').forEach(function(el) { el.classList.remove('is-over'); }); }
+  // ---- medleys from the Songs list (2026-12-13) ----
+  //
+  // The operator: building a medley was not easy (More > Make a medley, a
+  // long sheet). Now, in the Songs list, a link sits between two songs side
+  // by side in one section -- a press joins them, with their medleys, into
+  // one; pressed between two songs of one medley it parts it there -- and
+  // Medley ticks the songs, in the order they are sung, to make one.
+  var _sbmMdPick = null;   // the songs ticked, in the order ticked, while ticking
+  function _sbmMdOk(list) {
+    return !!currentOrderData && (list || []).filter(function(s) { return s && s.itemType !== 'blank'; }).length >= 2;
+  }
+  // The link between two songs side by side (pure): join -- each with the
+  // rest of its medley -- or, when they are one medley already, part it
+  // there. medleys: [{ id, songs }], each in the order sung.
+  function _sbvLinkPlan(list, medleys, i) {
+    var a = list[i], b = list[i + 1];
+    if (!a || !b) return null;
+    var of = function(x) {
+      for (var k = 0; k < medleys.length; k++) { if (medleys[k].songs.indexOf(x.id) !== -1) return medleys[k]; }
+      return null;
+    };
+    var ma = of(a), mb = of(b);
+    if (ma && ma === mb) {
+      var at = ma.songs.indexOf(a.id);
+      return { op: 'part', id: ma.id, before: ma.songs.slice(0, at + 1), after: ma.songs.slice(at + 1) };
+    }
+    var A = ma ? ma.songs.slice() : [a.id], B = mb ? mb.songs.slice() : [b.id];
+    return { op: 'join', id: ma ? ma.id : (mb ? mb.id : ''), songs: A.concat(B.filter(function(x) { return A.indexOf(x) === -1; })) };
+  }
+  // Whether two songs side by side are one medley already.
+  function _sbmMdLinked(a, b) {
+    var ma = a && _woMedleyOf(a.id), mb = b && _woMedleyOf(b.id);
+    return !!(ma && mb && ma.medley.id === mb.medley.id);
+  }
+  function _sbmMdLinkHtml(a, b, linked) {
+    if (!a || !b || !currentOrderData || a.itemType === 'blank' || b.itemType === 'blank' || !_sbmSameSection(a, b)) return '';
+    var ta = a.title || 'this song', tb = b.title || 'the next song';
+    var t = linked ? 'Part the medley between ' + ta + ' and ' + tb : 'Join ' + ta + ' and ' + tb + ' into a medley';
+    return '<div class="sbm-mdlink' + (linked ? ' is-linked' : '') + '"><button type="button" onclick="WO.sbmMdLink(\'' + escapeJsArg(String(a.id)) + '\', \'' + escapeJsArg(String(b.id)) + '\')"' +
+      ' title="' + escapeHtml(t) + '" aria-label="' + escapeHtml(t) + '" aria-pressed="' + (linked ? 'true' : 'false') + '">' +
+      '<i class="fa-solid fa-link" aria-hidden="true"></i><span>' + (linked ? 'Medley' : 'Join') + '</span></button></div>';
+  }
+  function sbmMdLink(aId, bId) {
+    if (!currentOrderData) return;
+    var list = _sbmSongs(), i = list.findIndex(function(x) { return x.id === aId; });
+    if (i < 0 || !list[i + 1] || list[i + 1].id !== bId) { _sbmRender(); return; }
+    var plan = _sbvLinkPlan(list, _woMedleys(), i);
+    if (!plan) return;
+    var title = function(id) { var x = _lbdSong(id); return (x && x.title) || 'Song'; };
+    if (plan.op === 'join') {
+      if (_woSaveMedley(plan.id, plan.songs) === false) return;
+      _woAfterSongsChange();
+      showToast('Medley: ' + plan.songs.map(title).join(' + '), 'success', _woUndoOpts());
+      _mdsKeep(plan.songs);
+    } else {
+      if (_woPartMedley(plan.id, plan.before, plan.after) === false) return;
+      _woAfterSongsChange();
+      showToast((plan.before.length >= 2 || plan.after.length >= 2) ? 'The medley is parted after ' + title(plan.before[plan.before.length - 1]) : 'The medley is broken up; its songs stay', 'info', _woUndoOpts());
+    }
+  }
+  function sbmMdPickMode(on) {
+    _sbmMdPick = (on === undefined ? !_sbmMdPick : !!on) ? [] : null;
+    if (_sbmMdPick) _sbmReorder = false;
+    _sbmRender();
+  }
+  function sbmMdPickToggle(id) {
+    if (!_sbmMdPick) return;
+    var k = _sbmMdPick.indexOf(id);
+    if (k >= 0) _sbmMdPick.splice(k, 1); else _sbmMdPick.push(id);
+    _sbmMdPickPaint();
+  }
+  // Painted where it stands: drawing the list again would lose its scroll.
+  function _sbmMdPickPaint() {
+    var P = _sbmMdPick || [];
+    document.querySelectorAll('#sbmRoot [data-mdpick]').forEach(function(el) {
+      var k = P.indexOf(el.getAttribute('data-mdpick')), t = el.querySelector('.sbm-mdtick');
+      el.classList.toggle('is-picked', k >= 0);
+      el.setAttribute('aria-pressed', k >= 0 ? 'true' : 'false');
+      if (t) { t.classList.toggle('is-on', k >= 0); t.textContent = k >= 0 ? String(k + 1) : ''; }
+    });
+    document.querySelectorAll('#sbmRoot .sbm-mdpickbar').forEach(function(bar) { bar.innerHTML = _sbmMdPickBarInner(); });
+  }
+  function _sbmMdPickBarInner() {
+    var n = (_sbmMdPick || []).length;
+    return '<span class="sbm-mdpickbar__t">' + (n ? n + ' ticked' + (n < 2 ? ' \u00b7 tick one more' : '') : 'Tick the songs in the order they are sung') + '</span>' +
+      '<button type="button" class="sbm-btn" onclick="WO.sbmMdPickMode(false)">Cancel</button>' +
+      '<button type="button" class="sbm-btn sbm-btn--primary" onclick="WO.sbmMdPickMake()"' + (n < 2 ? ' disabled' : '') + '><i class="fa-solid fa-layer-group" aria-hidden="true"></i>Make medley</button>';
+  }
+  function _sbmMdPickBarHtml() {
+    return _sbmMdPick ? '<div class="sbm-mdpickbar" role="group" aria-label="Make a medley">' + _sbmMdPickBarInner() + '</div>' : '';
+  }
+  function sbmMdPickMake() {
+    var ids = (_sbmMdPick || []).slice();
+    if (ids.length < 2) { showToast('Tick two songs or more', 'info'); return; }
+    if (_woSaveMedley('', ids) === false) return;
+    _sbmMdPick = null;
+    _woAfterSongsChange();
+    showToast('Medley: ' + ids.map(function(id) { var x = _lbdSong(id); return (x && x.title) || 'Song'; }).join(' + '), 'success', _woUndoOpts());
+    _mdsKeep(ids);
+  }
+
   function _sbmIndexHtml(list) {
-    var html = '<div class="sbm-stack"><div class="sbm-card sbm-index">' +
+    var pick = _sbmMdPick, mdOk = _sbmMdOk(list);
+    var html = '<div class="sbm-stack"><div class="sbm-card sbm-index' + (pick ? ' is-picking' : '') + '">' +
       '<div class="sbm-index__head"><div class="sbm-label" style="margin:0;"><i class="fa-solid fa-list-ol"></i>Song List \u00b7 ' + list.length + ' song' + (list.length === 1 ? '' : 's') + '</div>' +
-      '<span class="sbm-index__chips">' + (_sbmOrderBook() && !_sbmReorder ? '<button class="sbm-chip" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add</button>' : '') +
-      '<button class="sbm-chip' + (_sbmReorder ? ' is-on' : '') + '" onclick="WO.sbmIndexReorder()" aria-pressed="' + (_sbmReorder ? 'true' : 'false') + '"><i class="fa-solid fa-arrow-down-up-across-line"></i>' + (_sbmReorder ? 'Done' : 'Reorder') + '</button></span></div>';
+      '<span class="sbm-index__chips">' + (_sbmOrderBook() && !_sbmReorder && !pick ? '<button class="sbm-chip" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add</button>' : '') +
+      (mdOk && !_sbmReorder ? '<button class="sbm-chip sbm-chip--md' + (pick ? ' is-on' : '') + '" onclick="WO.sbmMdPickMode()" aria-pressed="' + (pick ? 'true' : 'false') + '" title="Make a medley: tick its songs"><i class="fa-solid fa-layer-group"></i>Medley</button>' : '') +
+      (pick ? '' : '<button class="sbm-chip' + (_sbmReorder ? ' is-on' : '') + '" onclick="WO.sbmIndexReorder()" aria-pressed="' + (_sbmReorder ? 'true' : 'false') + '"><i class="fa-solid fa-arrow-down-up-across-line"></i>' + (_sbmReorder ? 'Done' : 'Reorder') + '</button>') + '</span></div>';
     // Links shared to this service and not yet on a song.
     var waiting = _sbmInboxWaiting();
     if (waiting) html += '<button class="sbm-inbox-note" onclick="WO.sbmInbox()"><i class="fa-solid fa-inbox" aria-hidden="true"></i><span><b>' + waiting + ' link' + (waiting === 1 ? '' : 's') + '</b> shared to this service ' + (waiting === 1 ? 'is' : 'are') + ' waiting to go on a song</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>';
@@ -59801,18 +59931,23 @@ var WO = (function() {
       var theme = String(x.theme || (lib && lib.theme) || '').split(',').map(function(t) { return t.trim(); }).filter(Boolean).slice(0, 2);
       var sub = [_sbmPlaceLabel(x), x.artist || ''].concat(theme).filter(Boolean).join(' \u00b7 ') + (_sbSongHasChoir(x) ? ' \u00b7 choir parts' : '');
       var id = escapeHtml(x.id);
-      var m = mp[x.id];
+      var m = mp[x.id], next = list[i + 1], k = pick ? pick.indexOf(x.id) : -1, blank = x.itemType === 'blank';
+      var act = (pick && !blank) ? 'WO.sbmMdPickToggle(\'' + escapeJsArg(String(x.id)) + '\')' : 'WO.sbmSelectSong(\'' + id + '\')';
       return '<div class="sbm-index__row' + (x.id === _sbmSid ? ' is-on' : '') + (m ? ' sbm-index__row--md' : '') + '">' +
-        '<button class="sbm-index__open" onclick="WO.sbmSelectSong(\'' + id + '\')"' + (_sbmReorder ? ' disabled' : '') + '>' +
+        '<button class="sbm-index__open' + (k >= 0 ? ' is-picked' : '') + '" onclick="' + act + '"' + (_sbmReorder || (pick && blank) ? ' disabled' : '') +
+          (pick && !blank ? ' data-mdpick="' + id + '" aria-pressed="' + (k >= 0 ? 'true' : 'false') + '"' : '') + '>' +
           '<span class="n">' + (i + 1) + '</span><span class="t">' + escapeHtml(x.title || 'Song ' + (i + 1)) +
             ((sub || m) ? '<small>' + (m ? '<span class="sbm-md-tag">Medley ' + (m.at + 1) + '/' + m.n + '</span>' : '') + escapeHtml(sub) + '</small>' : '') + '</span>' +
-          (_sbmReorder ? '' : '<i class="fa-solid fa-chevron-right"></i>') + '</button>' +
+          (pick ? (blank ? '' : '<span class="sbm-mdtick' + (k >= 0 ? ' is-on' : '') + '" aria-hidden="true">' + (k >= 0 ? (k + 1) : '') + '</span>') :
+            (_sbmReorder ? '' : '<i class="fa-solid fa-chevron-right"></i>')) + '</button>' +
         (_sbmReorder ? '<span class="sbm-index__mv">' +
           '<button onclick="WO.sbmMoveSong(\'' + id + '\',-1)" ' + (i === 0 ? 'disabled' : '') + ' aria-label="Move up"><i class="fa-solid fa-arrow-up"></i></button>' +
           '<button onclick="WO.sbmMoveSong(\'' + id + '\',1)" ' + (i === list.length - 1 ? 'disabled' : '') + ' aria-label="Move down"><i class="fa-solid fa-arrow-down"></i></button></span>' : '') +
-        '</div>';
+        '</div>' +
+        // The link to the next song: join them, or part their medley.
+        ((_sbmReorder || pick || !mdOk || !next) ? '' : _sbmMdLinkHtml(x, next, _sbmMdLinked(x, next)));
     }).join('');
-    return html + '</div></div>';
+    return html + _sbmMdPickBarHtml() + '</div></div>';
   }
 
   // Where the reader was, for a share that arrives later.
@@ -59847,7 +59982,7 @@ var WO = (function() {
   function sbmStep(delta) {
     var list = _sbmSongs(), i = list.findIndex(function(x) { return x.id === _sbmSid; });
     var next = list[i + delta];
-    if (next) sbmSelectSong(next.id);
+    if (next) { _sbvSwipeIn = delta; sbmSelectSong(next.id); }
   }
 
   // ---- lyric size: a size, not a zoom ----
@@ -60905,7 +61040,7 @@ var WO = (function() {
   // in bursts, so one redraw a moment after the last.
   var _sbmRemoteT = 0, _sbmRemoteKey = null;
   function _sbmRemoteRedraw(patches) {
-    var ids = Object.keys(patches || {}).filter(function(k) { var p = patches[k]; return p && (p.key || p.words || p.version); });
+    var ids = Object.keys(patches || {}).filter(function(k) { var p = patches[k]; return p && (p.key || p.words || p.version || p.fmt); });
     if (!ids.length || !_sbmBookOpen()) return;
     var song = _sbmSong();
     if (song && patches[song.id] && patches[song.id].key) _sbmRemoteKey = song.id;
@@ -60931,7 +61066,7 @@ var WO = (function() {
     // Once on a device: how to move only some lines (its tip was under the key).
     if (delta && !_sbmSeenHere('lhc_sbm_xp_tip_v1') && !window.__SBM_PREVIEW) {
       _sbmSeenMark('lhc_sbm_xp_tip_v1');
-      showToast(_sbmTouchUI() ? 'Tip: to move only some lines, hold a line, then another' : 'Tip: to move only some lines, select them in the song', 'info', { duration: 6000 });
+      showToast(_sbmTouchUI() ? 'Tip: hold a line to format it or move only its chords' : 'Tip: select lines in the song to format them or move only their chords', 'info', { duration: 6000 });
     }
   }
   function sbmView(mode) {
@@ -61774,13 +61909,13 @@ var WO = (function() {
     var ly = document.getElementById('sbmLyrics');
     var sel = window.getSelection ? window.getSelection() : null;
     // A tap on the bar's own buttons may take the selection away: the bar stays.
-    if (!ly || !sel || sel.isCollapsed || !sel.rangeCount || _sbmDraw || _sbNp || ly.classList.contains('sbm-lyrics--nochords')) return;
+    if (!ly || !sel || sel.isCollapsed || !sel.rangeCount || _sbmDraw || _sbNp) return;
     var rg = sel.getRangeAt(0);
     if (!ly.contains(rg.commonAncestorContainer)) return;
     var blocks = _sbmXpBlocks(ly), r = _sbmXpRangeOf(rg, blocks);
     if (!r) return;
-    var chords = blocks.slice(r.a, r.b + 1).some(function(el) { return el.classList.contains('wo-lyrics-chord-line'); });
-    if (!chords) return;
+    var any = blocks.slice(r.a, r.b + 1).some(function(el) { return el.classList.contains('wo-lyrics-chord-line') || el.classList.contains('wo-lyrics-lyric-line'); });
+    if (!any) return;
     var song = _sbmSong(); if (!song) return;
     if (!_sbmXp || _sbmXp.sid !== song.id || _sbmXp.a !== r.a || _sbmXp.b !== r.b) _sbmXp = { sid: song.id, a: r.a, b: r.b, net: 0, before: null };
     _sbmXpPaint();
@@ -61795,7 +61930,7 @@ var WO = (function() {
     var ly = document.getElementById('sbmLyrics'), song = _sbmSong(), X = _sbmXp;
     document.querySelectorAll('#sbmRoot .sbm-xp-on').forEach(function(el) { el.classList.remove('sbm-xp-on'); });
     var bar = document.getElementById('sbmXpSel');
-    if (!X || !ly || !song || song.id !== X.sid || ly.classList.contains('sbm-lyrics--nochords') || !_sbmBookOpen()) {
+    if (!X || !ly || !song || song.id !== X.sid || !_sbmBookOpen()) {
       _sbmXp = (X && song && song.id === X.sid && ly) ? X : null;
       if (bar) bar.remove();
       return;
@@ -61803,18 +61938,48 @@ var WO = (function() {
     _sbmXpBlocks(ly).slice(X.a, X.b + 1).forEach(function(el) { el.classList.add('sbm-xp-on'); });
     if (!bar) {
       bar = document.createElement('div');
-      bar.id = 'sbmXpSel'; bar.className = 'sbm sbm-xpsel'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Transpose the chosen lines');
+      bar.id = 'sbmXpSel'; bar.className = 'sbm sbm-xpsel'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Format the chosen lines');
       // Pressing the bar keeps the selection where it was.
       ['pointerdown', 'mousedown'].forEach(function(t) { bar.addEventListener(t, function(e) { _sbmXpPressAt = Date.now(); e.preventDefault(); }); });
       document.body.appendChild(bar);
     }
-    var n = X.net, lines = X.b - X.a + 1;
-    bar.innerHTML = '<span class="sbm-xpsel__t"><i class="fa-solid fa-arrows-up-down" aria-hidden="true"></i>' +
-        (n ? 'These lines ' + (n > 0 ? '+' : '\u2212') + Math.abs(n) : 'Transpose ' + lines + ' line' + (lines === 1 ? '' : 's') + ' only') + '</span>' +
-      '<button type="button" onclick="WO.sbmXpSel(-1)" aria-label="Down a semitone" title="Down a semitone">\u266d</button>' +
-      '<button type="button" onclick="WO.sbmXpSel(1)" aria-label="Up a semitone" title="Up a semitone">\u266f</button>' +
-      (n ? '<button type="button" class="sbm-xpsel__undo" onclick="WO.sbmXpSelUndo()">Undo</button>' : '') +
-      '<button type="button" class="sbm-xpsel__done" onclick="WO.sbmXpSelClose()" aria-label="Done" title="Done"><i class="fa-solid fa-check" aria-hidden="true"></i></button>';
+    // The line toolbar (2026-12-13): the lines' size and style for everyone
+    // in the service, and -- where they have chords showing -- their chords
+    // moved on their own.
+    var n = X.net, kinds = _sbmXpKinds(_sbmXpBlocks(ly)).slice(X.a, X.b + 1);
+    var chords = !ly.classList.contains('sbm-lyrics--nochords') && kinds.indexOf('chord') >= 0;
+    var keys = _sbvXpKeys(ly, X), fmt = song.lineFmt || {}, f0 = (keys.length && fmt[keys[0]]) || {};
+    var all = function(p) { return keys.length > 0 && keys.every(function(k) { return fmt[k] && fmt[k][p]; }); };
+    var pct = Math.round((f0.s || 1) * 100), nl = keys.length || (X.b - X.a + 1);
+    var btn = function(cls, act, label, inner, on) {
+      return '<button type="button" class="' + cls + (on ? ' is-on' : '') + '" onclick="' + act + '" aria-label="' + label + '" title="' + label + '"' +
+        (on != null ? ' aria-pressed="' + (on ? 'true' : 'false') + '"' : '') + '>' + inner + '</button>';
+    };
+    var sw = '<button type="button" class="sbm-xpsel__sw' + (!f0.c ? ' is-on' : '') + '" style="--sw:#1c211d" onclick="WO.sbmLineFmt(\'c\', \'\')" aria-label="No colour" title="No colour"></button>' +
+      Object.keys(SBV_FMT_COLORS).map(function(c) {
+        return '<button type="button" class="sbm-xpsel__sw' + (f0.c === c ? ' is-on' : '') + '" style="--sw:' + SBV_FMT_COLORS[c] + '" onclick="WO.sbmLineFmt(\'c\', \'' + c + '\')" aria-label="' + c + '" title="' + c.charAt(0).toUpperCase() + c.slice(1) + '"></button>';
+      }).join('');
+    bar.innerHTML =
+      '<div class="sbm-xpsel__row sbm-xpsel__row--head"><span class="sbm-xpsel__t"><i class="fa-solid fa-font" aria-hidden="true"></i>' +
+          (keys.length ? 'Format ' + nl + ' line' + (nl === 1 ? '' : 's') : 'These chords') + (n ? ' \u00b7 chords ' + (n > 0 ? '+' : '\u2212') + Math.abs(n) : '') + '</span>' +
+        ((n || X.fmtBefore !== undefined) ? '<button type="button" class="sbm-xpsel__undo" onclick="WO.sbmXpSelUndo()">Undo</button>' : '') +
+        '<button type="button" class="sbm-xpsel__done" onclick="WO.sbmXpSelClose()" aria-label="Done" title="Done"><i class="fa-solid fa-check" aria-hidden="true"></i></button></div>' +
+      (keys.length ? '<div class="sbm-xpsel__row">' +
+        btn('sbm-xpsel__sz', "WO.sbmLineFmt('size', -0.1)", 'Smaller', 'A<span class="sbm-xpsel__m">\u2212</span>') +
+        '<span class="sbm-xpsel__pct" aria-label="Size">' + pct + '%</span>' +
+        btn('sbm-xpsel__sz', "WO.sbmLineFmt('size', 0.1)", 'Bigger', 'A<span class="sbm-xpsel__m">+</span>') +
+        '<span class="sbm-xpsel__sep" aria-hidden="true"></span>' +
+        btn('sbm-xpsel__st', "WO.sbmLineFmt('b')", 'Bold', '<b>B</b>', all('b')) +
+        btn('sbm-xpsel__st', "WO.sbmLineFmt('i')", 'Italic', '<i>I</i>', all('i')) +
+        btn('sbm-xpsel__st', "WO.sbmLineFmt('u')", 'Underline', '<u>U</u>', all('u')) + '</div>' +
+      '<div class="sbm-xpsel__row">' + sw +
+        btn('sbm-xpsel__clr', "WO.sbmLineFmt('clear')", 'Clear the formatting', '<i class="fa-solid fa-eraser" aria-hidden="true"></i>') +
+        (chords ? '<span class="sbm-xpsel__sep" aria-hidden="true"></span><span class="sbm-xpsel__lbl">Chords</span>' +
+          btn('sbm-xpsel__key', 'WO.sbmXpSel(-1)', 'These chords down a semitone', '\u266d') +
+          btn('sbm-xpsel__key', 'WO.sbmXpSel(1)', 'These chords up a semitone', '\u266f') : '') + '</div>'
+      : '<div class="sbm-xpsel__row"><span class="sbm-xpsel__lbl">Move these chords</span>' +
+          btn('sbm-xpsel__key', 'WO.sbmXpSel(-1)', 'These chords down a semitone', '\u266d') +
+          btn('sbm-xpsel__key', 'WO.sbmXpSel(1)', 'These chords up a semitone', '\u266f') + '</div>');
   }
   function sbmXpSel(delta) {
     var X = _sbmXp, song = _sbmSong(), ly = document.getElementById('sbmLyrics');
@@ -61836,7 +62001,10 @@ var WO = (function() {
   }
   function sbmXpSelUndo() {
     var X = _sbmXp, song = _sbmSong();
-    if (!X || !song || song.id !== X.sid || X.before == null) return;
+    if (!X || !song || song.id !== X.sid) return;
+    // The lines' formatting, as it was when the bar first changed it.
+    if (X.fmtBefore !== undefined) { var fb = X.fmtBefore; X.fmtBefore = undefined; _sbvFmtSave(song, fb); }
+    if (X.before == null) { _sbmXpPaint(); return; }
     if (!_sbEditMayWrite(song)) return;
     // The words changed since the bar's last move (the lyrics editor,
     // another device): undoing would undo that too. Say so, undo nothing.
@@ -62543,36 +62711,35 @@ var WO = (function() {
       for (var i = 0; i < list.length; i++) { if (list[i].id === id) return (i + 1) + '. ' + list[i].title; }
       return _sbStandaloneId ? '' : 'no section';   // a standalone songbook has no sections
     };
-    var rows = _mdEd.songs.map(function(id, k) {
-      var s = byId[id], from = _woSongFirstSec(s, list), away = sec && from !== sec;
-      return '<div class="md-row"><span class="md-row__n">' + (k + 1) + '</span>' +
-        '<span class="md-row__t">' + escapeHtml(s.title || 'Song') + '<small>' + escapeHtml(away ? 'Moves here from ' + secName(from) : secName(from)) + '</small></span>' +
-        '<button onclick="WO.mdEdMove(' + k + ',-1)"' + (k === 0 ? ' disabled' : '') + ' aria-label="Sing it earlier"><i class="fa-solid fa-arrow-up"></i></button>' +
-        '<button onclick="WO.mdEdMove(' + k + ',1)"' + (k === n - 1 ? ' disabled' : '') + ' aria-label="Sing it later"><i class="fa-solid fa-arrow-down"></i></button>' +
-        '<button onclick="WO.mdEdDrop(' + k + ')" aria-label="Leave it out of the medley"><i class="fa-solid fa-xmark"></i></button></div>';
-    }).join('');
-    var rest = all.filter(function(s) { return _mdEd.songs.indexOf(s.id) === -1; });
+    // The sheet made short (the operator, 2026-12-13): every song of the
+    // book once, ticked or not -- the ticked first, in the order sung, with a
+    // grip to drag them into order -- and Save.
+    var row = function(s, k) {
+      var on = k >= 0, from = _woSongFirstSec(s, list), away = sec && from !== sec;
+      var other = _woMedleyOf(s.id), leaves = other && other.medley.id !== _mdEd.id, blocked = !on && away && lcd;
+      var note = [away ? (lcd ? 'in ' + secName(from) + ': move it in the Liturgy Builder first' : (on ? 'moves here from ' : 'from ') + secName(from)) : '', leaves ? 'leaves its other medley' : ''].filter(Boolean).join(' \u00b7 ');
+      return '<div class="md-row' + (on ? ' is-on' : '') + '"' + (on ? ' data-md-k="' + k + '"' : '') + '>' +
+        (on ? '<button type="button" class="md-grip" onkeydown="WO.mdEdKey(event,' + k + ')" title="Drag to change the order" aria-label="' + escapeHtml('Move ' + (s.title || 'this song') + ': drag it, or use the arrow keys') + '"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></button>'
+            : '<span class="md-grip md-grip--off" aria-hidden="true"></span>') +
+        '<button type="button" class="md-pick"' + (blocked ? ' disabled' : '') + ' aria-pressed="' + (on ? 'true' : 'false') + '" onclick="' + (on ? 'WO.mdEdDrop(' + k + ')' : 'WO.mdEdAdd(\'' + escapeJsArg(s.id) + '\')') + '">' +
+          '<span class="md-tick' + (on ? ' is-on' : '') + '" aria-hidden="true">' + (on ? (k + 1) : '') + '</span>' +
+          '<span class="md-row__t">' + escapeHtml(s.title || 'Song') + (note ? '<small>' + escapeHtml(note) + '</small>' : '') + '</span></button></div>';
+    };
+    var rows = _mdEd.songs.map(function(id, k) { return row(byId[id], k); }).join('');
+    var rest = all.filter(function(s) { return _mdEd.songs.indexOf(s.id) === -1 && s.itemType !== 'blank'; });
     var near = rest.filter(function(s) { return !sec || _woSongFirstSec(s, list) === sec; });
-    var cand = near.concat(rest.filter(function(s) { return near.indexOf(s) === -1; })).map(function(s) {
-      var from = _woSongFirstSec(s, list), away = sec && from !== sec;
-      var other = _woMedleyOf(s.id), leaves = other && other.medley.id !== _mdEd.id;
-      var note = [secName(from), away ? (lcd ? 'in another section: move it in the Liturgy Builder first' : 'moves to ' + secName(sec)) : '', leaves ? 'leaves its other medley' : ''].filter(Boolean).join(' · ');
-      return '<button class="md-cand"' + (away && lcd ? ' disabled' : '') + ' onclick="WO.mdEdAdd(\'' + escapeJsArg(s.id) + '\')"><i class="fa-solid fa-plus" aria-hidden="true"></i>' +
-        '<span>' + escapeHtml(s.title || 'Song') + '<small>' + escapeHtml(note) + '</small></span></button>';
-    }).join('');
+    var cand = near.concat(rest.filter(function(s) { return near.indexOf(s) === -1; })).map(function(s) { return row(s, -1); }).join('');
     var html = '<div class="md-ed">' +
-      '<p class="md-ed__lead">Songs in a medley are sung one straight into the next. Each keeps its own key, words and markings; they are listed together, in this order, in the ' + (_sbStandaloneId ? 'songbook' : 'Songbook, the Liturgy Builder') + ', the playlist and the shared song list.</p>' +
-      '<div class="sbm-label"><i class="fa-solid fa-layer-group"></i>Sung in this order' + (sec ? ' · ' + escapeHtml(secName(sec)) : '') + '</div>' +
-      '<div class="md-rows">' + rows + '</div>' +
-      (n < 2 ? '<p class="md-ed__hint">Add one more song to make a medley.</p>' : '') +
+      '<p class="md-ed__lead">Tick the songs in the order they are sung. Drag <i class="fa-solid fa-grip-vertical" aria-hidden="true"></i> to change the order.</p>' +
+      '<div class="md-rows" id="mdRows">' + rows + '</div>' +
+      (n < 2 ? '<p class="md-ed__hint">' + (n ? 'Tick one more song.' : 'Tick two songs or more.') + '</p>' : '') +
       (_mdEd.keys ? '<label class="md-keys"><input type="checkbox"' + (_mdEd.useKeys ? ' checked' : '') + ' onchange="WO.mdsKeys(this.checked)"><span>Sing each in its saved key: ' +
         escapeHtml(_mdEd.songs.map(function(id) {
           var s = byId[id], st = _mdEd.keys[id];
           return s ? _mdsKeyName({ songId: s.songId, transposeSteps: st == null ? 0 : st }) || '\u2013' : '\u2013';
         }).join(', ')) + '</span></label>' : '') +
+      (cand ? '<div class="md-rows md-rows--rest">' + cand + '</div>' : '') +
       _mdsHtml() +
-      '<div class="sbm-label md-ed__h2"><i class="fa-solid fa-plus"></i>Add a song from this ' + (_sbStandaloneId ? 'songbook' : 'service') + '</div>' +
-      '<div class="md-cands">' + (cand || '<p class="sbm-empty">Every song in this ' + (_sbStandaloneId ? 'songbook' : 'service') + ' is in the medley.</p>') + '</div>' +
       '<div class="md-ed__foot">' +
         (_mdEd.id ? '<button class="sbm-btn sbm-btn--danger" onclick="WO.mdEdBreak()"><i class="fa-solid fa-scissors"></i>Break up</button>' : '') +
         '<button class="sbm-btn" onclick="WO.mdEdClose()">Cancel</button>' +
@@ -62587,6 +62754,61 @@ var WO = (function() {
       var box = sh.querySelector('.sbm-sheet');
       if (box && top) box.scrollTop = top;
     }
+    _mdEdDragBind();
+  }
+  // Where a row dragged to y lands among the ticked rows (pure): mids, the
+  // middle of each row as it stood; k, the row dragged.
+  function _mdDropAt(mids, k, y) {
+    var t = 0;
+    for (var i = 0; i < mids.length; i++) { if (i !== k && mids[i] < y) t++; }
+    return t;
+  }
+  // The ticked rows dragged by their grips: the row follows the finger, the
+  // others make room, and the order is taken when it is let go.
+  function _mdEdDragBind() {
+    var box = document.getElementById('mdRows');
+    if (!box || box.__mdDrag) return;
+    box.__mdDrag = true;
+    box.addEventListener('pointerdown', function(e) {
+      var g = (e.target && e.target.closest) ? e.target.closest('.md-grip') : null;
+      if (!g || g.classList.contains('md-grip--off') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      var rowEl = g.closest('.md-row'), rows = Array.prototype.slice.call(box.querySelectorAll('.md-row'));
+      var k = rows.indexOf(rowEl); if (k < 0) return;
+      e.preventDefault();
+      try { g.setPointerCapture(e.pointerId); } catch (x) {}
+      var mids = rows.map(function(r) { var b = r.getBoundingClientRect(); return b.top + b.height / 2; });
+      var h = rowEl.getBoundingClientRect().height + 6, D = { y0: e.clientY, to: k };
+      rowEl.classList.add('is-dragging');
+      var move = function(ev) {
+        var dy = ev.clientY - D.y0;
+        D.to = _mdDropAt(mids, k, mids[k] + dy);
+        rows.forEach(function(r, i) {
+          if (i === k) { r.style.transform = 'translateY(' + dy + 'px)'; return; }
+          var sh = (k < D.to && i > k && i <= D.to) ? -h : (k > D.to && i >= D.to && i < k) ? h : 0;
+          r.style.transform = sh ? 'translateY(' + sh + 'px)' : '';
+        });
+      };
+      var up = function() {
+        g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+        rows.forEach(function(r) { r.style.transform = ''; });
+        rowEl.classList.remove('is-dragging');
+        if (D.to !== k && _mdEd) {
+          var id = _mdEd.songs.splice(k, 1)[0];
+          _mdEd.songs.splice(D.to, 0, id);
+          _mdEdRender();
+        }
+      };
+      g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    });
+  }
+  // The grip, from the keyboard: up and down a place.
+  function mdEdKey(e, k) {
+    var d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!d || !_mdEd || !_mdEd.songs[k + d]) return;
+    e.preventDefault();
+    mdEdMove(k, d);
+    var g = document.querySelector('#mdRows .md-row[data-md-k="' + (k + d) + '"] .md-grip');
+    if (g) g.focus();
   }
 
   function mdEdMove(k, d) {
@@ -63210,15 +63432,81 @@ var WO = (function() {
         '<button type="button" class="sbv-round" onclick="WO.closeSongbook()" aria-label="Close songbook"><i class="fa-solid fa-xmark"></i></button></div>';
     return '<header class="sbv-head' + (wide ? ' sbv-head--wide' : '') + '">' + _sbvArt() + '<div class="sbv-head__in">' + top + (inner || '') + '</div></header>';
   }
-  // Songs, and where this song is in the book.
+  // Songs, and where this song is in the book. Back is red and on is green
+  // (the operator, 2026-12-13), each named for the song it goes to.
   function _sbvNavHtml(idx, list, songsBtn) {
+    var name = function(s) { return (s && (s.title || s.libTitle)) || 'Song'; };
+    var prev = list[idx - 1], next = list[idx + 1];
     return '<div class="sbv-nav">' +
       (songsBtn ? '<button type="button" class="sbv-songs" onclick="WO.sbmIndex()"><i class="fa-solid fa-list-ul" aria-hidden="true"></i>Songs</button>' : '<span></span>') +
       '<div class="sbv-pager">' +
-        '<button type="button" class="sbv-pager__b" onclick="WO.sbmStep(-1)"' + (idx <= 0 ? ' disabled' : '') + ' aria-label="Previous song"><i class="fa-solid fa-chevron-left"></i></button>' +
+        '<button type="button" class="sbv-pager__b sbv-pager__b--prev" onclick="WO.sbmStep(-1)"' + (prev ? '' : ' disabled') +
+          ' aria-label="' + escapeHtml(prev ? 'Back to ' + name(prev) : 'This is the first song') + '" title="' + escapeHtml(prev ? 'Back: ' + name(prev) : 'The first song') + '"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>' +
         '<span class="sbv-pager__n">' + (idx + 1) + ' of ' + list.length + '</span>' +
-        '<button type="button" class="sbv-pager__b" onclick="WO.sbmStep(1)"' + (idx >= list.length - 1 ? ' disabled' : '') + ' aria-label="Next song"><i class="fa-solid fa-chevron-right"></i></button></div>' +
+        '<button type="button" class="sbv-pager__b sbv-pager__b--next" onclick="WO.sbmStep(1)"' + (next ? '' : ' disabled') +
+          ' aria-label="' + escapeHtml(next ? 'On to ' + name(next) : 'This is the last song') + '" title="' + escapeHtml(next ? 'Next: ' + name(next) : 'The last song') + '"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button></div>' +
       '<span></span></div>';
+  }
+
+  // ---- a swipe across the top of the song changes song (2026-12-13) ----
+  // The operator: left to right goes back a song, right to left on. Only
+  // over the header and the controls card -- the words are drawn on, held
+  // and double-tapped -- and only a finger: a mouse drags to select. Which
+  // way (pure): -1 back, 1 on, 0 not a swipe (too short, too slow, or more
+  // up and down than across, which is the page scrolling).
+  function _sbvSwipeDir(dx, dy, dt) {
+    if (!(Math.abs(dx) >= 56) || Math.abs(dx) < Math.abs(dy) * 1.6 || !(dt <= 900)) return 0;
+    return dx > 0 ? -1 : 1;
+  }
+  var _sbvSw = null, _sbvSwipeIn = 0, _sbvSwipeAt = 0;
+  function _sbvSwipeBind(root) {
+    if (!root || root.__sbvSwipe) return;
+    root.__sbvSwipe = true;
+    root.addEventListener('pointerdown', function(e) {
+      _sbvSw = null;
+      if (e.pointerType === 'mouse' || e.isPrimary === false || _sbmDraw || _sbNp || _sbmPageView) return;
+      var zone = (e.target && e.target.closest) ? e.target.closest('.sbv-head, .sbv-ctl') : null;
+      if (zone && root.contains(zone)) _sbvSw = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId, on: false };
+    });
+    root.addEventListener('pointermove', function(e) {
+      var S = _sbvSw; if (!S || e.pointerId !== S.id) return;
+      var dx = e.clientX - S.x, dy = e.clientY - S.y;
+      if (!S.on && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.6) S.on = true;
+      var s = S.on ? root.querySelector('.sbv-song') : null;
+      if (s) s.style.transform = 'translateX(' + Math.round(Math.max(-90, Math.min(90, dx * 0.35))) + 'px)';
+    });
+    var end = function(e, cancel) {
+      var S = _sbvSw; if (!S || e.pointerId !== S.id) return;
+      _sbvSw = null;
+      var s = root.querySelector('.sbv-song'); if (s) s.style.transform = '';
+      if (cancel || !S.on) return;
+      var d = _sbvSwipeDir(e.clientX - S.x, e.clientY - S.y, Date.now() - S.t);
+      if (!d) return;
+      _sbvSwipeAt = Date.now();   // the click a swipe ends in is not a press
+      var list = _sbmSongs(), i = list.findIndex(function(x) { return x.id === _sbmSid; });
+      if (!list[i + d]) { showToast(d > 0 ? 'That is the last song' : 'That is the first song', 'info', { duration: 1600 }); return; }
+      sbmStep(d);
+    };
+    root.addEventListener('pointerup', function(e) { end(e, false); });
+    root.addEventListener('pointercancel', function(e) { end(e, true); });
+    root.addEventListener('click', function(e) {
+      if (_sbvSwipeAt && Date.now() - _sbvSwipeAt < 450) { _sbvSwipeAt = 0; e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    // Once on a phone: say so.
+    if (_sbmTouchUI() && !window.__SBM_PREVIEW && !_sbmSeenHere('lhc_sbv_swipe_tip_v1')) {
+      _sbmSeenMark('lhc_sbv_swipe_tip_v1');
+      setTimeout(function() { if (_sbmActive()) showToast('Tip: swipe the top of the song left or right to change song', 'info', { duration: 5000 }); }, 1200);
+    }
+  }
+  // After a change of song by the arrows or a swipe: the new song slides in
+  // from the side it came from.
+  function _sbvSwipeLand(root) {
+    var d = _sbvSwipeIn; _sbvSwipeIn = 0;
+    if (!d || !root) return;
+    root.classList.remove('sbv-in-next', 'sbv-in-prev');
+    void root.offsetWidth;
+    root.classList.add(d > 0 ? 'sbv-in-next' : 'sbv-in-prev');
+    setTimeout(function() { root.classList.remove('sbv-in-next', 'sbv-in-prev'); }, 420);
   }
   // The song: its note, its title in the serif, who wrote it, the version
   // this service sings when it is not Standard, and its medley.
@@ -63292,7 +63580,7 @@ var WO = (function() {
     var check = '<span class="sbv-switch__ok" aria-hidden="true"><i class="fa-solid fa-check"></i></span>';
     return '<div class="sbm-card sbm-card--controls sbv-ctl">' +
       '<div class="sbv-ctl__row">' +
-        '<div class="sbv-cell sbv-cell--xp" title="' + (_sbmTouchUI() ? 'Hold a line, then another, to move only those lines' : 'Select some lines in the song to move only those') + '">' +
+        '<div class="sbv-cell sbv-cell--xp" title="' + (_sbmTouchUI() ? 'Hold a line to format it or move only its chords' : 'Select lines in the song to format them or move only their chords') + '">' +
           '<span class="sbv-cell__l">Transpose</span><div class="sbv-xp">' +
           '<button type="button" class="sbv-xp__b" onclick="WO.sbmTranspose(-1)" aria-label="Transpose down a semitone" title="Down a semitone">♭</button>' +
           '<button type="button" class="sbv-xp__n' + (steps ? ' is-moved' : '') + '" onclick="WO.sbmTranspose(0)" title="' + (steps ? 'Back to the song’s own key' : 'The song’s own key') + '" aria-label="' + (steps ? 'Moved ' + steps + ' semitones: back to the song’s own key' : 'In the song’s own key') + '">' + (steps > 0 ? '+' : '') + steps + '</button>' +
@@ -63363,29 +63651,29 @@ var WO = (function() {
     cl.innerHTML = html + escapeHtml(t.slice(at));
     cl.__sbvT = cl.textContent;
   }
-  // The left edge of a line's i-th character on the screen, or null past
-  // its end.
-  function _sbvCharLeft(el, i) {
+  // Where a line's i-th character is on the screen ({ left, top }: a long
+  // line wraps, so its row too), or null past its end.
+  function _sbvCharBox(el, i) {
     var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n, at = 0;
     while ((n = w.nextNode())) {
       var len = n.nodeValue.length;
       if (i < at + len) {
         var r = document.createRange(); r.setStart(n, i - at); r.setEnd(n, i - at + 1);
         var b = r.getClientRects()[0] || r.getBoundingClientRect();
-        return b ? b.left : null;
+        return b ? { left: b.left, top: b.top } : null;
       }
       at += len;
     }
     return null;
   }
-  // Where a line's words end, and how many characters it has.
+  // Where a line's words end (on its last row), and how many characters it has.
   function _sbvTextEnd(el) {
     var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n, last = null, len = 0;
     while ((n = w.nextNode())) { if (n.nodeValue.length) last = n; len += n.nodeValue.length; }
     if (!last) return null;
     var r = document.createRange(); r.setStart(last, last.nodeValue.length - 1); r.setEnd(last, last.nodeValue.length);
     var b = r.getBoundingClientRect();
-    return { right: b.right, len: len };
+    return { right: b.right, top: b.top, len: len };
   }
   // Where each chord goes (pure): xs[i] the left of the letter under chord
   // i (null past the words' end), widths its width, endX and len where the
@@ -63404,47 +63692,271 @@ var WO = (function() {
     }
     return out;
   }
+  // Each chord over its letter, on the row that letter is on. A chord over
+  // the spaces before a row's first word is that word's (the break leaves
+  // the spaces at the end of the row above); a chord past the words' end
+  // sits on the last row. Rows are laid out apart, so a chord never moves
+  // along because of one on another row.
   function _sbvPlace(cl, lyr) {
     var spans = cl.querySelectorAll('.sbv-ch'); if (!spans.length) return;
     var cr = cl.getBoundingClientRect(); if (!cr.width) return;
     var unit = _sbmTextPx(lyr || cl, 'abcdefghijklmnopqrstuvwxyz ', 1) / 27 || 9;
-    var end = lyr ? _sbvTextEnd(lyr) : null;
-    var cols = [], xs = [], widths = [];
+    var end = lyr ? _sbvTextEnd(lyr) : null, first = lyr ? _sbvCharBox(lyr, 0) : null;
+    var text = lyr ? String(lyr.textContent || '') : '', brk = (lyr && lyr.__sbvOffs) || [];
+    var rows = {}, order = [];
     Array.prototype.forEach.call(spans, function(sp) {
-      var c = parseInt(sp.getAttribute('data-col'), 10) || 0, x = null;
-      if (lyr && end && c < end.len) { var l = _sbvCharLeft(lyr, c); if (l != null) x = l - cr.left; }
-      cols.push(c); xs.push(x); widths.push(sp.offsetWidth);
+      var c = parseInt(sp.getAttribute('data-col'), 10) || 0, x = null, y = 0, at = c;
+      for (var k = 0; k < brk.length; k++) { if (c < brk[k] && !/\S/.test(text.slice(c, brk[k]))) { at = brk[k]; break; } }
+      if (lyr && end && at < end.len) {
+        var b = _sbvCharBox(lyr, at);
+        if (b) { x = b.left - cr.left; y = first ? b.top - first.top : 0; }
+      } else if (end && first) y = end.top - first.top;
+      var key = Math.round(y);
+      if (!rows[key]) { rows[key] = { y: Math.round(y * 2) / 2, cols: [], xs: [], widths: [], spans: [] }; order.push(key); }
+      var R = rows[key]; R.cols.push(c); R.xs.push(x); R.widths.push(sp.offsetWidth); R.spans.push(sp);
     });
-    var at = _sbvLayout(cols, xs, widths, end ? end.right - cr.left : null, end ? end.len : 0, unit, Math.max(4, unit * 0.5));
-    Array.prototype.forEach.call(spans, function(sp, i) {
-      if (sp.__x !== at[i]) { sp.style.left = at[i] + 'px'; sp.__x = at[i]; }
+    order.forEach(function(key) {
+      var R = rows[key];
+      var at = _sbvLayout(R.cols, R.xs, R.widths, end ? end.right - cr.left : null, end ? end.len : 0, unit, Math.max(4, unit * 0.5));
+      R.spans.forEach(function(sp, i) {
+        if (sp.__x !== at[i]) { sp.style.left = at[i] + 'px'; sp.__x = at[i]; }
+        if (sp.__y !== R.y) { sp.style.top = R.y ? R.y + 'px' : ''; sp.__y = R.y; }
+      });
     });
   }
-  // Each chord line and its words on one row -- set smaller together when
-  // the pair is too long, as the grid's pairs are (_sbmFitChordPairsIn) --
-  // then each chord over its letter.
-  function _sbvFitPlace(ly) {
-    var now = Date.now();
-    Array.prototype.forEach.call(ly.querySelectorAll('.wo-lyrics-chord-line'), function(cl) {
-      _sbvChordSpans(cl);
-      var lyr = cl.nextElementSibling;
-      if (!lyr || !lyr.classList.contains('wo-lyrics-lyric-line')) lyr = null;
-      if (lyr) {
-        var avail = lyr.clientWidth, cur = parseFloat(cl.style.getPropertyValue('--sbm-fit')) || 1;
-        var lt = String(lyr.textContent).replace(/\s+$/, '');
-        var lw = _sbmTextPx(lyr, lt, cur), unit = lt.length ? lw / lt.length : 0, need = lw;
-        Array.prototype.forEach.call(cl.querySelectorAll('.sbv-ch'), function(sp) {
-          var c = parseInt(sp.getAttribute('data-col'), 10) || 0;
-          need = Math.max(need, (c < lt.length ? c * unit : lw + (c - lt.length) * unit) + _sbmTextPx(sp, sp.textContent, cur));
-        });
-        var fontPx = (parseFloat(getComputedStyle(lyr).fontSize) || 19) / cur;
-        var k = Math.round(_sbmFitFactor(1, need, avail, fontPx, 12) * 1000) / 1000;
-        if (avail && Math.abs(k - cur) >= 0.01) {
-          if (!cl.__fitAt || now - cl.__fitAt > 2000) { cl.__fitAt = now; cl.__fitN = 0; }
-          if (++cl.__fitN <= 3) [cl, lyr].forEach(function(el) { if (k >= 0.999) el.style.removeProperty('--sbm-fit'); else el.style.setProperty('--sbm-fit', String(k)); });
+
+  // ---- a long line wraps; every line keeps one size (2026-12-13) ----
+  //
+  // The operator, on a phone: a long line had been set smaller to fit its
+  // row, so the song ran big, small, big. Every line is the one size now,
+  // and a line too long for the row goes on below. Where it breaks
+  // (_sbvBreaks, pure): as few rows as hold it, as even as they can be,
+  // after a comma or a full stop where one is near, never after "a" or
+  // "the", never one word left on its own. The words' start and end widths
+  // (ws, we) and each chord ({ c: column, x: width to its letter, w: its own
+  // width}, in column order) are measured from the font; avail is the first
+  // row's room and more the rows' after it (they are indented). Answers the
+  // words that start a new row.
+  var _SBV_WEAK = /^(a|an|the|to|of|and|in|on|for|my|thy|his|her|our|your|their|at|by|with|o|is|be|as|we|i|he|she|they|you|who|that|shall|will|would|can|could|did|does|do|was|were|are|am|has|have|had|not|no|we'll|i'll|you'll|he'll|they'll|i'm|it's|let)$/i;
+  // a word a phrase starts with: a row may begin there
+  var _SBV_LEAD = /^(and|but|that|when|where|while|who|which|to|for|with|because|so|as|in|on|from|till|until|then|or|nor|yet|if|though|we|i|he|she|they|you|let)$/i;
+  // a word as the breaks compare it: lower case, its own apostrophe kept
+  function _sbvBareWord(t) { return String(t || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^a-z']/g, '').replace(/^'+|'+$/g, ''); }
+  function _sbvBreaks(words, ws, we, chords, avail, more, gap) {
+    var n = words.length;
+    if (n < 2 || !(avail > 0)) return [];
+    var need = function(i, j) {
+      var base = ws[i], lo = i ? words[i].s : -Infinity, hi = j < n - 1 ? words[j + 1].s : Infinity;
+      var w = we[j] - base, prev = -1e9;
+      for (var k = 0; k < chords.length; k++) {
+        var ch = chords[k]; if (!(ch.c >= lo && ch.c < hi)) continue;
+        var x = Math.max(Math.max(0, ch.x - base), prev + gap);
+        prev = x + (ch.w || 0); w = Math.max(w, prev);
+      }
+      return w;
+    };
+    var room = function(i) { return i ? more : avail; };
+    if (need(0, n - 1) <= avail) return [];
+    // the fewest rows that hold it
+    var rows = 1, st = 0;
+    for (var j = 1; j < n; j++) { if (need(st, j) > room(st)) { st = j; rows++; } }
+    var cost = function(i, j, last) {
+      var f = room(i) - need(i, j);
+      if (f < 0 && j > i) return Infinity;
+      // A short last row is how a verse often ends: it counts for half.
+      var c = Math.pow(Math.max(0, f) / avail, 2) * (last ? 0.5 : 1);
+      if (!last) {
+        var t = words[j].t;
+        if (/[.!?;:]["'\u2019\u201d)]*$/.test(t)) c -= 0.35;
+        else if (/[,\u2014\u2013-]["'\u2019\u201d)]*$/.test(t)) c -= 0.3;
+        else if (_SBV_LEAD.test(_sbvBareWord(words[j + 1].t))) c -= 0.06;
+        if (_SBV_WEAK.test(_sbvBareWord(t))) c += 0.12;
+      } else if (i === j) c += 0.2;
+      return c;
+    };
+    // best[r][i]: the cheapest way to put words 0..i-1 on r rows
+    var best = [], from = [];
+    for (var r = 0; r <= rows; r++) { best.push([]); from.push([]); for (var i = 0; i <= n; i++) { best[r].push(Infinity); from[r].push(-1); } }
+    best[0][0] = 0;
+    for (r = 1; r <= rows; r++) {
+      for (var e = 1; e <= n; e++) {
+        for (var b = r - 1; b < e; b++) {
+          if (best[r - 1][b] === Infinity) continue;
+          var c = best[r - 1][b] + cost(b, e - 1, e === n);
+          if (c < best[r][e]) { best[r][e] = c; from[r][e] = b; }
         }
       }
-      _sbvPlace(cl, lyr);
+    }
+    if (best[rows][n] === Infinity) return [];
+    var out = [], at = n;
+    for (r = rows; r > 1; r--) { at = from[r][at]; out.unshift(at); }
+    return out;
+  }
+  // ---- a line's own size and style (2026-12-13) ----
+  //
+  // The operator: "let the user decide on the font size if they highlight
+  // on the line" -- size, bold, italic, underline, a colour. Kept with this
+  // service's copy of the song (song.lineFmt, asked: everyone in this
+  // service sees it), as { '<line key>': { s, b, i, u, c } }. A line is
+  // known by its words and which time those words come in the song (a
+  // chorus sung three times is three lines), so an edit to another line
+  // leaves it formatted; its own words changed, the formatting stays behind.
+  var SBV_FMT_COLORS = { red: '#b42318', blue: '#1d4ed8', green: '#15803d', purple: '#7c3aed' };
+  function _sbvFmtKeys(texts) {
+    var seen = {};
+    return texts.map(function(t) {
+      var k = String(t == null ? '' : t).replace(/\s+/g, ' ').trim().toLowerCase();
+      var n = seen[k] || 0; seen[k] = n + 1;
+      return k + '#' + n;
+    });
+  }
+  // A change to the lines keyed (pure): 'size' by v (a tenth either way,
+  // 70% to 180%); 'b', 'i', 'u' on for every line, or off when every one
+  // has it; 'c' a colour ('' for none); 'clear'. What is left at its
+  // default is not kept; nothing kept answers null.
+  function _sbvFmtChange(fmt, keys, op, v) {
+    var out = {};
+    Object.keys(fmt || {}).forEach(function(k) { out[k] = Object.assign({}, fmt[k]); });
+    var on = (op === 'b' || op === 'i' || op === 'u') ? !keys.every(function(k) { return out[k] && out[k][op]; }) : null;
+    keys.forEach(function(k) {
+      var f = out[k] || {};
+      if (op === 'size') f.s = Math.max(0.7, Math.min(1.8, Math.round(((f.s || 1) + (+v || 0)) * 20) / 20));
+      else if (on != null) f[op] = on ? 1 : 0;
+      else if (op === 'c') f.c = SBV_FMT_COLORS[v] ? v : '';
+      else if (op === 'clear') f = {};
+      if (f.s === 1) delete f.s;
+      ['b', 'i', 'u'].forEach(function(x) { if (!f[x]) delete f[x]; });
+      if (!f.c) delete f.c;
+      if (Object.keys(f).length) out[k] = f; else delete out[k];
+    });
+    return Object.keys(out).length ? out : null;
+  }
+  // What a line's format sets (pure): the variables the song view's rules read.
+  function _sbvFmtVars(f) {
+    f = f || {};
+    return { '--sbv-lf': (f.s && f.s !== 1) ? String(f.s) : '', '--sbv-lf-w': f.b ? '800' : '', '--sbv-lf-i': f.i ? 'italic' : '',
+             '--sbv-lf-u': f.u ? 'underline' : '', '--sbv-lf-c': (f.c && SBV_FMT_COLORS[f.c]) ? SBV_FMT_COLORS[f.c] : '' };
+  }
+  // A card's lyric lines, in order, and their keys.
+  function _sbvFmtLines(ly) {
+    var lines = Array.prototype.slice.call(ly.querySelectorAll('.wo-lyrics-lyric-line'));
+    return { lines: lines, keys: _sbvFmtKeys(lines.map(function(l) { return l.textContent; })) };
+  }
+  // Every card's lines given their formatting, before they are broken: the
+  // song in front and the rest of its medley, each by its own copy. A line
+  // made bigger takes its chords with it.
+  function _sbvFmtApply(root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll('.sbm-lyrics'), function(ly) {
+      var card = ly.closest ? ly.closest('.sbm-card') : null, song = card ? _sbmCardSong(card) : null;
+      var fmt = (song && song.lineFmt) || null;
+      if (!fmt && !ly.__sbvFmt) return;
+      var L = _sbvFmtLines(ly);
+      L.lines.forEach(function(l, i) {
+        var f = fmt && fmt[L.keys[i]], vars = _sbvFmtVars(f), cl = l.previousElementSibling;
+        Object.keys(vars).forEach(function(k) { if (vars[k]) l.style.setProperty(k, vars[k]); else l.style.removeProperty(k); });
+        l.classList.toggle('sbv-lf-on', !!f);
+        if (cl && cl.classList.contains('wo-lyrics-chord-line')) {
+          if (vars['--sbv-lf']) cl.style.setProperty('--sbv-lf', vars['--sbv-lf']); else cl.style.removeProperty('--sbv-lf');
+        }
+      });
+      ly.__sbvFmt = !!fmt;
+    });
+  }
+  // The keys of the lines a bar has chosen (blocks a to b): each line of
+  // words in it, and the words under each chord line in it.
+  function _sbvXpKeys(ly, X) {
+    var blocks = _sbmXpBlocks(ly), L = _sbvFmtLines(ly);
+    return L.keys.filter(function(k, j) {
+      var i = blocks.indexOf(L.lines[j]), p = blocks[i - 1];
+      return (i >= X.a && i <= X.b) || (p && i - 1 >= X.a && i - 1 <= X.b && p.classList.contains('wo-lyrics-chord-line'));
+    });
+  }
+  // The copy's formatting changed: saved both ways, as its words are, and
+  // drawn again.
+  function _sbvFmtSave(song, fmt) {
+    song.lineFmt = fmt || null;
+    sbAutoSave();
+    autoSaveOrder();
+    if (_sbmActive()) _sbmRender();
+  }
+  function sbmLineFmt(op, v) {
+    var X = _sbmXp, song = _sbmSong(), ly = document.getElementById('sbmLyrics');
+    if (!X || !song || song.id !== X.sid || !ly) return;
+    var keys = _sbvXpKeys(ly, X);
+    if (!keys.length) { showToast('Choose a line with words to format', 'info'); return; }
+    if (X.fmtBefore === undefined) X.fmtBefore = song.lineFmt ? JSON.parse(JSON.stringify(song.lineFmt)) : null;
+    _sbvFmtSave(song, _sbvFmtChange(song.lineFmt, keys, op, v));
+  }
+  // One line's breaks put in, as empty spans: a block the height of the
+  // chords' row (so a wrapped row has room for its chords) and the indent of
+  // the rows after the first. The words are left as they are, so whatever
+  // reads the line -- its drawings, the editor at the line tapped -- reads
+  // the same text. Nothing is touched when the breaks are where they were:
+  // the watcher over the card would loop.
+  function _sbvSetBreaks(lyr, offs, band) {
+    var sig = offs.join(',') + '|' + band;
+    if (lyr.__sbvBrk === sig && lyr.querySelectorAll('.sbv-brk').length === offs.length) return false;
+    Array.prototype.forEach.call(lyr.querySelectorAll('.sbv-brk, .sbv-ind'), function(el) { el.parentNode.removeChild(el); });
+    lyr.normalize();
+    for (var k = offs.length - 1; k >= 0; k--) {
+      var w = document.createTreeWalker(lyr, NodeFilter.SHOW_TEXT, null), n, at = 0;
+      while ((n = w.nextNode())) {
+        var len = n.nodeValue.length;
+        if (offs[k] < at + len) {
+          var tail = offs[k] > at ? n.splitText(offs[k] - at) : n;
+          var br = document.createElement('span'); br.className = 'sbv-brk'; br.setAttribute('aria-hidden', 'true');
+          if (band) br.style.height = band + 'px';
+          var ind = document.createElement('span'); ind.className = 'sbv-ind'; ind.setAttribute('aria-hidden', 'true');
+          tail.parentNode.insertBefore(br, tail);
+          tail.parentNode.insertBefore(ind, tail);
+          break;
+        }
+        at += len;
+      }
+    }
+    lyr.__sbvBrk = sig;
+    lyr.__sbvOffs = offs.slice();
+    return true;
+  }
+  // A line measured and broken: its words' widths from its font (a canvas,
+  // never the line as laid out), its chords' columns and widths.
+  function _sbvWrap(lyr, cl) {
+    var text = String(lyr.textContent || '').replace(/\s+$/, ''), avail = lyr.clientWidth - 2, offs = [];
+    var words = [], re = /\S+/g, m;
+    while ((m = re.exec(text))) words.push({ s: m.index, e: m.index + m[0].length, t: m[0] });
+    if (words.length > 1 && avail > 40) {
+      var px = function(k) { return _sbmTextPx(lyr, text.slice(0, k), 1); };
+      var ws = words.map(function(w) { return px(w.s); }), we = words.map(function(w) { return px(w.e); });
+      var unit = _sbmTextPx(lyr, 'abcdefghijklmnopqrstuvwxyz ', 1) / 27 || 9, endW = we[we.length - 1], chords = [];
+      if (cl) Array.prototype.forEach.call(cl.querySelectorAll('.sbv-ch'), function(sp) {
+        var c = parseInt(sp.getAttribute('data-col'), 10) || 0;
+        chords.push({ c: c, x: c < text.length ? px(c) : endW + (c - text.length) * unit, w: _sbmTextPx(sp, sp.textContent, 1) });
+      });
+      chords.sort(function(a, b) { return a.c - b.c; });
+      var fs = parseFloat(getComputedStyle(lyr).fontSize) || 19;
+      offs = _sbvBreaks(words, ws, we, chords, avail, avail - Math.round(fs * 0.8), Math.max(4, unit * 0.5)).map(function(i) { return words[i].s; });
+    }
+    _sbvSetBreaks(lyr, offs, (cl && offs.length) ? cl.offsetHeight : 0);
+  }
+  // Every line of a card at its one size: each long line broken, then each
+  // chord over its letter. A line set smaller to fit (--sbm-fit, the grid's
+  // way) is never set so here.
+  function _sbvFitPlace(ly) {
+    var chordsOn = !ly.classList.contains('sbm-lyrics--nochords');
+    Array.prototype.forEach.call(ly.querySelectorAll('.wo-lyrics-chord-line, .wo-lyrics-lyric-line'), function(el) {
+      if (el.classList.contains('wo-lyrics-chord-line')) {
+        if (!chordsOn) return;
+        _sbvChordSpans(el);
+        var lyr = el.nextElementSibling;
+        if (!lyr || !lyr.classList.contains('wo-lyrics-lyric-line')) { _sbvPlace(el, null); return; }
+        [el, lyr].forEach(function(x) { if (x.style.getPropertyValue('--sbm-fit')) x.style.removeProperty('--sbm-fit'); });
+        _sbvWrap(lyr, el);
+        _sbvPlace(el, lyr);
+      } else {
+        var p = el.previousElementSibling;
+        if (chordsOn && p && p.classList.contains('wo-lyrics-chord-line')) return;   // done with its chords
+        _sbvWrap(el, null);
+      }
     });
   }
   // A section's heading as a pill: its brackets hidden, not taken out, so
@@ -63701,17 +64213,25 @@ var WO = (function() {
         '<button class="sbm-hero__close sbm-top__close" onclick="WO.closeSongbook()" aria-label="Close songbook"><i class="fa-solid fa-xmark"></i></button></div></div>';
   }
   function _sbmSideHtml(list, song) {
-    var order = _sbmOrderBook();
+    var order = _sbmOrderBook(), pick = _sbmMdPick, mdOk = _sbmMdOk(list);
     var item = function(x) {
-      var i = list.indexOf(x), id = escapeHtml(x.id);
+      var i = list.indexOf(x), id = escapeHtml(x.id), blank = x.itemType === 'blank', k = pick ? pick.indexOf(x.id) : -1;
+      var tail = '<span class="n">' + (i + 1) + '</span><span class="t">' + escapeHtml(x.title || 'Song ' + (i + 1)) +
+        ((_sbmPlaceLabel(x) || x.artist) ? '<small>' + escapeHtml([_sbmPlaceLabel(x), x.artist || ''].filter(Boolean).join(' · ')) + '</small>' : '') + '</span>';
+      // Ticking a medley: a press ticks the song, in order.
+      if (pick) return '<button class="sbm-side__item is-picking' + (k >= 0 ? ' is-picked' : '') + '"' + (blank ? ' disabled' : ' data-mdpick="' + id + '" aria-pressed="' + (k >= 0 ? 'true' : 'false') + '" onclick="WO.sbmMdPickToggle(\'' + escapeJsArg(String(x.id)) + '\')"') + '>' +
+        tail + (blank ? '' : '<span class="sbm-mdtick' + (k >= 0 ? ' is-on' : '') + '" aria-hidden="true">' + (k >= 0 ? (k + 1) : '') + '</span>') + '</button>';
       return '<button class="sbm-side__item' + (song && x.id === song.id ? ' is-on' : '') + '" draggable="true" onclick="WO.sbmSelectSong(\'' + id + '\')" ondragstart="WO.sbmDragSong(event,\'' + id + '\')" ondragover="WO.sbmDragOverSong(event,this)" ondragleave="this.classList.remove(\'is-over\')" ondrop="WO.sbmDropSong(event,\'' + id + '\')" ondragend="WO.sbmDragEndSong(event)">' +
-        '<span class="n">' + (i + 1) + '</span><span class="t">' + escapeHtml(x.title || 'Song ' + (i + 1)) +
-        ((_sbmPlaceLabel(x) || x.artist) ? '<small>' + escapeHtml([_sbmPlaceLabel(x), x.artist || ''].filter(Boolean).join(' · ')) + '</small>' : '') + '</span></button>';
+        tail + '</button>';
     };
-    // A medley's songs in a box of their own, under its name.
-    var body = _woUnits(list, _woMedleys()).map(function(u) {
-      if (!u.md) return item(u.items[0]);
-      return '<div class="sbm-side__md"><div class="sbm-side__md-h"><i class="fa-solid fa-layer-group"></i>Medley</div>' + u.items.map(item).join('') + '</div>';
+    // A medley's songs in a box of their own, under its name; a link between
+    // two songs side by side joins them, or parts their medley there.
+    var units = _woUnits(list, _woMedleys()), link = function(a, b, on) { return (pick || !mdOk) ? '' : _sbmMdLinkHtml(a, b, on); };
+    var body = units.map(function(u, ui) {
+      var nx = units[ui + 1], out = !u.md ? item(u.items[0]) :
+        '<div class="sbm-side__md"><div class="sbm-side__md-h"><i class="fa-solid fa-layer-group"></i>Medley</div>' +
+          u.items.map(function(x, j) { return item(x) + (j < u.items.length - 1 ? link(x, u.items[j + 1], true) : ''); }).join('') + '</div>';
+      return out + (nx ? link(u.items[u.items.length - 1], nx.items[0], false) : '');
     }).join('');
     // Folded (a desk or a tablet, the operator 2026-11-15): a rail of the
     // songs' numbers, so a song is still one press away while the words
@@ -63723,9 +64243,11 @@ var WO = (function() {
     var rail = _woUnits(list, _woMedleys()).map(function(u) {
       return u.md ? '<div class="sbm-side__rail-md" title="Medley">' + u.items.map(dot).join('') + '</div>' : dot(u.items[0]);
     }).join('');
-    return '<div class="sbm-side__full"><div class="sbm-side__hdr"><i class="fa-solid fa-list-ol"></i>Song List<span class="sbm-side__hint">drag to reorder</span>' +
+    return '<div class="sbm-side__full' + (pick ? ' is-picking' : '') + '"><div class="sbm-side__hdr"><i class="fa-solid fa-list-ol"></i>Song List<span class="sbm-side__hint">' + (pick ? 'tick, in order' : 'drag to reorder') + '</span>' +
+        (mdOk ? '<button type="button" class="sbm-side__mdbtn' + (pick ? ' is-on' : '') + '" onclick="WO.sbmMdPickMode()" title="Make a medley: tick its songs" aria-pressed="' + (pick ? 'true' : 'false') + '"><i class="fa-solid fa-layer-group" aria-hidden="true"></i>Medley</button>' : '') +
         '<button type="button" class="sbm-side__fold" onclick="WO.sbmSideFold(true)" title="Hide the song list: more room for the song" aria-label="Hide the song list"><i class="fa-solid fa-angles-left"></i></button></div>' + body +
-      (order ? '<button class="sbm-side__add" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add a song</button>' : '') + '</div>' +
+      _sbmMdPickBarHtml() +
+      (order && !pick ? '<button class="sbm-side__add" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add a song</button>' : '') + '</div>' +
       '<div class="sbm-side__rail"><button type="button" class="sbm-side__unfold" onclick="WO.sbmSideFold(false)" title="Show the song list" aria-label="Show the song list"><i class="fa-solid fa-angles-right"></i></button>' + rail +
       (order ? '<button type="button" class="sbm-side__dot sbm-side__dot--add" onclick="WO.sbmAddSong()" title="Add a song" aria-label="Add a song"><i class="fa-solid fa-plus"></i></button>' : '') + '</div>';
   }
@@ -63977,7 +64499,10 @@ var WO = (function() {
     _sbmInstStrips(root, song, showScore, hasChoir);
     _sbvDress(root);
     _sbmPaintSectionTakes(song);
+    _sbvFmtApply(root);
     _sbmFitChordPairs();
+    _sbvSwipeBind(root);
+    _sbvSwipeLand(root);
     _sbmEvenRows();
     _sbmMarksMount();
     _sbmFollowAfter();
@@ -73007,6 +73532,7 @@ var WO = (function() {
           if (typeof c.transposeSteps === 'number') song.transposeSteps = c.transposeSteps;
           if (c.liturgistNotes != null) song.liturgistNotes = c.liturgistNotes;  // 557
           if (typeof c.versionId === 'string') song.versionId = c.versionId;
+          if (c.lineFmt !== undefined) song.lineFmt = c.lineFmt || null;
         });
       }
       sbSyncFromRemote();
@@ -73269,6 +73795,7 @@ var WO = (function() {
               customDocs:      Array.isArray(cont.customDocs)    ? cont.customDocs    : [],
               sbLinks:         Array.isArray(cont.sbLinks)        ? cont.sbLinks       : [],
               versionId:       typeof c.versionId === 'string' ? c.versionId : '',
+              lineFmt:         c.lineFmt || null,
               customLyrics:    c.customLyrics || ''
             };
             sbApplyBroadcast({ orderId: currentOrderData.id, songs: [incoming] });
@@ -73320,6 +73847,7 @@ var WO = (function() {
                 customDocs:      Array.isArray(cont.customDocs)    ? cont.customDocs    : [],
                 sbLinks:         Array.isArray(cont.sbLinks)       ? cont.sbLinks       : [],
                 versionId:       typeof c.versionId === 'string' ? c.versionId : '',
+                lineFmt:         c.lineFmt || null,
                 customLyrics:    c.customLyrics || ''
               };
               sbApplyBroadcast({ orderId: currentOrderData.id, songs: [incoming] });
@@ -74008,6 +74536,8 @@ var WO = (function() {
       // words it took from it -- another device switching with it needs both.
       versionId:       s.versionId || '',
       customLyrics:    s.customLyrics || '',
+      // Its lines' own size and style (2026-12-13).
+      lineFmt:         s.lineFmt || null,
       // Notes & slides
       liturgistNotes:  s.liturgistNotes  || '',
       slides:          Array.isArray(s.slides)      ? s.slides      : [],
@@ -74032,6 +74562,7 @@ var WO = (function() {
     { k: 'lyrics',    label: 'editing',        fields: ['richLyrics', 'lyrics'] },
     { k: 'transpose', label: 'transposing',    fields: ['transposeSteps'] },
     { k: 'layout',    label: 'changing layout', fields: ['sbLyricsColumns', 'slides', 'savedSlides'] },
+    { k: 'format',    label: 'formatting lines', fields: ['lineFmt'] },
     { k: 'media',     label: 'updating media', fields: ['customYoutube', 'customDocs', 'sbLinks'] }
   ];
 
@@ -74256,6 +74787,13 @@ var WO = (function() {
         p.lyrics = true;
         p.version = true;
         p.label = p.label || 'choosing a version';
+      }
+
+      // ── Lines' own size and style (2026-12-13) ──
+      if (inc.lineFmt !== undefined && JSON.stringify(inc.lineFmt || null) !== JSON.stringify(song.lineFmt || null)) {
+        song.lineFmt = inc.lineFmt || null;
+        p.fmt = true;
+        p.label = p.label || 'formatting lines';
       }
     });
 
@@ -113223,7 +113761,8 @@ var WO = (function() {
     sbmInboxAttachTo: sbmInboxAttachTo, sbmInboxRemove: sbmInboxRemove, sbmInboxPaste: sbmInboxPaste,
     sbmInboxOpen: sbmInboxOpen, sbmAddSong: sbmAddSong, sbmAddSongFilter: sbmAddSongFilter, sbmMoveToSection: sbmMoveToSection, sbmMoveToSectionPick: sbmMoveToSectionPick,
     sbmAddSongPick: sbmAddSongPick, sbmNewSong: sbmNewSong, sbmResRemove: sbmResRemove, sbmResRestore: sbmResRestore,
-    sbmMedley: sbmMedley, openMedleyEditor: openMedleyEditor, woMedleyLeave: woMedleyLeave,
+    sbmMedley: sbmMedley, openMedleyEditor: openMedleyEditor, woMedleyLeave: woMedleyLeave, sbmLineFmt: sbmLineFmt,
+    sbmMdLink: sbmMdLink, sbmMdPickMode: sbmMdPickMode, sbmMdPickToggle: sbmMdPickToggle, sbmMdPickMake: sbmMdPickMake, mdEdKey: mdEdKey,
     mdEdMove: mdEdMove, mdEdDrop: mdEdDrop, mdEdAdd: mdEdAdd, mdEdClose: mdEdClose,
     mdEdSave: mdEdSave, mdsMore: mdsMore, mdsFind: mdsFind, mdsUse: mdsUse, mdsKeys: mdsKeys, mdsDelete: mdsDelete, mdEdBreak: mdEdBreak,
     // Versions of a song, and sharing one song
@@ -147124,6 +147663,42 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
 .sbm-xpsel .sbm-xpsel__undo { font-size: 13px; }
 .sbm-xpsel .sbm-xpsel__done { background: var(--sbm-teal); border-color: transparent; font-size: 15px; }
 #sbmRoot .sbm-xp-on { background: rgba(14, 159, 110, 0.13); box-shadow: -6px 0 0 rgba(14, 159, 110, 0.13), 6px 0 0 rgba(14, 159, 110, 0.13); }
+/* The line toolbar (2026-12-13): a card of three rows over the pinned
+   tiles -- what is chosen, Undo and Done; size and style; colour, clear,
+   and the chords of those lines. */
+.sbm-xpsel {
+  bottom: calc(92px + env(safe-area-inset-bottom)); flex-direction: column; align-items: stretch; gap: 6px;
+  width: min(430px, calc(100vw - 16px)); padding: 8px 10px 10px; border-radius: 18px; background: #0b291c; color: #f4ecdc;
+  font: 600 13px/1 Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+}
+.sbm-xpsel__row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sbm-xpsel__row--head { padding-left: 4px; }
+.sbm-xpsel__row--head .sbm-xpsel__t { flex: 1 1 auto; }
+.sbm-xpsel button { min-width: 38px; height: 38px; padding: 0 10px; font-size: 16px; }
+.sbm-xpsel button.is-on { background: #f4ecdc; color: #0b291c; border-color: #f4ecdc; }
+.sbm-xpsel .sbm-xpsel__undo { font-size: 13px; height: 34px; }
+.sbm-xpsel .sbm-xpsel__done { height: 34px; background: #2e7d4f; }
+.sbm-xpsel__m { margin-left: 1px; font-size: 14px; }
+.sbm-xpsel__pct { min-width: 44px; text-align: center; font: 700 13px/1 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.sbm-xpsel__sep { width: 1px; align-self: stretch; margin: 4px 2px; background: rgba(244, 236, 220, 0.25); }
+.sbm-xpsel__lbl { font-size: 12px; color: rgba(244, 236, 220, 0.75); white-space: nowrap; }
+.sbm-xpsel button.sbm-xpsel__sw { min-width: 30px; width: 30px; height: 30px; padding: 0; border: 2px solid rgba(244, 236, 220, 0.35); background: var(--sw); }
+.sbm-xpsel button.sbm-xpsel__sw.is-on { border-color: #f4ecdc; box-shadow: 0 0 0 2px #0b291c, 0 0 0 4px #f4ecdc; }
+.sbm-xpsel button.sbm-xpsel__clr { font-size: 15px; }
+.sbm-xpsel .sbm-xpsel__key { font-size: 18px; }
+@media (max-width: 380px) {
+  .sbm-xpsel { padding: 7px 8px 9px; }
+  .sbm-xpsel__row { gap: 5px; }
+  .sbm-xpsel button { min-width: 34px; height: 36px; padding: 0 8px; }
+  .sbm-xpsel button.sbm-xpsel__sw { min-width: 26px; width: 26px; height: 26px; }
+  .sbm-xpsel__pct { min-width: 38px; }
+}
+/* A line's own style in a fixed-width font: everything but the size, which
+   would take its chords off the grid. */
+#sbmRoot#sbmRoot .sbm-lyrics:not(.sbv-serif) .wo-lyrics-lyric-line.sbv-lf-on {
+  font-weight: var(--sbv-lf-w, inherit) !important; font-style: var(--sbv-lf-i, normal) !important;
+  text-decoration: var(--sbv-lf-u, none) !important; color: var(--sbv-lf-c, var(--sbv-ink, #1c211d)) !important;
+}
 .sbm-xp-hint { margin-top: 6px; color: var(--sbm-text-2); font: 500 11.5px/1.35 var(--sbm-font-ui); }
 .sbm-xp-hint i { margin-right: 6px; opacity: 0.7; }
 /* A song with no choir parts, in Choir: what they would be, and the way to set them up. */
@@ -147144,16 +147719,51 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
 .sbm-tile--yt-none { color: #c2302a; background: #fff7f7; border: 1px dashed rgba(214,31,31,0.4); }
 .sbm-tile__count { position: absolute; top: 4px; right: 5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: #fff; color: #d61f1f; font: 700 10px/16px var(--sbm-font-ui); }
 
-/* the medley editor */
+/* the medley editor: one list, ticked songs first, each dragged by its grip (2026-12-13) */
 .md-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.md-rows--rest { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--sbm-line); }
 .md-row {
-  display: grid; grid-template-columns: 30px minmax(0, 1fr) 36px 36px 36px; gap: 6px; align-items: center;
-  padding: 6px 6px 6px 8px; border-radius: var(--sbm-radius-md); border: 1px solid rgba(201,162,39,0.45); background: var(--sbm-gold-soft);
+  display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 4px; align-items: center; position: relative;
+  padding: 0; border-radius: var(--sbm-radius-md); border: 1px solid var(--sbm-line); background: var(--sbm-card); transition: transform 0.12s ease;
 }
+.md-row.is-on { border-color: rgba(201,162,39,0.55); background: var(--sbm-gold-soft); }
+.md-row.is-dragging { z-index: 2; transition: none; box-shadow: 0 10px 24px rgba(15,31,61,0.22); }
+.md-row .md-grip { width: 30px; height: 44px; border: 0; background: transparent; color: #8a6510; font-size: 15px; cursor: grab; touch-action: none; }
+.md-row .md-grip--off { display: block; }
+.md-row .md-pick { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 46px; padding: 6px 10px 6px 0; border: 0; border-radius: 0; background: transparent; text-align: left; cursor: pointer; }
+.md-row .md-pick:disabled { opacity: 0.5; cursor: default; }
+.md-tick { flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--sbm-line); background: #fff; color: var(--sbm-navy); font: 700 12px/1 var(--sbm-font-ui); }
+.md-tick.is-on { border-color: var(--sbm-gold); background: var(--sbm-gold); }
 .md-row__n { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--sbm-gold); color: var(--sbm-navy); font: 700 12px/1 var(--sbm-font-ui); }
 .md-row__t { min-width: 0; font: 600 15px/1.2 var(--sbm-font-ui); color: var(--sbm-text); overflow-wrap: anywhere; }
-.md-row button { width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--sbm-line); background: var(--sbm-card); color: var(--sbm-navy); cursor: pointer; }
-.md-row button:disabled { opacity: 0.3; cursor: default; }
+/* the Songs list's links between songs, and ticking a medley (2026-12-13) */
+.sbm-mdlink { position: relative; height: 0; z-index: 2; }
+.sbm-mdlink button {
+  position: absolute; right: 10px; top: 0; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; padding: 0 9px 0 8px; border-radius: 999px; border: 1px solid #d9cdb8; background: #fff; color: #7a6a4f;
+  font: 600 11px/1 var(--sbm-font-ui); box-shadow: 0 1px 3px rgba(15,31,61,0.14); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.sbm-mdlink button i { font-size: 10.5px; }
+.sbm-mdlink button:hover { border-color: #c9a45c; color: #5c4a2b; }
+.sbm-mdlink.is-linked button { background: #c9a45c; border-color: #b08a3e; color: #10291c; }
+.sbm-side .sbm-mdlink button { right: 8px; height: 22px; padding: 0 7px; font-size: 10.5px; }
+.sbm-mdtick { flex: 0 0 26px; width: 26px; height: 26px; margin-left: auto; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 2px solid #cfc3ad; background: #fff; color: #10291c; font: 700 12px/1 var(--sbm-font-ui); }
+.sbm-mdtick.is-on { border-color: #c9a45c; background: #c9a45c; }
+.sbm-index.is-picking .sbm-index__open, .sbm-side__item.is-picking { cursor: pointer; }
+.sbm-index__open.is-picked, .sbm-side__item.is-picked { background: rgba(201,164,92,0.14); }
+.sbm-chip--md.is-on, .sbm-side__mdbtn.is-on { background: #c9a45c; border-color: #b08a3e; color: #10291c; }
+.sbm-side__mdbtn { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; height: 26px; padding: 0 9px; border-radius: 999px; border: 1px solid #d9cdb8; background: #fff; color: #5c4a2b; font: 600 11px/1 var(--sbm-font-ui); cursor: pointer; }
+.sbm-side__mdbtn + .sbm-side__fold { margin-left: 6px; }
+.sbm-mdpickbar {
+  position: sticky; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 3; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 12px 0 0; padding: 10px 12px; border-radius: 14px; background: #0b291c; color: #f4ecdc; box-shadow: 0 8px 22px rgba(2,8,23,0.28);
+}
+.sbm-mdpickbar__t { flex: 1 1 140px; min-width: 0; font: 600 13px/1.3 var(--sbm-font-ui); }
+.sbm-mdpickbar .sbm-btn { min-height: 38px; }
+.sbm-mdpickbar .sbm-btn:not(.sbm-btn--primary) { background: rgba(244,236,220,0.12); color: #f4ecdc; border-color: rgba(244,236,220,0.3); }
+.sbm-mdpickbar .sbm-btn--primary { background: #c9a45c; border-color: #c9a45c; color: #10291c; }
+.sbm-mdpickbar .sbm-btn:disabled { opacity: 0.5; }
+.sbm-side .sbm-mdpickbar { bottom: 0; margin: 10px 4px 4px; padding: 8px 10px; }
 .md-ed__hint { margin: 4px 0 0; font: 500 12px/1.4 var(--sbm-font-ui); color: #8a6510; }
 .md-ed__h2 { margin-top: 14px; }
 .md-cands { display: flex; flex-direction: column; gap: 6px; }
@@ -162637,17 +163247,38 @@ window.LHC_Offline = (function () {
 }
 .sbv-round:hover { background: rgba(244,236,220,0.16); }
 .sbv-round__dot { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #d9822b; color: #fff; font: 700 9.5px/16px var(--sbv-ui); }
-.sbv-nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 28px; margin-top: 13px; }
+.sbv-nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 36px; margin-top: 10px; }
 .sbv-songs {
   justify-self: start; display: inline-flex; align-items: center; gap: 9px; height: 28px; padding: 0 14px 0 12px; border-radius: 10px;
   border: 1px solid rgba(244,236,220,0.42); background: rgba(8,35,26,0.45); color: var(--sbv-on-dark); font: 600 13px/1 var(--sbv-ui); cursor: pointer;
 }
 .sbv-songs i { font-size: 13px; }
-.sbv-pager { display: inline-flex; align-items: center; gap: 4px; }
-.sbv-pager__n { min-width: 64px; text-align: center; font: 600 13px/1 var(--sbv-ui); color: var(--sbv-on-dark); white-space: nowrap; }
-.sbv-pager__b { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--sbv-on-dark); font-size: 13px; cursor: pointer; }
-.sbv-pager__b:hover:not(:disabled) { background: rgba(244,236,220,0.12); }
-.sbv-pager__b:disabled { opacity: 0.3; cursor: default; }
+.sbv-pager { display: inline-flex; align-items: center; gap: 6px; }
+.sbv-pager__n { min-width: 56px; text-align: center; font: 700 13px/1 var(--sbv-ui); color: var(--sbv-on-dark); white-space: nowrap; letter-spacing: 0.01em; }
+/* Back a song red, on a song green (the operator, 2026-12-13): round and
+   glossy, a light from above, a shadow under, a press that sinks. */
+.sbv-pager__b {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0;
+  border: 1px solid rgba(255,255,255,0.28); border-radius: 50%; color: #fff; font-size: 14px; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -2px 0 rgba(0,0,0,0.18), 0 3px 8px rgba(0,0,0,0.35);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease; -webkit-tap-highlight-color: transparent;
+}
+.sbv-pager__b--prev { background: linear-gradient(180deg, #ef6b5b 0%, #d23b2d 55%, #b02a1f 100%); }
+.sbv-pager__b--next { background: linear-gradient(180deg, #4cc283 0%, #26995a 55%, #1b7c46 100%); }
+.sbv-pager__b:hover:not(:disabled) { filter: brightness(1.08); }
+.sbv-pager__b:active:not(:disabled) { transform: translateY(1px) scale(0.94); box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 1px 3px rgba(0,0,0,0.35); }
+.sbv-pager__b:focus-visible { outline: 2px solid #f4ecdc; outline-offset: 2px; }
+.sbv-pager__b:disabled { background: rgba(244,236,220,0.14); border-color: rgba(244,236,220,0.18); color: rgba(244,236,220,0.45); box-shadow: none; cursor: default; }
+/* the top of the song takes a swipe across it, the page still scrolls */
+#sbmRoot .sbv-head, #sbmRoot .sbv-ctl { touch-action: pan-y; }
+#sbmRoot .sbv-song { will-change: transform; }
+#sbmRoot.sbv-in-next :is(.sbv-song, .sbv-words) { animation: sbvInNext 0.32s ease-out; }
+#sbmRoot.sbv-in-prev :is(.sbv-song, .sbv-words) { animation: sbvInPrev 0.32s ease-out; }
+@keyframes sbvInNext { from { transform: translateX(34px); opacity: 0.35; } to { transform: none; opacity: 1; } }
+@keyframes sbvInPrev { from { transform: translateX(-34px); opacity: 0.35; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  #sbmRoot.sbv-in-next :is(.sbv-song, .sbv-words), #sbmRoot.sbv-in-prev :is(.sbv-song, .sbv-words) { animation: none; }
+}
 .sbv-song { display: flex; align-items: flex-start; gap: 10px; margin-top: 6px; padding-left: 4px; }
 .sbv-note {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 31px; height: 31px; margin-top: 9px; border-radius: 8px;
@@ -162746,20 +163377,25 @@ window.LHC_Offline = (function () {
 /* Chords + Lyrics in the serif: each chord is placed over its letter by
    _sbvPlace, so the chord line is the chords alone, absolutely placed. */
 #sbmRoot :is(#sbmLyrics, .sbm-lyrics).sbv-serif .wo-lyrics-lyric-line {
-  font-family: var(--sbv-words, var(--sbv-serif)) !important; font-size: calc(19.5px * var(--sbm-lyrics-scale, 1) * var(--sbm-fit, 1)) !important;
-  font-weight: 600 !important; line-height: 1.25 !important; letter-spacing: 0 !important; color: var(--sbv-ink) !important;
+  font-family: var(--sbv-words, var(--sbv-serif)) !important; font-size: calc(19.5px * var(--sbm-lyrics-scale, 1) * var(--sbv-lf, 1)) !important;
+  font-weight: var(--sbv-lf-w, 600) !important; font-style: var(--sbv-lf-i, normal) !important; text-decoration: var(--sbv-lf-u, none) !important;
+  line-height: 1.25 !important; letter-spacing: 0 !important; color: var(--sbv-lf-c, var(--sbv-ink)) !important;
   white-space: pre-wrap !important; overflow-wrap: anywhere; margin: 0 !important;
-  /* Source Serif 4 widens its letters as it gets smaller (optical sizing),
-     so a pair set smaller to fit its row (--sbm-fit) came out too wide and
-     wrapped. Off, the width scales with the size and the fit is exact. */
+  /* Source Serif 4 widens its letters at small sizes (optical sizing). Off,
+     the width the canvas measures for a line (_sbvWrap) is the width it is
+     laid out at, so a long line breaks where it was measured to. */
   font-optical-sizing: none;
 }
+/* A long line's break (_sbvSetBreaks): a block the height of the chords'
+   row, then the next row a little in, so it reads as the same line. */
+#sbmRoot .sbv-serif .sbv-brk { display: block; height: 0; }
+#sbmRoot .sbv-serif .sbv-ind { display: inline-block; width: 0.8em; }
 #sbmRoot :is(#sbmLyrics, .sbm-lyrics).sbv-serif:not(.sbm-lyrics--nochords) .wo-lyrics-chord-line {
-  position: relative; display: block; height: calc(17px * var(--sbm-fit, 1)); margin: 0 !important; padding: 0 !important;
+  position: relative; display: block; height: calc(17px * var(--sbv-lf, 1)); margin: 0 !important; padding: 0 !important;
   font-size: 0 !important; line-height: 0 !important; white-space: pre !important; overflow: visible; color: var(--sbv-chord) !important;
 }
 #sbmRoot .sbv-serif .sbv-ch {
-  position: absolute; top: 0; left: 0; font: 700 calc(13px * var(--sbm-lyrics-scale, 1) * var(--sbm-fit, 1))/calc(17px * var(--sbm-fit, 1)) var(--sbv-ui);
+  position: absolute; top: 0; left: 0; font: 700 calc(13px * var(--sbm-lyrics-scale, 1) * var(--sbv-lf, 1))/calc(17px * var(--sbv-lf, 1)) var(--sbv-ui);
   color: var(--sbv-chord); white-space: nowrap; letter-spacing: 0;
 }
 #sbmRoot .sbv-serif .wo-lyrics-lyric-line + .wo-lyrics-chord-line { margin-top: 0 !important; }
@@ -162960,9 +163596,9 @@ body.sbm-drawing #sbmRoot .sbv-book { display: none; }
 #sbmRoot#sbmRoot.sbm--wide .sbv-stack > .sbv-tiles { margin: 0; bottom: 12px; }
 #sbmRoot.sbm--wide .sbv-tile { height: 66px; font-size: 11.5px; }
 #sbmRoot.sbm--wide .sbv-rc { flex-basis: 280px; }
-#sbmRoot.sbm--wide :is(#sbmLyrics, .sbm-lyrics).sbv-serif .wo-lyrics-lyric-line { font-size: calc(22px * var(--sbm-lyrics-scale, 1) * var(--sbm-fit, 1)) !important; }
-#sbmRoot.sbm--wide :is(#sbmLyrics, .sbm-lyrics).sbv-serif:not(.sbm-lyrics--nochords) .wo-lyrics-chord-line { height: calc(19px * var(--sbm-fit, 1)); }
-#sbmRoot.sbm--wide .sbv-serif .sbv-ch { font-size: calc(14.5px * var(--sbm-lyrics-scale, 1) * var(--sbm-fit, 1)); line-height: calc(19px * var(--sbm-fit, 1)); }
+#sbmRoot.sbm--wide :is(#sbmLyrics, .sbm-lyrics).sbv-serif .wo-lyrics-lyric-line { font-size: calc(22px * var(--sbm-lyrics-scale, 1) * var(--sbv-lf, 1)) !important; }
+#sbmRoot.sbm--wide :is(#sbmLyrics, .sbm-lyrics).sbv-serif:not(.sbm-lyrics--nochords) .wo-lyrics-chord-line { height: calc(19px * var(--sbv-lf, 1)); }
+#sbmRoot.sbm--wide .sbv-serif .sbv-ch { font-size: calc(14.5px * var(--sbm-lyrics-scale, 1) * var(--sbv-lf, 1)); line-height: calc(19px * var(--sbv-lf, 1)); }
 /* a narrow phone: the cells and tiles tighten, nothing runs over */
 @media (max-width: 400px) {
   #sbmRoot:not(.sbm--wide) .sbv-head { padding-left: 14px; padding-right: 10px; }
