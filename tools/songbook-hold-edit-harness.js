@@ -171,7 +171,10 @@ run('the pick', () => {
   const pick = fn('_sbmXpPick');
   check('a pick is the transpose bar\'s own state, painted by it', /_sbmXp = \{ sid: song\.id, a: r\.a, b: r\.b, net: 0, before: null \};\n\s*_sbmXpPaint\(\);/.test(pick));
   // (2026-12-13: Lyrics Only too, since a line is picked to format it as well.)
-  check('only the song\'s own card, in either view', !/sbm-lyrics--nochords/.test(fn('_sbmXpPickable')) && /!card\.contains\(ly\)/.test(fn('_sbmXpPickable')));
+  // (2026-12-13: a medley's following song's lines too -- picking one brings
+  // that song to the front, songbook-phone-lines-harness section 6.)
+  check('the song\'s own card or a following song\'s words, in either view', !/sbm-lyrics--nochords/.test(fn('_sbmXpPickable')) &&
+    /if \(ly && card\.contains\(ly\)\) return ly;/.test(fn('_sbmXpCardLy')) && /sbm-card--follow/.test(fn('_sbmXpCardLy')));
 });
 
 // ------------------------------------------------------------ 2. the double-tap

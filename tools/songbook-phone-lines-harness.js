@@ -298,6 +298,143 @@ check('...the grip dragged, or moved by the arrow keys', /_mdEdDragBind\(\);/.te
   /ArrowUp/.test(fn('mdEdKey')));
 check('WO offers them', /sbmMdLink: sbmMdLink, sbmMdPickMode: sbmMdPickMode, sbmMdPickToggle: sbmMdPickToggle, sbmMdPickMake: sbmMdPickMake, mdEdKey: mdEdKey,/.test(SRC));
 
+// ------------------------------------------------------------ 6. the next song's lines
+// The operator, 2026-12-13, on a screenshot of lines selected in the medley's
+// next song, "can't edit": the song a selection starts in should be the song
+// in front, ready for its key and the line bar.
+console.log('\n6. Lines chosen in a medley\'s next song bring it to the front');
+run('mapping the lines', () => {
+  const map = new Function(fn('_sbmXpMapLines') + '\nreturn _sbmXpMapLines;')();
+  const from = ['[Verse 1]', '  F    C', 'O Come All Ye Faithful', 'F   C', 'Joyful and triumphant,'];
+  check('the same lines at the same place: that place', JSON.stringify(map(from, from.slice(), 3, 4)) === '{"a":3,"b":4}');
+  check('...one more line before them there: found where they are', JSON.stringify(map(from, ['x'].concat(from), 3, 4)) === '{"a":4,"b":5}');
+  check('...spacing aside', JSON.stringify(map(from, from.map(t => ' ' + t.replace(/ +/g, '  ') + ' '), 2, 2)) === '{"a":2,"b":2}');
+  check('...nowhere: none', map(from, ['a', 'b'], 3, 4) === null && map(from, from, 4, 3) === null);
+});
+const sandbox = () => new Function('ctx', [
+  'var document = ctx.document, window = ctx.window;',
+  'var _sbmXp = null, _sbmXpPend = null, _sbmXpPendT = 0, _sbmXpDown = false, _sbmDraw = null, _sbNp = null;',
+  'function _sbmSong() { return ctx.front; }',
+  'function _sbmSongs() { return ctx.songs; }',
+  'function _sbmBookOpen() { return true; }',
+  'function _sbmXpPaint() { ctx.log.push("paint"); }',
+  'function _sbmXpRangeOf() { return ctx.range; }',
+  'function _sbmXpPickJoin(X, r) { return r; }',
+  'function _sbmXpPairOf(k, i) { return { a: i - 1, b: i }; }',
+  'function sbmSelectSong(sid, stay) { ctx.log.push("select " + sid + " " + stay); ctx.swap && ctx.swap(); }',
+  'function showToast(m) { ctx.log.push("toast " + m); }',
+  'function setTimeout(f, ms) { ctx.log.push("wait " + ms); ctx.timers.push(f); return 1; }',
+  'function clearTimeout() {}',
+  fn('_sbmXpBlocks'), fn('_sbmXpKinds'), fn('_sbmXpPickable'), fn('_sbmXpCardLy'), fn('_sbmXpBlockOf'),
+  fn('_sbmXpLinesIn'), fn('_sbmXpFollowLy'), fn('_sbmXpOnSel'), fn('_sbmXpPendSoon'), fn('_sbmXpMapLines'),
+  'var _realToFront = ' + (fn('_sbmXpToFront') || 'function _sbmXpToFront() {}').replace(/^\s*function _sbmXpToFront/, 'function') + ';',
+  'function _sbmXpToFront(sid, r, ly) { ctx.log.push("front " + sid + " " + r.a + "-" + r.b); return ctx.realFront ? _realToFront(sid, r, ly) : true; }',
+  fn('_sbmXpPick'),
+  'return { pickable: _sbmXpPickable, pick: _sbmXpPick, onSel: _sbmXpOnSel, soon: _sbmXpPendSoon, front: function(s, r, l) { return _realToFront(s, r, l); },',
+  '  get: function() { return { xp: _sbmXp, pend: _sbmXpPend }; }, set: function(k, v) { if (k === "down") _sbmXpDown = v; if (k === "draw") _sbmDraw = v; } };'
+].join('\n'));
+// A card of words, made of blocks a node can be found in.
+function mkLy(kinds, texts, opt) {
+  opt = opt || {};
+  const ly = { id: opt.id || '', children: [], classList: { contains: c => c === 'sbm-lyrics' } };
+  kinds.forEach((k, i) => {
+    const b = { parentNode: ly, textContent: texts[i], classList: { contains: c => (k === 'chord' && c === 'wo-lyrics-chord-line') || (k === 'lyric' && c === 'wo-lyrics-lyric-line') || (k === 'inst' && c === 'sbm-inst') },
+      getBoundingClientRect: () => ({ top: (opt.top0 || 0) + i * 30 - (opt.root ? opt.root.scrollTop : 0) }), isConnected: true };
+    b.span = { parentNode: b, nodeType: 1, closest: () => b };
+    ly.children.push(b);
+  });
+  return ly;
+}
+run('a finger: the next song\'s line', () => {
+  const ctx = { log: [], timers: [], songs: [{ id: 'A' }, { id: 'B', title: 'O Come All Ye Faithful' }], front: { id: 'A' } };
+  const main = mkLy(['other', 'chord', 'lyric'], ['[V]', 'G', 'Thy holy nativity:'], { id: 'sbmLyrics' });
+  const fol = mkLy(['other', 'chord', 'lyric'], ['[Verse 1]', 'F C', 'O Come All Ye Faithful']);
+  const mainCard = { contains: n => n === main, classList: { contains: () => false }, querySelector: () => main, getAttribute: () => '' };
+  const folCard = { contains: () => false, classList: { contains: c => c === 'sbm-card--follow' }, querySelector: q => (q === '.sbm-lyrics' ? fol : null), getAttribute: a => (a === 'data-sbm-song' ? 'B' : null) };
+  const choirCard = { contains: () => false, classList: { contains: c => c === 'sbm-card--follow' }, querySelector: () => null, getAttribute: () => 'B' };
+  ctx.document = { getElementById: id => (id === 'sbmLyrics' ? main : null) };
+  ctx.window = {};
+  const M = sandbox()(ctx);
+  check('a line of the next song can be picked (the ring offers it)', M.pickable(folCard, fol.children[2].span) === 2);
+  check('...not its heading, nor its choir score', M.pickable(folCard, fol.children[0].span) === -1 && M.pickable(choirCard, fol.children[2].span) === -1);
+  check('...and the song in front\'s own lines still are', M.pickable(mainCard, main.children[2].span) === 2);
+  check('picking it brings that song to the front with the line and its chords', M.pick(folCard, fol.children[2].span) === true && ctx.log.indexOf('front B 1-2') >= 0 && M.get().xp === null);
+  ctx.log.length = 0;
+  check('...a line of the song in front is picked as before', M.pick(mainCard, main.children[2].span) === true && M.get().xp && M.get().xp.sid === 'A' && ctx.log.indexOf('paint') >= 0 && !ctx.log.some(l => /^front/.test(l)));
+});
+run('a mouse: chosen, then let go', () => {
+  const ctx = { log: [], timers: [], songs: [{ id: 'A' }, { id: 'B' }], front: { id: 'A' }, range: { a: 1, b: 2 } };
+  const main = mkLy(['other', 'chord', 'lyric'], ['[V]', 'G', 'Thy holy nativity:'], { id: 'sbmLyrics' });
+  const fol = mkLy(['other', 'chord', 'lyric'], ['[Verse 1]', 'F C', 'O Come All Ye Faithful']);
+  fol.parentNode = { getAttribute: a => (a === 'data-sbm-song' ? 'B' : null) };
+  let inFollow = true, sel = { isCollapsed: false, rangeCount: 1 };
+  const node = { nodeType: 1, closest: q => (inFollow && /sbm-card--follow/.test(q) ? fol : null) };
+  sel.getRangeAt = () => ({ commonAncestorContainer: inFollow ? node : main });
+  main.contains = n => n === main;
+  ctx.document = { getElementById: id => (id === 'sbmLyrics' ? main : null), body: { contains: () => true } };
+  ctx.window = { getSelection: () => sel };
+  const M = sandbox()(ctx);
+  M.set('down', true);
+  M.onSel();
+  check('while the mouse is held: the lines waited on, nothing redrawn', M.get().pend && M.get().pend.sid === 'B' && !ctx.log.some(l => /^(wait|front|select)/.test(l)));
+  M.set('down', false);
+  M.onSel();
+  check('...the choosing paused: taken in a moment', ctx.log.indexOf('wait 450') >= 0);
+  ctx.timers.shift()();
+  check('...then that song comes to the front with those lines', ctx.log.indexOf('front B 1-2') >= 0 && M.get().pend === null);
+  ctx.log.length = 0; ctx.timers.length = 0;
+  M.onSel(); M.set('down', true); ctx.timers.shift()();
+  check('...not while a mouse is down again', !ctx.log.some(l => /^front/.test(l)));
+  M.set('down', false); M.onSel(); sel = { isCollapsed: true, rangeCount: 0 }; ctx.window.getSelection = () => sel; M.onSel();
+  check('a selection taken away is forgotten', M.get().pend === null);
+  M.onSel(); ctx.timers.forEach(f => f());
+  check('...and takes nothing to the front', !ctx.log.some(l => /^front/.test(l)));
+  sel = { isCollapsed: false, rangeCount: 1, getRangeAt: () => ({ commonAncestorContainer: main }) }; ctx.window.getSelection = () => sel; inFollow = false;
+  ctx.log.length = 0; M.onSel();
+  check('lines of the song in front are chosen at once, as before', M.get().xp && M.get().xp.sid === 'A' && M.get().xp.a === 1 && ctx.log.indexOf('paint') >= 0 && M.get().pend === null);
+});
+run('the song brought to the front', () => {
+  const root = { scrollTop: 0 };
+  const ctx = { log: [], timers: [], songs: [{ id: 'A' }, { id: 'B', title: 'O Come All Ye Faithful' }], front: { id: 'A' }, realFront: true };
+  const texts = ['[Verse 1]', 'F C', 'O Come All Ye Faithful', 'F C', 'Joyful and triumphant,'];
+  const fol = mkLy(['other', 'chord', 'lyric', 'chord', 'lyric'], texts, { top0: 300 });
+  // In front, an instrument strip comes before the words: it is no line.
+  let main = mkLy(['other', 'chord', 'lyric'], ['[V]', 'G', 'Thy holy nativity:'], { id: 'sbmLyrics' });
+  const after = mkLy(['inst', 'other', 'chord', 'lyric', 'chord', 'lyric'], ['Intro'].concat(texts), { id: 'sbmLyrics', top0: 500, root });
+  ctx.swap = () => { main = after; ctx.front = ctx.songs[1]; };
+  ctx.document = { getElementById: id => (id === 'sbmLyrics' ? main : id === 'sbmRoot' ? root : null) };
+  let cleared = false;
+  ctx.window = { getSelection: () => ({ removeAllRanges: () => { cleared = true; } }) };
+  const M = sandbox()(ctx);
+  // Lines 3-4 of the next song, the first of them 390px down the screen.
+  check('it says yes', M.front('B', { a: 3, b: 4 }, fol) === true);
+  check('...that song made the song in front, the screen left where it is', ctx.log.indexOf('select B true') >= 0 && cleared);
+  check('...the same lines chosen there', JSON.stringify(M.get().xp) === '{"sid":"B","a":3,"b":4,"net":0,"before":null}' && ctx.log.indexOf('paint') >= 0);
+  // 500 + 4*30 = 620 before scrolling; the line was at 300 + 3*30 = 390.
+  check('...the first of them kept where it was on the screen', root.scrollTop === 230);
+  ctx.timers.forEach(f => f());
+  check('...and kept there once its lines are laid out again', root.scrollTop === 230);
+  check('...and it is said', ctx.log.some(l => l === 'toast O Come All Ye Faithful is the song in front now'));
+  const ctx2 = { log: [], timers: [], songs: [{ id: 'B' }], front: { id: 'A' }, realFront: true };
+  const root2 = { scrollTop: 400 }, other = mkLy(['lyric'], ['Something else'], { id: 'sbmLyrics' });
+  ctx2.document = { getElementById: id => (id === 'sbmLyrics' ? other : id === 'sbmRoot' ? root2 : null) };
+  ctx2.window = { getSelection: () => ({ removeAllRanges() {} }) };
+  const M2 = sandbox()(ctx2);
+  M2.front('B', { a: 3, b: 4 }, fol);
+  check('lines it cannot find there: the song from its top, nothing chosen', root2.scrollTop === 0 && M2.get().xp === null);
+});
+run('sbmSelectSong', () => {
+  const log = [];
+  const f = new Function('ctx', 'var _sbmSid, _sbmIndexOpen, _sbStandaloneId = "", currentOrderData = { id: "o" }; var localStorage = { setItem() {} };' +
+    'var document = { getElementById: function() { return { scrollTo: function(o) { ctx.push("scroll " + o.top); } }; } };' +
+    'function _sbmNoteLastSong() {} function _sbmCloseSheet() {} function _sbmRender() { ctx.push("render"); }\n' + fn('sbmSelectSong') + '\nreturn sbmSelectSong;')(log);
+  f('B'); f('C', true);
+  check('a song chosen goes to its top; one brought forward by its lines stays where the screen is', JSON.stringify(log) === '["render","scroll 0","render"]');
+});
+check('a mouse held down is watched for, and letting go takes the lines',
+  /document\.addEventListener\('pointerdown', function\(\) \{ _sbmXpDown = true; \}, true\);/.test(fn('_sbmXpHook')) &&
+  /_sbmXpDown = false; if \(_sbmXpPend\) _sbmXpPendSoon\(120\);/.test(fn('_sbmXpHook')));
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {
   if (fail > 0) { console.log('(--expect-broken: failures were expected, and there were some)'); process.exit(0); }

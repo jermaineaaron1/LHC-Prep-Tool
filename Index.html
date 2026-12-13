@@ -59357,18 +59357,36 @@ var WO = (function() {
       return el.classList.contains('wo-lyrics-chord-line') ? 'chord' : el.classList.contains('wo-lyrics-lyric-line') ? 'lyric' : 'other';
     });
   }
-  // The line of the song's own card a finger is on, or -1.
+  // The line of a card a finger is on, or -1: the song's own card, or a
+  // medley's following song's (2026-12-13: a line picked there brings that
+  // song to the front, _sbmXpToFront).
   function _sbmXpPickable(card, target) {
-    var ly = document.getElementById('sbmLyrics');
-    if (!ly || !card || !card.contains(ly) || !target || !target.closest) return -1;
-    var blocks = _sbmXpBlocks(ly), i = blocks.indexOf(target.closest('#sbmLyrics > *'));
+    var ly = card ? _sbmXpCardLy(card) : null;
+    if (!ly || !target || !target.closest) return -1;
+    var blocks = _sbmXpBlocks(ly), i = blocks.indexOf(_sbmXpBlockOf(ly, target));
     return (i >= 0 && _sbmXpKinds(blocks)[i] !== 'other') ? i : -1;
   }
+  // The words of a card that lines are picked in: the song in front's
+  // #sbmLyrics, or a following song's words (not its choir score).
+  function _sbmXpCardLy(card) {
+    var ly = document.getElementById('sbmLyrics');
+    if (ly && card.contains(ly)) return ly;
+    return (card.classList && card.classList.contains('sbm-card--follow')) ? card.querySelector('.sbm-lyrics') : null;
+  }
+  // The block of ly a node is in (one of ly's own children), or null.
+  function _sbmXpBlockOf(ly, n) {
+    while (n && n.parentNode !== ly) n = n.parentNode;
+    return n || null;
+  }
   function _sbmXpPick(card, target) {
-    var i = _sbmXpPickable(card, target), song = _sbmSong(), ly = document.getElementById('sbmLyrics');
-    if (i < 0 || !song || !ly || _sbmDraw || _sbNp) return false;
-    var r = _sbmXpPairOf(_sbmXpKinds(_sbmXpBlocks(ly)), i);
+    var i = _sbmXpPickable(card, target);
+    if (i < 0 || _sbmDraw || _sbNp) return false;
+    var ly = _sbmXpCardLy(card), r = _sbmXpPairOf(_sbmXpKinds(_sbmXpBlocks(ly)), i);
     if (!r) return false;
+    // A line of the medley's next song: that song comes to the front first.
+    if (ly.id !== 'sbmLyrics') return _sbmXpToFront(card.getAttribute('data-sbm-song'), r, ly);
+    var song = _sbmSong();
+    if (!song) return false;
     r = _sbmXpPickJoin((_sbmXp && _sbmXp.sid === song.id) ? _sbmXp : null, r);
     _sbmXp = { sid: song.id, a: r.a, b: r.b, net: 0, before: null };
     _sbmXpPaint();
@@ -61204,7 +61222,8 @@ var WO = (function() {
     } catch (e) {}
   }
 
-  function sbmSelectSong(sid) {
+  // stay: the caller places the screen itself (_sbmXpToFront).
+  function sbmSelectSong(sid, stay) {
     _sbmSid = sid;
     _sbmIndexOpen = false;
     _sbmNoteLastSong(sid);
@@ -61212,7 +61231,7 @@ var WO = (function() {
     _sbmCloseSheet();
     _sbmRender();
     var root = document.getElementById('sbmRoot');
-    if (root) root.scrollTo({ top: 0, behavior: 'smooth' });
+    if (root && stay !== true) root.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function sbmStep(delta) {
     var list = _sbmSongs(), i = list.findIndex(function(x) { return x.id === _sbmSid; });
@@ -63140,25 +63159,119 @@ var WO = (function() {
     });
     return a < 0 ? null : { a: a, b: b };
   }
-  function _sbmXpOnSel() {
-    var ly = document.getElementById('sbmLyrics');
-    var sel = window.getSelection ? window.getSelection() : null;
-    // A tap on the bar's own buttons may take the selection away: the bar stays.
-    if (!ly || !sel || sel.isCollapsed || !sel.rangeCount || _sbmDraw || _sbNp) return;
-    var rg = sel.getRangeAt(0);
-    if (!ly.contains(rg.commonAncestorContainer)) return;
+  // The lines of ly a selection takes in, when one of them is a line of
+  // words or chords; null otherwise.
+  function _sbmXpLinesIn(rg, ly) {
     var blocks = _sbmXpBlocks(ly), r = _sbmXpRangeOf(rg, blocks);
-    if (!r) return;
+    if (!r) return null;
     var any = blocks.slice(r.a, r.b + 1).some(function(el) { return el.classList.contains('wo-lyrics-chord-line') || el.classList.contains('wo-lyrics-lyric-line'); });
-    if (!any) return;
+    return any ? r : null;
+  }
+  // The words of a medley's following song a node is in, or null.
+  function _sbmXpFollowLy(n) {
+    var el = n && (n.nodeType === 1 ? n : n.parentNode);
+    var ly = (el && el.closest) ? el.closest('#sbmRoot .sbm-card--follow > .sbm-lyrics') : null;
+    return ly ? { ly: ly, sid: ly.parentNode.getAttribute('data-sbm-song') } : null;
+  }
+  function _sbmXpOnSel() {
+    var sel = window.getSelection ? window.getSelection() : null;
+    if (!sel || sel.isCollapsed) _sbmXpPend = null;
+    // A tap on the bar's own buttons may take the selection away: the bar stays.
+    if (!sel || sel.isCollapsed || !sel.rangeCount || _sbmDraw || _sbNp) return;
+    var rg = sel.getRangeAt(0);
+    // Lines chosen in a medley's following song (the operator, 2026-12-13):
+    // that song comes to the front once the choosing is done -- the mouse
+    // let go, or a pause -- since coming at once would redraw the words
+    // under a drag.
+    var fl = _sbmXpFollowLy(rg.commonAncestorContainer);
+    if (fl) {
+      var fr = _sbmXpLinesIn(rg, fl.ly);
+      _sbmXpPend = fr ? { sid: fl.sid, r: fr, ly: fl.ly } : null;
+      if (_sbmXpPend && !_sbmXpDown) _sbmXpPendSoon(450);
+      return;
+    }
+    _sbmXpPend = null;
+    var ly = document.getElementById('sbmLyrics');
+    if (!ly || !ly.contains(rg.commonAncestorContainer)) return;
+    var r = _sbmXpLinesIn(rg, ly);
+    if (!r) return;
     var song = _sbmSong(); if (!song) return;
     if (!_sbmXp || _sbmXp.sid !== song.id || _sbmXp.a !== r.a || _sbmXp.b !== r.b) _sbmXp = { sid: song.id, a: r.a, b: r.b, net: 0, before: null };
     _sbmXpPaint();
+  }
+  // -- lines of a medley's next song: that song comes to the front --
+  // From the operator (2026-12-13), on a screenshot of lines selected in the
+  // song after the one in front, "can't edit": "because the user starts
+  // selecting a lyric or passage of lyrics in a particular song, then that
+  // song should automatically be selected already and ready to be edited
+  // (transpose, font size, etc.)". So lines chosen there -- a mouse's
+  // selection, or a finger's pick -- make that song the song in front (its
+  // key, the line bar, its versions), with the same lines chosen, and the
+  // first of them left where it was on the screen.
+  var _sbmXpPend = null, _sbmXpPendT = 0, _sbmXpDown = false;
+  function _sbmXpPendSoon(ms) {
+    clearTimeout(_sbmXpPendT);
+    _sbmXpPendT = setTimeout(function() {
+      var P = _sbmXpPend;
+      _sbmXpPend = null;
+      if (!P || _sbmXpDown || _sbmDraw || _sbNp || !_sbmBookOpen() || !document.body.contains(P.ly)) return;
+      _sbmXpToFront(P.sid, P.r, P.ly);
+    }, ms);
+  }
+  // Where lines a..b of one drawing of the words are in another (pure): the
+  // same place when the words there are the same, else the first place the
+  // same run of lines is; null when it is nowhere.
+  function _sbmXpMapLines(from, to, a, b) {
+    var norm = function(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); };
+    var want = from.slice(a, b + 1).map(norm), n = want.length;
+    if (!n || b < a) return null;
+    var at = function(k) {
+      if (k < 0 || k + n > to.length) return false;
+      for (var j = 0; j < n; j++) { if (norm(to[k + j]) !== want[j]) return false; }
+      return true;
+    };
+    if (at(a)) return { a: a, b: b };
+    for (var k = 0; k + n <= to.length; k++) { if (at(k)) return { a: k, b: k + n - 1 }; }
+    return null;
+  }
+  function _sbmXpToFront(sid, r, ly) {
+    var song = sid ? _sbmSongs().filter(function(x) { return x && x.id === sid; })[0] : null;
+    if (!song || !r || !ly) return false;
+    clearTimeout(_sbmXpPendT); _sbmXpPend = null;
+    var from = _sbmXpBlocks(ly), first = from[r.a];
+    var top = first ? first.getBoundingClientRect().top : null;
+    var texts = from.map(function(el) { return el.textContent; });
+    try { var sel = window.getSelection(); if (sel) sel.removeAllRanges(); } catch (e) {}
+    _sbmXp = null;
+    sbmSelectSong(song.id, true);
+    var mine = document.getElementById('sbmLyrics');
+    var to = mine ? _sbmXpBlocks(mine) : [];
+    var m = _sbmXpMapLines(texts, to.map(function(el) { return el.textContent; }), r.a, r.b);
+    var root = document.getElementById('sbmRoot');
+    // The line chosen left where it was on the screen; the top of the song
+    // when it cannot be found there.
+    var keep = function() {
+      var el = m ? to[m.a] : null;
+      if (!root) return;
+      if (el && el.isConnected && top != null) root.scrollTop += el.getBoundingClientRect().top - top;
+      else if (!m) root.scrollTop = 0;
+    };
+    if (m) { _sbmXp = { sid: song.id, a: m.a, b: m.b, net: 0, before: null }; _sbmXpPaint(); }
+    keep();
+    setTimeout(keep, 120);   // once its lines have been laid out again
+    showToast((song.title || 'This song') + ' is the song in front now', 'info', { duration: 2400 });
+    return true;
   }
   function _sbmXpHook() {
     if (_sbmXpHook.done) return;
     _sbmXpHook.done = true;
     document.addEventListener('selectionchange', function() { if (_sbmBookOpen()) _sbmXpOnSel(); });
+    // A mouse held down is still choosing: a following song's lines are
+    // taken once it is let go.
+    document.addEventListener('pointerdown', function() { _sbmXpDown = true; }, true);
+    var up = function() { _sbmXpDown = false; if (_sbmXpPend) _sbmXpPendSoon(120); };
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
   }
   // The bar, and the lines it moves tinted. Redrawn after every render.
   function _sbmXpPaint() {

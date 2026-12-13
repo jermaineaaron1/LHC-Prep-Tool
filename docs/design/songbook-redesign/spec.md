@@ -183,6 +183,11 @@ controls card is cream there too.
   songs in the order they are sung, then Make medley. The medley sheet is
   one list of ticks, the ticked songs first with a grip to drag them into
   order.
+- **Lines of the medley's next song** (2026-12-13). Selecting lines in the
+  song read straight on into (or, on a phone, holding one of its lines)
+  makes it the song in front, with the same lines chosen and the line bar
+  up, and the lines stay where they were on the screen. A mouse's selection
+  is taken once the button is let go.
 - **More (⋯).** A first row of Share, WhatsApp, Undo, Redo, Refresh and, in a
   service's book, the Inbox with its count. Then the song list, Book Mode,
   Drawings, the medley, Save / Load Versions and the rest.
