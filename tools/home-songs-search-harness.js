@@ -121,7 +121,8 @@ const afs = fn('applyFiltersAndSort') || '', rss = fn('renderSearchSuggestions')
 check('the list filters by _sfTitleStarts', /result = result\.filter\(function\(s\) \{ return _sfTitleStarts\(s, f\.q\); \}\);/.test(afs));
 check('  the suggestions too', /STATE\.songs\.filter\(function\(s\) \{ return _sfTitleStarts\(s, query\); \}\)/.test(rss));
 check('  neither searches artist, theme or scripture any more', !/s\.artist, s\.theme, s\.scripture/.test(afs + rss));
-check('  the box says so', /placeholder="Type the first letters of a song title\.\.\."/.test(SRC));
+// 2026-12-13 (gotcha 156): the Music Library's wording, the same rule.
+check('  the box says so', /placeholder="Search songs by the start of their title(\.\.\.|\u2026)"/.test(SRC));
 
 console.log('\nfive seconds of how to search, as the page opens');
 const hint = fn('_sfSearchHint') || '';
