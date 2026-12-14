@@ -7384,7 +7384,7 @@
         </div>
 
         <!-- The Music Library's shelves: collections at a glance (gotcha 156). -->
-        <div id="sfShelves" class="sf-shelves" aria-label="Song collections"></div>
+        <div id="sfShelves" class="sf-shelfwrap"></div>
 
         <div id="sfResultsGrid">
         <!-- Song List Container (List View, not Grid) -->
@@ -11472,6 +11472,7 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
                     <div class="theme-option"><label><input type="checkbox" value="Faith" onchange="updateThemeSelection('new')"> Faith</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Peace" onchange="updateThemeSelection('new')"> Peace</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Joy" onchange="updateThemeSelection('new')"> Joy</label></div>
+                    <div class="theme-option"><label><input type="checkbox" value="Victory" onchange="updateThemeSelection('new')"> Victory</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Thanksgiving" onchange="updateThemeSelection('new')"> Thanksgiving</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Repentance" onchange="updateThemeSelection('new')"> Repentance</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Healing" onchange="updateThemeSelection('new')"> Healing</label></div>
@@ -11953,6 +11954,7 @@ Amazing grace, how sweet the sound"></textarea>
                     <div class="theme-option"><label><input type="checkbox" value="Faith" onchange="updateThemeSelection('edit')"> Faith</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Peace" onchange="updateThemeSelection('edit')"> Peace</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Joy" onchange="updateThemeSelection('edit')"> Joy</label></div>
+                    <div class="theme-option"><label><input type="checkbox" value="Victory" onchange="updateThemeSelection('edit')"> Victory</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Thanksgiving" onchange="updateThemeSelection('edit')"> Thanksgiving</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Repentance" onchange="updateThemeSelection('edit')"> Repentance</label></div>
                     <div class="theme-option"><label><input type="checkbox" value="Healing" onchange="updateThemeSelection('edit')"> Healing</label></div>
@@ -25317,7 +25319,25 @@ function lhcSongFamily(song) {
   }
   return /hymn/i.test(String((song && (song.style || song.category)) || '')) ? 'hymn' : '';
 }
+// A picture address fit to go inside a CSS url(). Anything that could end the
+// string or the function is refused outright rather than escaped: a storage
+// address has none of them (a space arrives as %20). Pure.
+function lhcPicUrl(url) {
+  var u = String(url || '');
+  return (/^https?:\/\//.test(u) && !/['"()\\\s]/.test(u)) ? u : '';
+}
+window.lhcPicUrl = lhcPicUrl;
+// A song's own picture, when the church has given it one: display_style.cover,
+// so it travels with the song and every device draws it (the operator asked
+// for it on 2026-12-14). Drawn artwork otherwise, which is most songs.
+function lhcSongCover(song) {
+  var c = song && song.display_style && typeof song.display_style === 'object' ? song.display_style.cover : null;
+  return lhcPicUrl(c && c.url);
+}
+window.lhcSongCover = lhcSongCover;
 function lhcSongArt(song) {
+  var own = lhcSongCover(song);
+  if (own) return '<div class="sf-art sf-art--pic" style="background-image:url(' + own + ')" aria-hidden="true"></div>';
   var h = _lhcArtHash((song && (song.id || song.title)) || '');
   var fam = lhcSongFamily(song);
   var p = fam ? _LHC_ART[fam] : _LHC_ART_MIX[h % _LHC_ART_MIX.length];
@@ -28106,17 +28126,130 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
 
   // Does a song belong on a shelf? ctx: { favs: [id], now: lhcSeasonOn(...) }.
   // Hymns and Contemporary do not overlap: a contemporary hymn is a hymn.
+  // ---- a category's own picture (song_shelf_art) --------------------------
+  //
+  // A category is a RULE, not a row, so its picture has nowhere on a song to
+  // live: one row per card key, SHARED, because the picture the church chooses
+  // for Christmas is the picture everybody should see. Until
+  // migrations/2026-12-14_song_shelf_art.sql is run the table is not there, so
+  // the read answers nothing, `_sfArtOk` goes false and every card keeps its
+  // drawn artwork -- the guide says which file to run.
+  var _sfArt = {}, _sfArtOk = null, _sfArtRead = null;
+  function _sfArtSb() { return typeof getSupabaseClient === 'function' ? getSupabaseClient() : null; }
+  function _sfArtLoad(force) {
+    if (_sfArtRead && !force) return _sfArtRead;
+    var sb = _sfArtSb();
+    if (!sb) return Promise.resolve(_sfArt);
+    _sfArtRead = Promise.resolve(sb.from('song_shelf_art').select('shelf_key,image_url,image_path'))
+      .then(function(r) {
+        if (r && r.error) { _sfArtOk = false; return _sfArt; }
+        _sfArtOk = true;
+        var m = {};
+        ((r && r.data) || []).forEach(function(row) {
+          if (row && row.shelf_key) m[row.shelf_key] = { url: row.image_url || '', path: row.image_path || '' };
+        });
+        _sfArt = m;
+        return m;
+      })
+      .catch(function() { _sfArtOk = false; return _sfArt; });
+    return _sfArtRead;
+  }
+  // Written then READ BACK: a picture the database did not keep is not a
+  // picture anybody else will see.
+  function _sfArtSave(key, pic) {
+    var sb = _sfArtSb();
+    if (!sb) return Promise.reject(new Error('Not connected to the database.'));
+    var url = (pic && pic.url) || null;
+    var row = { shelf_key: key, image_url: url, image_path: (pic && pic.path) || null, updated_at: new Date().toISOString() };
+    return Promise.resolve(sb.from('song_shelf_art').upsert([row], { onConflict: 'shelf_key' }).select('shelf_key,image_url,image_path'))
+      .then(function(r) {
+        if (r && r.error) { _sfArtOk = false; throw new Error(r.error.message || 'The database refused it.'); }
+        var back = ((r && r.data) || [])[0];
+        if (!back || String(back.image_url || '') !== String(url || '')) throw new Error('The database did not keep the picture.');
+        _sfArtOk = true;
+        if (url) _sfArt[key] = { url: url, path: row.image_path || '' };
+        else delete _sfArt[key];
+        return _sfArt[key] || null;
+      });
+  }
+  // A picture address goes into a CSS url(), so anything that could end the
+  // string or the function is refused outright rather than escaped: a storage
+  // address has no quotes, brackets or spaces in it (a space arrives as %20).
+  function _sfPicCss(url) { return typeof window.lhcPicUrl === 'function' ? window.lhcPicUrl(url) : ''; }
+
+  // A category card is one RULE over the songs, never a stored list: a song
+  // joins a category by being tagged for it in its own form, which is what the
+  // card's guide explains. Three rows -- the library's own, the church year,
+  // and the themes -- and the last two are DERIVED from what the library holds,
+  // so a theme nobody has ticked has no card and "Victory" earns one the moment
+  // a song is given it. The generic "Seasonal" card went on 2026-12-14 (the
+  // operator struck it out): the named seasons say the same thing and say which.
+  //
+  // The families are lhcSeasonOn's own keys, so a card, its gradient and the
+  // coming service's card all name a season the same way. Ash Wednesday, Maundy
+  // Thursday and Good Friday are Lent, which has the only card for them.
+  var _SF_SEASONS = [
+    { fam: 'advent',      label: 'Advent',          icon: 'fa-hourglass-half',    re: /^advent\b/, pick: 'Advent 1st Sunday', rule: 'any of the four Advent Sundays' },
+    { fam: 'christmas',   label: 'Christmas',       icon: 'fa-star',              re: /^christmas$/, pick: 'Christmas' },
+    { fam: 'epiphany',    label: 'Epiphany',        icon: 'fa-crown',             re: /^epiphany$/, pick: 'Epiphany' },
+    { fam: 'lent',        label: 'Lent',            icon: 'fa-cross',             re: /^(lent|ash wednesday|maundy thursday|good friday)$/, pick: 'Lent', rule: 'Lent, Maundy Thursday or Good Friday' },
+    { fam: 'easter',      label: 'Easter',          icon: 'fa-sun',               re: /^easter$/, pick: 'Easter' },
+    { fam: 'pentecost',   label: 'Pentecost',       icon: 'fa-fire-flame-curved', re: /^pentecost$/, pick: 'Pentecost' },
+    { fam: 'trinity',     label: 'Holy Trinity',    icon: 'fa-dove',              re: /^holy trinity/, pick: 'Holy Trinity Sunday' },
+    { fam: 'reformation', label: 'Reformation',     icon: 'fa-scroll',            re: /^reformation/, pick: 'Reformation Sunday' },
+    { fam: 'christking',  label: 'Christ the King', icon: 'fa-chess-king',        re: /^christ the king/, pick: 'Christ the King Sunday' }
+  ];
+  function _sfSplit(v) {
+    return String(v || '').split(/[,;\/]+/).map(function(x) { return x.trim(); }).filter(Boolean);
+  }
+  // Which family one SEASON VALUE belongs to. lhcSongFamily answers for a whole
+  // song (its first season, falling back to hymn), a different question that
+  // cannot place "Good Friday" on a song also tagged Lent. "All Seasons" and
+  // "Ordinary Sunday" belong to no family, so they earn no card -- which is
+  // what the old Seasonal card got wrong by counting them out by hand.
+  function _sfSeasonFam(value) {
+    var v = String(value || '').trim().toLowerCase();
+    for (var i = 0; i < _SF_SEASONS.length; i++) if (_SF_SEASONS[i].re.test(v)) return _SF_SEASONS[i].fam;
+    return '';
+  }
+  // The coming service's card shares the season's picture, so a picture given
+  // to Lent shows on Good Friday's card too. Holy Week has no card of its own.
+  function _sfNowArt(now) {
+    var k = now && now.key === 'holyweek' ? 'lent' : (now && now.key) || '';
+    return _SF_SEASONS.some(function(x) { return x.fam === k; }) ? 'season:' + k : '';
+  }
+  // The themes in use, biggest first (a worship library's own order), ties
+  // alphabetically. The spelling is the first one met, so "grace" typed on one
+  // song and "Grace" on another are one card under one name.
+  function _sfThemesInUse(songs) {
+    var by = {};
+    (songs || []).forEach(function(s) {
+      _sfSplit(s && s.theme).forEach(function(t) {
+        var k = t.toLowerCase();
+        if (!by[k]) by[k] = { key: k, label: t, n: 0 };
+        by[k].n++;
+      });
+    });
+    return Object.keys(by).map(function(k) { return by[k]; })
+      .sort(function(a, b) { return (b.n - a.n) || a.label.localeCompare(b.label); });
+  }
   function _sfShelfKeep(song, shelf, ctx) {
     if (!shelf) return true;
     var style = String(song.style || song.category || '').toLowerCase();
-    var seasons = String(song.season || '').split(/[,;\/]+/).map(function(v) { return v.trim(); }).filter(Boolean);
     if (shelf === 'hymns') return style.indexOf('hymn') >= 0;
     if (shelf === 'contemporary') return style.indexOf('contemporary') >= 0 && style.indexOf('hymn') < 0;
-    if (shelf === 'seasonal') return seasons.some(function(v) { return !/^(all seasons|ordinary sunday)$/i.test(v); });
     if (shelf === 'favs') return ((ctx && ctx.favs) || []).indexOf(String(song.id)) >= 0;
     if (shelf === 'now') {
       var now = ctx && ctx.now;
-      return !!now && seasons.some(function(v) { return now.match.test(v); });
+      return !!now && _sfSplit(song.season).some(function(v) { return now.match.test(v); });
+    }
+    if (shelf.indexOf('season:') === 0) {
+      var fam = shelf.slice(7);
+      return _sfSplit(song.season).some(function(v) { return _sfSeasonFam(v) === fam; });
+    }
+    if (shelf.indexOf('theme:') === 0) {
+      var t = shelf.slice(6);
+      return _sfSplit(song.theme).some(function(v) { return v.toLowerCase() === t; });
     }
     return true;
   }
@@ -28128,20 +28261,28 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     return now.tags.some(function(t) { return seasons.indexOf(t.toLowerCase()) >= 0; });
   }
 
-  // The shelves, counted. A shelf with nothing on it is not drawn -- but All
-  // Songs and Favourites always are (an empty Favourites says how to fill it).
-  function _sfShelves(songs, now, favs) {
+  // The cards, counted, each on its row. A card with nothing on it is not
+  // drawn -- but All Songs and Favourites always are (an empty Favourites says
+  // how to fill it). `art` is the picture map, keyed as `pic` names it.
+  function _sfShelves(songs, now, favs, art) {
     var ctx = { favs: favs, now: now };
     var n = function(k) { return songs.filter(function(s) { return _sfShelfKeep(s, k, ctx); }).length; };
     var d = now && now.date ? now.date : null;
     var when = d ? d.getDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()] : '';
-    var list = [{ key: '', label: 'All Songs', sub: 'The whole library', icon: 'fa-layer-group', n: songs.length }];
-    if (now) list.push({ key: 'now', label: now.label, sub: now.name + (when ? ' · ' + when : ''), icon: 'fa-calendar-day', n: n('now'), fam: now.key });
-    list.push({ key: 'hymns', label: 'Hymns', sub: 'Traditional and new', icon: 'fa-church', n: n('hymns') });
-    list.push({ key: 'contemporary', label: 'Contemporary', sub: 'Worship songs', icon: 'fa-guitar', n: n('contemporary') });
-    list.push({ key: 'seasonal', label: 'Seasonal', sub: 'Advent to Pentecost', icon: 'fa-leaf', n: n('seasonal') });
-    list.push({ key: 'favs', label: 'My Favourites', sub: 'Kept on this device', icon: 'fa-heart', n: n('favs') });
-    return list.filter(function(s) { return s.n > 0 || s.key === '' || s.key === 'favs'; });
+    var list = [{ key: '', row: 'main', label: 'All Songs', sub: 'The whole library', icon: 'fa-layer-group', n: songs.length, pic: 'all' }];
+    if (now) list.push({ key: 'now', row: 'main', label: now.label, sub: now.name + (when ? ' \u00b7 ' + when : ''), icon: 'fa-calendar-day', n: n('now'), fam: now.key, pic: _sfNowArt(now) || 'now', season: now.key === 'holyweek' ? 'lent' : now.key });
+    list.push({ key: 'hymns', row: 'main', label: 'Hymns', sub: 'Traditional and new', icon: 'fa-church', n: n('hymns'), pic: 'hymns' });
+    list.push({ key: 'contemporary', row: 'main', label: 'Contemporary', sub: 'Worship songs', icon: 'fa-guitar', n: n('contemporary'), pic: 'contemporary' });
+    list.push({ key: 'favs', row: 'main', label: 'My Favourites', sub: 'Kept on this device', icon: 'fa-heart', n: n('favs'), pic: 'favs' });
+    _SF_SEASONS.forEach(function(x) {
+      var key = 'season:' + x.fam;
+      list.push({ key: key, row: 'season', label: x.label, sub: 'Season of the church year', icon: x.icon, n: n(key), fam: x.fam, pic: key, season: x.fam });
+    });
+    _sfThemesInUse(songs).forEach(function(t) {
+      list.push({ key: 'theme:' + t.key, row: 'theme', label: t.label, sub: 'Theme', icon: 'fa-hand-holding-heart', n: t.n, pic: 'theme:' + t.key, theme: t.label });
+    });
+    return list.filter(function(s) { return s.n > 0 || s.key === '' || s.key === 'favs'; })
+      .map(function(s) { s.art = ((art || {})[s.pic] || {}).url || ''; return s; });
   }
 
   // The order a tab asks for, and the heading each song comes under.
@@ -28247,6 +28388,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     var media = _sfExpandMedia(song).filter(function(u) { return /youtube|youtu\.be/i.test(u); });
     var docs = _sfExpandAttachments(song).map(function(a) { return a.url; }).filter(Boolean);
     var fav = _sfFavs().indexOf(String(id)) >= 0;
+    var cover = typeof window.lhcSongCover === 'function' ? window.lhcSongCover(song) : '';
     var item = function(act, icon, label) {
       return '<button type="button" role="menuitem" data-act="' + act + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i><span>' + label + '</span></button>';
     };
@@ -28260,6 +28402,8 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       (docs.length ? item('docs', 'fa-paperclip', docs.length > 1 ? 'Open a document (' + docs.length + ')' : 'Open the document') : '') +
       item('share', 'fa-share-nodes', 'Share') +
       item('edit', 'fa-pen', 'Edit details') +
+      item('cover', 'fa-image', cover ? 'Change the cover picture' : 'Add a cover picture') +
+      (cover ? item('nocover', 'fa-eraser', 'Remove the cover picture') : '') +
       item('fav', 'fa-heart', fav ? 'Remove from My Favourites' : 'Add to My Favourites');
     document.body.appendChild(m);
     var r = btn.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
@@ -28279,6 +28423,8 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       else if (act === 'docs') { if (docs.length === 1) openDocPreviewModal(docs[0], song.title); else showLinkSelectorPopup(at, docs, 'doc', song.title); }
       else if (act === 'share') openShareSongModal(song.id);
       else if (act === 'edit') openEditSongModal(song);
+      else if (act === 'cover') sfSongPicPick(song.id);
+      else if (act === 'nocover') sfSongPicClear(song.id);
       else if (act === 'fav') sfToggleFav(song.id);
     };
     var first = m.querySelector('button'); if (first) first.focus();
@@ -28291,20 +28437,447 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   window.sfMore = sfMore;
 
   // ── shelves, tabs and the rail ──────────────────────────────────────────
+  // The three rows. A card HOLDS a button (the corner's guide), so it cannot
+  // BE one -- gotcha 70's rule: a transparent hit button covers the whole card
+  // and the guide button sits above it.
+  var _SF_ROWS = [
+    { row: 'main', head: '' },
+    { row: 'season', head: 'Seasons of the church year' },
+    { row: 'theme', head: 'Themes' }
+  ];
+  // Measured on the live library (2026-12-14): 95 songs carry 36 themes, two
+  // thirds of them on one or two songs and a few of them plain typos
+  // ("Reverance", "Cruxifixion"). So the row shows the ones worth browsing --
+  // at least two songs, twelve at most -- and says how many it is holding
+  // back; Show all opens the rest, kept on this device like the tab and the
+  // view. Nothing is hidden for good, so a typo is still findable.
+  var _SF_THEME_MIN = 2, _SF_THEME_MAX = 12, _SF_THEMES_ALL_KEY = 'lhc_sf_themes_all';
+  function _sfThemesAll() { return _sfLs(_SF_THEMES_ALL_KEY) === '1'; }
+  function _sfThemeCut(cards, all, chosen) {
+    if (all) return cards;
+    var keep = cards.filter(function(c) { return c.n >= _SF_THEME_MIN; });
+    var cut = (keep.length ? keep : cards).slice(0, _SF_THEME_MAX);
+    if (chosen && !cut.some(function(c) { return c.key === chosen; })) {
+      cards.forEach(function(c) { if (c.key === chosen) cut = cut.concat([c]); });
+    }
+    return cut;
+  }
+  function sfThemesAll(on) {
+    _sfLs(_SF_THEMES_ALL_KEY, on ? '1' : '');
+    _sfRenderShelves();
+    var h = document.querySelector('.sf-shelfrow--theme .sf-shelfrow__h button');
+    if (h) h.focus();
+  }
+  window.sfThemesAll = sfThemesAll;
   function _sfRenderShelves() {
     var host = document.getElementById('sfShelves');
     if (!host) return;
     var shelf = STATE.filters.shelf || '';
-    var list = _sfShelves(STATE.songs || [], _sfNow(), _sfFavs());
+    var list = _sfShelves(STATE.songs || [], _sfNow(), _sfFavs(), _sfArt);
     if (shelf && !list.some(function(s) { return s.key === shelf; })) { STATE.filters.shelf = shelf = ''; }
-    host.innerHTML = list.map(function(s) {
-      var on = s.key === shelf;
-      return '<button type="button" class="sf-shelf sf-shelf--' + (s.key || 'all') + (s.fam ? ' sf-shelf--fam-' + s.fam : '') + (on ? ' is-on' : '') +
-        '" data-shelf="' + escapeHtml(s.key) + '" aria-pressed="' + on + '" onclick="sfShelf(\'' + escapeHtml(s.key) + '\')">' +
-        '<span class="sf-shelf-ico"><i class="fa-solid ' + s.icon + '" aria-hidden="true"></i></span>' +
-        '<span class="sf-shelf-txt"><b>' + escapeHtml(s.label) + '</b><small>' + escapeHtml(s.sub) + '</small></span>' +
-        '<span class="sf-shelf-n">' + s.n + '</span></button>';
+    host.innerHTML = _SF_ROWS.map(function(r) {
+      var cards = list.filter(function(s) { return s.row === r.row; });
+      if (!cards.length) return '';
+      var all = r.row === 'theme' ? _sfThemesAll() : true, total = cards.length;
+      if (r.row === 'theme') cards = _sfThemeCut(cards, all, shelf);
+      var more = total - cards.length;
+      return '<div class="sf-shelfrow sf-shelfrow--' + r.row + '">' +
+        (r.head ? '<h3 class="sf-shelfrow__h">' + escapeHtml(r.head) + '<span>' + total + '</span>' +
+          (r.row === 'theme' && (more > 0 || all) ?
+            '<button type="button" class="sf-shelfrow__more" onclick="sfThemesAll(' + (all ? 'false' : 'true') + ')">' +
+              (all ? 'Show fewer' : 'Show all ' + total) + '</button>' : '') +
+          '</h3>' : '') +
+        '<div class="sf-shelves" role="group" aria-label="' + escapeHtml(r.head || 'Song collections') + '">' +
+        cards.map(function(c) { return _sfShelfHtml(c, shelf); }).join('') + '</div></div>';
     }).join('');
+    if (_sfArtOk === null) _sfArtLoad().then(function() { if (_sfArtOk) _sfRenderShelves(); });
+  }
+  function _sfShelfHtml(s, shelf) {
+    var on = s.key === shelf;
+    var base = s.row === 'season' ? 'season' : (s.row === 'theme' ? 'theme' : (s.key || 'all'));
+    var cls = 'sf-shelf--' + base + (s.fam ? ' sf-shelf--fam-' + s.fam : '') +
+      (s.row === 'theme' ? ' sf-shelf--th' + (_lhcArtHash(s.key) % 6) : '');
+    var pic = _sfPicCss(s.art);
+    var name = escapeHtml(s.label);
+    return '<div class="sf-shelf ' + cls + (on ? ' is-on' : '') + (pic ? ' has-pic' : '') + '"' +
+      ' data-shelf="' + escapeHtml(s.key) + '"' + (pic ? ' style="--shpic:url(' + pic + ')"' : '') + '>' +
+      '<button type="button" class="sf-shelf-hit" aria-pressed="' + on + '"' +
+        ' onclick="sfShelf(\'' + _sfJsq(s.key) + '\')"><span class="sf-sr">' + name + ', ' + s.n + ' songs</span></button>' +
+      '<span class="sf-shelf-ico"><i class="fa-solid ' + s.icon + '" aria-hidden="true"></i></span>' +
+      '<button type="button" class="sf-shelf-q" onclick="sfShelfGuide(\'' + _sfJsq(s.key) + '\')"' +
+        ' title="How songs join ' + name + '" aria-label="How songs join ' + name + '">' +
+        '<i class="fa-solid fa-question" aria-hidden="true"></i></button>' +
+      '<span class="sf-shelf-n">' + s.n + '</span>' +
+      '<span class="sf-shelf-txt"><b>' + name + '</b><small>' + escapeHtml(s.sub) + '</small></span></div>';
+  }
+
+  // ---- how a song joins a category ----------------------------------------
+  //
+  // Every card's corner carries a `?`, and it opens the same sheet: the rule
+  // in words, an animation of somebody doing it, and the card's own picture.
+  // The animation is ONE drawing told what to say (the field and the value it
+  // ticks), with three modes -- a field in the Edit Song form, the heart on a
+  // card (Favourites are nobody's tag), and Add Song (All Songs has no tag to
+  // tick at all). The operator asked for it on 2026-12-14.
+  function _sfGuideSpec(key) {
+    key = String(key || '');
+    var list = _sfShelves(STATE.songs || [], _sfNow(), _sfFavs(), _sfArt);
+    var card = null;
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) { card = list[i]; break; }
+    if (!card) return null;
+    var g = { key: key, pic: card.pic, label: card.label, n: card.n, art: card.art, mode: 'field', field: '', value: '', rule: '' };
+    if (key === '') {
+      g.mode = 'all';
+      g.rule = 'Every song in the library is here. Add one with the green Add Song button and it lands on this card.';
+    } else if (key === 'favs') {
+      g.mode = 'fav';
+      g.rule = 'Press the heart on a song, or choose Add to My Favourites from its ⋯ menu. Favourites are kept on this device, so everybody keeps their own.';
+    } else if (key === 'hymns' || key === 'contemporary') {
+      g.field = 'Style';
+      g.value = key === 'hymns' ? 'Traditional Hymn' : 'Contemporary';
+      g.rule = key === 'hymns'
+        ? 'Any song whose Style says hymn is here — Traditional Hymn, Modern Hymn, and any other you type.'
+        : 'Any song whose Style says Contemporary, and is not also a hymn.';
+    } else if (key.indexOf('theme:') === 0) {
+      g.field = 'Theme(s)';
+      g.value = card.theme || card.label;
+      g.rule = 'Every song with ' + card.label + ' ticked under Theme(s). A song may carry several themes, so it can sit on several of these cards. Tick a theme nobody has used yet and its card appears here.';
+    } else {
+      var fam = key.indexOf('season:') === 0 ? key.slice(7) : (card.season || '');
+      var S = null;
+      for (var j = 0; j < _SF_SEASONS.length; j++) if (_SF_SEASONS[j].fam === fam) { S = _SF_SEASONS[j]; break; }
+      var rule = (S && S.rule) || (S && S.pick) || card.label;
+      g.field = 'Season';
+      g.value = (key === 'now' && ((_sfNow() || {}).tags || [])[0]) || (S && S.pick) || card.label;
+      g.rule = key === 'now'
+        ? 'Every song whose Season is ' + g.value + (rule === g.value ? '' : ' — or ' + rule) +
+          '. This card follows the church year, so it is a different season next month.'
+        : 'Every song whose Season is ' + rule + '.';
+    }
+    return g;
+  }
+  // The frames, as the Add Song guide has them: [ms, step, classes, cursor].
+  var _CG_FRAMES = {
+    field: [
+      [0,    1, '',                                  'edit'],
+      [1200, 1, 'is-edit',                           'field'],
+      [2200, 2, 'is-edit is-open',                   'opt'],
+      [3100, 2, 'is-edit is-open is-tick',           'opt'],
+      [4000, 2, 'is-edit is-set',                    'save'],
+      [4900, 3, 'is-edit is-set is-saving',          'save'],
+      [5600, 3, 'is-edit is-set is-saved',           'shelf'],
+      [6400, 3, 'is-edit is-set is-saved is-fly',    'shelf'],
+      [7600, 3, 'is-edit is-set is-saved is-fly is-done', 'out']
+    ],
+    fav: [
+      [0,    1, '',                              'card'],
+      [1300, 1, 'is-card',                        'heart'],
+      [2300, 2, 'is-card is-tick',                'heart'],
+      [3400, 3, 'is-card is-tick is-saved',       'shelf'],
+      [4200, 3, 'is-card is-tick is-saved is-fly', 'shelf'],
+      [5400, 3, 'is-card is-tick is-saved is-fly is-done', 'out']
+    ],
+    all: [
+      [0,    1, '',                              'add'],
+      [1300, 1, 'is-edit',                        'save'],
+      [2400, 2, 'is-edit is-set is-saving',       'save'],
+      [3100, 2, 'is-edit is-set is-saved',        'shelf'],
+      [3900, 3, 'is-edit is-set is-saved is-fly', 'shelf'],
+      [5100, 3, 'is-edit is-set is-saved is-fly is-done', 'out']
+    ]
+  };
+  var _CG_STEPS = {
+    field: ['Open the song and press Edit details', 'Tick {value} under {field}', 'Save — the song is on the card'],
+    fav:   ['Find the song in the library', 'Press its heart', 'It is on My Favourites'],
+    all:   ['Press Add Song', 'Fill the song in and Save', 'It is in the library']
+  };
+  function _cgSteps(g) {
+    return _CG_STEPS[g.mode].map(function(t) {
+      return t.replace('{field}', g.field || 'its field').replace('{value}', g.value || g.label);
+    });
+  }
+  var _cgTimers = [], _cgSpec = null;
+  function _cgStop() { _cgTimers.forEach(clearTimeout); _cgTimers = []; }
+  function _cgFrames() { return _CG_FRAMES[(_cgSpec && _cgSpec.mode) || 'field']; }
+  function _cgShow(frame) {
+    var st = document.getElementById('cgStage'), box = document.getElementById('lhcCatGuide');
+    if (!st || !box || !_cgSpec) return;
+    st.className = 'cg-stage ' + frame[2];
+    st.setAttribute('data-cur', frame[3]);
+    var steps = _cgSteps(_cgSpec);
+    box.querySelectorAll('.cg-steps li').forEach(function(li) {
+      var n = +li.getAttribute('data-s');
+      li.classList.toggle('is-on', n === frame[1]);
+      li.classList.toggle('is-done', n < frame[1] || / is-done/.test(' ' + frame[2]));
+    });
+    var cap = document.getElementById('cgCap');
+    if (cap) cap.textContent = steps[frame[1] - 1] || '';
+    var chosen = document.getElementById('cgChosen');
+    if (chosen) chosen.textContent = / is-set/.test(' ' + frame[2]) ? (_cgSpec.value || _cgSpec.label) : 'Not set';
+  }
+  function _cgPlay() {
+    _cgStop();
+    var box = document.getElementById('lhcCatGuide');
+    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (box) box.classList.toggle('cg--still', !!still);
+    var F = _cgFrames();
+    if (still) { _cgShow(F[F.length - 1]); return; }
+    _cgShow(F[0]);
+    F.forEach(function(f) { if (f[0]) _cgTimers.push(setTimeout(function() { _cgShow(f); }, f[0])); });
+  }
+  function _cgBuild() {
+    var el = document.getElementById('lhcCatGuide');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'lhcCatGuide';
+    el.className = 'cg-overlay';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'cgTitle');
+    el.innerHTML =
+      '<div class="cg-box">' +
+        '<div class="cg-head"><div><span class="cg-eyebrow" id="cgEyebrow"></span>' +
+          '<h3 id="cgTitle"></h3></div>' +
+          '<button type="button" class="cg-x" aria-label="Close the guide" onclick="sfShelfGuideClose()">' +
+          '<i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>' +
+        '<p class="cg-rule" id="cgRule"></p>' +
+        '<div class="cg-stage" id="cgStage" data-cur="out" aria-hidden="true">' +
+          '<div class="cg-app"><div class="cg-app-head"><span class="fa-solid fa-pen"></span> <span id="cgAppHead">Edit Song</span></div>' +
+            '<div class="cg-f"><label>Title</label><div class="cg-in"><span>Joy To The World</span></div></div>' +
+            '<div class="cg-f cg-f-pick"><label id="cgFieldName">Season</label>' +
+              '<div class="cg-in cg-pickbox"><span class="cg-chosen" id="cgChosen"></span>' +
+              '<span class="cg-caret fa-solid fa-chevron-down"></span></div>' +
+              '<div class="cg-drop"><span class="cg-opt">Epiphany</span>' +
+              '<span class="cg-opt cg-opt--hit" id="cgOpt"><i class="cg-box2"></i><em></em></span>' +
+              '<span class="cg-opt">Pentecost</span></div></div>' +
+            '<div class="cg-save-row"><span class="cg-save" id="cgSave">Save Changes</span></div>' +
+            '<div class="cg-toast"><span class="fa-solid fa-circle-check"></span> Saved</div></div>' +
+          '<div class="cg-mini"><span class="cg-mini__art"><i class="fa-solid fa-music"></i></span>' +
+            '<span class="cg-mini__t">Joy To The World</span>' +
+            '<span class="cg-heart fa-solid fa-heart"></span></div>' +
+          '<div class="cg-shelf" id="cgShelf"><span class="cg-shelf__ico"><i class="fa-solid fa-star" id="cgShelfIco"></i></span>' +
+            '<span class="cg-shelf__n" id="cgShelfN">0</span>' +
+            '<span class="cg-shelf__t" id="cgShelfT"></span></div>' +
+          '<div class="cg-fly"><i class="fa-solid fa-music"></i></div>' +
+          '<div class="cg-cursor"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 3l14 8-6 1.6L10 19z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="cg-ripple"></span></div>' +
+        '</div>' +
+        '<ol class="cg-steps"><li data-s="1"><b>1</b><span></span></li><li data-s="2"><b>2</b><span></span></li><li data-s="3"><b>3</b><span></span></li></ol>' +
+        '<p class="cg-cap" id="cgCap" aria-live="polite"></p>' +
+        '<div class="cg-pic" id="cgPic"></div>' +
+        '<div class="cg-foot"><button type="button" class="cg-replay" onclick="sfShelfGuideReplay()">' +
+          '<i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Replay</button>' +
+          '<button type="button" class="cg-go" id="cgGo" onclick="sfShelfGuideClose()">Got it</button></div>' +
+      '</div>';
+    el.addEventListener('click', function(e) { if (e.target === el) sfShelfGuideClose(); });
+    el.addEventListener('keydown', function(e) { if (e.key === 'Escape') { e.stopPropagation(); sfShelfGuideClose(); } });
+    document.body.appendChild(el);
+    return el;
+  }
+  function sfShelfGuide(key) {
+    var g = _sfGuideSpec(key);
+    if (!g) return;
+    _cgSpec = g;
+    var el = _cgBuild();
+    el.classList.toggle('cg--fav', g.mode === 'fav');
+    el.classList.toggle('cg--all', g.mode === 'all');
+    var set = function(id, txt) { var n = document.getElementById(id); if (n) n.textContent = txt; };
+    set('cgEyebrow', g.label + ' · ' + g.n + (g.n === 1 ? ' song' : ' songs'));
+    set('cgTitle', 'How a song joins ' + g.label);
+    set('cgRule', g.rule);
+    set('cgFieldName', g.field || 'Season');
+    set('cgShelfT', g.label);
+    set('cgShelfN', String(g.n));
+    set('cgAppHead', g.mode === 'all' ? 'Add a Song' : 'Edit Song');
+    set('cgSave', g.mode === 'all' ? 'Save Song' : 'Save Changes');
+    var opt = document.getElementById('cgOpt');
+    if (opt) { var em = opt.querySelector('em'); if (em) em.textContent = g.value || g.label; }
+    var ico = document.getElementById('cgShelfIco');
+    if (ico) {
+      var card = null, list = _sfShelves(STATE.songs || [], _sfNow(), _sfFavs(), _sfArt);
+      for (var i = 0; i < list.length; i++) if (list[i].key === g.key) card = list[i];
+      ico.className = 'fa-solid ' + ((card && card.icon) || 'fa-star');
+    }
+    var steps = _cgSteps(g);
+    el.querySelectorAll('.cg-steps li span').forEach(function(sp, i) { sp.textContent = steps[i] || ''; });
+    _sfGuidePicRow();
+    el.classList.add('show');
+    _cgPlay();
+    setTimeout(function() { var b = document.getElementById('cgGo'); if (b) b.focus(); }, 30);
+  }
+  window.sfShelfGuide = sfShelfGuide;
+  window.sfShelfGuideReplay = function() { _cgPlay(); };
+  window.sfShelfGuideClose = function() {
+    _cgStop();
+    var el = document.getElementById('lhcCatGuide');
+    if (el) el.classList.remove('show');
+  };
+
+  // ---- a picture for this card --------------------------------------------
+  function _sfGuidePicRow() {
+    var host = document.getElementById('cgPic');
+    if (!host || !_cgSpec) return;
+    var g = _cgSpec, pic = _sfPicCss(g.art), busy = !!_sfPicBusy;
+    if (_sfArtOk === false) {
+      host.innerHTML = '<div class="cg-pic__none"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> ' +
+        'A picture for this card needs <code>migrations/2026-12-14_song_shelf_art.sql</code> run in Supabase. ' +
+        'Until then every card keeps its drawn artwork.</div>';
+      return;
+    }
+    host.innerHTML = '<div class="cg-pic__box' + (pic ? ' has-pic' : '') + '"' + (pic ? ' style="background-image:url(' + pic + ')"' : '') + '>' +
+        (pic ? '' : '<i class="fa-solid fa-image" aria-hidden="true"></i>') + '</div>' +
+      '<div class="cg-pic__txt"><b>' + (pic ? 'This card has its own picture' : 'Drawn artwork') + '</b>' +
+        '<small>' + (pic ? 'Everybody sees it.' : 'Give it a photograph and everybody sees it.') + '</small></div>' +
+      '<div class="cg-pic__acts">' +
+        '<button type="button" class="cg-pic__btn"' + (busy ? ' disabled' : '') + ' onclick="sfShelfPicPick()">' +
+          '<i class="fa-solid fa-' + (busy ? 'spinner fa-spin' : 'upload') + '" aria-hidden="true"></i> ' +
+          (busy ? 'Working…' : (pic ? 'Change the picture' : 'Choose a picture')) + '</button>' +
+        (pic && !busy ? '<button type="button" class="cg-pic__btn cg-pic__btn--off" onclick="sfShelfPicClear()">' +
+          '<i class="fa-solid fa-trash" aria-hidden="true"></i> Remove</button>' : '') +
+      '</div>';
+  }
+  var _sfPicBusy = false;
+  // 720px square, cropped from the middle: the card's picture is drawn to
+  // cover a box, so what is kept is what shows. A camera photograph is three
+  // or four megabytes and this is about forty kilobytes.
+  function _sfCoverShrink(file) {
+    return new Promise(function(resolve) {
+      if (!file || !/^image\/(jpe?g|png|webp|gif|bmp)$/i.test(file.type || '')) return resolve(file);
+      var url, img = new Image();
+      try { url = URL.createObjectURL(file); } catch (e) { return resolve(file); }
+      img.onload = function() {
+        try {
+          var w = img.naturalWidth, h = img.naturalHeight, side = Math.min(w, h, 720) || 1;
+          var src = Math.min(w, h), sx = (w - src) / 2, sy = (h - src) / 2;
+          var cv = document.createElement('canvas');
+          cv.width = cv.height = Math.max(1, Math.round(side));
+          var cx = cv.getContext('2d');
+          cx.fillStyle = '#111'; cx.fillRect(0, 0, cv.width, cv.height);
+          cx.drawImage(img, sx, sy, src, src, 0, 0, cv.width, cv.height);
+          cv.toBlob(function(b) {
+            URL.revokeObjectURL(url);
+            if (!b) return resolve(file);
+            var name = String(file.name || 'cover').replace(/\.[^.]+$/, '') + '.jpg';
+            try { resolve(new File([b], name, { type: 'image/jpeg' })); }
+            catch (e) { b.name = name; resolve(b); }
+          }, 'image/jpeg', 0.85);
+        } catch (e) { URL.revokeObjectURL(url); resolve(file); }
+      };
+      img.onerror = function() { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+  // One file input for both kinds of picture, made on the tap so a browser
+  // counts it as the tap's own.
+  function _sfPickImage(then) {
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.style.cssText = 'position:fixed;left:-9999px;top:0;';
+    inp.onchange = function() {
+      var f = inp.files && inp.files[0];
+      try { inp.remove(); } catch (e) {}
+      if (f) then(f);
+    };
+    document.body.appendChild(inp);
+    inp.click();
+  }
+  function _sfUploadCover(file) {
+    return _sfCoverShrink(file).then(function(f) {
+      if (typeof uploadToSupabase !== 'function') throw new Error('Uploads are not available here.');
+      return uploadToSupabase(f, 'song-covers');
+    }).then(function(r) {
+      if (!r || r.error || !r.url) throw new Error((r && r.error) || 'The picture did not upload.');
+      return { url: r.url, path: r.path || '' };
+    });
+  }
+  function _sfDropFile(path) {
+    if (!path) return;
+    var sb = _sfArtSb();
+    if (!sb) return;
+    try { sb.storage.from(LHC_SUPABASE_BUCKET).remove([path]).catch(function() {}); } catch (e) {}
+  }
+  function sfShelfPicPick() {
+    if (!_cgSpec || _sfPicBusy) return;
+    var key = _cgSpec.pic, was = _sfArt[key] || null;
+    _sfPickImage(function(file) {
+      _sfPicBusy = true; _sfGuidePicRow();
+      _sfUploadCover(file).then(function(pic) {
+        return _sfArtSave(key, pic).then(function() {
+          if (was && was.path && was.path !== pic.path) _sfDropFile(was.path);
+          if (_cgSpec) _cgSpec.art = pic.url;
+          showToast('Picture saved — everybody sees it on ' + _cgSpec.label + '.', 'success');
+        }).catch(function(e) { _sfDropFile(pic.path); throw e; });
+      }).catch(function(e) {
+        showToast('Could not save the picture: ' + (e && e.message ? e.message : 'unknown error'), 'error');
+      }).then(function() { _sfPicBusy = false; _sfGuidePicRow(); _sfRenderShelves(); });
+    });
+  }
+  window.sfShelfPicPick = sfShelfPicPick;
+  function sfShelfPicClear() {
+    if (!_cgSpec || _sfPicBusy) return;
+    var key = _cgSpec.pic, was = _sfArt[key] || null;
+    if (!was) return;
+    _sfPicBusy = true; _sfGuidePicRow();
+    _sfArtSave(key, null).then(function() {
+      _sfDropFile(was.path);
+      if (_cgSpec) _cgSpec.art = '';
+      showToast('Picture removed. ' + _cgSpec.label + ' is back to its drawn artwork.', 'success');
+    }).catch(function(e) {
+      showToast('Could not remove it: ' + (e && e.message ? e.message : 'unknown error'), 'error');
+    }).then(function() { _sfPicBusy = false; _sfGuidePicRow(); _sfRenderShelves(); });
+  }
+  window.sfShelfPicClear = sfShelfPicClear;
+
+  // ---- a picture for ONE song ---------------------------------------------
+  //
+  // Kept in `display_style.cover` ({ url, path }), so it travels with the song
+  // and every device draws it. display_style is written WHOLE, so what is
+  // stored is read fresh first (gotcha 92's rule, as _sbRecDsWrite has it) --
+  // the Songbook's instrument names and part colours live in the same column.
+  function sfSongPicPick(id) {
+    var song = _sfSongById(id);
+    if (!song) return;
+    _sfPickImage(function(file) {
+      showToast('Shrinking and uploading the picture…', 'info');
+      _sfUploadCover(file).then(function(pic) {
+        return _sfSongCoverWrite(song, pic).then(function() {
+          showToast('Cover saved for ' + song.title + '.', 'success');
+        }).catch(function(e) { _sfDropFile(pic.path); throw e; });
+      }).catch(function(e) {
+        showToast('Could not save the cover: ' + (e && e.message ? e.message : 'unknown error'), 'error');
+      });
+    });
+  }
+  window.sfSongPicPick = sfSongPicPick;
+  function sfSongPicClear(id) {
+    var song = _sfSongById(id);
+    if (!song) return;
+    var was = (song.display_style && song.display_style.cover) || null;
+    _sfSongCoverWrite(song, null).then(function() {
+      if (was && was.path) _sfDropFile(was.path);
+      showToast('Cover removed. ' + song.title + ' is back to its drawn artwork.', 'success');
+    }).catch(function(e) {
+      showToast('Could not remove it: ' + (e && e.message ? e.message : 'unknown error'), 'error');
+    });
+  }
+  window.sfSongPicClear = sfSongPicClear;
+  function _sfSongCoverWrite(song, pic) {
+    var sb = _sfArtSb();
+    if (!sb) return Promise.reject(new Error('Not connected to the database.'));
+    return Promise.resolve(sb.from('songs').select('display_style').eq('id', song.id).maybeSingle())
+      .then(function(r) {
+        if (r && r.error) throw new Error(r.error.message);
+        var cur = (r && r.data && r.data.display_style) || {};
+        if (typeof cur === 'string') { try { cur = JSON.parse(cur) || {}; } catch (e) { cur = {}; } }
+        var next = {};
+        Object.keys(cur).forEach(function(k) { next[k] = cur[k]; });
+        if (pic && pic.url) next.cover = { url: pic.url, path: pic.path || '' };
+        else delete next.cover;
+        return SBQ_SONGS.updateDisplayStyle(song.id, next).then(function() {
+          song.display_style = next;
+          renderSongs(true);
+        });
+      });
   }
   // A category or a filter is a move back to the LIBRARY: the operator
   // (2026-12-14) found that choosing one while a song was open left them on
@@ -28453,6 +29026,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     _sfRenderTabs(count);
     _sfRenderRail();
     _sfRenderRecentBooks();
+    _sfArtLoad();
   }
   window._sfRenderChrome = _sfRenderChrome;
 
@@ -30467,6 +31041,13 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       '<i class="fa-solid fa-sliders"></i>Edit Song</button>';
     btns += '<button class="msas-btn msas-songbook" onclick="_msasAct(\'songbook\')">' +
       '<i class="fa-solid fa-bookmark"></i>Add to Songbook</button>';
+    var cover = typeof window.lhcSongCover === 'function' ? window.lhcSongCover(song) : '';
+    btns += '<button class="msas-btn msas-edit"     onclick="_msasAct(\'cover\')">' +
+      '<i class="fa-solid fa-image"></i>' + (cover ? 'Change cover' : 'Add cover') + '</button>';
+    if (cover) {
+      btns += '<button class="msas-btn msas-edit"   onclick="_msasAct(\'nocover\')">' +
+        '<i class="fa-solid fa-eraser"></i>Remove cover</button>';
+    }
 
     actionsEl.innerHTML = btns;
     sheet.style.display = 'block';
@@ -30500,6 +31081,12 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
         break;
       case 'edit':
         openEditSongModal(song);
+        break;
+      case 'cover':
+        if (typeof sfSongPicPick === 'function') sfSongPicPick(song.id);
+        break;
+      case 'nocover':
+        if (typeof sfSongPicClear === 'function') sfSongPicClear(song.id);
         break;
       case 'songbook':
         showAddToSongbookPicker(null, song.id);
@@ -165114,7 +165701,76 @@ window.LHC_Offline = (function () {
   #songFinderView.sf-ml .sf-shelf--fam-lent, #songFinderView.sf-ml .sf-shelf--fam-holyweek { --sh:linear-gradient(135deg,#2e1065,#7c3aed); }
   #songFinderView.sf-ml .sf-shelf--fam-easter { --sh:linear-gradient(135deg,#92400e,#f59e0b); }
   #songFinderView.sf-ml .sf-shelf--fam-pentecost { --sh:linear-gradient(135deg,#7f1d1d,#ea580c); }
-  #songFinderView.sf-ml.mobile-books-mode .sf-shelves { display:none !important; }
+  #songFinderView.sf-ml .sf-shelf--fam-epiphany { --sh:linear-gradient(135deg,#172554,#2563eb); }
+  #songFinderView.sf-ml .sf-shelf--fam-trinity { --sh:linear-gradient(135deg,#052e16,#16a34a); }
+  #songFinderView.sf-ml .sf-shelf--fam-reformation { --sh:linear-gradient(135deg,#450a0a,#dc2626); }
+  #songFinderView.sf-ml .sf-shelf--fam-christking { --sh:linear-gradient(135deg,#1e1b4b,#7e22ce); }
+  #songFinderView.sf-ml .sf-shelf--fam-ordinary { --sh:linear-gradient(135deg,#064e3b,#15803d); }
+  /* The themes have no colours of their own, so each takes one of six by its
+     name's hash -- a page of identical cards reads as one block. */
+  #songFinderView.sf-ml .sf-shelf--th0 { --sh:linear-gradient(135deg,#0f766e,#14b8a6); }
+  #songFinderView.sf-ml .sf-shelf--th1 { --sh:linear-gradient(135deg,#3730a3,#6366f1); }
+  #songFinderView.sf-ml .sf-shelf--th2 { --sh:linear-gradient(135deg,#9d174d,#ec4899); }
+  #songFinderView.sf-ml .sf-shelf--th3 { --sh:linear-gradient(135deg,#854d0e,#eab308); }
+  #songFinderView.sf-ml .sf-shelf--th4 { --sh:linear-gradient(135deg,#155e75,#06b6d4); }
+  #songFinderView.sf-ml .sf-shelf--th5 { --sh:linear-gradient(135deg,#6b21a8,#a855f7); }
+  /* ── the rows (2026-12-14): the library's own, the church year, the themes ── */
+  #songFinderView.sf-ml .sf-shelfwrap { margin:14px 0 4px; }
+  #songFinderView.sf-ml .sf-shelfwrap:empty { display:none; }
+  #songFinderView.sf-ml .sf-shelfrow + .sf-shelfrow { margin-top:4px; }
+  #songFinderView.sf-ml .sf-shelfrow__h {
+    display:flex; align-items:center; gap:8px; margin:0 2px 7px; padding:0;
+    color:var(--ml-soft); font-family:'Poppins',sans-serif; font-size:.68rem; font-weight:800;
+    letter-spacing:.09em; text-transform:uppercase;
+  }
+  #songFinderView.sf-ml .sf-shelfrow__h span {
+    padding:1px 7px; border-radius:999px; background:rgba(255,255,255,.1); color:#fff;
+    font-size:.64rem; letter-spacing:.04em;
+  }
+  #songFinderView.sf-ml .sf-shelfrow__more {
+    margin-left:auto; padding:2px 9px; border:1px solid rgba(255,255,255,.2); border-radius:999px;
+    background:transparent; color:var(--ml-soft); font-family:'Poppins',sans-serif; font-size:.62rem;
+    font-weight:800; letter-spacing:.06em; text-transform:uppercase; cursor:pointer;
+  }
+  #songFinderView.sf-ml .sf-shelfrow__more:hover { border-color:rgba(255,255,255,.4); color:#fff; }
+  #songFinderView.sf-ml .sf-shelfrow__more:focus-visible { outline:3px solid var(--ml-gold); outline-offset:2px; }
+  #songFinderView.sf-ml .sf-shelfrow .sf-shelves { margin:0; }
+  /* A card HOLDS the guide button, so it cannot BE a button (gotcha 70): a
+     transparent hit button covers it and everything else sits above. */
+  #songFinderView.sf-ml .sf-shelf-hit {
+    position:absolute; inset:0; z-index:0; width:100%; height:100%;
+    margin:0; padding:0; border:0; background:transparent; cursor:pointer;
+  }
+  #songFinderView.sf-ml .sf-shelf-hit:focus-visible { outline:3px solid var(--ml-gold); outline-offset:-3px; border-radius:16px; }
+  #songFinderView.sf-ml .sf-sr {
+    position:absolute; width:1px; height:1px; margin:-1px; padding:0;
+    overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0;
+  }
+  #songFinderView.sf-ml .sf-shelf-ico,
+  #songFinderView.sf-ml .sf-shelf-txt { position:relative; z-index:1; pointer-events:none; }
+  #songFinderView.sf-ml .sf-shelf-n { position:relative; z-index:1; margin-right:30px; pointer-events:none; }
+  #songFinderView.sf-ml .sf-shelf-q {
+    position:absolute; top:9px; right:10px; z-index:2;
+    width:26px; height:26px; display:grid; place-items:center; flex:none;
+    border:1px solid rgba(255,255,255,.34); border-radius:999px;
+    background:rgba(0,0,0,.26); color:#fff; font-size:.7rem; cursor:pointer;
+    transition:background .15s ease, transform .15s ease;
+  }
+  #songFinderView.sf-ml .sf-shelf-q:hover { background:rgba(0,0,0,.52); transform:scale(1.08); }
+  #songFinderView.sf-ml .sf-shelf-q:focus-visible { outline:3px solid var(--ml-gold); outline-offset:2px; }
+  /* A card's own picture. It sits UNDER the words with a scrim over it, or a
+     bright photograph leaves the white label unreadable. */
+  #songFinderView.sf-ml .sf-shelf.has-pic::before {
+    content:''; position:absolute; inset:0; z-index:0;
+    background-image:var(--shpic); background-size:cover; background-position:center;
+  }
+  #songFinderView.sf-ml .sf-shelf.has-pic::after {
+    content:''; position:absolute; inset:0; z-index:0; opacity:1;
+    background:linear-gradient(180deg,rgba(0,0,0,.18) 0%,rgba(0,0,0,.34) 42%,rgba(0,0,0,.76) 100%);
+  }
+  #songFinderView.sf-ml .sf-shelf.has-pic .sf-shelf-ico { background:rgba(0,0,0,.4); }
+  #songFinderView.sf-ml.mobile-books-mode .sf-shelves,
+  #songFinderView.sf-ml.mobile-books-mode .sf-shelfwrap { display:none !important; }
 
   /* ── the list's frame, its tabs and the rail ── */
   #songFinderView.sf-ml #sfSongListCard { background:transparent !important; border:0 !important; box-shadow:none !important; overflow:visible !important; }
@@ -165142,10 +165798,10 @@ window.LHC_Offline = (function () {
 
   /* ── the cards ── */
   #songFinderView.sf-ml #songListContainer.sf-is-grid {
-    display:grid !important; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:16px 14px; padding:0 !important;
+    display:grid !important; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:14px 12px; padding:0 !important;
   }
   #songFinderView.sf-ml .sf-card {
-    position:relative; display:flex; flex-direction:column; gap:9px; min-width:0; margin:0; padding:10px 10px 11px;
+    position:relative; display:flex; flex-direction:column; gap:7px; min-width:0; margin:0; padding:7px 7px 9px;
     border:1px solid transparent; border-radius:14px; background:rgba(255,255,255,.035); cursor:pointer;
     box-shadow:none; transition:background .18s ease, transform .18s ease, border-color .18s ease;
   }
@@ -165155,6 +165811,7 @@ window.LHC_Offline = (function () {
   #songFinderView.sf-ml #songListContainer { background:transparent !important; }
   #songFinderView.sf-ml .sf-card { align-items:stretch; }
   #songFinderView.sf-ml .sf-card-art { position:relative; width:100%; flex:none; aspect-ratio:1 / 1; border-radius:10px; overflow:hidden; box-shadow:0 12px 26px rgba(0,0,0,.45); }
+  .sf-art--pic { background-size:cover; background-position:center; background-color:#111; }
   .sf-art {
     position:absolute; inset:0; overflow:hidden; color:#fff;
     background:radial-gradient(circle at 80% 16%, rgba(255,255,255,.30), transparent 46%), linear-gradient(140deg,var(--a2) 0%,var(--a1) 80%);
@@ -165178,11 +165835,11 @@ window.LHC_Offline = (function () {
   }
   #songFinderView.sf-ml .sf-card-body { min-width:0; }
   #songFinderView.sf-ml .sf-card-title {
-    color:#fff; font-size:.92rem; font-weight:750; line-height:1.25; cursor:pointer; white-space:normal;
+    color:#fff; font-size:.84rem; font-weight:750; line-height:1.24; cursor:pointer; white-space:normal;
     display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; text-decoration:none;
   }
   #songFinderView.sf-ml .sf-card-title:hover { text-decoration:underline; }
-  #songFinderView.sf-ml .sf-card-artist { margin-top:2px; color:var(--ml-soft); font-size:.76rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #songFinderView.sf-ml .sf-card-artist { margin-top:1px; color:var(--ml-soft); font-size:.7rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #songFinderView.sf-ml .sf-card-meta { display:flex; align-items:center; gap:6px; margin-top:7px; min-height:28px; }
   #songFinderView.sf-ml .sf-card-key { padding:1px 7px; border:1px solid rgba(245,199,107,.55); border-radius:6px; color:var(--ml-gold); font-size:.7rem; font-weight:800; }
   #songFinderView.sf-ml .sf-card-feel { color:var(--ml-soft); font-size:.7rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
@@ -165313,8 +165970,10 @@ window.LHC_Offline = (function () {
     #songFinderView.sf-ml .sf-tabs-row { gap:8px; }
     #songFinderView.sf-ml .sf-tabs { width:100%; }
     #songFinderView.sf-ml .sf-tabs-end { width:100%; justify-content:space-between; }
-    #songFinderView.sf-ml #songListContainer.sf-is-grid { grid-template-columns:repeat(auto-fill,minmax(146px,1fr)); gap:12px 10px; }
-    #songFinderView.sf-ml .sf-card { padding:8px 8px 9px; }
+    #songFinderView.sf-ml #songListContainer.sf-is-grid { grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:11px 9px; }
+    #songFinderView.sf-ml .sf-card { padding:6px 6px 8px; }
+    #songFinderView.sf-ml .sf-card-title { font-size:.78rem; }
+    #songFinderView.sf-ml .sf-card-artist { font-size:.66rem; }
     #songFinderView.sf-ml .sf-art__mark { font-size:2rem; }
     #songFinderView.sf-ml #sfMobilePrioritySlot #sfFilterGrid .form-label { color:#eadcf2; }
     #songFinderView.sf-ml #sfMobilePrioritySlot #sfFilterGrid .form-label i { color:var(--ml-gold); }
@@ -165673,6 +166332,205 @@ window.LHC_Offline = (function () {
     #sfSongbooksModal .asc-head { padding: 13px 13px 8px; }
     #sfSongbooksModal .sf-sb-ribbon { margin: 0 12px; }
     #sfSongbooksModal .sfsb-body { padding: 12px 12px 16px; max-height: 68vh; }
+  }
+</style>
+<style id="sf-cat-guide-css">
+  /* The category guide (2026-12-14). On <body>, like the Add Song guide it is
+     modelled on, and outside #songFinderView for the same reason the Songbooks
+     dialogue is: that section keeps .view-entering, whose entrance ends on a
+     transform, and a transformed ancestor becomes the containing block of
+     anything position:fixed inside it. */
+  .cg-overlay {
+    position:fixed; inset:0; z-index:10070; display:none; align-items:center; justify-content:center;
+    padding:18px; background:rgba(8,14,10,.74); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
+  }
+  .cg-overlay.show { display:flex; }
+  .cg-box {
+    width:min(620px,96vw); max-height:94vh; overflow-y:auto; overscroll-behavior:contain;
+    padding:18px 20px 16px; border:1px solid rgba(0,0,0,.12); border-radius:20px;
+    background:#fffdf7; box-shadow:0 26px 70px rgba(0,0,0,.42); color:#14241a;
+  }
+  .cg-head { display:flex; align-items:flex-start; gap:12px; }
+  .cg-head > div { flex:1 1 auto; min-width:0; }
+  .cg-eyebrow {
+    display:block; color:#1d7a44; font-family:'Poppins',sans-serif; font-size:.66rem; font-weight:800;
+    letter-spacing:.1em; text-transform:uppercase;
+  }
+  .cg-box h3 { margin:3px 0 0; font-family:'Cinzel',serif; font-size:1.2rem; font-weight:800; line-height:1.2; }
+  .cg-x {
+    flex:none; width:34px; height:34px; display:grid; place-items:center;
+    border:1px solid rgba(0,0,0,.14); border-radius:999px; background:#fff; color:#44524a; cursor:pointer;
+  }
+  .cg-x:hover { background:#f1efe6; }
+  .cg-rule { margin:9px 0 0; color:#3b4a41; font-size:.86rem; line-height:1.5; }
+  /* ── the stage ── */
+  .cg-stage {
+    position:relative; height:224px; margin:12px 0 0; border:1px solid rgba(0,0,0,.1); border-radius:14px;
+    background:linear-gradient(180deg,#f4f1e6,#e9e5d7); overflow:hidden;
+  }
+  .cg-app {
+    position:absolute; left:14px; top:14px; width:252px; padding:9px 10px 10px;
+    border:1px solid rgba(0,0,0,.12); border-radius:10px; background:#fff;
+    box-shadow:0 8px 20px rgba(0,0,0,.14); opacity:0; transform:translateY(8px);
+    transition:opacity .35s ease, transform .35s ease;
+  }
+  .cg-stage.is-edit .cg-app { opacity:1; transform:none; }
+  .cg--fav .cg-app { display:none; }
+  .cg-app-head {
+    display:flex; align-items:center; gap:6px; margin-bottom:7px; padding-bottom:6px;
+    border-bottom:1px solid rgba(0,0,0,.1); color:#1d7a44; font-size:.68rem; font-weight:800;
+    letter-spacing:.05em; text-transform:uppercase;
+  }
+  .cg-f { margin-bottom:7px; }
+  .cg-f label { display:block; margin-bottom:2px; color:#6b7a71; font-size:.6rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
+  .cg-in {
+    min-height:22px; padding:3px 7px; border:1px solid rgba(0,0,0,.16); border-radius:6px;
+    background:#fbfaf5; font-size:.72rem; color:#14241a;
+  }
+  .cg-f-pick { position:relative; }
+  .cg-pickbox { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+  .cg-stage.is-open .cg-pickbox { border-color:#1d7a44; box-shadow:0 0 0 2px rgba(29,122,68,.18); }
+  .cg-chosen { color:#8a968e; }
+  .cg-stage.is-set .cg-chosen { color:#14241a; font-weight:700; }
+  .cg--all .cg-f-pick { display:none; }
+  .cg-caret { font-size:.55rem; color:#8a968e; }
+  .cg-drop {
+    position:absolute; left:0; right:0; top:100%; margin-top:3px; padding:3px;
+    border:1px solid rgba(0,0,0,.14); border-radius:7px; background:#fff; box-shadow:0 10px 22px rgba(0,0,0,.18);
+    opacity:0; transform:translateY(-4px) scaleY(.9); transform-origin:top; pointer-events:none;
+    transition:opacity .2s ease, transform .2s ease; z-index:3;
+  }
+  .cg-stage.is-open .cg-drop { opacity:1; transform:none; }
+  .cg-opt { display:flex; align-items:center; gap:6px; padding:3px 6px; border-radius:5px; font-size:.7rem; color:#44524a; }
+  .cg-opt--hit { background:rgba(29,122,68,.1); color:#14241a; font-weight:700; }
+  .cg-box2 {
+    width:12px; height:12px; flex:none; border:1.5px solid #1d7a44; border-radius:3px; background:#fff;
+    position:relative;
+  }
+  .cg-stage.is-tick .cg-opt--hit .cg-box2 { background:#1d7a44; }
+  .cg-stage.is-tick .cg-opt--hit .cg-box2::after {
+    content:''; position:absolute; left:3px; top:0; width:3.5px; height:7px;
+    border:solid #fff; border-width:0 1.8px 1.8px 0; transform:rotate(42deg);
+  }
+  .cg-save-row { margin-top:9px; text-align:right; }
+  .cg-save {
+    display:inline-block; padding:4px 12px; border-radius:7px; background:#1d7a44; color:#fff;
+    font-size:.7rem; font-weight:800; transition:transform .12s ease, filter .12s ease;
+  }
+  .cg-stage.is-saving .cg-save { transform:scale(.93); filter:brightness(.86); }
+  .cg-toast {
+    margin-top:7px; padding:4px 8px; border-radius:7px; background:rgba(29,122,68,.12); color:#14603a;
+    font-size:.66rem; font-weight:700; opacity:0; transform:translateY(4px); transition:opacity .25s ease, transform .25s ease;
+  }
+  .cg-stage.is-saved .cg-toast { opacity:1; transform:none; }
+  /* the Favourites variant: a card with a heart */
+  .cg-mini {
+    position:absolute; left:26px; top:58px; width:174px; display:grid; grid-template-columns:40px 1fr auto;
+    align-items:center; gap:9px; padding:9px 10px; border:1px solid rgba(0,0,0,.12); border-radius:12px;
+    background:#fff; box-shadow:0 8px 20px rgba(0,0,0,.14); opacity:0; transform:translateY(8px);
+    transition:opacity .35s ease, transform .35s ease;
+  }
+  .cg-stage.is-card .cg-mini { opacity:1; transform:none; }
+  .cg-overlay:not(.cg--fav) .cg-mini { display:none; }
+  .cg-mini__art { width:40px; height:40px; display:grid; place-items:center; border-radius:8px; background:linear-gradient(135deg,#1e3a8a,#6366f1); color:#fff; font-size:.85rem; }
+  .cg-mini__t { font-size:.74rem; font-weight:750; line-height:1.2; }
+  .cg-heart { color:#d8d2c4; font-size:.95rem; transition:color .3s ease, transform .3s ease; }
+  .cg-stage.is-tick .cg-heart { color:#e11d48; transform:scale(1.25); }
+  /* the card the song lands on */
+  .cg-shelf {
+    position:absolute; right:16px; top:50%; transform:translateY(-50%); width:150px; min-height:96px;
+    display:grid; grid-template-columns:1fr auto; grid-template-rows:auto 1fr; gap:8px;
+    padding:11px 12px; border-radius:14px; background:linear-gradient(135deg,#3b1650,#7c2d6b); color:#fff;
+    box-shadow:0 10px 24px rgba(0,0,0,.26);
+  }
+  .cg-shelf__ico { grid-row:1; grid-column:1; width:30px; height:30px; display:grid; place-items:center; border-radius:9px; background:rgba(255,255,255,.18); font-size:.82rem; }
+  .cg-shelf__n { grid-row:1; grid-column:2; font-size:1.2rem; font-weight:800; line-height:1; transition:transform .3s ease; }
+  .cg-stage.is-fly .cg-shelf__n { transform:scale(1.3); }
+  .cg-shelf__t { grid-row:2; grid-column:1 / -1; align-self:end; font-size:.82rem; font-weight:800; line-height:1.2; }
+  .cg-fly {
+    position:absolute; left:150px; top:104px; width:26px; height:26px; display:grid; place-items:center;
+    border-radius:7px; background:#fff; color:#1d7a44; font-size:.7rem; box-shadow:0 6px 14px rgba(0,0,0,.22);
+    opacity:0; transition:opacity .25s ease, transform .75s cubic-bezier(.4,.1,.3,1);
+  }
+  .cg-stage.is-fly .cg-fly { opacity:1; transform:translate(190px,-4px) scale(.7); }
+  .cg-stage.is-done .cg-fly { opacity:0; }
+  .cg-cursor {
+    position:absolute; left:0; top:0; z-index:5; pointer-events:none; opacity:0;
+    filter:drop-shadow(0 2px 3px rgba(0,0,0,.4)); transition:transform .55s cubic-bezier(.3,.1,.3,1), opacity .3s ease;
+  }
+  .cg-stage[data-cur="edit"] .cg-cursor, .cg-stage[data-cur="add"] .cg-cursor { opacity:1; transform:translate(196px,24px); }
+  .cg-stage[data-cur="field"] .cg-cursor { opacity:1; transform:translate(150px,106px); }
+  .cg-stage[data-cur="opt"] .cg-cursor { opacity:1; transform:translate(90px,140px); }
+  .cg-stage[data-cur="save"] .cg-cursor { opacity:1; transform:translate(228px,172px); }
+  .cg-stage[data-cur="card"] .cg-cursor { opacity:1; transform:translate(120px,96px); }
+  .cg-stage[data-cur="heart"] .cg-cursor { opacity:1; transform:translate(190px,82px); }
+  .cg-stage[data-cur="shelf"] .cg-cursor { opacity:1; transform:translate(330px,120px); }
+  .cg-stage[data-cur="out"] .cg-cursor { opacity:0; transform:translate(330px,210px); }
+  .cg-ripple { position:absolute; left:-9px; top:-9px; width:30px; height:30px; border-radius:999px; border:2px solid rgba(255,255,255,.9); opacity:0; }
+  .cg-stage.is-tick .cg-ripple, .cg-stage.is-saving .cg-ripple { animation:cgRipple .5s ease-out; }
+  @keyframes cgRipple { from { opacity:.9; transform:scale(.4); } to { opacity:0; transform:scale(1.5); } }
+  /* ── the steps, the caption, the picture row ── */
+  .cg-steps { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0 0; padding:0; list-style:none; }
+  .cg-steps li {
+    display:flex; align-items:flex-start; gap:7px; padding:7px 8px; border:1px solid rgba(0,0,0,.1);
+    border-radius:10px; background:#fff; color:#6b7a71; font-size:.72rem; line-height:1.3; transition:all .25s ease;
+  }
+  .cg-steps li b {
+    flex:none; width:18px; height:18px; display:grid; place-items:center; border-radius:999px;
+    background:#e6e2d4; color:#6b7a71; font-size:.64rem; font-weight:800;
+  }
+  .cg-steps li.is-on { border-color:#1d7a44; background:rgba(29,122,68,.07); color:#14241a; font-weight:650; }
+  .cg-steps li.is-on b { background:#1d7a44; color:#fff; }
+  .cg-steps li.is-done b { background:#9ec7ad; color:#0d3b22; }
+  .cg-cap { min-height:1.2em; margin:9px 0 0; color:#1d7a44; font-size:.8rem; font-weight:700; text-align:center; }
+  .cg-pic {
+    display:flex; align-items:center; gap:11px; flex-wrap:wrap; margin-top:11px; padding:10px;
+    border:1px solid rgba(0,0,0,.1); border-radius:12px; background:#f7f5ec;
+  }
+  .cg-pic__box {
+    width:54px; height:54px; flex:none; display:grid; place-items:center; border-radius:10px;
+    border:1px dashed rgba(0,0,0,.18); background:#fff; background-size:cover; background-position:center;
+    color:#aab4ac; font-size:1rem;
+  }
+  .cg-pic__box.has-pic { border-style:solid; border-color:rgba(0,0,0,.12); }
+  .cg-pic__txt { flex:1 1 150px; min-width:0; }
+  .cg-pic__txt b { display:block; font-size:.8rem; font-weight:750; }
+  .cg-pic__txt small { display:block; margin-top:1px; color:#6b7a71; font-size:.7rem; }
+  .cg-pic__acts { display:flex; gap:7px; flex-wrap:wrap; }
+  .cg-pic__btn {
+    display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border:1px solid #1d7a44;
+    border-radius:9px; background:#1d7a44; color:#fff; font-size:.76rem; font-weight:750; cursor:pointer;
+  }
+  .cg-pic__btn:hover { filter:brightness(1.07); }
+  .cg-pic__btn[disabled] { opacity:.6; cursor:default; }
+  .cg-pic__btn--off { border-color:rgba(0,0,0,.16); background:#fff; color:#9f1239; }
+  .cg-pic__none { color:#6b7a71; font-size:.76rem; line-height:1.5; }
+  .cg-pic__none code { padding:1px 5px; border-radius:4px; background:#efece0; font-size:.72rem; }
+  .cg-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:13px; }
+  .cg-replay {
+    display:inline-flex; align-items:center; gap:7px; padding:8px 13px; border:1px solid rgba(0,0,0,.14);
+    border-radius:999px; background:#fff; color:#44524a; font-size:.78rem; font-weight:700; cursor:pointer;
+  }
+  .cg-replay:hover { background:#f1efe6; }
+  .cg-go {
+    padding:9px 20px; border:0; border-radius:999px; background:#1d7a44; color:#fff;
+    font-size:.84rem; font-weight:800; cursor:pointer;
+  }
+  .cg-go:hover { filter:brightness(1.08); }
+  .cg--still .cg-stage * { transition:none !important; animation:none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .cg-stage * { transition:none !important; animation:none !important; }
+  }
+  @media (max-width: 640px) {
+    .cg-overlay { padding:0; align-items:flex-end; }
+    .cg-box { width:100%; max-width:100%; max-height:94vh; border-radius:18px 18px 0 0; padding:15px 14px 14px; }
+    .cg-stage { height:196px; }
+    .cg-app { width:200px; left:10px; top:10px; }
+    .cg-shelf { width:116px; right:10px; min-height:84px; padding:9px 10px; }
+    .cg-stage[data-cur="shelf"] .cg-cursor { transform:translate(250px,104px); }
+    .cg-stage.is-fly .cg-fly { transform:translate(126px,-4px) scale(.7); }
+    .cg-steps { grid-template-columns:1fr; gap:6px; }
+    .cg-box h3 { font-size:1.05rem; }
   }
 </style>
 
