@@ -20686,7 +20686,7 @@ function _sgBuild() {
     '<div class="sg-box">' +
       '<div class="sg-head"><div><span class="sg-eyebrow">Add a song in four steps</span><h3 id="sgTitle">Copy it from a website, paste it, save it</h3></div>' +
       '<button type="button" class="sg-x" aria-label="Close the guide" onclick="lhcSongGuideClose()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>' +
-      '<div class="sg-stage" id="sgStage" data-phase="0" aria-hidden="true">' +
+      '<div class="sg-stage" id="sgStage" data-phase="0" aria-hidden="true"><div class="sg-scene">' +
         '<div class="sg-web">' +
           '<div class="sg-chrome"><div class="sg-tabs"><span class="sg-dots"><i></i><i></i><i></i></span><span class="sg-tab">' +
             '<span class="sg-u sg-u-home">Google</span><span class="sg-u sg-u-res">' + _SG_QUERY + ' - Google Search</span>' +
@@ -20739,7 +20739,7 @@ function _sgBuild() {
           '<div class="sg-save-row"><span class="sg-save" data-sg="save">Save Song</span></div>' +
           '<div class="sg-toast"><span class="fa-solid fa-circle-check"></span> Song added to the library</div></div>' +
         '<div class="sg-cursor"><span class="sg-dot"></span><span class="sg-hold"></span><span class="sg-ripple"></span><span class="sg-cur-h fa-solid fa-hand-pointer"></span></div>' +
-      '</div>' +
+      '</div></div>' +
       '<ol class="sg-steps">' + _SG_STEPS.map(function(t, i) {
         return '<li data-s="' + (i + 1) + '"><b>' + (i + 1) + '</b><span>' + ['Find the song online', 'Copy the words & chords', 'Paste into Lyrics & Chords', 'Check, then Save'][i] + '</span><em>' + escapeHtml(t) + '</em></li>';
       }).join('') + '</ol>' +
@@ -20750,7 +20750,23 @@ function _sgBuild() {
   el.addEventListener('click', function(e) { if (e.target === el) lhcSongGuideClose(); });
   el.addEventListener('keydown', function(e) { if (e.key === 'Escape') { e.stopPropagation(); lhcSongGuideClose(); } });
   document.body.appendChild(el);
+  if (window.ResizeObserver) new ResizeObserver(_sgFit).observe(_sgStage());
+  else window.addEventListener('resize', _sgFit);
   return el;
+}
+// The scene's own size is a desk's (.sg-scene in the styles); it is scaled to
+// the width the stage has, the same on every screen.
+function _sgFit() {
+  var st = _sgStage(), sc = st && st.querySelector('.sg-scene');
+  if (!sc || !st.clientWidth || !sc.offsetWidth) return;
+  sc.style.transform = 'scale(' + (st.clientWidth / sc.offsetWidth) + ')';
+}
+// A place on the scene, as percentages of it: the scene is scaled, so a
+// measured box is the screen's and the scene's own pixels are not.
+function _sgCursorOn(x, y) {
+  var st = _sgStage(), sc = st && st.querySelector('.sg-scene'), s = sc && sc.getBoundingClientRect();
+  if (!s || !s.width) return;
+  _sgCursorAt(((x - s.left) / s.width * 100) + '%', ((y - s.top) / s.height * 100) + '%');
 }
 
 var _SG_QUERY = 'amazing grace chords';
@@ -20837,9 +20853,8 @@ function _sgCursorTo(key) {
   if (Array.isArray(key)) { _sgCursorAt(key[0] + '%', key[1] + '%'); return; }
   var t = _sgEl(key);
   if (!t) return;
-  var s = stage.getBoundingClientRect(), r = t.getBoundingClientRect(), a = _SG_AIM[key] || [0.4, 0.55];
-  if (!s.width) return;
-  _sgCursorAt((r.left - s.left + r.width * a[0]) + 'px', (r.top - s.top + r.height * a[1]) + 'px');
+  var r = t.getBoundingClientRect(), a = _SG_AIM[key] || [0.4, 0.55];
+  _sgCursorOn(r.left + r.width * a[0], r.top + r.height * a[1]);
 }
 function _sgType(key, text, ms) {
   var s = _sgStage(), t = s && s.querySelector('[data-sg-text="' + key + '"]');
@@ -20901,8 +20916,8 @@ function _sgDrag(ms) {
     var l = _sgSel(k), bottom = _sgTopIn(l, inner) + l.offsetHeight, view = main.clientHeight;
     if (bottom - (inner._sgY || 0) > view * 0.8) _sgSetScroll(bottom - view * 0.8, true);
     if (ms && hb) {
-      var s = stage.getBoundingClientRect(), r = hb.getBoundingClientRect();
-      _sgCursorAt((r.left - s.left + r.width / 2) + 'px', (r.bottom - s.top + r.height * 0.25) + 'px');
+      var r = hb.getBoundingClientRect();
+      _sgCursorOn(r.left + r.width / 2, r.bottom + r.height * 0.25);
     }
   };
   if (!ms) { tick(lines.length - 1); return; }
@@ -20936,6 +20951,7 @@ window.lhcSongGuideOpen = function(then) {
   var go = document.getElementById('sgGo');
   if (go) go.innerHTML = _sgThen ? 'Got it — paste my song <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>' : 'Got it';
   el.classList.add('show');
+  _sgFit();
   _sgPlay();
   _sgMarkSeen();
   setTimeout(function() { var b = document.getElementById('sgGo'); if (b) b.focus(); }, 30);
@@ -165415,7 +165431,7 @@ window.LHC_Offline = (function () {
   .sg-overlay { position:fixed; inset:0; z-index:10050; display:none; align-items:center; justify-content:center; padding:16px; background:rgba(14,6,18,.66); }
   .sg-overlay.show { display:flex; }
   .sg-box {
-    width:min(920px,100%); max-height:96vh; overflow:auto; padding:18px 20px 16px; border-radius:22px; container-type:inline-size;
+    width:min(920px,100%); max-height:96vh; overflow:auto; padding:18px 20px 16px; border-radius:22px;
     background:linear-gradient(180deg,#22102b,#160a1c); color:#f7f1fb; box-shadow:0 40px 120px rgba(0,0,0,.55);
     font-family:'Poppins',system-ui,sans-serif;
   }
@@ -165426,8 +165442,10 @@ window.LHC_Offline = (function () {
   .sg-stage {
     position:relative; aspect-ratio:16 / 9; overflow:hidden; border-radius:16px;
     background:radial-gradient(600px 300px at 80% 0%, rgba(224,69,123,.28), transparent 60%), #120818; border:1px solid rgba(255,255,255,.1);
-    font-size:11px; font-size:clamp(6px,1.45cqw,13px);
   }
+  /* The scene is laid out once, at a desk's size, and scaled to the stage
+     (_sgFit), so a phone shows exactly what a desk shows, only smaller. */
+  .sg-scene { position:absolute; left:0; top:0; width:880px; height:495px; font-size:12.76px; transform-origin:0 0; -webkit-text-size-adjust:100%; text-size-adjust:100%; }
   /* the browser */
   .sg-web {
     position:absolute; left:2.5%; top:4%; width:95%; height:92%; display:flex; flex-direction:column; border-radius:10px; overflow:hidden;
@@ -165621,17 +165639,9 @@ window.LHC_Offline = (function () {
   .sg--still .sg-cap { display:none; }
   .sg--still .sg-stage *, .sg--still .sg-stage { transition:none !important; animation:none !important; }
   @media (max-width:640px) {
-    .sg-box { padding:14px 12px 12px; border-radius:18px; }
-    .sg-stage { aspect-ratio:4 / 3; font-size:9px; font-size:clamp(6px,2.4cqw,12px); }
-    .sg-web { left:2%; width:96%; }
-    .sg-ug-side, .sg-ug-chords, .sg-ug-acts, .sg-ug-nav, .sg-ug-tools .o, .sg-g-top span { display:none; }
-    .sg-r-head { gap:.8em; padding:.9em 1em .7em; }
-    .sg-r-tabs, .sg-r-list { padding-left:1em; padding-right:1em; }
-    .sg-g-box { width:84%; }
-    .sg-app { width:72%; }
-    .sg-stage.is-app .sg-app { left:26%; }
-    .sg-stage.is-app .sg-web { transform:translateX(-6%) scale(.86); }
-    .sg-paste { height:7.4em; }
+    .sg-overlay { padding:6px; }
+    .sg-box { padding:12px 8px 10px; border-radius:16px; }
+    .sg-stage { border-radius:10px; }
     .sg-head h3 { font-size:1.1rem; }
     .sg-steps { grid-template-columns:1fr 1fr; }
     .sg-steps li { font-size:.72rem; padding:8px; }

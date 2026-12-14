@@ -9700,16 +9700,29 @@ the anon key -- verify as `postgres`, not as the app.
       hover or scroll; the finger off the stage). Reduced motion puts every
       frame's end state in place at once (`_sgShow(f, true)`) and shows the
       last, still.
-    - On a phone (up to 640px) the stage is 4:3, Ultimate Guitar loses its
-      side bar, nav, round buttons and chord boxes, and the paste box is
-      shorter so Save Song stays inside Add Song.
+    - **A phone shows what a desk shows** (the operator, 2026-12-14: "I
+      want both devices to show the tutorial as seen in the desktop"). The
+      scene (`.sg-scene`, inside `#sgStage`) is laid out ONCE, at a desk's
+      size -- 880 x 495px, 12.76px type -- and scaled to the stage's width
+      by `_sgFit` (on open and by a ResizeObserver), like a video: the
+      same pages, side bar, chord boxes and panel on every screen, only
+      smaller (about 0.4 on a 390px phone; turned sideways, near full
+      size). Nothing in the guide is sized by the screen (no `cqw`, no
+      `vw`), and the phone's own rules touch only the frame round it. The
+      first version had its own phone layout -- a 4:3 stage, Ultimate
+      Guitar without its side bar, nav and chord boxes, a shorter paste
+      box -- which is what this replaced. Because the scene is scaled, a
+      measured box is the screen's, not the scene's: every place the
+      finger goes is a SHARE of the scene (`_sgCursorOn`, from
+      `getBoundingClientRect`), never pixels.
     `tools/song-finder-library-harness.js` checks it: the scenes in order,
     the search typed and Google Search tapped, the three results weighed and
     the first tapped, the "any site works" caption, the scroll, hold, menu,
     drag and Copy in order, the hold and Paste in Add Song, the title and
     artist typed before Save, the song made only of tags, chords over their
     words, words and blanks, never the copyrighted chorus, Replay's reset and
-    reduced motion -- with 10 mutation cases.
+    reduced motion, and that a phone shows the desk's scene scaled -- with 15
+    mutation cases.
 
 ## Quick Commands for Claude Code
 
