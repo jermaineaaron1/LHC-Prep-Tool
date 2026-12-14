@@ -47,7 +47,8 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159) |
+| `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
 | `roster` | Monthly duty assignments, one row per role per date. **Also the readings**: role ids `reading1`, `psalm`, `reading2`, `gospel` |
@@ -102,10 +103,13 @@ than a bash heredoc, which quietly eats a level of backslashes.
 
 ### 1. Songs / Songbooks (once "Song Finder")
 - **A music library** (2026-12-13, gotcha 156): a dark page with a drawn
-  hero, shelves (All Songs, This Sunday's season, Hymns, Contemporary,
-  Seasonal, My Favourites), tabs (All Songs, Recently Added, A-Z, By Key),
-  each song a card with a drawn cover or the row it always was, and a rail
-  (Add a song, Coming services, Songbooks). The list shows with the search
+  hero, **category cards on three rows** -- the library's own (All Songs,
+  This Sunday's season, Hymns, Contemporary, My Favourites), the seasons of
+  the church year, and the themes, the last two derived from what the library
+  holds -- tabs (All Songs, Recently Added, A-Z, By Key), each song a card
+  with a drawn cover or the row it always was, and a rail of coming services.
+  Every category card's corner opens a guide to how a song joins it, and
+  takes a picture of its own; so does a song (gotcha 159). The list shows with the search
   box empty. **Adding a song** starts from four ways in -- Paste words &
   chords first -- and the form's Lyrics & Chords box takes a paste from a
   website and tidies it (`lhcPasteSong`), with an animated guide the
@@ -9460,7 +9464,8 @@ the anon key -- verify as `postgres`, not as the app.
       style with "hymn"); Contemporary (contemporary and NOT a hymn, so the
       two never overlap); Seasonal (a season other than All Seasons or an
       ordinary Sunday); My Favourites. A shelf with nothing on it is not
-      drawn, except All Songs and Favourites. `STATE.filters.shelf` filters
+      drawn, except All Songs and Favourites. **Seasonal went on 2026-12-14**
+      and the seasons and themes became rows of their own: gotcha 159. `STATE.filters.shelf` filters
       before the sort (`applyFiltersAndSort`); All Songs and Clear search
       let go of it.
     - **Tabs** (`#sfTabsRow`, `sfTab`): All Songs (the sort chosen), Recently
@@ -9723,6 +9728,98 @@ the anon key -- verify as `postgres`, not as the app.
     words, words and blanks, never the copyrighted chorus, Replay's reset and
     reduced motion, and that a phone shows the desk's scene scaled -- with 15
     mutation cases.
+
+159. **A category card is a RULE, its corner opens a guide, and its picture
+    is a row of its own.** From the operator (2026-12-14), two marked-up
+    screenshots: "I want a few cards to be added - like Christmas, Easter,
+    Pentecost, Lent. And I want a quick guide in showing how to add songs in
+    the category. The user can simply click a button on the top right hand
+    corner of the box to be shown the guide" -- with the generic **Seasonal**
+    card struck out; "I want the individual song icons to be smaller so it
+    can fit more songs in the view. Also allow to import a custom picture for
+    the icon for all boxes", beside a card's height marked "Decrease size";
+    and "Could you also add themes as well, like Grace, Joy, Victory (as long
+    the songs has ticked one of the category themes it belongs there)".
+    Asked, they chose pictures on BOTH the category cards and the song
+    covers, an animated walkthrough for the guide, and seasons and themes on
+    rows of their own.
+    - **Three rows** (`_SF_ROWS`, `_sfRenderShelves`): the library's own (All
+      Songs, this Sunday, Hymns, Contemporary, My Favourites), **Seasons of
+      the church year**, and **Themes**. The last two are DERIVED from what
+      the library holds (`_SF_SEASONS`, `_sfThemesInUse`), so a theme nobody
+      has ticked has no card and Victory earns one the moment a song is given
+      it; `Seasonal` is gone from `_sfShelves` and `_sfShelfKeep`.
+    - **A family is per season VALUE, not per song** (`_sfSeasonFam`):
+      `lhcSongFamily` answers for a whole song (its first season, falling
+      back to hymn) and cannot place "Good Friday" on a song also tagged
+      Lent. The families are `lhcSeasonOn`'s own keys, so a card, its
+      gradient and the coming service's card name a season the same way; Ash
+      Wednesday, Maundy Thursday and Good Friday are Lent, which has the only
+      card for them, and the coming service's card shares its season's
+      picture (`_sfNowArt`, Holy Week sharing Lent's). **"All Seasons" and
+      "Ordinary Sunday" belong to no family**, so they earn no card -- which
+      is what the old Seasonal card had to count out by hand.
+    - **The themes row is cut** (`_sfThemeCut`). Measured on the live library:
+      95 songs carry 36 themes, two thirds of them on one or two songs and a
+      few of them typos ("Reverance", "Cruxifixion", "Inviting the Holy
+      Spirit" twice). So it shows the ones worth browsing -- two songs at
+      least, twelve at most, biggest first and ties alphabetically -- and the
+      heading says how many it is holding back, with **Show all** (kept on
+      the device, `lhc_sf_themes_all`). The theme BEING BROWSED is always on
+      the row: chosen from Show all and then cut away, it left its songs on
+      the page with no card marked.
+    - **A card holds a button, so it cannot be one** (gotcha 70's rule, which
+      the home nav cards met first): a transparent `.sf-shelf-hit` covers the
+      card and the corner's `?` sits above it. The `?` is **pinned**
+      (`position:absolute`), never in the grid flow -- stacked over the count
+      it added 19px to every card, and three rows of those push the song list
+      down a phone, the very thing gotcha 157 had just fixed. Every key
+      reaches `sfShelf` and `sfShelfGuide` through `_sfJsq` (gotcha 47).
+    - **One guide, told what to say** (`sfShelfGuide`, `_sfGuideSpec`,
+      `#lhcCatGuide`, modelled on the Add Song guide of gotcha 158 and on
+      `<body>` for the same `.view-entering` reason the Songbooks dialogue
+      is): the rule in words, an animation, and the card's picture. Three
+      modes -- `field` (an Edit Song dialog whose named field opens and ticks
+      the card's own value), `fav` (the heart on a card, since Favourites are
+      nobody's tag) and `all` (Add Song, since All Songs has nothing to
+      tick). The frames are `_CG_FRAMES` and the words `_CG_STEPS` with
+      `{field}` and `{value}` filled in by `_cgSteps`. A season of several
+      Sundays has both a `pick` (what the animation ticks) and a `rule` (how
+      the card reads): Advent's card is about all four, while the animation
+      ticks one.
+    - **A category's picture is `song_shelf_art`**, one row per card key,
+      SHARED -- a category is a rule, not a row, so its picture has nowhere
+      on a song to live, and the picture the church chooses for Christmas is
+      the picture everybody should see. Until
+      `migrations/2026-12-14_song_shelf_art.sql` is run the read answers
+      nothing, `_sfArtOk` goes false and every card keeps its drawn artwork;
+      the guide says which file to run. The save reads the row BACK.
+    - **A song's own picture is `display_style.cover`** ({ url, path }), so
+      it travels with the song and every device draws it (`lhcSongCover`,
+      `lhcSongArt`'s first branch). `display_style` is written WHOLE, so what
+      is stored is read fresh and the cover laid over it (gotcha 92's rule) --
+      the Songbook's instrument names and part colours are in the same
+      column, and the Edit Song form's own `withAppearance` keeps a cover it
+      has never heard of. Offered on the card's `...` menu and the phone's
+      action sheet.
+    - Both are cropped square from the middle and shrunk to 720px JPEG before
+      they go up (`_sfCoverShrink`), uploaded to `song-covers` as a copy of
+      their own -- NOT `{ once: true }`, which is the LCD's alone (gotcha
+      119) -- and the file replaced is deleted only AFTER the new one is
+      kept. **A picture address goes into a CSS `url()`**, so `lhcPicUrl`
+      refuses anything that could end the string or the function (a quote, a
+      bracket, a backslash, whitespace) rather than escaping it: a storage
+      address has none of them, a space arriving as %20.
+    - **Smaller covers**: 132px on a desk (was 168) and 100px on a phone (was
+      146), with the title at .84rem. Measured: five a row at 1400px beside
+      the rail, three at 375px -- 112px still fitted only two there, since
+      three need 3 x 112 + 2 x 9 against a 335px grid.
+    - **Victory** is in both forms' theme lists. It was already a theme in
+      use -- ten songs carried it, typed in through Add new theme -- the form
+      simply never offered it.
+    `tools/library-category-cards-harness.js` checks it (67 checks: the rule,
+    the families, the themes in use, the three rows, the cut, the addresses
+    and the guide's steps, all RUN), with 24 mutation cases.
 
 ## Quick Commands for Claude Code
 

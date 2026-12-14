@@ -111,6 +111,8 @@ try {
   C = new Function('window', [
     'var _SF_LEAD = /^[\\s!-\\/:-@\\[-`{-~\\u2018-\\u201f]+/;',
     modFn('_sfTitleKey'),
+    span(/^  var _SF_SEASONS = \[/, /^  function _sfSplit\(/),
+    modFn('_sfSplit'), modFn('_sfSeasonFam'), modFn('_sfNowArt'), modFn('_sfThemesInUse'),
     modFn('_sfShelfKeep'), modFn('_sfShelfExact'), modFn('_sfShelves'),
     lineOf(/^  var _SF_KEY_ORDER = /),
     modFn('_sfKeyGroup'), modFn('_sfKeyRank'), modFn('_sfForTab'), modFn('_sfGroupOf'),
@@ -299,15 +301,20 @@ const SONGS = [
 const ids = (shelf, ctx) => SONGS.filter(s => C.keep(s, shelf, ctx || { favs: ['b'], now: advNow })).map(s => s.id);
 check('Hymns are every hymn, contemporary hymns too', ids('hymns'), ['a', 'b']);
 check('Contemporary leaves the hymns out', ids('contemporary'), ['c', 'd', 'f']);
-check('Seasonal leaves "All Seasons" and ordinary Sundays out', ids('seasonal'), ['c', 'd', 'e']);
+// The generic Seasonal card went on 2026-12-14 (gotcha 159): a card per
+// season says the same thing and says which, and "All Seasons" and "Ordinary
+// Sunday" fall out of every one of them without being counted out by hand.
+check('a season card takes every value of its family', ids('season:advent'), ['c', 'd']);
+check('  and leaves "All Seasons" and ordinary Sundays out', ids('season:easter'), ['e']);
 check('Favourites are this device\'s', ids('favs'), ['b']);
 check('This Sunday is the coming season\'s', ids('now'), ['c', 'd']);
 check('  with no season known it holds nothing', ids('now', { favs: [], now: null }), []);
 check('no shelf keeps everything', ids(''), ['a', 'b', 'c', 'd', 'e', 'f']);
 check('the exact Sunday\'s songs are known', SONGS.filter(s => C.exact(s, advNow)).map(s => s.id), ['c']);
 const sh = C.shelves(SONGS, advNow, []);
-check('the shelves, in order', sh.map(s => s.key), ['', 'now', 'hymns', 'contemporary', 'seasonal', 'favs']);
-check('  counted', sh.map(s => s.n), [6, 2, 2, 3, 3, 0]);
+check('the library\'s own row, in order', sh.filter(x => x.row === 'main').map(s => s.key), ['', 'now', 'hymns', 'contemporary', 'favs']);
+check('  counted', sh.filter(x => x.row === 'main').map(s => s.n), [6, 2, 2, 3, 0]);
+check('  then the church year, only where there are songs', sh.filter(x => x.row === 'season').map(s => s.key), ['season:advent', 'season:easter']);
 check('  This Sunday is named for it', [sh[1].label, sh[1].sub], ['Advent', '3rd Sunday of Advent · 13 Dec']);
 const few = C.shelves([SONGS[0]], on('2027-07-04'), []);
 check('an empty shelf is not drawn, but All Songs and Favourites are', few.map(s => s.key), ['', 'hymns', 'favs']);
