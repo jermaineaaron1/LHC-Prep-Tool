@@ -8,7 +8,8 @@
 //     matched the letters anywhere in the title, artist, theme, scripture,
 //     style or season, so "he" listed "10,000 Reasons (Bless the Lord)" and
 //     "All The Earth is Hopeful".
-//   - a five-second hint at the search box, as the page opens.
+//   - a hint at the search box, as the page opens. Replaced on
+//     2026-12-14 by a demonstration: see below.
 //   - "Song Finder" renamed "Songs / Songbooks"; the three newest songbooks on
 //     that card and the three orders edited last on Worship Orders; the
 //     jubilee strip ten pixels shorter; more room before Upcoming Services.
@@ -27,8 +28,14 @@
 //   - A card that holds buttons cannot itself be a <button>: the two cards
 //     are a <div> under a full-size transparent button, and a chip's click
 //     must not reach the card, or it opens the page as well as the book.
-//   - The hint must paint above the filters (their header gives every child
-//     z-index 1, and they come later in the page).
+//   - The demonstration must paint above the filters (their header gives
+//     every child z-index 1, and they come later in the page).
+//   - It must take no pointer event and nothing may be in the flow. The
+//     bubble it replaced was a block under the box; the operator marked it
+//     "Blocked" (2026-12-14) because it sat across the filters and only SAID
+//     what to do. The ghost text is placed from the input's OWN font, colour
+//     and padding, read off the live box -- guessed, it lands beside where
+//     typed text really appears, differently on each skin.
 //
 // USAGE
 //   node tools/home-songs-search-harness.js                 # ../Index.html
@@ -83,8 +90,8 @@ try {
   // declaration (from 2026-11-07's review on).
   const leadAt = lines.findIndex(l => /^\s*var _SF_LEAD = \(function\(\) \{/.test(l));
   const lead = leadAt < 0 ? '' : block(leadAt) + ';';
-  const src = lead + '\n' + ['_sfTitleKey', '_sfTitleStarts', 'highlightMatch', '_homeOrderChipName', '_homeNewest'].map(n => fn(n) || '').join('\n');
-  F = new Function('escapeHtml', src + '\nreturn { key: typeof _sfTitleKey === "function" ? _sfTitleKey : null, starts: typeof _sfTitleStarts === "function" ? _sfTitleStarts : null, hi: highlightMatch, chipName: typeof _homeOrderChipName === "function" ? _homeOrderChipName : null, newest: typeof _homeNewest === "function" ? _homeNewest : null };')(escapeHtml);
+  const src = lead + '\n' + ['_sfTitleKey', '_sfTitleStarts', 'highlightMatch', '_homeOrderChipName', '_homeNewest', '_sfDemoPick'].map(n => fn(n) || '').join('\n');
+  F = new Function('escapeHtml', 'window', src + '\nreturn { key: typeof _sfTitleKey === "function" ? _sfTitleKey : null, starts: typeof _sfTitleStarts === "function" ? _sfTitleStarts : null, hi: highlightMatch, chipName: typeof _homeOrderChipName === "function" ? _homeOrderChipName : null, newest: typeof _homeNewest === "function" ? _homeNewest : null, pick: typeof _sfDemoPick === "function" ? _sfDemoPick : null };')(escapeHtml, {});
 } catch (e) { console.error('could not slice: ' + e.message); }
 const starts = (title, q) => F.starts ? F.starts({ title }, q) : null;
 
@@ -124,17 +131,65 @@ check('  neither searches artist, theme or scripture any more', !/s\.artist, s\.
 // 2026-12-13 (gotcha 156): the Music Library's wording, the same rule.
 check('  the box says so', /placeholder="Search songs by the start of their title(\.\.\.|\u2026)"/.test(SRC));
 
-console.log('\nfive seconds of how to search, as the page opens');
-const hint = fn('_sfSearchHint') || '';
-check('opening the Songs page shows it', /renderSongbooksList\(\);\r?\n\s*\/\/[^\n]*\r?\n\s*\/\/[^\n]*\r?\n\s*setTimeout\(_sfSearchHint, 350\);/.test(SRC));
-check('  for five seconds', /timer = setTimeout\(end, 5000\);/.test(hint));
-check('  one at a time: a second ends the first, timer and all, before it starts',
-  /if \(_sfHintEnd\) _sfHintEnd\(true\);/.test(hint) && /if \(_sfHintEnd === end\) _sfHintEnd = null;/.test(hint) && /_sfHintEnd = end;/.test(hint));
-check('  gone the moment the box is touched or typed in', /inp\.addEventListener\('focus', end\);/.test(hint) && /inp\.addEventListener\('input', end\);/.test(hint) && /inp\.addEventListener\('pointerdown', end\);/.test(hint));
-check('  not over words already typed, nor a hidden box', /if \(!inp \|\| inp\.value \|\| inp\.offsetParent === null/.test(hint));
+console.log('\nthe search, demonstrated as the page opens');
+// (2026-12-14) The green bubble under the box SAID what to do and sat across
+// the filters; the operator marked it "Blocked". This shows it instead.
+const demo = fn('_sfSearchDemo') || '';
+check('opening the Songs page plays it', /renderSongbooksList\(\);\r?\n\s*\/\/[^\n]*\r?\n\s*\/\/[^\n]*\r?\n\s*setTimeout\(_sfSearchDemo, 450\);/.test(SRC));
+check('  the old bubble is gone, markup, CSS and all',
+  !/_sfSearchHint/.test(SRC) && !/sf-search-hint/.test(SRC));
+check('  it ends by itself', /at\(6000, end\);/.test(demo));
+check('  one at a time: a second ends the first, timers and all, before it starts',
+  /if \(_sfDemoEnd\) _sfDemoEnd\(true\);/.test(demo) && /if \(_sfDemoEnd === end\) _sfDemoEnd = null;/.test(demo) && /_sfDemoEnd = end;/.test(demo));
+check('  gone the moment the box is touched, typed in, or the page moves',
+  /inp\.addEventListener\('focus', end\);/.test(demo) && /inp\.addEventListener\('input', end\);/.test(demo) &&
+  /field\.addEventListener\('pointerdown', end\);/.test(demo) && /window\.addEventListener\('scroll', end, true\);/.test(demo));
+check('  and it lets go of every one of them', /removeEventListener\('scroll', end, true\)/.test(demo) &&
+  /inp\.removeEventListener\('focus', end\)/.test(demo) && /field\.removeEventListener\('pointerdown', end\)/.test(demo));
+check('  not over words already typed, nor a hidden box', /if \(!inp \|\| inp\.value \|\| inp\.offsetParent === null/.test(demo));
+// Nothing is in the flow and nothing takes a pointer event: that is what
+// stops this being the bubble again.
+check('  nothing it draws can be in the way',
+  /\.sf-demo \{ position: absolute; inset: 0; z-index: 60; pointer-events: none; \}/.test(SRC) &&
+  /\.sf-demo-card \{\r?\n\s*position: fixed; z-index: 9000; pointer-events: none;/.test(SRC));
+// #sfCommandHeader is overflow:hidden and the search box sits near its foot:
+// built inside the field, all but 25px of the card was clipped away -- a thin
+// strip rather than a failure, which is how it would be missed.
+check('  the card is on <body>, out of the hero band that would clip it',
+  /document\.body\.appendChild\(card\);/.test(demo) &&
+  /card\.style\.top = \(box\.bottom \+ 10\)/.test(demo));
+// Guessed, the ghost lands beside where typed text really appears -- and
+// differently on each skin, since the two re-point --sf-ink.
+check('  the ghost is placed from the input\'s own font, colour and padding',
+  /var cs = window\.getComputedStyle\(inp\);/.test(demo) &&
+  /parseFloat\(cs\.paddingLeft\)/.test(demo) && /g\.style\.color = cs\.color;/.test(demo) &&
+  /g\.style\.fontFamily = cs\.fontFamily;/.test(demo));
+check('  and the placeholder is out of its way while it types',
+  /\.sf-demo-on #searchInput::placeholder \{ color: transparent !important; \}/.test(SRC));
 check('  above the filters, whose header puts every child at z-index 1',
-  /#songFinderView #sfCommandHeader > \.sf-search-field\.sf-search-flash \{ position: relative; z-index: 60; \}/.test(SRC));
-check('  and still for anyone who asks for less motion', /@media \(prefers-reduced-motion: reduce\) \{\r?\n\s*\.sf-search-hint, \.sf-search-hint > i, \.sf-search-flash #searchInput/.test(SRC));
+  /#songFinderView #sfCommandHeader > \.sf-search-field\.sf-demo-on \{ position: relative; z-index: 60; \}/.test(SRC));
+check('  and still for anyone who asks for less motion',
+  /prefers-reduced-motion: reduce\)'\)\.matches;/.test(demo) && /if \(still\) \{/.test(demo) &&
+  /@media \(prefers-reduced-motion: reduce\) \{\r?\n\s*\.sf-demo-card, \.sf-demo-row, \.sf-demo-foot \{ transition: none; \}/.test(SRC));
+
+// What it demonstrates is chosen from the library itself, and RUN here: a
+// prefix only one song has shows no narrowing at all, which is the whole
+// point of the animation.
+const pick = (titles, p) => F.pick ? F.pick(titles.map(t => ({ title: t })), F.key, p) : null;
+const DEMO_LIB = ['Amazing Grace', 'Amazing Love', 'Amazing God', 'Be Thou My Vision', 'Blessed Assurance', 'Zion'];
+eq('a prefix several songs share is what it types',
+  (pick(DEMO_LIB, 0) || {}).prefix, 'ama');
+eq('  with their titles, and how many there are',
+  [(pick(DEMO_LIB, 0) || {}).titles, (pick(DEMO_LIB, 0) || {}).n], [['Amazing Grace', 'Amazing Love', 'Amazing God'], 3]);
+eq('  three at most, however many there are',
+  ((pick(DEMO_LIB.concat(['Amazing Day']), 0) || {}).titles || []).length, 3);
+// Two or three is the sweet spot; one is no demonstration, and a dozen is
+// a list nobody reads.
+eq('  two beats one', (pick(['Be Thou My Vision', 'Blessed Assurance', 'Zion'], 0) || {}).prefix, 'ble');
+eq('  one song is better than nothing', (pick(['Zion'], 0) || {}).prefix, 'zio');
+eq('  and nothing to show draws nothing at all', pick([], 0), null);
+eq('  a title that starts with punctuation is still found by its letters',
+  (pick(['\u201cJoy to the World\u201d', '\u201cJoyful Noise\u201d'], 0) || {}).prefix, 'joy');
 
 console.log('\nthe home cards');
 check('"Song Finder" is "Songs / Songbooks"', /<div class="home-nav-label font-cinzel">Songs \/ Songbooks<\/div>/.test(SRC) && !/<div class="home-nav-label font-cinzel">Song Finder<\/div>/.test(SRC));

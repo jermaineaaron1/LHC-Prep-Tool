@@ -1,26 +1,27 @@
 'use strict';
 // Regression harness for the Songs page's layout: the way into the
-// songbooks, and the shape of the catalogue above them.
+// songbooks, and the shape of the catalogue beside them.
 //
 // WHY THIS EXISTS
-// The songbooks and service orders live at the FOOT of the Songs page,
-// under the whole seventy-two-song catalogue. On a desktop nothing at
-// the top of the page said they were there. The mobile layout has had a
-// Songbooks tab the whole time, which is the thing that makes the one
-// interesting branch here: on a phone, switching to that tab is a better
-// answer than scrolling, because the tab HIDES the catalogue and there
-// is nothing to scroll past.
-//
-// That branch asks the tab button whether it is on screen rather than
-// testing a width. A width is a second copy of the breakpoint, and the
-// two drift; the button is display:none on a desktop, so asking it
-// follows the layout by construction.
+// The songbooks were a band at the FOOT of the Songs page, under the
+// whole catalogue, reached by scrolling (or, on a phone, by a tab that
+// hid the catalogue). On 2026-12-14 the operator asked for a dialogue
+// instead, with the ones opened lately on the page above the button.
 //
 // THE DANGEROUS DIRECTION
-// Scrolling to a section that the mobile layout has hidden does nothing
-// at all, and does it silently -- the same shape of failure as the
-// contents taps that went nowhere. So the checks below assert WHICH of
-// the two things happened, not merely that something did.
+// The dialogue is at BODY level, outside #songFinderView, and that is
+// not a tidiness choice: that section permanently carries .view-entering,
+// whose entrance animation ends on a transform, and a transformed
+// ancestor becomes the containing block of anything position:fixed
+// inside it -- so a .modal-overlay built in there is laid out against
+// the section rather than the viewport. It is the same trap
+// _lpSyncModalParent portals the song workspace out of, and it fails by
+// drawing the dialogue in the wrong place rather than by throwing.
+//
+// The other silent failure is Escape: the dialogue opens Create
+// Songbook, Rename and a delete confirm from inside itself, and an
+// Escape handler that does not ask what is on top closes the dialogue
+// out from under them.
 //
 // USAGE
 //   node tools/songbooks-ribbon-harness.js                 # ../Index.html
@@ -71,8 +72,11 @@ function check(label, got, want) {
   }
 }
 
-let goSrc, jumpSrc, countSrc;
+let openSrc, closeSrc, keySrc, goSrc, jumpSrc, countSrc;
 try {
+  openSrc = extract(/^  function sfOpenSongbooks\(/, 'sfOpenSongbooks');
+  closeSrc = extract(/^  function sfCloseSongbooks\(/, 'sfCloseSongbooks');
+  keySrc = extract(/^  function _sfSbKey\(/, '_sfSbKey');
   goSrc = extract(/^  function sfGoToSongbooks\(/, 'sfGoToSongbooks');
   jumpSrc = extract(/^  function sfJumpSongbookCol\(/, 'sfJumpSongbookCol');
   countSrc = extract(/^  function _sfSetSongbookCounts\(/, '_sfSetSongbookCounts');
@@ -87,69 +91,95 @@ try {
 // ---------------------------------------------------------------------------
 // A page with the pieces these functions reach for.
 // ---------------------------------------------------------------------------
-function makePage(tabOnScreen) {
+function makePage() {
   const doc = makeDocument();
-  const tab = new El('button', 'mobile-songs-tab', { id: 'mobileTabBooks' });
-  // offsetParent is null for a display:none element, which is exactly how
-  // the mobile tab strip is switched off on a desktop.
-  tab.offsetParent = tabOnScreen ? doc.root : null;
-  const card = new El('div', 'lhc-card', { id: 'sfSongbooksCard' });
+  const modal = new El('div', 'modal-overlay', { id: 'sfSongbooksModal' });
+  const body = new El('div', 'sfsb-body', { id: 'sfSongbooksBody' });
   const booksHdr = new El('div', 'sb-col-header songs-col');
   const ordersHdr = new El('div', 'sb-col-header orders-col');
-  card.appendChild(booksHdr);
-  card.appendChild(ordersHdr);
+  booksHdr.offsetTop = 400;
+  ordersHdr.offsetTop = 40;
+  body.appendChild(ordersHdr);
+  body.appendChild(booksHdr);
+  modal.appendChild(body);
   ['sfSongbooksJumpCount', 'sfSbCountBooks', 'sfSbCountOrders'].forEach(function (id) {
     doc.root.appendChild(new El('span', '', { id: id }));
   });
-  doc.root.appendChild(tab);
-  doc.root.appendChild(card);
-  const log = { scrolled: [], tab: null };
-  [card, booksHdr, ordersHdr].forEach(function (el) {
-    el.scrollIntoView = o => log.scrolled.push((el.getAttribute('id') || el.className) + ':' + o.block);
-  });
-  card.offsetWidth = 1;   // the reflow the flash restart reads
-  return { doc, card, tab, log };
+  doc.root.appendChild(modal);
+  const log = { scrolled: [], rendered: 0, chips: 0, keys: [] };
+  body.scrollTo = o => log.scrolled.push('body:' + o.top);
+  doc.addEventListener = (ev, fn) => log.keys.push('+' + ev);
+  doc.removeEventListener = (ev, fn) => log.keys.push('-' + ev);
+  return { doc, modal, body, log };
 }
 
 function run(page) {
-  return new Function('document', 'switchMobileSongsTab', 'window',
-    goSrc + '\n' + jumpSrc + '\n' + countSrc +
-    '\nreturn { go: sfGoToSongbooks, jump: sfJumpSongbookCol, counts: _sfSetSongbookCounts };'
-  )(page.doc, t => { page.log.tab = t; }, {});
+  return new Function('document', 'renderSongbooksList', '_sfRenderRecentBooks', 'window',
+    openSrc + '\n' + closeSrc + '\n' + keySrc + '\n' + goSrc + '\n' + jumpSrc + '\n' + countSrc +
+    '\nreturn { open: sfOpenSongbooks, close: sfCloseSongbooks, key: _sfSbKey,' +
+    ' go: sfGoToSongbooks, jump: sfJumpSongbookCol, counts: _sfSetSongbookCounts };'
+  )(page.doc, () => { page.log.rendered++; }, () => { page.log.chips++; }, {});
 }
 
 // ---------------------------------------------------------------------------
-console.log('\ngetting to the songbooks from the top of the page');
+console.log('\nthe songbooks, in a dialogue');
 {
-  const page = makePage(false);               // desktop: no tab strip
+  const page = makePage();
   const S = run(page);
-  S.go();
-  check('on a desktop it scrolls to the section', page.log.scrolled, ['sfSongbooksCard:start']);
-  check('  and does not reach for a tab that is not there', page.log.tab, null);
-  // Landing at the foot of a long page with no acknowledgement reads as a
-  // button that did nothing.
-  check('  and says you have arrived',
-    page.card.classList.contains('sf-sb-landed'), true);
+  S.open();
+  check('the button opens it', page.modal.classList.contains('show'), true);
+  // Drawn on every open: a songbook made or renamed while it was shut would
+  // otherwise be missing from a list rendered once.
+  check('  and the list is drawn then, not once', page.log.rendered, 1);
+  check('  with Escape listened for while it is up', page.log.keys, ['+keydown']);
+  S.close();
+  check('closing hides it', page.modal.classList.contains('show'), false);
+  check('  and stops listening', page.log.keys, ['+keydown', '-keydown']);
+  // A book opened from in here is one of the lately-opened ones now.
+  check('  and the chips above the button are drawn again', page.log.chips, 1);
 }
 {
-  const page = makePage(true);                // phone: the tab strip is up
+  const page = makePage();
   const S = run(page);
-  S.go();
-  check('on a phone it switches to the Songbooks tab', page.log.tab, 'songbooks');
-  // The tab hides the catalogue, so there is nothing to scroll past and
-  // scrolling the hidden section would do nothing, silently.
-  check('  instead of scrolling a section the tab had hidden', page.log.scrolled, []);
+  S.open();
+  S.key({ key: 'a' });
+  check('a key that is not Escape leaves it open', page.modal.classList.contains('show'), true);
+  S.key({ key: 'Escape' });
+  check('Escape closes it', page.modal.classList.contains('show'), false);
 }
 {
-  const page = makePage(false);
+  // Create Songbook, Rename and the delete confirm all open from inside
+  // this one. Escape belongs to whichever is on top.
+  const page = makePage();
+  const S = run(page);
+  S.open();
+  const over = new El('div', 'modal-overlay show', { id: 'createSongbookModal' });
+  page.doc.root.appendChild(over);
+  S.key({ key: 'Escape' });
+  check('Escape belongs to the dialogue over it', page.modal.classList.contains('show'), true);
+  over.classList.remove('show');
+  S.key({ key: 'Escape' });
+  check('  and comes back once that one has gone', page.modal.classList.contains('show'), false);
+}
+{
+  // Every other caller asks for "the songbooks" by the old name.
+  const page = makePage();
+  const S = run(page);
+  S.go();
+  check('the old name still opens it', page.modal.classList.contains('show'), true);
+}
+{
+  const page = makePage();
   const S = run(page);
   S.jump('orders');
   S.jump('songs');
-  check('the ribbon jumps to either list',
-    page.log.scrolled, ['sb-col-header orders-col:center', 'sb-col-header songs-col:center']);
+  // The BODY scrolls, not the page: scrollIntoView would move the page
+  // behind the dialogue as well, which is visible and wrong.
+  check('the ribbon places either column in the dialogue body',
+    page.log.scrolled, ['body:32', 'body:392']);
   S.jump('nonsense');
   check('  and an unknown one lands on the songbooks, not nowhere',
-    page.log.scrolled[2], 'sb-col-header songs-col:center');
+    page.log.scrolled[2], 'body:392');
 }
 
 console.log('\nthe counts, which say it is a place and not a verb');
@@ -169,15 +199,43 @@ console.log('\nthe counts, which say it is a place and not a verb');
 
 console.log('\nthe markup and the band');
 check('the pill is in the catalogue header',
-  /<button class="lhc-pill-button" id="sfSongbooksJump" onclick="sfGoToSongbooks\(\)"/.test(raw), true);
+  /<button class="lhc-pill-button" id="sfSongbooksJump" onclick="sfOpenSongbooks\(\)"/.test(raw), true);
+// The ones opened lately sit on the line ABOVE the button that opens the
+// rest -- which is what the operator drew. From 769px the hero is a grid
+// and #sfCommandTopRow is display:contents, so this is a GRID ROW, not DOM
+// order: the chips come after the buttons in the markup. They cannot live
+// inside #sfCommandActions, which is flex-wrap:nowrap there -- a chip row in
+// it does not wrap, it stands beside the buttons and takes width off the
+// search box.
+check('  with the lately-opened chips in a row over it',
+  /#songFinderView #sfCommandHeader\.sf-has-recents \{\s*grid-template-areas:"copy copy" "recent recent" "search actions";/
+    .test(raw.replace(/\r/g, '')) &&
+  /#songFinderView\.sf-ml #sfRecentBooks\.has-books \{ grid-area:recent;/.test(raw), true);
+check('  and outside the button row, which does not wrap',
+  raw.indexOf('id="sfRecentBooks"') > raw.indexOf('id="openAddSongBtn"'), true);
+// The row is only in the template while there are books: an empty one still
+// takes the 9px row gap.
+check('  the hero is told, so an empty row is never in the template',
+  /hero\.classList\.add\('sf-has-recents'\)/.test(raw) && /hero\.classList\.remove\('sf-has-recents'\)/.test(raw), true);
+// Body level, not inside the view: see the header.
+check('the dialogue is outside #songFinderView',
+  raw.indexOf('id="sfSongbooksModal"') > raw.indexOf('id="worshipRosterView"'), true);
+check('  and the band at the foot of the page has gone',
+  /id="sfSongbooksCard"/.test(raw), false);
 // Navigation first, then the view controls, then the one button that
 // creates something.
 check('  ahead of the view controls',
   raw.indexOf('id="sfSongbooksJump"') < raw.indexOf('id="allSongsBtn"'), true);
 check('  and ahead of Add Song',
   raw.indexOf('id="sfSongbooksJump"') < raw.indexOf('id="openAddSongBtn"'), true);
-check('the section is headed by the ribbon, not a bare title',
-  /<div id="sfSongbooksCard"[^>]*>\s*\r?\n\s*<div class="sf-sb-ribbon">/.test(raw), true);
+check('the dialogue is headed by the ribbon, not a bare title',
+  /id="sfSongbooksModal"[\s\S]{0,900}<div class="sf-sb-ribbon">/.test(raw), true);
+// .modal-content is itself the scroller at max-height:90vh, so without this
+// the heading and the ribbon scroll away with the list and the two jump
+// chips point at headers nobody can see.
+check('  and the body is what scrolls, not the dialogue',
+  /#sfSongbooksModal \.sfsb-content \{[^}]*overflow: hidden/.test(raw) &&
+  /#sfSongbooksModal \.sfsb-body \{[^}]*overflow-y: auto/.test(raw), true);
 
 const css = raw.replace(/\r/g, '');
 const rule = sel => {
@@ -190,9 +248,10 @@ check('the band does not guess the card its padding',
   /margin:\s*-/.test(rule('.sf-sb-ribbon')), false);
 check('an empty count badge is not drawn as a grey zero',
   /\.sf-jump-count:empty.*\{ display: none; \}/.test(css.replace(/\s*\n\s*/g, ' ')), true);
-check('the arrival flash respects prefers-reduced-motion',
-  /@media \(prefers-reduced-motion: reduce\) \{\s*#sfSongbooksCard\.sf-sb-landed \{ animation: none; \}/
-    .test(css), true);
+// Three names wrapped took three rows off the top of a phone's library.
+check('the chips are one line that scrolls on a phone',
+  /#songFinderView\.sf-ml #sfRecentBooks\.has-books \{[^}]*flex-wrap:nowrap;overflow-x:auto/
+    .test(css.replace(/\s*\n\s*/g, ' ').replace(/; /g, ';')), true);
 
 console.log('\nthe catalogue in two columns');
 // Asked of the LIST's width, not the window's -- and that is the whole

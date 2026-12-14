@@ -112,8 +112,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
   first time.
 - Search songs by the FIRST letters of the title, and only those
   (`_sfTitleStarts`, used by the list and the suggestions alike); theme,
-  feel, season and scripture are filters of their own. A five-second hint
-  under the box shows how, as the page opens (`_sfSearchHint`). Gotcha 70.
+  feel, season and scripture are filters of their own. As the page opens a
+  ghost caret types a real prefix into the box and a card under it fills
+  with what that prefix finds (`_sfSearchDemo`). Gotchas 70, 157.
 - The Songbooks tab lists each book as one row, its buttons on the name's
   line (a row of six -- one of My Songbooks -- puts them under the name
   wherever its column is narrow, a phone or a desk's two columns:
@@ -2625,10 +2626,11 @@ the anon key -- verify as `postgres`, not as the app.
     its title only (`_sfTitleKey`: case, accents, spacing and a leading
     quote ignored), in the list (`applyFiltersAndSort`) and the suggestions
     (`renderSearchSuggestions`) alike; `highlightMatch` marks those letters.
-    `_sfSearchHint` shows a bubble under the empty, visible box for five
-    seconds as the page opens, gone on focus, typing or a tap; it lifts the
-    field to z-index 60 while it shows, because `#sfCommandHeader > *` puts
-    every child of the search header at 1 and the filters come later.
+    As the page opens the search is DEMONSTRATED (`_sfSearchDemo`, gotcha
+    157; a bubble that said what to do until 2026-12-14), gone on focus,
+    typing, a tap or a scroll; it lifts the field to z-index 60 while it
+    shows, because `#sfCommandHeader > *` puts every child of the search
+    header at 1 and the filters come later.
     From the review of #401 (2026-11-07): what a title's front is stripped
     of is `_SF_LEAD` -- spaces, punctuation and symbols, by Unicode class
     (built at run time, with an ASCII fallback) -- never a letter of any
@@ -2639,8 +2641,8 @@ the anon key -- verify as `postgres`, not as the app.
     and Carols" keeps itself), and two chips that would read alike add the
     service type (`_homeTellApart`). `loadOrders` draws the home cards again
     when Home is showing: Home draws them before that read returns. A second
-    `_sfSearchHint` ends the first (`_sfHintEnd`) -- its timer used to take
-    the glow and the z-index lift off the next one. The chips' icon and name
+    run ends the first (`_sfDemoEnd`) -- its timer used to take the glow and
+    the z-index lift off the next one. The chips' icon and name
     sizes are `.home-nav-card .home-recent-chip ...`: the phone rules for a
     card's every `i` and `span` overrode them.
     `tools/home-songs-search-harness.js` checks it.
@@ -9466,8 +9468,9 @@ the anon key -- verify as `postgres`, not as the app.
       an inline `transform`, so the hover lift is `!important`. The open
       song's header shows the same cover (`lpSongArt.has-art`).
     - **The rail** (`#sfSideRail`, `_sfRenderRail`, from 1280px while no
-      song is open): Add a song (the four ways, the three steps, Watch how);
-      Coming services -- the next three orders by WO's own year rule
+      song is open): Coming services ALONE since 2026-12-14 (gotcha 157 --
+      its Add a song and Songbooks cards went) -- the next three orders by
+      WO's own year rule
       (`WO.orderWhen`, exported, never a copy: gotcha 100), no songbook's
       `standalone_` pseudo-order, each opening its Songbook
       (`_sfComingOrders`, pure); Songbooks (`_homeRecentBooks`).
@@ -9482,7 +9485,7 @@ the anon key -- verify as `postgres`, not as the app.
       every value of its season. It does not read the Roster, so a day the
       church keeps otherwise is not known.
     - **Adding a song.** The chooser (`#addSongChooser .asc-content--ml`) is
-      four ways in -- Paste words & chords (marked easiest), From a link,
+      four ways in -- Copy & Paste from Online (marked easiest), From a link,
       Upload a file, Scan a chord sheet -- then photograph sheet music or type
       it in, the three steps, and Watch how. The form keeps every section
       and field it had (Save, the scan, the Songbook's hand-over); it opens
@@ -9543,6 +9546,84 @@ the anon key -- verify as `postgres`, not as the app.
     dates, the covers, shelves, tabs and coming services RUN, the paste box
     against a stand-in DOM, the guide's frames, the wiring), with 22
     mutation cases.
+
+157. **The Music Library, as the operator marked it up on 2026-12-14.** Six
+    screenshots over the page shipped the day before (gotcha 156): the green
+    hint under the search box crossed out and labelled "Blocked"; the
+    category tiles and the filter chips circled, "it will directly take the
+    users away from the song and into the library of that category"; the
+    songbooks band at the foot struck through, "remove", and the Songbooks
+    button circled, "click to open dialogue", with the ones opened lately
+    drawn above it; the Add a song panel in the rail struck through; and
+    "Paste words & chords" renamed **Copy & Paste from Online**.
+    - **The search is DEMONSTRATED, not described** (`_sfSearchDemo`, which
+      replaces `_sfSearchHint` whole). The box glows, a ghost caret types a
+      real three-letter prefix into it, and a card fills with the titles
+      that prefix finds and counts them. What it types is `_sfDemoPick`
+      (pure): the prefix SEVERAL songs share -- two to four is the sweet
+      spot, since one is no demonstration of narrowing and a dozen is a list
+      nobody reads -- with its first three titles. Nothing is in the flow
+      and nothing takes a pointer event, which is what stops it being the
+      bubble again; the first touch, keystroke or scroll ends it, and it
+      ends itself at six seconds. Reduced motion shows the finished card,
+      still, for four.
+    - **The ghost is placed from the input's OWN font, colour and padding**,
+      read off the live box (`getComputedStyle`), never guessed: the page
+      re-points `--sf-ink` on its dark skin and its light islands, so a
+      guessed colour is wrong on one of them and a guessed inset lands
+      beside where typed text really appears.
+    - **The card is on `<body>` and `position: fixed`**, not in the search
+      field. `#sfCommandHeader` is `overflow: hidden` and the box sits near
+      its foot, so inside the field all but 25px of the card was clipped
+      away -- it read as a thin strip rather than as a failure, which is how
+      it would be missed. It is placed from `inp.getBoundingClientRect()`,
+      which is sound because a scroll ends the demonstration.
+    - **A category or a filter is a move back to the LIBRARY** (`_sfLeaveSong`):
+      choosing one while a song was open left the reader on that song with
+      the catalogue narrowed behind it. The shelf tiles, the six filter
+      chips and Sort By all close the open song first. The remembered scroll
+      is dropped before closing (`STATE._sfScrollRestore = null`): it would
+      put the page back where the song was opened from, which is the one
+      place somebody asking for a category does not want to land. All Songs
+      and Clear all already closed it (`showAllSongs`).
+    - **The songbooks are a dialogue** (`#sfSongbooksModal`, `sfOpenSongbooks`
+      / `sfCloseSongbooks`; `sfGoToSongbooks` is kept as its old name). The
+      band at the foot of the page (`#sfSongbooksCard`) is gone, and with it
+      the scroll-and-flash and the phone's books mode;
+      `renderSongbooksList()` still draws into `#songbooksListContainer`, so
+      the two columns, their folds and every row button are what they were.
+      It is drawn on every OPEN, not once, or a book made or renamed while
+      it was shut would be missing. **It lives at body level, outside
+      `#songFinderView`**: that section keeps `.view-entering`, whose
+      entrance ends on a transform, and a transformed ancestor is the
+      containing block of anything `position: fixed` inside it -- the trap
+      `_lpSyncModalParent` portals the song workspace out of. The BODY
+      scrolls (`#sfSongbooksBody`), not `.modal-content`, or the two jump
+      chips place a column header the heading and ribbon have scrolled over.
+      Escape closes it only when nothing is over it (Create Songbook,
+      Rename and the delete confirm all open from inside it).
+    - **The ones opened lately are chips in the hero** (`#sfRecentBooks`,
+      `_sfRenderRecentBooks`, from `_homeRecentBooks` -- the reading Home's
+      cards use), on the line above the Songbooks button. From 769px the
+      hero is a GRID (`"copy copy" / "search actions"`) and
+      `#sfCommandTopRow` is `display: contents`, so they are a grid item of
+      their own in a row of their own -- inside `#sfCommandActions`, which
+      is `flex-wrap: nowrap` there, they would not wrap and would take width
+      off the search box. The row is only in the template while there are
+      books (`#sfCommandHeader.sf-has-recents`): an empty one still takes
+      the 9px row gap. They also set `position: relative; z-index: 1` for
+      themselves -- `#sfCommandHeader > *` does not reach them, because
+      `display: contents` flattens only the LAYOUT, not the DOM the `>`
+      matches on, and the hero art is absolute at z-index 0 over that side.
+      On a phone they are one line that scrolls sideways: wrapped, three
+      names took three rows off the top of the library.
+    - **A song is added from the Add Song button alone**: the rail's Add a
+      song card went, and its Songbooks card with it (the chips and the
+      dialogue say it twice over), leaving Coming services. The chooser the
+      button opens is unchanged but for the name.
+    `tools/home-songs-search-harness.js` checks the demonstration, running
+    `_sfDemoPick`; `tools/songbooks-ribbon-harness.js` the dialogue, its
+    Escape and its jumps, run against a stand-in DOM.
 
 ## Quick Commands for Claude Code
 
