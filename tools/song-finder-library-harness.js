@@ -501,6 +501,33 @@ check('Replay starts from nothing typed, selected or scrolled', /_sgStop\(\);\s*
 check('  the selection\'s handles go with it', /\.sg-hdl'\)\.forEach\(function\(h\) \{ h\.style\.display = 'none'; \}\)/.test(topFn('_sgReset')), true);
 check('the finger lands on what it points at, measured, at any size', /getBoundingClientRect\(\)/.test(topFn('_sgCursorTo')) && /Array\.isArray\(key\)/.test(topFn('_sgCursorTo')), true);
 
+// A phone shows what a desk shows (the operator, 2026-12-14): the scene is
+// laid out once, at a desk's size, and scaled to the stage.
+console.log('\nthe same on a phone as on a desk');
+const gcss = SRC.slice(SRC.indexOf('/* ── the guide (gotcha 158)'), SRC.indexOf('<style id="sf-songbooks-modal-css">'));
+const sceneRule = (gcss.match(/\.sg-scene \{([^}]*)\}/) || [])[1] || '';
+check('the scene has one size of its own, in pixels', /width:\d+px; height:\d+px/.test(sceneRule) && /font-size:[\d.]+px/.test(sceneRule), true);
+check('  scaled from its top left corner', /transform-origin:0 0/.test(sceneRule), true);
+check('  nothing in the guide is sized by the screen\'s width', /cqw|\bvw\b/.test(gcss), false);
+const phone = (gcss.match(/@media \(max-width:640px\) \{([\s\S]*?)\n  \}/) || [])[1] || '';
+check('a phone\'s own rules change only the frame round the scene', phone.length > 0 && !/\.sg-(scene|web|app|ug|g-|r-|paste|cursor|stage\.)/.test(phone) && !/aspect-ratio/.test(phone), true);
+check('the markup puts the whole scene inside it', /<div class="sg-stage" id="sgStage"[^>]*><div class="sg-scene">/.test(SRC), true);
+{
+  // _sgFit over a stand-in stage of a phone's width
+  const scene = { offsetWidth: 880, style: {} };
+  const stage = { clientWidth: 346, querySelector: () => scene };
+  new Function('_sgStage', topFn('_sgFit') + '\n_sgFit();')(() => stage);
+  check('_sgFit scales the scene to the stage\'s width', scene.style.transform, 'scale(' + (346 / 880) + ')');
+  // _sgCursorOn places the finger as a share of the scene, not in its pixels
+  let at = null;
+  const box = { left: 10, top: 200, width: 346, height: 194.625 };
+  new Function('_sgStage', '_sgCursorAt', topFn('_sgCursorOn') + '\n_sgCursorOn(10 + 173, 200 + 97.3125);')(
+    () => ({ querySelector: () => ({ getBoundingClientRect: () => box }) }), (x, y) => { at = [x, y]; });
+  check('the finger is placed by share of the scene, whatever its scale', at, ['50%', '50%']);
+}
+check('every measured place goes through it', /_sgCursorOn\(/.test(topFn('_sgCursorTo')) && /_sgCursorOn\(/.test(topFn('_sgDrag')) && !/'px'/.test(topFn('_sgCursorTo') + topFn('_sgDrag')), true);
+check('the guide fits itself when it opens and when the stage changes size', /_sgFit\(\);\s*_sgPlay\(\);/.test(SRC) && /new ResizeObserver\(_sgFit\)/.test(SRC), true);
+
 // ── 8. the look ──────────────────────────────────────────────────────────
 console.log('\nthe look');
 const css = SRC.slice(SRC.indexOf('<style id="sf-music-library-css">'), SRC.indexOf('</style>', SRC.indexOf('<style id="sf-music-library-css">')));

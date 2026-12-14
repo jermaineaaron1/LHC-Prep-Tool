@@ -4567,7 +4567,17 @@ const CASES = [
   ["song-finder-library-harness.js", "reduced motion plays only the first frame of the guide",
     s => s.replace("  if (still) { _SG_FRAMES.forEach(function(f) { _sgShow(f, true); }); return; }", "  if (still) { _sgShow(_SG_FRAMES[0], true); return; }")],
   ["song-finder-library-harness.js", "the guide searches for something else",
-    s => s.replace("var _SG_QUERY = 'amazing grace chords';", "var _SG_QUERY = 'worship chords';")]
+    s => s.replace("var _SG_QUERY = 'amazing grace chords';", "var _SG_QUERY = 'worship chords';")],
+  ["song-finder-library-harness.js", "a phone lays the guide out its own way again",
+    s => s.replace("    .sg-stage { border-radius:10px; }\r\n", "    .sg-stage { border-radius:10px; }\r\n    .sg-ug-side, .sg-ug-chords { display:none; }\r\n")],
+  ["song-finder-library-harness.js", "the guide's scene is sized by the screen",
+    s => s.replace("width:880px; height:495px; font-size:12.76px;", "width:100%; height:100%; font-size:1.45cqw;")],
+  ["song-finder-library-harness.js", "the scene is never scaled to the stage",
+    s => s.replace("  sc.style.transform = 'scale(' + (st.clientWidth / sc.offsetWidth) + ')';", "  sc.style.transform = 'none';")],
+  ["song-finder-library-harness.js", "the finger is placed in the scaled screen's pixels",
+    s => s.replace("  _sgCursorAt(((x - s.left) / s.width * 100) + '%', ((y - s.top) / s.height * 100) + '%');", "  _sgCursorAt((x - s.left) + 'px', (y - s.top) + 'px');")],
+  ["song-finder-library-harness.js", "the guide does not fit itself when it opens",
+    s => s.replace("  _sgFit();\r\n  _sgPlay();\r\n", "  _sgPlay();\r\n")]
 ];
 
 let caught = 0, missed = 0, stale = 0;
