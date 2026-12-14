@@ -9748,7 +9748,12 @@ the anon key -- verify as `postgres`, not as the app.
       the church year**, and **Themes**. The last two are DERIVED from what
       the library holds (`_SF_SEASONS`, `_sfThemesInUse`), so a theme nobody
       has ticked has no card and Victory earns one the moment a song is given
-      it; `Seasonal` is gone from `_sfShelves` and `_sfShelfKeep`.
+      it; `Seasonal` is gone from `_sfShelves` and `_sfShelfKeep`. **Every
+      season has a card whether or not it has songs**, dimmed (`is-sf-empty`,
+      .62) when it has none: the church year is a fixed set the operator named
+      cards from, and on 2026-12-14 the live library had no song tagged Easter
+      at all, so a card that is not there cannot be asked about. An empty card
+      is where the guide earns its keep, as the empty Favourites card was.
     - **A family is per season VALUE, not per song** (`_sfSeasonFam`):
       `lhcSongFamily` answers for a whole song (its first season, falling
       back to hymn) and cannot place "Good Friday" on a song also tagged
@@ -9817,9 +9822,9 @@ the anon key -- verify as `postgres`, not as the app.
     - **Victory** is in both forms' theme lists. It was already a theme in
       use -- ten songs carried it, typed in through Add new theme -- the form
       simply never offered it.
-    `tools/library-category-cards-harness.js` checks it (67 checks: the rule,
-    the families, the themes in use, the three rows, the cut, the addresses
-    and the guide's steps, all RUN), with 24 mutation cases.
+    `tools/library-category-cards-harness.js` checks it (74 checks: the rule,
+    the families, the themes in use, the three rows, the cut, the addresses,
+    the guide's steps and the cover write, all RUN), with 27 mutation cases.
 
 ## Quick Commands for Claude Code
 
