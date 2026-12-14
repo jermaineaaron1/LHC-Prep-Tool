@@ -1293,14 +1293,15 @@ const CASES = [
 
   // Getting to the songbooks, which live under seventy-two songs. The
   // branch that matters: on a phone the Songbooks TAB hides the
-  // catalogue, so scrolling to a section it has hidden does nothing at
-  // all, and does it silently.
-  ['songbooks-ribbon-harness.js', 'the phone scrolls to a section its tab has hidden',
-    s => s.replace("    if (tab && tab.offsetParent !== null) { switchMobileSongsTab('songbooks'); return; }\r\n", '')],
-  ['songbooks-ribbon-harness.js', 'the breakpoint is guessed instead of asked',
-    s => s.replace('if (tab && tab.offsetParent !== null) {', 'if (window.innerWidth <= 768) {')],
-  ['songbooks-ribbon-harness.js', 'arriving at the foot of the page says nothing',
-    s => s.replace("    card.classList.add('sf-sb-landed');\r\n", '')],
+  // dialogue (2026-12-14), so the three cases that broke the band's scroll,
+  // its breakpoint and its landing flash are these instead.
+  ['songbooks-ribbon-harness.js', 'Escape closes it with another window over it',
+    s => s.replace("    for (var i = 0; i < over.length; i++) { if (over[i].id !== 'sfSongbooksModal') return; }\r\n", '')],
+  ['songbooks-ribbon-harness.js', 'the list is drawn once, not on every open',
+    s => s.replace("    m.classList.add('show');\r\n    document.addEventListener('keydown', _sfSbKey);\r\n    renderSongbooksList();",
+                   "    m.classList.add('show');\r\n    document.addEventListener('keydown', _sfSbKey);")],
+  ['songbooks-ribbon-harness.js', 'the dialogue scrolls, not its body',
+    s => s.replace('    padding: 14px 18px 18px; overflow-y: auto; overscroll-behavior: contain;', '    padding: 14px 18px 18px;')],
   ['songbooks-ribbon-harness.js', 'the two jumps both land on the songbooks',
     s => s.replace("(which === 'orders' ? 'orders-col' : 'songs-col')", "'songs-col'")],
   ['songbooks-ribbon-harness.js', 'the pill counts only the songbooks',
@@ -3401,10 +3402,12 @@ const CASES = [
                    "      result = result.filter(function(s) { return String(s.title || '').toLowerCase().indexOf(f.q.toLowerCase()) >= 0; });")],
   ['home-songs-search-harness.js', 'a title matches wherever the letters fall in it',
     s => s.replace("    if (q) return _sfTitleKey(song && song.title).indexOf(q) === 0;", "    if (q) return _sfTitleKey(song && song.title).indexOf(q) >= 0;")],
-  ['home-songs-search-harness.js', 'the hint stays three times as long',
-    s => s.replace("    timer = setTimeout(end, 5000);", "    timer = setTimeout(end, 15000);")],
-  ['home-songs-search-harness.js', 'the hint paints under the filters',
-    s => s.replace("    #songFinderView #sfCommandHeader > .sf-search-field.sf-search-flash { position: relative; z-index: 60; }", "")],
+  // (2026-12-14) The bubble that SAID what to do is a demonstration that
+  // shows it; these three broke the bubble and now break that.
+  ['home-songs-search-harness.js', 'the demonstration never ends by itself',
+    s => s.replace("    at(6000, end);", "    at(600000, end);")],
+  ['home-songs-search-harness.js', 'the card is built inside the band that clips it',
+    s => s.replace("    document.body.appendChild(card);", "    field.appendChild(card);")],
   ['home-songs-search-harness.js', 'a chip opens the whole page as well as its book',
     s => s.replace("        e.stopPropagation();\r\n        var id = chip.getAttribute('data-id');", "        var id = chip.getAttribute('data-id');")],
   ['home-songs-search-harness.js', 'every order chip reads "Service - ..."',
@@ -3462,8 +3465,8 @@ const CASES = [
     s => s.replace("    return !raw || String((song && song.title) || '').trim().toLowerCase().indexOf(raw) === 0;", "    return true;")],
   ['home-songs-search-harness.js', 'the home cards are not drawn again once the orders are read',
     s => s.replace("      if (_hv && _hv.style.display !== 'none') renderHomeNavStats();\r\n", '')],
-  ['home-songs-search-harness.js', 'a second hint leaves the first one\'s timer running',
-    s => s.replace("    if (_sfHintEnd) _sfHintEnd(true);\r\n", '')],
+  ['home-songs-search-harness.js', 'a second run leaves the first one\'s timers going',
+    s => s.replace("    if (_sfDemoEnd) _sfDemoEnd(true);\r\n", '')],
   ['home-songs-search-harness.js', '"Service of Lessons and Carols" is shown as a date',
     s => s.replace("    if ((!title || dated) && o && o.serviceDate) return String(o.serviceDate);", "    if ((!title || /^service\\b/i.test(title)) && o && o.serviceDate) return String(o.serviceDate);")],
   ['home-songs-search-harness.js', 'two services on one date read alike',
@@ -4543,7 +4546,7 @@ const CASES = [
   ["song-finder-library-harness.js", "the full editor's words never reach the paste box",
     s => s.replace("if (currentLyricsMode === 'new' && typeof _asmPasteSync === 'function') _asmPasteSync(lyrics);", "")],
   ["song-finder-library-harness.js", "the open song is drawn in the dark page's light ink",
-    s => s.replace("  #songFinderView.sf-ml #sfWorkspacePanel, #songFinderView.sf-ml #sfSongbooksCard,", "  #songFinderView.sf-ml #sfNothing, #songFinderView.sf-ml #sfSongbooksCard,")]
+    s => s.replace("  #songFinderView.sf-ml #sfWorkspacePanel,\r\n", "  #songFinderView.sf-ml #sfNothing,\r\n")]
 ];
 
 let caught = 0, missed = 0, stale = 0;
