@@ -9545,11 +9545,9 @@ the anon key -- verify as `postgres`, not as the app.
       **Paste exactly as copied** (`asmPasteAsCopied`) puts back the raw
       words and empties the fields that paste filled.
     - **The guide** (`lhcSongGuideOpen`, `#lhcSongGuide` on `<body>`, built
-      once by `_sgBuild`): a drawn browser with a public-domain hymn's chord
-      sheet, the form beside it, a cursor, the keys pressed, and the four
-      steps with a caption -- `_SG_FRAMES` (`[at ms, step, classes, cursor
-      place]`, 12.6 seconds), Replay, and Got it, which opens the form at
-      the paste box. Played the first time Paste is chosen on a device
+      once by `_sgBuild`): since 2026-12-14 a real case, Google to Save
+      (gotcha 158); four steps with a caption, Replay, and Got it, which
+      opens the form at the paste box. Played the first time Paste is chosen on a device
       (`lhc_song_guide_seen_v1`, `_sgSeen`), and from every Watch how.
       Reduced motion shows the last frame still (`sg--still`). It is an
       animation in the page, not a video file: nothing to host, and it is
@@ -9638,6 +9636,80 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/home-songs-search-harness.js` checks the demonstration, running
     `_sfDemoPick`; `tools/songbooks-ribbon-harness.js` the dialogue, its
     Escape and its jumps, run against a stand-in DOM.
+
+158. **The Add Song guide is a real case, from Google to Save, done with a
+    finger, and its song is in the public domain.** From the operator
+    (2026-12-14), with screenshots of their own: Google, "amazing grace
+    chords" typed into it, its three results (Ultimate Guitar, pnwchords,
+    Worship Together), the Ultimate Guitar page, and the song selected from
+    its first section heading to its last line -- shown on the screen, with
+    the user told they may choose another site ("it's just that ultimate
+    guitar works easier"), and the copy and paste done "as though doing it
+    from a phone". Gotcha 156's guide, a public-domain hymn on a made-up site,
+    is replaced whole.
+    - **Drawn, not their screenshots.** The pages are built in the page's own
+      markup after the screenshots (`_sgBuild`): a browser window with a tab
+      and an address bar that change with the page, Google in dark mode, its
+      three results as theirs had them, and Ultimate Guitar's page -- its
+      header, its side bar of versions, the title, Autoscroll / Speed /
+      Simplify / Transpose, tuning, key and capo, the G7 tab above the song,
+      the sheet with its chords in grey chips, and the chord boxes
+      (`_sgChord`). The screenshots themselves carry adverts and the
+      operator's own tabs and bookmarks.
+    - **The song is "Amazing Grace" in its traditional words**, which are in
+      the public domain: this page is served to anyone with the link and the
+      repository is public, so a song under copyright cannot be shown (a first
+      version, with "How Great Is Our God", drew its words as grey bars).
+      `_SG_SONG` holds only `['T', '[Section]']`, `['C', column, chord, ...]`,
+      `['L', words]` and `['B']`, from `[Refrain]` to "Than when we'd first
+      begun."; `_SG_PRE` is what the page has above it. NOT "Amazing Grace (My
+      Chains Are Gone)", whose chorus is under copyright: the third result
+      may name it, but the harness refuses its tell-tale words in the song.
+    - **By finger, iPhone and Android alike.** The cursor is a hand
+      (`.sg-cur-h`) with a dot where it touches (`is-down`), a ripple for a tap
+      (`is-tap`) and a gold ring growing while it holds (`is-hold`). The
+      selection is a phone's: light blue, a handle at each end (`.sg-hdl-a`,
+      `.sg-hdl-b`) and the dark Copy / Select All / Share menu (`is-menu`), all
+      inside the positioned sheet, so they scroll with the page (`_sgSel`).
+      Copy shows "Copied"; in Add Song the box is held and a Paste bubble
+      tapped (`is-pmenu`). The step texts (`_SG_STEPS`, shown with reduced
+      motion) also say how on a computer.
+    - **Frames** (`_SG_FRAMES`, 32.5 seconds): `[ms, step, classes, finger,
+      options]`. The classes name the scene (`sc-home`, `sc-res`, `sc-ug`,
+      and `is-app` with the Add Song panel over the browser) and the state;
+      the options are a caption (`_SG_CAPS`), text typed (`_sgType`), a hover
+      (a result underlined), a focus, a scroll, `sel` (the first section
+      heading selected) and the drag.
+    - **The finger is placed by MEASURING** its target (`_sgCursorTo`,
+      `[data-sg]` and `_SG_AIM`), so it lands on the third result or Copy at
+      any width; a frame may give `[x%, y%]` of the stage instead -- the swipe
+      that scrolls the page, which moves the finger and the page together
+      (`.sg-ug-in`'s .9s transform). A frame that moves to something in a
+      scene that is sliding in waits for the slide (Add Song's 0.7s).
+    - **The drag** (`_sgDrag`) moves the lower handle from `[Refrain]`
+      (`data-sg="refrain"`) to the last line, a line at a time, the page
+      scrolling under it (`_sgSetScroll`, a transform on `.sg-ug-in`, which is
+      positioned so every line's `offsetTop` chain ends there -- `_sgTopIn`)
+      and the fingertip on the handle's knob. The selection stays when the copy
+      is done, as a phone's does.
+    - **What the form shows is what the app would do** with that paste: the
+      selection starts at `[Refrain]`, so no heading comes with it and the
+      title and artist are TYPED, not filled in; the tidy note counts the
+      sections the song has (five).
+    - **Replay starts from nothing** (`_sgReset`: no text, selection, handles,
+      hover or scroll; the finger off the stage). Reduced motion puts every
+      frame's end state in place at once (`_sgShow(f, true)`) and shows the
+      last, still.
+    - On a phone (up to 640px) the stage is 4:3, Ultimate Guitar loses its
+      side bar, nav, round buttons and chord boxes, and the paste box is
+      shorter so Save Song stays inside Add Song.
+    `tools/song-finder-library-harness.js` checks it: the scenes in order,
+    the search typed and Google Search tapped, the three results weighed and
+    the first tapped, the "any site works" caption, the scroll, hold, menu,
+    drag and Copy in order, the hold and Paste in Add Song, the title and
+    artist typed before Save, the song made only of tags, chords over their
+    words, words and blanks, never the copyrighted chorus, Replay's reset and
+    reduced motion -- with 10 mutation cases.
 
 ## Quick Commands for Claude Code
 

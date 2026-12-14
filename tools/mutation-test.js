@@ -4546,7 +4546,28 @@ const CASES = [
   ["song-finder-library-harness.js", "the full editor's words never reach the paste box",
     s => s.replace("if (currentLyricsMode === 'new' && typeof _asmPasteSync === 'function') _asmPasteSync(lyrics);", "")],
   ["song-finder-library-harness.js", "the open song is drawn in the dark page's light ink",
-    s => s.replace("  #songFinderView.sf-ml #sfWorkspacePanel,\r\n", "  #songFinderView.sf-ml #sfNothing,\r\n")]
+    s => s.replace("  #songFinderView.sf-ml #sfWorkspacePanel,\r\n", "  #songFinderView.sf-ml #sfNothing,\r\n")],
+  // The guide as a real case: Google, Ultimate Guitar, a phone's copy and paste (gotcha 158).
+  ["song-finder-library-harness.js", "the guide's song carries a line of the chorus under copyright",
+    s => s.replace("['L', \"Than when we'd first begun.\"]", "['L', 'A line with the word ransomed in it']")],
+  ["song-finder-library-harness.js", "the guide taps the first result without weighing the others",
+    s => s.replace("[4600,  1, 'sc-res', 'r3', { cap: 1, hover: 'r3' }],", "[4600,  1, 'sc-res', 'r1', { cap: 1, hover: 'r1' }],")],
+  ["song-finder-library-harness.js", "the guide's selection starts at the top of the page, not at the first section heading",
+    s => s.replace("_sgLine(d, 'sg-ul', d[0] === 'T' && d[1] === '[Refrain]' ? ' data-sg=\"refrain\"' : '')", "_sgLine(d, 'sg-ul', '')")],
+  ["song-finder-library-harness.js", "the guide's drag stops a line short of the end",
+    s => s.replace("  if (!ms) { tick(lines.length - 1); return; }", "  if (!ms) { tick(lines.length - 2); return; }")],
+  ["song-finder-library-harness.js", "Copy is never tapped",
+    s => s.replace("[17900, 2, 'sc-ug is-menu is-tap', 'keep'],", "[17900, 2, 'sc-ug is-menu', 'keep'],")],
+  ["song-finder-library-harness.js", "Paste is never tapped",
+    s => s.replace("[22400, 3, 'sc-ug is-app is-pmenu is-tap', 'keep', { focus: 'box' }],", "[22400, 3, 'sc-ug is-app is-pmenu', 'keep', { focus: 'box' }],")],
+  ["song-finder-library-harness.js", "the guide no longer says any chord site works",
+    s => s.replace("  'Pick a chord site. Any of them works; Ultimate Guitar is the easiest to copy from.',", "  'Pick Ultimate Guitar.',")],
+  ["song-finder-library-harness.js", "Replay starts where the last one ended",
+    s => s.replace("  _sgStop();\r\n  _sgReset();\r\n", "  _sgStop();\r\n")],
+  ["song-finder-library-harness.js", "reduced motion plays only the first frame of the guide",
+    s => s.replace("  if (still) { _SG_FRAMES.forEach(function(f) { _sgShow(f, true); }); return; }", "  if (still) { _sgShow(_SG_FRAMES[0], true); return; }")],
+  ["song-finder-library-harness.js", "the guide searches for something else",
+    s => s.replace("var _SG_QUERY = 'amazing grace chords';", "var _SG_QUERY = 'worship chords';")]
 ];
 
 let caught = 0, missed = 0, stale = 0;
