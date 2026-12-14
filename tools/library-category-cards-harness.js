@@ -116,7 +116,10 @@ const SONGS = [
   { id: 'd', title: 'Forty Days', season: 'Lent', theme: 'Repentance; Grace', style: 'Contemporary' },
   { id: 'e', title: 'Anywhere', season: 'All Seasons', theme: 'Victory', style: 'Contemporary' },
   { id: 'f', title: 'Plain Sunday', season: 'Ordinary Sunday', theme: '', style: 'Contemporary Hymn' },
-  { id: 'g', title: 'Spirit Come', season: 'Pentecost', theme: 'Victory, Joy', style: 'Contemporary' }
+  { id: 'g', title: 'Spirit Come', season: 'Pentecost', theme: 'Victory, Joy', style: 'Contemporary' },
+  // "Joyful Noise" holds "Joy": a card that matched anywhere in the list
+  // would put this song on the Joy card, and "Advent Carol" on Advent's.
+  { id: 'h', title: 'Make A Noise', season: 'Christmastide', theme: 'Joyful Noise', style: 'Contemporary' }
 ];
 const NOW = { key: 'advent', label: 'Advent', name: '2nd Sunday of Advent', date: new Date(2026, 11, 6),
   tags: ['Advent 2nd Sunday'], match: /^advent\b/i };
@@ -139,8 +142,11 @@ eq('  season:advent takes a song tagged for any of its Sundays', on('season:adve
 eq('  season:lent takes Good Friday as well as Lent', on('season:lent'), ['c', 'd']);
 eq('  theme:grace folds the case the song was typed with', on('theme:grace'), ['c', 'd']);
 eq('  theme:victory', on('theme:victory'), ['e', 'g']);
+eq('  a theme is the WHOLE value, so "Joyful Noise" is not on the Joy card', on('theme:joy'), ['a', 'g']);
+eq('  ...and "Christmastide" is not on Christmas\'s', on('season:christmas'), ['a']);
+eq('  it earns a card of its own', F._sfThemesInUse(SONGS).map(t => t.key).filter(k => /joy/.test(k)), ['joy', 'joyful noise']);
 eq('  hymns is any style with hymn in it', on('hymns'), ['a', 'b', 'c', 'f']);
-eq('  contemporary is Contemporary and NOT a hymn, so the two never overlap', on('contemporary'), ['d', 'e', 'g']);
+eq('  contemporary is Contemporary and NOT a hymn, so the two never overlap', on('contemporary'), ['d', 'e', 'g', 'h']);
 eq('  the coming service reads the season through its own match', on('now'), ['b']);
 eq('  favourites are this device\'s ids', SONGS.filter(s => keep(s, 'favs', ['g', 'a'])).map(s => s.id), ['a', 'g']);
 eq('  an empty key is every song', on(''), SONGS.map(s => s.id));
@@ -149,7 +155,7 @@ check('  the generic "seasonal" card is gone', !/shelf === 'seasonal'/.test(SRC)
 console.log('\nthe themes are derived from what the library holds');
 const themes = F._sfThemesInUse ? F._sfThemesInUse(SONGS) : [];
 eq('biggest first, ties alphabetically whatever case they were typed in',
-  themes.map(t => t.label + ':' + t.n), ['grace:2', 'Joy:2', 'Victory:2', 'Hope:1', 'Praise:1', 'Repentance:1']);
+  themes.map(t => t.label + ':' + t.n), ['grace:2', 'Joy:2', 'Victory:2', 'Hope:1', 'Joyful Noise:1', 'Praise:1', 'Repentance:1']);
 check('  the spelling is the first one met, so "grace" and "Grace" are one card',
   themes.filter(t => t.key === 'grace').length === 1 && themes.find(t => t.key === 'grace').label === 'grace');
 eq('  an empty theme earns no card', themes.filter(t => !t.key).length, 0);
@@ -160,7 +166,7 @@ eq('the library\'s own row', shelves.filter(s => s.row === 'main').map(s => s.la
   ['All Songs', 'Advent', 'Hymns', 'Contemporary', 'My Favourites']);
 eq('  the church year, in its own order, only where there are songs',
   shelves.filter(s => s.row === 'season').map(s => s.label + ':' + s.n), ['Advent:1', 'Christmas:1', 'Lent:2', 'Pentecost:1']);
-eq('  the themes', shelves.filter(s => s.row === 'theme').map(s => s.key), ['theme:grace', 'theme:joy', 'theme:victory', 'theme:hope', 'theme:praise', 'theme:repentance']);
+eq('  the themes', shelves.filter(s => s.row === 'theme').map(s => s.key), ['theme:grace', 'theme:joy', 'theme:victory', 'theme:hope', 'theme:joyful noise', 'theme:praise', 'theme:repentance']);
 check('  All Songs and Favourites are drawn even with nothing on them',
   F._sfShelves([], NOW, [], {}).map(s => s.key).join() === ',favs');
 eq('  the coming service shares its season\'s picture', F._sfNowArt(NOW), 'season:advent');
@@ -224,8 +230,24 @@ check('  the save reads it back', /The database did not keep the picture/.test(S
 check('  with the table absent every card keeps its drawn artwork',
   /_sfArtOk = false/.test(SRC) && /2026-12-14_song_shelf_art\.sql/.test(SRC));
 check('  the migration is in the tree', fs.existsSync(path.join(__dirname, '..', 'migrations', '2026-12-14_song_shelf_art.sql')));
-check('  a song\'s cover is laid over what is STORED, read fresh (gotcha 92)',
-  /select\('display_style'\)\.eq\('id', song\.id\)/.test(SRC) && /SBQ_SONGS\.updateDisplayStyle\(song\.id, next\)/.test(SRC));
+// Run it: display_style is written WHOLE, so a cover that does not carry the
+// stored keys over blanks the Songbook's instrument names and part colours.
+const COVER = (() => {
+  const src = fn('_sfSongCoverWrite');
+  if (!src) return null;
+  const pre = `
+    var stored = { recInstruments: 3, recInstrumentNames: { instrumental: 'Piano' }, era: '1980s', cover: { url: 'https://x/old.jpg', path: 'song-covers/old.jpg' } };
+    var wrote = null;
+    function _sfArtSb() { return { from: function() { return { select: function() { return { eq: function() { return { maybeSingle: function() {
+      return Promise.resolve({ data: { display_style: stored } }); } }; } }; } }; } }; }
+    var SBQ_SONGS = { updateDisplayStyle: function(id, style) { wrote = style; return Promise.resolve({ success: true }); } };
+    function renderSongs() {}
+  `;
+  try { return new Function(pre + src + '\nreturn { write: _sfSongCoverWrite, wrote: function() { return wrote; } };')(); }
+  catch (e) { return null; }
+})();
+check('a song\'s cover is laid over what is STORED, read fresh (gotcha 92)', !!COVER);
+
 check('  the picture is cropped square and shrunk before it is uploaded',
   /function _sfCoverShrink/.test(SRC) && /Math\.min\(w, h, 720\)/.test(SRC));
 check('  a cover that did not save deletes the file it uploaded', /_sfDropFile\(pic\.path\); throw e;/.test(SRC));
@@ -249,10 +271,25 @@ console.log('\nthe theme the operator named is in both forms');
 check('Victory can be ticked on a new song and on an edited one',
   (SRC.match(/value="Victory" onchange="updateThemeSelection\('(new|edit)'\)"/g) || []).length === 2);
 
-console.log('\n' + passed + ' passed, ' + failed + ' failed');
-if (EXPECT_BROKEN) {
-  if (failed === 0) { console.log('--expect-broken: everything passed, so this proves nothing.'); process.exit(1); }
-  console.log('--expect-broken: ' + failed + ' failed, as expected.');
-  process.exit(0);
-}
-process.exit(failed ? 1 : 0);
+// The stubbed reads resolve on the microtask queue, so the cover write is
+// checked after everything else rather than inline.
+(async () => {
+  if (COVER) {
+    console.log('\na song\'s cover is laid over what is stored');
+    await COVER.write({ id: 's1' }, { url: 'https://x/new.jpg', path: 'song-covers/new.jpg' });
+    eq('the Songbook\'s own keys in that column survive',
+      Object.keys(COVER.wrote() || {}).sort(), ['cover', 'era', 'recInstrumentNames', 'recInstruments']);
+    eq('  and the cover is the new one', (COVER.wrote() || {}).cover, { url: 'https://x/new.jpg', path: 'song-covers/new.jpg' });
+    await COVER.write({ id: 's1' }, null);
+    eq('  taking it off removes the key rather than emptying it',
+      Object.keys(COVER.wrote() || {}).sort(), ['era', 'recInstrumentNames', 'recInstruments']);
+  }
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  if (EXPECT_BROKEN) {
+    if (failed === 0) { console.log('--expect-broken: everything passed, so this proves nothing.'); process.exit(1); }
+    console.log('--expect-broken: ' + failed + ' failed, as expected.');
+    process.exit(0);
+  }
+  process.exit(failed ? 1 : 0);
+})();
