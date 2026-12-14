@@ -103,7 +103,7 @@ try {
     lineOf(/^var CHORD_TOKEN_RE = /), lineOf(/^(var|const) CHORD_NOTES\b/), lineOf(/^(var|const) FLAT_TO_SHARP\b/),
     topFn('lhcChordAscii'), topFn('isChordToken'), topFn('isChordLineGlobal'),
     span(/^var _LHC_SECTION_NAMES = \{/, /^window\.lhcSongFamily = lhcSongFamily;/),
-    'return { key: lhcKeyOption, paste: lhcPasteSong, season: lhcSeasonOn, easter: _lhcEaster,',
+    'return { key: lhcKeyOption, paste: lhcPasteSong, season: lhcSeasonOn, easter: _lhcEaster, tok: isChordToken,',
     '  art: lhcSongArt, fam: lhcSongFamily, tags: lhcNormaliseSectionTags, chordLine: isChordLineGlobal };'
   ].join('\n'))({});
 
@@ -427,15 +427,79 @@ console.log('\nthe guide');
 const pasteFn = SRC.slice(SRC.indexOf('window.addSongPaste = function('), SRC.indexOf('window.addSongFromLink = function('));
 check('first time on a device, Paste plays the guide first', /if \(!_sgSeen\(\)\) \{ lhcSongGuideOpen\(go\); return; \}/.test(pasteFn), true);
 check('  "first time" is kept on the device', /var _SG_SEEN_KEY = 'lhc_song_guide_seen_v1';/.test(SRC) && /localStorage\.getItem\(_SG_SEEN_KEY\) === '1'/.test(topFn('_sgSeen')), true);
-const FR = new Function(span(/^var _SG_FRAMES = \[/, /^function _sgShow\(/) + '\nreturn _SG_FRAMES;')();
-const at = FR.map(f => f[0]);
+// The guide is a real case (gotcha 158): Google, the results weighed, Ultimate
+// Guitar opened, the song selected as on a phone -- its first section heading
+// held, the lower handle dragged to its last line, Copy tapped -- then held and
+// pasted into Add Song, named and saved.
+const FR = new Function(span(/^var _SG_QUERY = /, /^function _sgStage\(/) + '\nreturn [_SG_QUERY, _SG_FRAMES];')();
+const QUERY = FR[0], FRAMES = FR[1];
+const CAPS = new Function(span(/^var _SG_CAPS = \[/, /^var _SG_PRE = \[/) + '\nreturn _SG_CAPS;')();
+const at = FRAMES.map(f => f[0]);
+const opt = f => f[4] || {};
+const has = (f, c) => (' ' + f[2] + ' ').indexOf(' ' + c + ' ') >= 0;
+const first = test => FRAMES.findIndex(test);
 check('the frames run in time order', at.every((t, i) => !i || t > at[i - 1]), true);
-check('the guide runs between ten and twenty seconds', at[at.length - 1] >= 10000 && at[at.length - 1] <= 20000, true);
-check('  through all four steps, in order', FR.map(f => f[1]).filter((v, i, a) => a.indexOf(v) === i), [1, 2, 3, 4]);
-check('  the words are pasted before they are tidied, and tidied before they are saved',
-  ['is-pasted', 'is-tidy', 'is-saved'].map(c => FR.findIndex(f => (' ' + f[2] + ' ').indexOf(' ' + c + ' ') >= 0)).every((v, i, a) => v > 0 && (!i || v > a[i - 1])), true);
-check('reduced motion shows the last frame, still', /prefers-reduced-motion[\s\S]{0,300}sg--still/.test(topFn('_sgPlay')), true);
-check('the guide is the song the form fills in, a hymn in the public domain', /Amazing Grace/.test(topFn('_sgBuild')), true);
+check('the guide runs between twenty and thirty-five seconds', at[at.length - 1] >= 20000 && at[at.length - 1] <= 35000, true);
+check('  through all four steps, in order', FRAMES.map(f => f[1]).filter((v, i, a) => a.indexOf(v) === i), [1, 2, 3, 4]);
+check('every frame is in one scene of the browser', FRAMES.every(f => ['sc-home', 'sc-res', 'sc-ug'].filter(c => has(f, c)).length === 1), true);
+check('  Google, then its results, then the chord site, then Add Song',
+  ['sc-home', 'sc-res', 'sc-ug', 'is-app'].map(c => first(f => has(f, c))).every((v, i, a) => v >= 0 && (!i || v > a[i - 1])), true);
+check('what is typed into Google is the operator\'s own search', QUERY, 'amazing grace chords');
+const typed = first(f => opt(f).type && opt(f).type[0] === 'gq' && opt(f).type[1] === QUERY), gbtn = first(f => f[3] === 'gbtn');
+check('  typed into the box, then Google Search tapped, before the results come',
+  typed >= 0 && typed < gbtn && has(FRAMES[gbtn + 1], 'is-tap') && gbtn + 1 < first(f => has(f, 'sc-res')), true);
+const res = FRAMES.filter(f => has(f, 'sc-res'));
+check('the finger weighs the third result, the second, then the first',
+  res.map(f => opt(f).hover).filter((v, i, a) => v && a.indexOf(v) === i), ['r3', 'r2', 'r1']);
+check('  and taps the first', res.filter(f => has(f, 'is-tap')).map(f => opt(f).hover), ['r1']);
+check('the guide says any chord site works, and that Ultimate Guitar is the easiest',
+  CAPS.some(c => /Any of them works; Ultimate Guitar is the easiest to copy from/.test(c)), true);
+const scrollAt = first(f => opt(f).scroll === 'refrain'), holdAt = first(f => has(f, 'is-hold') && !has(f, 'is-app'));
+const selAt = first(f => opt(f).sel), dragAt = first(f => opt(f).drag), copyAt = first(f => f[3] === 'copy'), appAt = first(f => has(f, 'is-app'));
+check('the page scrolls to the song, then the finger holds its first section heading',
+  scrollAt >= 0 && scrollAt < holdAt && FRAMES[holdAt - 1][3] === 'refrain', true);
+check('  which selects it, with the phone\'s menu; then the lower handle is dragged',
+  holdAt < selAt && has(FRAMES[selAt], 'is-menu') && selAt < dragAt && FRAMES[dragAt - 1][3] === 'hdlb' && !has(FRAMES[dragAt], 'is-menu'), true);
+check('  then Copy is tapped from the menu, before Add Song',
+  dragAt < copyAt && has(FRAMES[copyAt], 'is-menu') && has(FRAMES[copyAt + 1], 'is-tap') && has(FRAMES[copyAt + 1], 'is-menu') && copyAt < appAt, true);
+check('the selection starts at the first section heading',
+  /d\[0\] === 'T' && d\[1\] === '\[Refrain\]' \? ' data-sg="refrain"'/.test(topFn('_sgBuild')) && /all\.indexOf\(_sgEl\('refrain'\)\)/.test(topFn('_sgSongLines')), true);
+check('  and the drag ends on the song\'s last line',
+  /if \(!ms\) \{ tick\(lines\.length - 1\); return; \}/.test(topFn('_sgDrag')) && /Math\.round\(ms \* \(k \+ 1\) \/ lines\.length\)/.test(topFn('_sgDrag')), true);
+const boxHold = first(f => has(f, 'is-app') && has(f, 'is-hold')), pasteAt = first(f => f[3] === 'paste');
+check('in Add Song the finger holds Lyrics & Chords, then taps Paste',
+  boxHold > appAt && opt(FRAMES[boxHold]).focus === 'box' && boxHold < pasteAt && has(FRAMES[pasteAt], 'is-pmenu') && has(FRAMES[pasteAt + 1], 'is-tap'), true);
+check('  the words are pasted, then tidied, then saved',
+  ['is-pasted', 'is-tidy', 'is-saved'].map(c => first(f => has(f, c))).every((v, i, a) => v > pasteAt && (!i || v > a[i - 1])), true);
+check('the title and the artist are typed after the paste, before Save',
+  ['title', 'artist'].map(k => first(f => opt(f).type && opt(f).type[0] === k)).every(i => i > first(f => has(f, 'is-tidy')) && i < first(f => has(f, 'is-saving'))), true);
+
+console.log('\nthe song in the guide: Amazing Grace, its traditional words');
+const SONG = new Function(span(/^var _SG_SONG = \[/, /^var _sgTimers = /) + '\nreturn _SG_SONG;')();
+const bad = SONG.filter(d => {
+  if (d[0] === 'T') return d.length !== 2 || !/^\[[A-Za-z0-9 ]+\]$/.test(d[1]);
+  if (d[0] === 'C') return d.length < 3 || d.length % 2 !== 1 || d.some((x, i) => i && (i % 2 ? typeof x !== 'number' : !G.tok(x)));
+  if (d[0] === 'L') return d.length !== 2 || typeof d[1] !== 'string' || !d[1].trim();
+  if (d[0] === 'B') return d.length !== 1;
+  return true;
+});
+check('every line is a section tag, chords at columns, a line of words or a blank', bad, []);
+check('  it starts at its first section heading, [Refrain], as the operator\'s selection does', SONG[0], ['T', '[Refrain]']);
+check('  its first line is the hymn\'s own', (SONG.find(d => d[0] === 'L') || [])[1], 'Amazing Grace, how sweet the sound');
+// "Amazing Grace (My Chains Are Gone)" adds a chorus under copyright; none of
+// its tell-tale words may be in the guide's song.
+check('  never the chorus under copyright', SONG.filter(d => d[0] === 'L' && /\b(chains|ransomed|flood|unending)\b/i.test(d[1])).length, 0);
+check('  every chord row sits over a line of words, inside it',
+  SONG.every((d, i) => d[0] !== 'C' || (SONG[i + 1] && SONG[i + 1][0] === 'L' && d[d.length - 2] < SONG[i + 1][1].length)), true);
+check('the tidy note counts the sections the song has', /secs \+ ' sections marked<\/div>/.test(topFn('_sgBuild')) && SONG.filter(d => d[0] === 'T').length, 5);
+
+console.log('\nthe guide plays');
+const play = topFn('_sgPlay');
+check('reduced motion shows the last frame, still', /prefers-reduced-motion[\s\S]{0,300}sg--still/.test(play), true);
+check('  by putting every frame\'s end state in place at once', /if \(still\) \{ _SG_FRAMES\.forEach\(function\(f\) \{ _sgShow\(f, true\); \}\); return; \}/.test(play), true);
+check('Replay starts from nothing typed, selected or scrolled', /_sgStop\(\);\s*_sgReset\(\);/.test(play), true);
+check('  the selection\'s handles go with it', /\.sg-hdl'\)\.forEach\(function\(h\) \{ h\.style\.display = 'none'; \}\)/.test(topFn('_sgReset')), true);
+check('the finger lands on what it points at, measured, at any size', /getBoundingClientRect\(\)/.test(topFn('_sgCursorTo')) && /Array\.isArray\(key\)/.test(topFn('_sgCursorTo')), true);
 
 // ── 8. the look ──────────────────────────────────────────────────────────
 console.log('\nthe look');
