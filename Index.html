@@ -28262,8 +28262,12 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   }
 
   // The cards, counted, each on its row. A card with nothing on it is not
-  // drawn -- but All Songs and Favourites always are (an empty Favourites says
-  // how to fill it). `art` is the picture map, keyed as `pic` names it.
+  // drawn -- but All Songs, Favourites and every SEASON always are. The church
+  // year is a fixed set the operator named cards from (2026-12-14), and a card
+  // that is not there cannot be asked about: that day the live library had no
+  // song tagged Easter at all. An empty card is also where the guide earns its
+  // keep, as the empty Favourites card already was; it is drawn dimmed.
+  // `art` is the picture map, keyed as `pic` names it.
   function _sfShelves(songs, now, favs, art) {
     var ctx = { favs: favs, now: now };
     var n = function(k) { return songs.filter(function(s) { return _sfShelfKeep(s, k, ctx); }).length; };
@@ -28281,7 +28285,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     _sfThemesInUse(songs).forEach(function(t) {
       list.push({ key: 'theme:' + t.key, row: 'theme', label: t.label, sub: 'Theme', icon: 'fa-hand-holding-heart', n: t.n, pic: 'theme:' + t.key, theme: t.label });
     });
-    return list.filter(function(s) { return s.n > 0 || s.key === '' || s.key === 'favs'; })
+    return list.filter(function(s) { return s.n > 0 || s.key === '' || s.key === 'favs' || s.row === 'season'; })
       .map(function(s) { s.art = ((art || {})[s.pic] || {}).url || ''; return s; });
   }
 
@@ -28499,7 +28503,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       (s.row === 'theme' ? ' sf-shelf--th' + (_lhcArtHash(s.key) % 6) : '');
     var pic = _sfPicCss(s.art);
     var name = escapeHtml(s.label);
-    return '<div class="sf-shelf ' + cls + (on ? ' is-on' : '') + (pic ? ' has-pic' : '') + '"' +
+    return '<div class="sf-shelf ' + cls + (on ? ' is-on' : '') + (pic ? ' has-pic' : '') + (s.n ? '' : ' is-sf-empty') + '"' +
       ' data-shelf="' + escapeHtml(s.key) + '"' + (pic ? ' style="--shpic:url(' + pic + ')"' : '') + '>' +
       '<button type="button" class="sf-shelf-hit" aria-pressed="' + on + '"' +
         ' onclick="sfShelf(\'' + _sfJsq(s.key) + '\')"><span class="sf-sr">' + name + ', ' + s.n + ' songs</span></button>' +
@@ -165685,6 +165689,12 @@ window.LHC_Offline = (function () {
   }
   #songFinderView.sf-ml .sf-shelf:hover { transform:translateY(-2px); box-shadow:0 16px 32px rgba(0,0,0,.36); }
   #songFinderView.sf-ml .sf-shelf.is-on { outline:2px solid #fff; outline-offset:2px; }
+  /* A season nobody has tagged yet is drawn dimmed rather than left out: the
+     church year is a fixed set, and a card that is not there cannot be asked
+     about. Its own class, never the page's older .is-empty. */
+  #songFinderView.sf-ml .sf-shelf.is-sf-empty { opacity:.62; }
+  #songFinderView.sf-ml .sf-shelf.is-sf-empty:hover,
+  #songFinderView.sf-ml .sf-shelf.is-sf-empty:focus-within { opacity:1; }
   #songFinderView.sf-ml .sf-shelf:focus-visible { outline:3px solid var(--ml-gold); outline-offset:2px; }
   #songFinderView.sf-ml .sf-shelf-ico { grid-row:1; grid-column:1; width:38px; height:38px; display:grid; place-items:center; border-radius:12px; background:rgba(255,255,255,.17); font-size:1.05rem; }
   #songFinderView.sf-ml .sf-shelf-txt { grid-row:2; grid-column:1 / -1; align-self:end; min-width:0; }
@@ -165693,7 +165703,6 @@ window.LHC_Offline = (function () {
   #songFinderView.sf-ml .sf-shelf-n { grid-row:1; grid-column:2; font-size:1.4rem; font-weight:800; line-height:1; }
   #songFinderView.sf-ml .sf-shelf--hymns { --sh:linear-gradient(135deg,#4a0e1e,#b45309); }
   #songFinderView.sf-ml .sf-shelf--contemporary { --sh:linear-gradient(135deg,#0c4a6e,#7c3aed); }
-  #songFinderView.sf-ml .sf-shelf--seasonal { --sh:linear-gradient(135deg,#064e3b,#ca8a04); }
   #songFinderView.sf-ml .sf-shelf--favs { --sh:linear-gradient(135deg,#831843,#e11d48); }
   #songFinderView.sf-ml .sf-shelf--now { --sh:linear-gradient(135deg,#134e4a,#0d9488); }
   #songFinderView.sf-ml .sf-shelf--fam-advent { --sh:linear-gradient(135deg,#1e1b4b,#4f46e5); }

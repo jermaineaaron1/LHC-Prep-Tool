@@ -314,10 +314,12 @@ check('the exact Sunday\'s songs are known', SONGS.filter(s => C.exact(s, advNow
 const sh = C.shelves(SONGS, advNow, []);
 check('the library\'s own row, in order', sh.filter(x => x.row === 'main').map(s => s.key), ['', 'now', 'hymns', 'contemporary', 'favs']);
 check('  counted', sh.filter(x => x.row === 'main').map(s => s.n), [6, 2, 2, 3, 0]);
-check('  then the church year, only where there are songs', sh.filter(x => x.row === 'season').map(s => s.key), ['season:advent', 'season:easter']);
+check('  then the church year, every season whether or not it has songs',
+  sh.filter(x => x.row === 'season').length, 9);
 check('  This Sunday is named for it', [sh[1].label, sh[1].sub], ['Advent', '3rd Sunday of Advent · 13 Dec']);
 const few = C.shelves([SONGS[0]], on('2027-07-04'), []);
-check('an empty shelf is not drawn, but All Songs and Favourites are', few.map(s => s.key), ['', 'hymns', 'favs']);
+check('an empty shelf is not drawn, but All Songs and Favourites are',
+  few.filter(s => s.row === 'main').map(s => s.key), ['', 'hymns', 'favs']);
 
 console.log('\nthe tabs');
 check('a key is its root and its kind', ['G', 'Am', 'Bb', 'F#m', 'Cmaj7', ''].map(C.keyGroup),

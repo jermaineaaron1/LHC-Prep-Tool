@@ -164,11 +164,14 @@ console.log('\nthe cards, on three rows');
 const shelves = F._sfShelves ? F._sfShelves(SONGS, NOW, [], {}) : [];
 eq('the library\'s own row', shelves.filter(s => s.row === 'main').map(s => s.label),
   ['All Songs', 'Advent', 'Hymns', 'Contemporary', 'My Favourites']);
-eq('  the church year, in its own order, only where there are songs',
-  shelves.filter(s => s.row === 'season').map(s => s.label + ':' + s.n), ['Advent:1', 'Christmas:1', 'Lent:2', 'Pentecost:1']);
+eq('  the church year, in its own order, every season whether or not it has songs',
+  shelves.filter(s => s.row === 'season').map(s => s.label + ':' + s.n),
+  ['Advent:1', 'Christmas:1', 'Epiphany:0', 'Lent:2', 'Easter:0', 'Pentecost:1', 'Holy Trinity:0', 'Reformation:0', 'Christ the King:0']);
 eq('  the themes', shelves.filter(s => s.row === 'theme').map(s => s.key), ['theme:grace', 'theme:joy', 'theme:victory', 'theme:hope', 'theme:joyful noise', 'theme:praise', 'theme:repentance']);
-check('  All Songs and Favourites are drawn even with nothing on them',
-  F._sfShelves([], NOW, [], {}).map(s => s.key).join() === ',favs');
+eq('  with no songs at all: All Songs, Favourites and the church year',
+  F._sfShelves([], NOW, [], {}).map(s => s.key),
+  ['', 'favs', 'season:advent', 'season:christmas', 'season:epiphany', 'season:lent',
+   'season:easter', 'season:pentecost', 'season:trinity', 'season:reformation', 'season:christking']);
 eq('  the coming service shares its season\'s picture', F._sfNowArt(NOW), 'season:advent');
 eq('  Holy Week has no card of its own, so it shares Lent\'s', F._sfNowArt({ key: 'holyweek' }), 'season:lent');
 eq('  Ordinary Time has no season card, so it keeps its own key', F._sfNowArt({ key: 'ordinary' }), '');
@@ -221,6 +224,8 @@ check('  ...and the count keeps clear of it', /\.sf-shelf-n \{ position:relative
 check('  the row with no heading is the library\'s own', /\{ row: 'main', head: '' \}/.test(SRC));
 check('  the other two have headings', /head: 'Seasons of the church year'/.test(SRC) && /\{ row: 'theme', head: 'Themes' \}/.test(SRC));
 check('  Show all is on the themes heading, never a card in the scroller', /class="sf-shelfrow__more"/.test(SRC));
+check('  a season nobody has tagged yet is dimmed, not missing',
+  /\(s\.n \? '' : ' is-sf-empty'\)/.test(SRC) && /\.sf-shelf\.is-sf-empty \{ opacity:\.62; \}/.test(SRC));
 check('  every key reaches the handlers escaped for a JS string (gotcha 47)',
   /sfShelf\(\\'' \+ _sfJsq\(s\.key\)/.test(SRC) && /sfShelfGuide\(\\'' \+ _sfJsq\(s\.key\)/.test(SRC));
 
