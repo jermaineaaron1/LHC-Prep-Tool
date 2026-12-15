@@ -44,8 +44,10 @@
 // work out what to run.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -106,28 +108,50 @@ function secs(ms) {
 // folded section: the end is where a harness says what went wrong.
 const TAIL_LINES = 120;
 
+// Each command writes into a FILE, which this then reads as it grows and
+// copies to the log. Not a pipe: a process that prints a lot and then calls
+// process.exit() loses whatever is still queued for a pipe the reader has
+// not emptied yet. The first CI run lost the last 1,500 lines of the
+// mutation test that way, verdicts and summary included. Writes to a file
+// are synchronous in Node, so nothing a command prints can go missing.
 function runOne(cmd, i, n) {
   return new Promise(resolve => {
     const label = '[' + (i + 1) + '/' + n + '] ' + cmd;
     console.log(GHA ? '::group::' + label : NL + '=== ' + label);
     const t0 = Date.now();
     let tail = '';
+    const file = path.join(os.tmpdir(), 'lhc-ci-check-' + process.pid + '-' + i + '.log');
+    const wfd = fs.openSync(file, 'w');
+    const rfd = fs.openSync(file, 'r');
+    const dec = new StringDecoder('utf8');
+    let pos = 0;
+    // Both streams into the one file, so the log shows them in the order they came.
     const child = spawn(cmd, {
       cwd: ROOT,
       shell: true,
       env: Object.assign({}, process.env, { LHC_CHECK_PROGRESS: '1' }),
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', wfd, wfd],
     });
-    // Both streams to stdout, so a log shows them in the order they came.
-    const take = d => {
-      process.stdout.write(d);
-      tail += d.toString();
-      if (tail.length > 200000) tail = tail.slice(-100000);
+    fs.closeSync(wfd);
+    const pump = () => {
+      for (;;) {
+        const buf = Buffer.alloc(65536);
+        const got = fs.readSync(rfd, buf, 0, buf.length, pos);
+        if (!got) return;
+        pos += got;
+        const chunk = buf.subarray(0, got);
+        process.stdout.write(chunk);
+        tail += dec.write(chunk);
+        if (tail.length > 200000) tail = tail.slice(-100000);
+      }
     };
-    child.stdout.on('data', take);
-    child.stderr.on('data', take);
+    const timer = setInterval(pump, 250);
     child.on('error', e => { tail += NL + 'could not start: ' + e.message; });
     child.on('close', (code, signal) => {
+      clearInterval(timer);
+      pump();
+      tail += dec.end();
+      try { fs.closeSync(rfd); fs.unlinkSync(file); } catch (e) { /* tmp is the OS's to clear */ }
       const ms = Date.now() - t0;
       if (GHA) console.log('::endgroup::');
       const ok = code === 0;
@@ -196,5 +220,6 @@ function summary(results, total, ms) {
     if (!r.ok && BAIL) break;
   }
   summary(results, cmds.length, Date.now() - t0);
-  process.exit(results.every(r => r.ok) && results.length === cmds.length ? 0 : 1);
+  // exitCode, not exit(): this file's own output goes to a pipe too.
+  process.exitCode = results.every(r => r.ok) && results.length === cmds.length ? 0 : 1;
 })();

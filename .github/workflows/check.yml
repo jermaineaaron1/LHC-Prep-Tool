@@ -19,8 +19,10 @@
 # `npm run check` never needs the network, and the anon key in Index.html
 # means anything that did reach out could write to production (CLAUDE.md,
 # gotcha 7). So the tests run in a network namespace with nothing in it but
-# loopback: no DNS, no route out. A step proves it before they start. There
-# are no secrets here and none are needed. `npm run audit` and
+# loopback: no DNS, no route out. A step proves it before they start. They
+# run as the runner's own user (setpriv), not as root, and see only the
+# environment variables named in their step. There are no secrets here and
+# none are needed. `npm run audit` and
 # `npm run links` talk to production and are NOT run.
 #
 # LINE ENDINGS
@@ -53,11 +55,21 @@ concurrency:
 permissions:
   contents: read
 
+# The PC's timezone and locale. Some checks only bite away from UTC:
+# lectionary-import-harness's "review dates are built in local time" cannot
+# tell local midnight from UTC midnight on a machine whose local time IS UTC,
+# and its mutation went unnoticed on the runner. Everything is passed into
+# the sandbox by name (sudo here will not carry the environment over), so a
+# variable the tests need goes in the lists in the two run steps below too.
+env:
+  TZ: Asia/Kuala_Lumpur
+  LANG: en_MY.UTF-8
+
 jobs:
   harnesses:
     name: Harnesses
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       # The same five setup steps open every job below. Kept written out
       # rather than in a composite action, because a local action would be
@@ -99,19 +111,22 @@ jobs:
 
       - name: npm run check (all but the mutation test), with no network
         run: |
-          me=$(id -un)
-          sudo -E env "PATH=$PATH" "ME=$me" unshare --net -- sh -c \
-            'ip link set lo up && exec sudo -E -u "$ME" env "PATH=$PATH" node tools/ci-check.js --part=harnesses'
+          sudo env "PATH=$PATH" "HOME=$HOME" "TZ=$TZ" "LANG=$LANG" "CI=$CI" \
+            "GITHUB_ACTIONS=$GITHUB_ACTIONS" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" \
+            "RUN_AS_UID=$(id -u)" "RUN_AS_GID=$(id -g)" \
+            unshare --net -- sh -c 'ip link set lo up && exec setpriv --reuid="$RUN_AS_UID" --regid="$RUN_AS_GID" --init-groups -- node tools/ci-check.js --part=harnesses'
 
   mutations:
     name: Mutation test ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     strategy:
       # Every shard reports, even when one has already failed.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # The whole pass took 6-10 minutes on one runner (2026-12-15), so
+        # three shards finish in about the time the harnesses take.
+        shard: [1, 2, 3]
     steps:
       - name: Check out with CRLF line endings, as on the PC
         run: git config --global core.autocrlf true
@@ -138,9 +153,11 @@ jobs:
         env:
           LHC_MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
-          me=$(id -un)
-          sudo -E env "PATH=$PATH" "ME=$me" unshare --net -- sh -c \
-            'ip link set lo up && exec sudo -E -u "$ME" env "PATH=$PATH" node tools/ci-check.js --part=mutations'
+          sudo env "PATH=$PATH" "HOME=$HOME" "TZ=$TZ" "LANG=$LANG" "CI=$CI" \
+            "GITHUB_ACTIONS=$GITHUB_ACTIONS" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" \
+            "LHC_MUTATION_SHARD=$LHC_MUTATION_SHARD" \
+            "RUN_AS_UID=$(id -u)" "RUN_AS_GID=$(id -g)" \
+            unshare --net -- sh -c 'ip link set lo up && exec setpriv --reuid="$RUN_AS_UID" --regid="$RUN_AS_GID" --init-groups -- node tools/ci-check.js --part=mutations'
 
   check:
     name: npm run check
