@@ -7149,10 +7149,12 @@ the anon key -- verify as `postgres`, not as the app.
       ten page PDF passes it. The person counts pages. So `_asPageCount()`
       drives every word the tray says ("Read these 3 pages", "Pages 1-3",
       and a photo after a 3 page PDF is page 4), while `AS_MAX_PAGES` still
-      limits files. `AS_MAX_PDF_PAGES` (12) is the separate question of when
-      a PDF stops being a song -- a hymnal sent whole comes back as one
-      confident, wrong song -- and it can only be asked once the document is
-      open, so the file is taken back OUT with its page count named.
+      limits files. `AS_MAX_PDF_PAGES` (12) is how much of a PDF the AI is
+      given -- a hymnal sent whole comes back as one confident, wrong song.
+      Since 2026-12-15 a longer PDF is kept and read from its own words
+      (gotcha 168); `AS_MAX_PDF_PAGES_FILE` (40) is when it is a book, which
+      can only be asked once the document is open, so the file is taken back
+      OUT with its page count named.
     - **The count first, the picture after.** Measured on that hymn with the
       pane visible (so nothing was throttled): `getDocument` 200ms, `render`
       3000ms, `toBlob` 1000ms. Four seconds of a tile reading "PDF..." looks
@@ -10279,6 +10281,60 @@ the anon key -- verify as `postgres`, not as the app.
     a Supabase told to fail each step, a store in memory and a lock shared by
     two windows; 30 mutation cases. The IndexedDB adapter itself was run in
     a real browser engine: 2 MB kept, read back byte for byte, played, sent.
+
+168. **A PDF over twelve pages is read from its own words, and the scan's
+    files are put in order with arrows.** From the operator (2026-12-15), a
+    19-page song refused by "That PDF has 19 pages. Up to 12 can be read as
+    one song": could split files be combined in one editor? They already
+    were -- four files a scan, read as one song in the order added -- and the
+    operator asked for both of what was offered: PDFs over 12 pages taken,
+    and the files reordered.
+    - **Twelve is what the AI is given; forty is a book.** A PDF of 13 to 40
+      pages (`AS_MAX_PDF_PAGES_FILE`) stays in the tray, its tile tagged
+      "Read from the file" over the picture (`_asIsLong`). It is never sent
+      to the model: on top of the hymnal problem, 19 pages of pictures do
+      not fit the route's 54 seconds. Its words are read out of the file in
+      the browser (gotcha 127, no time limit), and the model is handed that
+      TEXT in `mode: 'document'` -- title, key, themes, no transcription
+      (`body.mode` is set after the `mode: mode,` line, which a mutation
+      case pins). The route needed no change: it already took `text` when no
+      page was sent, for Word.
+    - **A chord scan with a long PDF is read from the files or not at all.**
+      `_asExactRead` is all or nothing, so every file in the tray must have
+      words of its own (`_asLongState`, its `problem`): a photograph, a PDF
+      that is pictures of its pages, or a file its reader could not make a
+      chord sheet of stops Read and the tray says which and what to do --
+      take it out, keep them as sheet music, or split the PDF into files of
+      12 pages or fewer -- in a red note (`#asptNote.is-warn`). As sheet
+      music anything goes: the short files' pictures go to the model as
+      before, the long one's words as text (`_asRawText`, any words at all),
+      and with neither the files are kept and nothing is asked
+      (`__noRead`, which the banner says: type the title and key in).
+    - **Read waits for the words** (`pending`): Read is off while any PDF is
+      still being opened (its length is not known yet) and, with a long PDF,
+      while its words are being read; `_asReadPdf` marks a PDF `read` once
+      its text read ends, whatever came of it, and draws the tray again. A
+      press that gets through anyway toasts "Still opening the PDF" and
+      stays. pdf.js comes over the network the first time, so the wait for
+      the count is `AS_PDF_OPEN_WAIT` (6 seconds) at most: past it the PDF
+      is let go to the AI as it always was (`slow`), and a count that comes
+      later still lands -- a stalled connection must not leave Read off.
+    - **The form has one reading** when there is no AI one: no AI button
+      (`_asmReadingHtml`), and `asmUseReading('ai')` does nothing -- it used
+      to empty the words. `chordsFound` is taken from the file's words
+      (`isChordLineGlobal`), not from the filing answer's `false`. Kept
+      documents are counted as files when they are files ("all 2 files"),
+      where a 22-page scan once said "all 2 pages".
+    - **The arrows** (`asMovePage(i, d)`): under each file once there are
+      two, earlier and later, off at the ends, 40px tall on a phone. The
+      three lists move together (`_asPages`, `_asThumbs`, `_asMeta`);
+      `_asReadPdf` finds its file again by the File object, so a read that
+      lands after a move lands on the right tile. Upload order is by index,
+      so Read sends them as they stand. The focus goes back to the moved
+      file's arrow (`asptMv<i>L` / `R`).
+    `tools/multipage-scan-harness.js` checks it (205 checks; 59 fail on the
+    source before), running the tray, the run and the form's readings
+    against stand-ins (the wait is 60ms there), with 23 new mutation cases.
 
 ## Quick Commands for Claude Code
 
