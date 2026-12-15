@@ -10066,6 +10066,119 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/phone-background-harness.js` checks it (31 checks: the door and its
     refusal, the line, and the shared-index merge run over rows as another
     device leaves them), with 8 mutation cases.
+166. **A practice take may be a video, and a playlist of takes goes to
+    WhatsApp as short links it draws a picture of.** From the operator
+    (2026-12-15), over Practice Tracks: Record video beside Record a take and
+    Import video beside Import audio, straight from the camera; and a
+    playlist of recordings shared on WhatsApp, its preview a picture of the
+    tracks, a line each with its number, song and a short link to it, the
+    tracks ticked and unticked. Not asked about, decided: 50 MB a video,
+    every track ticked to start, and "Play them all" first.
+    - **A video take is an ordinary `song_recordings` row**; its file is
+      under the song's VIDEO folder, `practice-recordings/<song>/video/
+      <slot>__<ts>.<ext>`, and the folder is what says it is a video
+      (`lhcRecVideo.isPath`, `_sbmIsVideo`). No column, no migration. A move
+      to another slot keeps it there (`sbmRecMoveTo`); the cutter is never
+      offered (a cut is of sound into line takes).
+    - **The limits**, `window.lhcRecVideo`: one file 50 MB at most (`CAP`),
+      a recording stops itself at 47 MB (`STOP_AT`) -- about five minutes at
+      720p, 1 Mbps of picture and 128 kbps of sound -- ten videos a song
+      (`MAX_PER_SONG`). An import over 50 MB is refused before anything goes
+      up, with "put it on YouTube or Google Drive": every viewing of a stored
+      video is a download from Supabase, and its egress is the church's.
+      The camera is asked for 720p at 30 frames, the front one first
+      (`constraints`), the microphone as a take asks it, its filters off
+      (gotcha 152); the recorder for VP8 and Opus in WebM, on Apple H.264
+      and AAC in MP4 first (`options`).
+    - **Record video** opens `#sbmCam` (z-index 3700, the whole screen on a
+      phone): what it belongs to (the slot, as Record a take), the camera
+      (the front one mirrored on the screen, never in the file), flip, one
+      round button, the time and the megabytes used. While it records the
+      screen is kept on and the page cannot be closed (`sbmCamClose(true)`
+      alone forces it); Escape is the camera page's, not Practice Tracks'.
+      Saved by `_sbSaveVideoTake`: the file `upsert: false` and kept a year,
+      then its row, READ BACK -- a row that did not land takes its file out
+      again. A save that fails keeps the video, with Try again and Keep it on
+      this device (a download). A recorded one is "General video 2", the
+      slot's label without "recording"; an import keeps its file's name.
+    - **An iPhone's video is made whole as its sound is** (gotcha 161).
+      Safari's video is fragmented MP4 with two tracks, which `defragMp4`
+      refuses, so `lhcRecAudio.defragMp4Av` writes it plain: every track,
+      its sync samples (`stss`), its composition offsets (`ctts`, a video
+      with B-frames), an edit list Safari left with no length given the
+      track's, and a file cut short keeping only what is whole. It answers
+      `{ bytes, secs, tracks, video }`; `video` (a `vide` handler among the
+      tracks) is what types an Apple device's copy `video/mp4` -- one track
+      is not sound: a video with no microphone has one. `defragMp4` now
+      returns null for anything not `soun`. Measured with ffmpeg: the
+      packets and every decoded frame identical before and after, for
+      baseline video, B-frames, an injected Safari edit list, a cut file and
+      a video with no sound (`tools/fixtures/practice-video-frag*.mp4`). A
+      video take is not read whole before it plays (`wantsWhole`): it may be
+      50 MB.
+    - **It plays in the page**: `_sbmAudioFor` makes a `<video playsinline>`
+      for one -- the same media API, so it IS `p.audio` and nothing else in
+      the player changed -- mounted over the player in `#sbmPlayerScreen`,
+      with a full-screen button (`sbmVideoFull`); a tap on it plays and
+      pauses. A video's row says Video.
+    - **Share a playlist on WhatsApp** (`sbmShareTracks`, the sheet
+      `_sbmTsDraw`): every song of the book with takes, every take ticked,
+      All / none a song, Select all / none, a Send that counts what is ticked
+      and is off with none; over 3,500 characters the share sheet takes it;
+      Copy the message. The message (`_sbTracksMessage`, pure): the book,
+      "Play them all: <link>" when more than one track is sent -- WhatsApp
+      previews the FIRST link in a message, so that is the one whose picture
+      shows the tracks -- a blank line, then a line a track, "N. *Song* ·
+      take, who · length – link". Who (`_sbmTakeWho`) is the part unless it
+      is General, Everyone or All, then the section or line a take is of.
+    - **The short links** are `window.lhcTrackLink` (a `<script>` in the
+      head, read before anything reads the address) and its twin
+      `app/api/_lib/trackLinks.ts`: `/t/<book>~<take>` one take,
+      `/p/<book>~<take><take>...` a playlist, 60 takes at most. A book is
+      `o` or `s` and the number of its `order_<n>` / `sb_<n>` in base 36,
+      else `O` / `S` and the id as it is; a take is the first nine hex
+      digits of its uuid (36 bits) as six base64url letters, read back as
+      the RANGE of ids it covers (`range`, `_sbmTakesByCode`: one `.or()` of
+      ranges) -- so no column holds a code. A code two takes share (about
+      one in 68 billion) stands for this book's take, then the newer. The
+      harness holds the page's and the server's codes the same over 300 ids.
+    - **`app/t/[code]` and `app/p/[code]`** go through `trackRoute`: a
+      person is sent on at once (302) to `/?sb=<book>&sbTake=<code>` or
+      `&sbPlay=<c1>.<c2>`, with no database read; a preview fetcher
+      (gotcha 148's list) gets the small page of tags, never cached for a
+      person, its picture `/api/og?tr=<t|p>.<code>&v=<version>`. `/api/og`
+      draws it with `tracksCard`: green, a big play disc, "Practice tracks"
+      (or "Practice video"), the book, then the songs numbered, each with its
+      take, length and a microphone or a camera, "+ n more tracks" past what
+      fits. Tracks that cannot be read draw the app's card, cached a minute.
+    - **The service worker** leaves `/t/` and `/p/` to the network
+      (`_swRoute` -> null), so the redirect is what answers. A device still on
+      the OLD worker answers them with the cached shell, which is why the
+      head script turns such a path into its `?sb=` link (`replaceState`)
+      before the app reads the address.
+    - **Opened** (`?sbPlay=`, `__DEEPLINK_SBPLAY` -> `__sbmPlayPending` ->
+      `_sbmOpenTracksPlaylist` once a song is drawn): the takes read by their
+      codes, in the link's order, in the playlist player (`openPlaylistPlayer`
+      with `fromLink`), each given its file by `lhcRecAudio.source`
+      (`item.recPath`: no `<source>` of its own, so an iPhone's take plays on
+      an iPhone), a video as a video, `playsinline`; its share sends the
+      short link (`_meta.shareUrl`). `sbTake=` may be a code too, and one
+      take shared from its row goes by its short link (`_sbTakeShortUrl`).
+    - Measured in the read-only preview on the 24 Dec 2026 songbook: the
+      four buttons and the playlist button; the sheet with its 14 takes, one
+      song unticked, the message; the link opening the player on its three
+      tracks in order; and a video recorded from a canvas stream standing in
+      for a camera -- 4.18 s in the file, refused by the preview's write
+      guard with Try again and Keep it, then (the database's answer stood in
+      for) played in Practice Tracks' player. Not seen: a real camera, an
+      iPhone recording, and WhatsApp drawing the picture, which needs the
+      live site.
+    `tools/practice-video-playlist-harness.js` checks it (119 checks: the
+    codes both sides, the camera and recorder asks, the repair over the
+    fixtures, the save, the sheet and message, the link opened, the worker
+    and the routes and picture RUN), with 21 mutation cases in
+    `tools/mutation-test.js` and 16 in `tools/track-link-mutations.js`.
+
 
 ## Quick Commands for Claude Code
 

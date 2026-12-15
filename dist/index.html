@@ -466,6 +466,7 @@
       window.__DEEPLINK_SONGBOOK = p.get('sb')           || '';
       window.__DEEPLINK_SBSONG   = p.get('sbSong')       || '';
       window.__DEEPLINK_SBTAKE   = p.get('sbTake')       || '';
+      window.__DEEPLINK_SBPLAY   = p.get('sbPlay')       || '';
       window.__DEEPLINK_DATE     = p.get('date')         || '';
       window.__DEEPLINK_DNAME    = p.get('dname')        || '';
       window.__DEEPLINK_RMONTH   = p.get('rmonth')       || '';
@@ -17389,7 +17390,8 @@ window.lhcRecAudio = {
     out.set(head, 0);
     var w = head.length;
     runs.forEach(function(c) { out.set(b.subarray(c.src, c.src + c.len), w); w += c.len; });
-    return { bytes: out, secs: movieDur / mts, tracks: live.length };
+    // video: whether a picture is in it (a video with no sound is one track).
+    return { bytes: out, secs: movieDur / mts, tracks: live.length, video: live.some(function(t) { return t.kind === 'vide'; }) };
   },
   defragMp4: function(b) {
     var A = window.lhcRecAudio, u32r = A._u32;
@@ -17549,7 +17551,7 @@ window.lhcRecAudio = {
       var u8 = new Uint8Array(buf);
       var w = A.mp4Fragmented(u8) ? (A.defragMp4(u8) || A.defragMp4Av(u8)) : null;
       if (!w) { hit.plain = true; return null; }
-      hit.url = URL.createObjectURL(new Blob([w.bytes], { type: w.tracks > 1 ? 'video/mp4' : 'audio/mp4' }));
+      hit.url = URL.createObjectURL(new Blob([w.bytes], { type: w.video ? 'video/mp4' : 'audio/mp4' }));
       A._localOrder.push(path);
       while (A._localOrder.length > 4) {
         var old = A._localOrder.shift(), o = A._local[old];
@@ -36057,6 +36059,10 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       // play (_sbmOpenTake, once the reading view has drawn a song).
       var _deepSbTake = (window.__DEEPLINK_SBTAKE || '').trim();
       if (_deepSbTake) window.__sbmTakePending = _deepSbTake;
+      // A playlist of takes (&sbPlay=, a /p/ short link, gotcha 166): played
+      // in the playlist player once the book has drawn a song.
+      var _deepSbPlay = (window.__DEEPLINK_SBPLAY || '').trim();
+      if (_deepSbPlay) window.__sbmPlayPending = _deepSbPlay;
       var _deepSbAttempts = 0;
       var _deepSbInterval = setInterval(function() {
         _deepSbAttempts++;
@@ -63349,7 +63355,7 @@ var WO = (function() {
       '<p class="sbm-rec-menu__sub">' + escapeHtml(_sbmTakeSub(r, h.song)) + ' \u00b7 ' + _sbFmtDur(r.duration_sec) + '</p>' +
       '<button class="sbm-btn" onclick="WO.sbmRecRename(\'' + q + '\')"><i class="fa-solid fa-pen"></i>Rename</button>' +
       '<button class="sbm-btn" onclick="WO.sbmRecMove(\'' + q + '\')"><i class="fa-solid fa-people-group"></i>Belongs to\u2026 (part or category)</button>' +
-      (r.line_id == null ? '<button class="sbm-btn" onclick="WO.sbmCut(\'' + q + '\')"><i class="fa-solid fa-scissors"></i>Cut into line takes\u2026</button>' : '') +
+      (r.line_id == null && !_sbmIsVideo(r) ? '<button class="sbm-btn" onclick="WO.sbmCut(\'' + q + '\')"><i class="fa-solid fa-scissors"></i>Cut into line takes\u2026</button>' : '') +
       '<button class="sbm-btn" onclick="WO.sbmCloseSheet();WO.sbmRecord()"><i class="fa-solid fa-sliders"></i>Recordings panel</button>' +
       '<button class="sbm-btn sbm-btn--danger" style="margin-top:10px;" onclick="WO.sbmRecDelete(\'' + q + '\')"><i class="fa-solid fa-trash"></i>Delete this take</button></div>');
   }
@@ -63476,7 +63482,9 @@ var WO = (function() {
     var rec = h.rec, old = rec.storage_path || '', base = h.base;
     var m = /\.([a-z0-9]+)$/i.exec(old), ext = m ? m[1] : 'webm';
     var cat = _sbmRecSlug(tok);
-    var next = 'practice-recordings/' + rec.song_id + '/' + cat + '__' + Date.now() + '.' + ext;
+    // A video stays a video: its folder goes with it (gotcha 166).
+    var vdir = _sbmIsVideo(rec) ? 'video/' : '';
+    var next = 'practice-recordings/' + rec.song_id + '/' + vdir + cat + '__' + Date.now() + '.' + ext;
     var url = sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(old).data.publicUrl;
     var destLine = _sbRecDestLine(rec, h.song, cat);
     var opt = _sbRecMoveOptions(h.song).find(function(o) { return o[0] === cat; });
@@ -63488,7 +63496,7 @@ var WO = (function() {
     if (typeof showLoader === 'function') showLoader(true);
     var uploaded = false, ctype = '', name = rec.name;
     fetch(url).then(function(r) { if (!r.ok) throw new Error('could not read the file'); ctype = r.headers.get('content-type') || ''; return r.blob(); })
-      .then(function(blob) { return sup.storage.from(LHC_SUPABASE_BUCKET).upload(next, blob, { contentType: ctype || blob.type || 'audio/webm', upsert: false }); })
+      .then(function(blob) { return sup.storage.from(LHC_SUPABASE_BUCKET).upload(next, blob, { contentType: ctype || blob.type || (vdir ? window.lhcRecVideo.typeOf(ext) : 'audio/webm'), upsert: false }); })
       .then(function(up) {
         if (up.error) throw new Error(up.error.message);
         uploaded = true;
@@ -63658,9 +63666,17 @@ var WO = (function() {
   function _sbmAudioFor(rec, song, preload) {
     var sup = window._supabase || null; if (!sup || !rec) return null;
     var url = sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(rec.storage_path).data.publicUrl;
-    var audio = new Audio();
+    // A video take plays in a video element, shown over the player
+    // (_sbmPaintPlayer); everything else about it is the same element API.
+    var vid = _sbmIsVideo(rec);
+    var audio = vid ? document.createElement('video') : new Audio();
+    if (vid) {
+      audio.setAttribute('playsinline', ''); audio.playsInline = true;
+      audio.className = 'sbm-player__video';
+      audio.addEventListener('click', function() { if (_sbmPlayer && _sbmPlayer.audio === audio) sbmPlayToggle(); });
+    }
     audio.preload = preload || 'metadata';
-    var p = { audio: audio, rec: rec, songId: song ? song.id : null, waiting: false, asked: false };
+    var p = { audio: audio, rec: rec, songId: song ? song.id : null, waiting: false, asked: false, video: vid };
     var paint = function() { if (_sbmPlayer === p) _sbmPaintPlayer(); };
     ['timeupdate', 'loadedmetadata', 'durationchange', 'play', 'seeked'].forEach(function(ev) { audio.addEventListener(ev, paint); });
     audio.addEventListener('waiting', function() { p.waiting = true; paint(); });
@@ -63778,6 +63794,15 @@ var WO = (function() {
     var btn = box.querySelector('.sbm-player__btn'), nm = box.querySelector('.sbm-player__name'),
         pt = box.querySelector('.sbm-player__part'), rg = box.querySelector('.sbm-player__range');
     box.classList.toggle('sbm-player--idle', !p);
+    // A video take's picture, over the player; taken off for anything else.
+    var scr = document.getElementById('sbmPlayerScreen');
+    if (scr) {
+      var vel = (p && p.video) ? p.audio : null;
+      Array.prototype.forEach.call(scr.querySelectorAll('video'), function(v) { if (v !== vel) v.remove(); });
+      if (vel && vel.parentNode !== scr) scr.insertBefore(vel, scr.firstChild);
+      scr.hidden = !vel;
+    }
+    box.classList.toggle('sbm-player--video', !!(p && p.video));
     // A drag that ended with no change event (cancelled by a scroll) lets go
     // once the timeline has lost the focus.
     if (_sbmScrub && document.activeElement !== rg) _sbmScrub = false;
@@ -66477,15 +66502,16 @@ var WO = (function() {
     from = from || { kind: 'none', text: '' };
     var id = String(r.id), q = escapeJsArg(id), title = _sbmTakeTitle(r, song, all || []), t = escapeHtml(title);
     var lit = !!(_sbmTakeLit && id === _sbmTakeLit);
-    return '<div class="sbm-rec sbm-rec--' + from.kind + (lit ? ' is-linked' : '') + '" data-rec="' + escapeHtml(id) + '">' +
+    var vid = _sbmIsVideo(r);
+    return '<div class="sbm-rec sbm-rec--' + from.kind + (lit ? ' is-linked' : '') + (vid ? ' sbm-rec--vid' : '') + '" data-rec="' + escapeHtml(id) + '">' +
       '<button class="sbm-rec__play" onclick="WO.sbmPlay(\'' + q + '\')" aria-label="Play ' + t + '"><i class="fa-solid fa-play"></i></button>' +
       '<div class="sbm-rec__txt"><button type="button" class="sbm-rec__name" onclick="WO.sbmRecRenameStart(\'' + q + '\', this)" title="Tap to rename" aria-label="' + t + ' (tap to rename)"><span>' + t + '</span><i class="fa-solid fa-pen sbm-rec__pen" aria-hidden="true"></i></button>' +
-        '<div class="sbm-rec__sub">' + escapeHtml(_sbmTakeSub(r, song)) + '</div>' +
+        '<div class="sbm-rec__sub">' + (vid ? '<span class="sbm-rec__vid"><i class="fa-solid fa-video" aria-hidden="true"></i>Video</span>' : '') + escapeHtml(_sbmTakeSub(r, song)) + '</div>' +
         (from.text ? '<div class="sbm-rec__from"><i class="fa-solid fa-' + (from.kind === 'here' ? 'circle-check' : 'clock-rotate-left') + '" aria-hidden="true"></i>' + escapeHtml(from.text) + '</div>' : '') + '</div>' +
       '<div class="sbm-rec__dur">' + _sbFmtDur(r.duration_sec) + '</div>' +
       '<div class="sbm-rec__acts">' +
         '<button class="sbm-rec__act sbm-rec__wa" onclick="WO.sbmRecShare(\'' + q + '\')" title="Share on WhatsApp: a link that opens this take, ready to play" aria-label="Share ' + t + ' on WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>' +
-        (r.line_id == null && !r.section ? '<button class="sbm-rec__act sbm-rec__cut" onclick="WO.sbmCut(\'' + q + '\')" title="Cut a span of this recording into a take for a part, a section or a line" aria-label="Cut into takes"><i class="fa-solid fa-scissors"></i></button>' : '') +
+        (r.line_id == null && !r.section && !vid ? '<button class="sbm-rec__act sbm-rec__cut" onclick="WO.sbmCut(\'' + q + '\')" title="Cut a span of this recording into a take for a part, a section or a line" aria-label="Cut into takes"><i class="fa-solid fa-scissors"></i></button>' : '') +
         '<button class="sbm-rec__act sbm-rec__del" onclick="WO.sbmRecDelete(\'' + q + '\')" title="Delete this take" aria-label="Delete ' + t + '"><i class="fa-solid fa-trash-can"></i></button>' +
         '<button class="sbm-rec__more" onclick="WO.sbmRecMenu(\'' + q + '\')" title="More: the part it belongs to, cutting it" aria-label="More for ' + t + '"><i class="fa-solid fa-ellipsis-vertical"></i></button></div></div>';
   }
@@ -66585,7 +66611,7 @@ var WO = (function() {
     return _sbTakeShareMessage({
       song: song.title || '', take: _sbmTakeTitle(r, song, _sbmRecs[h.base] || [r]),
       part: _sbmTakePartLabel(r, song), dur: _sbFmtDur(r.duration_sec), when: _sbmTakeWhen(r),
-      book: book, link: _sbTakeShareUrl(song, r)
+      book: book, link: _sbTakeShortUrl(song, r)
     });
   }
   function sbmRecShare(id) {
@@ -66604,8 +66630,8 @@ var WO = (function() {
   var _sbmTakeLit = '', _sbmTakeLitScroll = false;
   function _sbmOpenTake(id) {
     var sup = window._supabase; if (!sup || !id) return Promise.resolve(false);
-    return Promise.resolve(sup.from('song_recordings').select('*').eq('id', id)).then(function(res) {
-      var rec = (res && !res.error) ? (res.data || [])[0] : null;
+    return _sbmTakesByCode([id]).then(function(rows) {
+      var rec = _sbmPickCode(rows, id, _sbmBookBases());
       if (!rec) { showToast('That recording is no longer here: it may have been deleted', 'error'); return false; }
       var base = String(rec.song_id || ''), cur = _sbmSong();
       var song = (cur && _sbBaseSongId(cur) === base) ? cur : _sbmSongs().find(function(x) { return x && _sbBaseSongId(x) === base; });
@@ -66623,6 +66649,544 @@ var WO = (function() {
       showToast('\u201c' + _sbmTakeTitle(rec, song, _sbmRecs[base] || [rec]) + '\u201d is ready: press play', 'success');
       return true;
     }).catch(function(err) { console.error(err); showToast('Could not open that recording', 'error'); return false; });
+  }
+
+  // ==================== A VIDEO TAKE (2026-12-15) ====================
+  //
+  // The operator, on Practice Tracks: "I want to be able to record videos
+  // (straight from camera), import videos from other sources." A video take
+  // is a take like any other -- a song_recordings row, its slot in its file's
+  // name, renamed, moved, shared and deleted on its row -- whose file is under
+  // practice-recordings/<song>/video/ (lhcRecVideo.isPath), which is how the
+  // player knows to show it. One file may be 50 MB: a recording stops itself
+  // just under it, and an import over it is turned away, with where a longer
+  // video can go instead. Ten videos a song. Gotcha 166.
+  function _sbmIsVideo(rec) { return !!(rec && window.lhcRecVideo && window.lhcRecVideo.isPath(rec.storage_path)); }
+  function _sbmVideoCount(base) { return (_sbmRecs[base] || []).filter(_sbmIsVideo).length; }
+  // The slot a new video goes in: the part Practice Tracks is showing, when it
+  // is one a take can be filed under, else General.
+  function _sbmCamSlotNow(song) {
+    var want = _sbmPracPart === 'instruments' ? 'instrumental' : _sbmRecSlug(_sbmPracPart || 'general');
+    return _sbRecMoveOptions(song).some(function(o) { return o[0] === want; }) ? want : 'general';
+  }
+  // What is wrong with a file offered as a video (pure); '' when nothing.
+  function _sbmVideoFileProblem(f) {
+    var V = window.lhcRecVideo;
+    if (!f || !f.size) return 'That file is empty';
+    if (!V.isFile(f)) return 'That does not look like a video file';
+    if (f.size > V.CAP) return 'That video is ' + V.mb(f.size) + '; one video can be 50 MB at most. Put a longer one on YouTube or Google Drive and add its link to the song.';
+    return '';
+  }
+  // A video stored and named: the file under the song's video folder, then
+  // its row, read back -- a file whose row did not land is taken out again.
+  // The new take is put in the player.
+  function _sbSaveVideoTake(song, blob, secs, slot, label) {
+    var sup = window._supabase, V = window.lhcRecVideo;
+    if (!sup) return Promise.reject(new Error('storage is not available'));
+    if (!blob || !blob.size) return Promise.reject(new Error('the video is empty'));
+    if (blob.size > V.CAP) return Promise.reject(new Error('it is larger than 50 MB'));
+    var base = _sbBaseSongId(song);
+    slot = _sbmRecSlug(slot || 'general');
+    var ext = V.ext(blob.type, blob.name);
+    var path = 'practice-recordings/' + base + '/video/' + slot + '__' + Date.now() + '.' + ext;
+    var same = (_sbmRecs[base] || []).filter(function(r) { return _sbmIsVideo(r) && _sbmRecTok(r.storage_path) === slot; }).length;
+    // "General video 2", "Guitar video 1": the slot's label without "recording".
+    var name = label ? String(label).replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 80) : _sbRecCatLabel(slot, base).replace(/\s+recording$/i, '') + ' video ' + (same + 1);
+    var stored = false;
+    return Promise.resolve(sup.storage.from(LHC_SUPABASE_BUCKET).upload(path, blob, { contentType: blob.type || V.typeOf(ext), upsert: false, cacheControl: '31536000' }))
+      .then(function(res) {
+        if (!res || res.error) throw new Error(res && res.error ? res.error.message : 'no answer from storage');
+        stored = true;
+        return sup.from('song_recordings').insert({ song_id: base, order_id: _sbRecOrderNow(), name: name, storage_path: path, duration_sec: Math.round((secs || 0) * 100) / 100 }).select();
+      }).then(function(res) {
+        if (!res || res.error) throw new Error(res && res.error ? res.error.message : 'no answer from the database');
+        var row = (res.data || [])[0];
+        if (!row) throw new Error('the take did not come back from the database');
+        _sbmRecs[base] = [row].concat((_sbmRecs[base] || []).filter(function(x) { return String(x.id) !== String(row.id); }));
+        var cur = _sbmSong();
+        if (cur && _sbBaseSongId(cur) === base) {
+          var VL = window.lhcVoiceLines;
+          var lanes = (VL && _sbSongHasChoir(cur)) ? VL.lanes(_sbVoiceRowsFor(cur)) : [];
+          _sbmPracPart = _sbmPracBucket(row, cur, lanes);
+          _sbmLoad(row, cur, !!document.getElementById('sbmPrac'));
+          _sbmPaintPractice(cur);
+        }
+        _sbmRecRefresh(base);
+        return row;
+      }).catch(function(err) {
+        if (stored) sup.storage.from(LHC_SUPABASE_BUCKET).remove([path]).catch(function() {});
+        throw err;
+      });
+  }
+  function sbmImportVideo() {
+    var song = _sbmSong(); if (!song) return;
+    var V = window.lhcRecVideo, base = _sbBaseSongId(song);
+    if (_sbmVideoCount(base) >= V.MAX_PER_SONG) { showToast('This song has ' + V.MAX_PER_SONG + ' videos already. Delete one first.', 'error'); return; }
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'video/*,.mp4,.m4v,.mov,.webm'; inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.addEventListener('change', function() {
+      var f = inp.files && inp.files[0];
+      inp.remove();
+      if (!f) return;
+      var why = _sbmVideoFileProblem(f);
+      if (why) { showToast(why, 'error'); return; }
+      var slot = _sbmCamSlotNow(song);
+      showToast('Adding the video (' + V.mb(f.size) + ')\u2026', 'info');
+      V.durationOf(f).then(function(secs) { return _sbSaveVideoTake(song, f, secs, slot, f.name); })
+        .then(function() { showToast('Video added', 'success'); })
+        .catch(function(err) { console.error(err); showToast('Could not add the video: ' + err.message, 'error'); });
+    });
+    inp.click();
+  }
+  // The take in the player, full screen.
+  function sbmVideoFull() {
+    var p = _sbmPlayer; if (!p || !p.video) return;
+    var v = p.audio;
+    try {
+      if (v.requestFullscreen) { var r = v.requestFullscreen(); if (r && r.catch) r.catch(function() {}); }
+      else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+      else if (v.webkitRequestFullscreen) v.webkitRequestFullscreen();
+    } catch (e) {}
+  }
+
+  // ---- the camera page ----
+  //
+  // Over Practice Tracks: the camera as it sees (the front one as a mirror,
+  // the recording itself never mirrored), the slot it is for, the front and
+  // back camera, and one button. While it records: the time, how much of the
+  // 50 MB it has used and about how many minutes are left; it cannot be closed
+  // until it is stopped, and it stops itself at STOP_AT. Stopped, it is made
+  // whole (lhcRecAudio.finish: a WebM given its length, an Apple MP4 made
+  // plain) and saved; a save that fails keeps the video, to try again or to
+  // download.
+  var _sbmCam = null;
+  function sbmRecordVideo() {
+    var song = _sbmSong(); if (!song) return;
+    var V = window.lhcRecVideo, base = _sbBaseSongId(song);
+    if (!V || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { showToast('This browser cannot record video. Use Import video instead.', 'error'); return; }
+    if (_sbmVideoCount(base) >= V.MAX_PER_SONG) { showToast('This song has ' + V.MAX_PER_SONG + ' videos already. Delete one first.', 'error'); return; }
+    sbmCamClose(true);
+    var slot = _sbmCamSlotNow(song);
+    var host = document.createElement('div');
+    host.id = 'sbmCam'; host.className = 'sbm sbm-cam';
+    host.innerHTML = '<div class="sbm-cam__dlg" role="dialog" aria-label="Record a video">' +
+      '<div class="sbm-cam__head"><div style="min-width:0;"><div class="sbm-cam__title">Record a video</div><div class="sbm-cam__song">' + escapeHtml(song.title || '') + '</div></div>' +
+        '<button type="button" class="sbm-cam__x" onclick="WO.sbmCamClose()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>' +
+      '<div class="sbm-cam__stage"><video id="sbmCamLive" class="sbm-cam__live is-front" autoplay muted playsinline></video>' +
+        '<div class="sbm-cam__msg" id="sbmCamMsg">Starting the camera\u2026</div>' +
+        '<div class="sbm-cam__rec" id="sbmCamRec" hidden><span class="sbm-cam__dot"></span><b id="sbmCamTime">0:00</b></div>' +
+        '<button type="button" class="sbm-cam__flip" onclick="WO.sbmCamFlip()" aria-label="Switch between the front and back camera" title="Switch camera"><i class="fa-solid fa-camera-rotate"></i></button></div>' +
+      '<div class="sbm-cam__bar">' +
+        '<label class="sbm-cam__for"><span>Belongs to</span><select id="sbmCamSlot">' + _sbRecMoveOptions(song).map(function(o) {
+          return '<option value="' + escapeHtml(o[0]) + '"' + (o[0] === slot ? ' selected' : '') + '>' + escapeHtml(o[1]) + '</option>';
+        }).join('') + '</select></label>' +
+        '<button type="button" class="sbm-cam__go" id="sbmCamGo" onclick="WO.sbmCamToggle()" disabled aria-label="Start recording"><span></span></button>' +
+        '<div class="sbm-cam__size"><div class="sbm-cam__meter"><i id="sbmCamMeter"></i></div><span id="sbmCamSize">Up to 50 MB \u00b7 about ' + V.minutesLeft(0) + ' minutes</span></div>' +
+        '<div class="sbm-cam__after" id="sbmCamAfter" hidden></div>' +
+      '</div></div>';
+    document.body.appendChild(host);
+    host.addEventListener('click', function(e) { if (e.target === host) sbmCamClose(); });
+    document.addEventListener('keydown', _sbmCamKey, true);
+    _sbmCam = { song: song, base: base, facing: 'user', stream: null, mr: null, chunks: [], bytes: 0, t0: 0, timer: 0, tok: 0, slot: slot };
+    _sbmCamStart();
+  }
+  function _sbmCamStart() {
+    var C = _sbmCam; if (!C) return;
+    var tok = ++C.tok;
+    var msg = document.getElementById('sbmCamMsg'), go = document.getElementById('sbmCamGo');
+    if (msg) { msg.textContent = 'Starting the camera\u2026'; msg.hidden = false; }
+    if (go) go.disabled = true;
+    _sbmCamRelease(C);
+    window.lhcRecVideo.open(C.facing).then(function(stream) {
+      if (_sbmCam !== C || C.tok !== tok) { try { stream.getTracks().forEach(function(t) { t.stop(); }); } catch (e) {} return; }
+      C.stream = stream;
+      var live = document.getElementById('sbmCamLive');
+      if (live) {
+        live.srcObject = stream;
+        live.classList.toggle('is-front', C.facing === 'user');
+        var pr = null; try { pr = live.play(); } catch (e) {}
+        if (pr && pr.catch) pr.catch(function() {});
+      }
+      if (msg) msg.hidden = true;
+      if (go) go.disabled = false;
+    }).catch(function(err) {
+      if (_sbmCam !== C || C.tok !== tok) return;
+      if (msg) { msg.textContent = _sbmCamWhy(err); msg.hidden = false; }
+    });
+  }
+  // Why the camera did not start, in words (pure).
+  function _sbmCamWhy(err) {
+    var n = err && err.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'The camera or the microphone was not allowed. Allow both for this site in the browser\u2019s settings, then try again.';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No camera was found on this device.';
+    if (n === 'NotReadableError' || n === 'AbortError') return 'The camera is in use by another app. Close it there, then try again.';
+    return 'The camera could not start' + (err && err.message ? ': ' + err.message : '.');
+  }
+  function _sbmCamRelease(C) {
+    if (C && C.stream) { try { C.stream.getTracks().forEach(function(t) { t.stop(); }); } catch (e) {} C.stream = null; }
+    var live = document.getElementById('sbmCamLive'); if (live && C === _sbmCam) { try { live.srcObject = null; } catch (e) {} }
+  }
+  function sbmCamFlip() {
+    var C = _sbmCam; if (!C || C.mr) return;
+    C.facing = C.facing === 'user' ? 'environment' : 'user';
+    _sbmCamStart();
+  }
+  function sbmCamToggle() {
+    var C = _sbmCam; if (!C) return;
+    if (C.mr) { if (C.mr.state === 'recording') _sbmCamStop(); return; }
+    if (!C.stream) return;
+    var V = window.lhcRecVideo, A = window.lhcRecAudio, mr;
+    try { mr = V.recorder(C.stream); } catch (e) { showToast('This browser cannot record video: ' + e.message, 'error'); return; }
+    var chunks = [], sel = document.getElementById('sbmCamSlot');
+    C.mr = mr; C.chunks = chunks; C.bytes = 0; C.t0 = Date.now(); C.slot = (sel && sel.value) || C.slot || 'general'; C.capped = false;
+    mr.ondataavailable = function(e) {
+      if (!e.data || !e.data.size) return;
+      chunks.push(e.data); C.bytes += e.data.size;
+      _sbmCamPaint(C);
+      if (C.bytes >= V.STOP_AT && mr.state === 'recording') { C.capped = true; _sbmCamStop(); }
+    };
+    mr.onstop = function() { _sbmCamFinish(C, mr, chunks); };
+    mr.onerror = function(ev) {
+      console.error('[practice video]', ev && ev.error);
+      showToast('The recording stopped unexpectedly', 'error');
+      _sbmCamStop();
+    };
+    try { mr.start(A.TIMESLICE); } catch (e) { C.mr = null; showToast('The recording could not start: ' + e.message, 'error'); return; }
+    A.keepAwake(true);
+    C.timer = setInterval(function() { _sbmCamPaint(C); }, 500);
+    var host = document.getElementById('sbmCam'); if (host) host.classList.add('is-recording');
+    var go = document.getElementById('sbmCamGo'); if (go) go.setAttribute('aria-label', 'Stop recording');
+    if (sel) sel.disabled = true;
+    _sbmCamPaint(C);
+  }
+  function _sbmCamPaint(C) {
+    if (C !== _sbmCam) return;
+    var V = window.lhcRecVideo;
+    var secs = C.t0 ? Math.floor((Date.now() - C.t0) / 1000) : 0;
+    var t = document.getElementById('sbmCamTime'); if (t) t.textContent = _sbFmtDur(secs);
+    var r = document.getElementById('sbmCamRec'); if (r) r.hidden = !(C.mr && C.mr.state === 'recording');
+    var m = document.getElementById('sbmCamMeter'); if (m) m.style.width = Math.min(100, C.bytes / V.STOP_AT * 100).toFixed(1) + '%';
+    var z = document.getElementById('sbmCamSize'); if (z && C.mr) z.textContent = V.mb(C.bytes) + ' of 50 MB \u00b7 about ' + V.minutesLeft(C.bytes) + ' min left';
+  }
+  function _sbmCamStop() {
+    var C = _sbmCam; if (!C || !C.mr) return;
+    if (C.timer) { clearInterval(C.timer); C.timer = 0; }
+    try { if (C.mr.state !== 'inactive') C.mr.stop(); } catch (e) {}
+    window.lhcRecAudio.keepAwake(false);
+    var host = document.getElementById('sbmCam'); if (host) { host.classList.remove('is-recording'); host.classList.add('is-saving'); }
+    var go = document.getElementById('sbmCamGo'); if (go) go.disabled = true;
+    var msg = document.getElementById('sbmCamMsg'); if (msg) { msg.textContent = 'Saving the video\u2026'; msg.hidden = false; }
+    _sbmCamPaint(C);
+  }
+  function _sbmCamFinish(C, mr, chunks) {
+    var A = window.lhcRecAudio, V = window.lhcRecVideo, secs = (Date.now() - C.t0) / 1000;
+    _sbmCamRelease(C);
+    if (C.dropped) return;
+    if (!chunks.length) { C.mr = null; showToast('Nothing was recorded', 'error'); if (_sbmCam === C) sbmCamClose(true); return; }
+    var mime = mr.mimeType || (chunks[0] && chunks[0].type) || 'video/webm';
+    A.finish(chunks, mime, secs).then(function(f) {
+      C.blob = f.blob; C.secs = f.secs;
+      _sbmCamSave(C);
+    }).catch(function(err) { console.error(err); C.blob = new Blob(chunks, { type: mime }); C.secs = secs; _sbmCamSave(C); });
+  }
+  function _sbmCamSave(C) {
+    var V = window.lhcRecVideo;
+    var msg = document.getElementById('sbmCamMsg'), after = document.getElementById('sbmCamAfter');
+    if (C === _sbmCam && msg) { msg.textContent = 'Saving the video (' + V.mb(C.blob.size) + ')\u2026'; msg.hidden = false; }
+    if (C === _sbmCam && after) after.hidden = true;
+    _sbSaveVideoTake(C.song, C.blob, C.secs, C.slot, '').then(function() {
+      showToast(C.capped ? 'Stopped at 47 MB, the most one video can be. Saved.' : 'Video saved', 'success');
+      C.mr = null;
+      if (_sbmCam === C) sbmCamClose(true);
+    }).catch(function(err) {
+      console.error(err);
+      if (_sbmCam !== C) { showToast('Could not save the video: ' + err.message, 'error'); return; }
+      if (msg) msg.textContent = 'Could not save the video: ' + err.message;
+      if (after) {
+        after.innerHTML = '<button type="button" class="sbm-btn sbm-btn--primary" onclick="WO.sbmCamRetry()"><i class="fa-solid fa-rotate-right"></i>Try again</button>' +
+          '<button type="button" class="sbm-btn" onclick="WO.sbmCamDownload()"><i class="fa-solid fa-download"></i>Keep it on this device</button>';
+        after.hidden = false;
+      }
+    });
+  }
+  function sbmCamRetry() { var C = _sbmCam; if (C && C.blob) _sbmCamSave(C); }
+  function sbmCamDownload() {
+    var C = _sbmCam; if (!C || !C.blob) return;
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(C.blob);
+    a.download = (C.song.title || 'Practice video').replace(/[\\/:*?"<>|]+/g, ' ') + '.' + window.lhcRecVideo.ext(C.blob.type, '');
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function() { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 60000);
+  }
+  // Closed: not while it records (Stop keeps the video) unless forced, which
+  // drops it. A video being saved goes on saving with the page closed.
+  function sbmCamClose(force) {
+    var C = _sbmCam;
+    if (C && C.mr && C.mr.state === 'recording' && force !== true) return;
+    document.removeEventListener('keydown', _sbmCamKey, true);
+    if (C) {
+      if (C.timer) { clearInterval(C.timer); C.timer = 0; }
+      if (C.mr && C.mr.state === 'recording') { C.dropped = true; try { C.mr.stop(); } catch (e) {} window.lhcRecAudio.keepAwake(false); }
+      _sbmCamRelease(C);
+    }
+    _sbmCam = null;
+    var host = document.getElementById('sbmCam'); if (host) host.remove();
+  }
+  function _sbmCamKey(ev) {
+    if (ev.key !== 'Escape' || !_sbmCam) return;
+    ev.stopPropagation(); ev.preventDefault();
+    sbmCamClose();
+  }
+
+  // ==================== PRACTICE TRACKS AS A PLAYLIST, ON WHATSAPP (2026-12-15) ====================
+  //
+  // The operator: "share a playlist of recordings through whatsapp. And the
+  // whatsapp thumbnail show a picture of a the playback tracks ... The line
+  // by line should have number, name of songs - link (shortened) to direct to
+  // the song. Also allow the user to pick and choose which track and deselect
+  // which one not needed." Every take of every song in the book, song by song
+  // in sung order, each ticked to start. The message: "Play them all" first
+  // when there is more than one -- the first link is the one WhatsApp makes
+  // its picture of, and /api/og draws that playlist's tracks -- then a
+  // numbered line a track: the song, the take, its length and its own short
+  // link, which opens the songbook at that song with the take in Practice
+  // Tracks. The short links are lhcTrackLink's (/t/, /p/), and the server
+  // turns them into the ?sb= links the app reads (gotcha 166).
+  var _sbmTs = null;
+  function _sbTrackBookKey() {
+    if (_sbStandaloneId) return 'sb-' + _sbStandaloneId;
+    return (currentOrderData && currentOrderData.id) ? 'order-' + currentOrderData.id : '';
+  }
+  function _sbTrackOrigin() {
+    try { return new URL(window.__WEBAPP_URL || window.location.href).origin; } catch (e) { return ''; }
+  }
+  // A take's short link; the long one (?sb=&sbSong=&sbTake=) when the
+  // songbook has no code.
+  function _sbTakeShortUrl(song, rec) {
+    var L = window.lhcTrackLink;
+    var u = L ? L.url(_sbTrackOrigin(), 't', _sbTrackBookKey(), [rec.id]) : '';
+    return u || _sbTakeShareUrl(song, rec);
+  }
+  // The playlist's short link; '' when it cannot be made (no code, or more
+  // than the sixty a link carries).
+  function _sbTracksShortUrl(ids) {
+    var L = window.lhcTrackLink;
+    if (!L || !ids || !ids.length || ids.length > 60) return '';
+    return L.url(_sbTrackOrigin(), 'p', _sbTrackBookKey(), ids);
+  }
+  // Who sang a take and where, for the playlist: the part unless it is
+  // everyone, then the section or line a section's or line's take is of.
+  function _sbmTakeWho(r, song) {
+    var part = '', where = '';
+    try { part = _sbmTakePartLabel(r, song); } catch (e) {}
+    try { if (r.line_id != null || r.section) where = _sbmTakeWhere(r, song).replace(/ \(whole section\)$/, ''); } catch (e) {}
+    return [/^(general|everyone|all)$/i.test(part) ? '' : part, where].filter(Boolean).join(', ');
+  }
+  // The message (pure): o = { book, all, tracks: [{ song, take, part, dur,
+  // video, link }] }. BMP characters only (gotcha 68).
+  function _sbTracksMessage(o) {
+    var t = (o && o.tracks) || [];
+    var lines = ['*Practice tracks*' + (o.book ? ' \u2014 ' + o.book : '')];
+    if (t.length > 1 && o.all) lines.push('Play them all: ' + o.all);
+    lines.push('');
+    t.forEach(function(x, i) {
+      var what = [x.take, x.part].filter(Boolean).join(', ') + (x.video ? ' (video)' : '');
+      lines.push((i + 1) + '. *' + (x.song || 'Song') + '*' + (what ? ' \u00b7 ' + what : '') + (x.dur ? ' \u00b7 ' + x.dur : '') + (x.link ? ' \u2013 ' + x.link : ''));
+    });
+    lines.push('', '_LHC Worship Prep_');
+    return lines.join('\n');
+  }
+  function _sbmBookBases() {
+    var o = {};
+    _sbmSongs().forEach(function(x) { var b = _sbBaseSongId(x); if (b) o[b] = 1; });
+    return o;
+  }
+  // Takes named by their ids or by a short link's six-letter codes
+  // (lhcTrackLink.range): one read for every code.
+  function _sbmTakesByCode(codes) {
+    var sup = window._supabase, L = window.lhcTrackLink;
+    if (!sup) return Promise.resolve([]);
+    var parts = [];
+    (codes || []).forEach(function(c) {
+      c = String(c || '').trim();
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c)) parts.push('id.eq.' + c.toLowerCase());
+      else { var r = L ? L.range(c) : null; if (r) parts.push('and(id.gte.' + r[0] + ',id.lte.' + r[1] + ')'); }
+    });
+    if (!parts.length) return Promise.resolve([]);
+    return Promise.resolve(sup.from('song_recordings').select('*').or(parts.join(','))).then(function(res) {
+      if (!res || res.error) throw new Error(res && res.error ? res.error.message : 'no answer from the database');
+      return res.data || [];
+    });
+  }
+  // The take a code stands for among the rows read (pure): the row of that
+  // id, or of the ids the code covers -- a song of this songbook first, then
+  // the newest.
+  function _sbmPickCode(rows, code, bases) {
+    var L = window.lhcTrackLink;
+    code = String(code || '').trim();
+    var six = /^[A-Za-z0-9_-]{6}$/.test(code);
+    var hits = (rows || []).filter(function(r) {
+      var id = String((r && r.id) || '').toLowerCase();
+      return id === code.toLowerCase() || (six && L && L.take(id) === code);
+    });
+    hits.sort(function(a, b) {
+      var ia = bases && bases[a.song_id] ? 0 : 1, ib = bases && bases[b.song_id] ? 0 : 1;
+      if (ia !== ib) return ia - ib;
+      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    });
+    return hits[0] || null;
+  }
+  // A song of the book for a take, else the library's, else a stand-in.
+  function _sbmSongForTake(rec) {
+    var base = String((rec && rec.song_id) || '');
+    var hit = _sbmSongs().find(function(x) { return x && _sbBaseSongId(x) === base; });
+    if (hit) return hit;
+    var lib = (window.STATE && STATE.songs) ? STATE.songs.find(function(x) { return x && x.id === base; }) : null;
+    return lib || { id: '', songId: base, title: '' };
+  }
+  // A playlist link opened (?sbPlay=): the takes it names, in its order, in
+  // the playlist player -- sound or video, each given its file by
+  // lhcRecAudio.source, so an iPhone's take plays on an iPhone.
+  function _sbmOpenTracksPlaylist(spec) {
+    var codes = String(spec || '').split(/[.,\s]+/).filter(Boolean).slice(0, 60);
+    if (!codes.length) return Promise.resolve(false);
+    var bases = _sbmBookBases();
+    return _sbmTakesByCode(codes).then(function(rows) {
+      var sup = window._supabase, picked = [];
+      codes.forEach(function(c) { var r = _sbmPickCode(rows, c, bases); if (r && picked.indexOf(r) === -1) picked.push(r); });
+      if (!picked.length) { showToast('Those recordings are no longer here: they may have been deleted', 'error'); return false; }
+      var items = picked.map(function(rec) {
+        var song = _sbmSongForTake(rec), vid = _sbmIsVideo(rec);
+        var mine = rows.filter(function(r) { return String(r.song_id) === String(rec.song_id); });
+        var title = rec.name || 'Recording', part = _sbmTakeWho(rec, song);
+        try { title = _sbmTakeTitle(rec, song, mine); } catch (e) {}
+        return {
+          url: sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(rec.storage_path).data.publicUrl,
+          songTitle: song.title || '',
+          label: title + (part ? ' \u00b7 ' + part : ''),
+          source: 'rec', recPath: rec.storage_path, recId: String(rec.id),
+          mediaType: { type: vid ? 'video' : 'audio', icon: vid ? 'fa-solid fa-video' : 'fa-solid fa-microphone', color: vid ? '#a78bfa' : '#34d399', label: vid ? 'Practice video' : 'Practice track' }
+        };
+      });
+      if (typeof window.openPlaylistPlayer !== 'function') return false;
+      var book = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
+      window.openPlaylistPlayer(items, { name: 'Practice tracks' + (book ? ' \u00b7 ' + book : ''), fromLink: true, shareUrl: _sbTracksShortUrl(picked.map(function(r) { return r.id; })) });
+      return true;
+    }).catch(function(err) { console.error(err); showToast('Could not open those recordings', 'error'); return false; });
+  }
+
+  // ---- the sheet ----
+  function sbmShareTracks() {
+    var sup = window._supabase; if (!sup) return;
+    var seen = {}, groups = [];
+    _sbmSongs().forEach(function(x) {
+      var b = _sbBaseSongId(x);
+      if (!b || seen[b]) return;
+      seen[b] = 1; groups.push({ song: x, base: b, takes: [] });
+    });
+    if (!groups.length) { showToast('This songbook has no songs yet', 'error'); return; }
+    var tok = {};
+    _sbmTs = { tok: tok, groups: [], on: {}, none: 0 };
+    _sbmSheet('Share a playlist', '<p class="sbm-ts__lead">Reading the tracks\u2026</p>');
+    Promise.resolve(sup.from('song_recordings').select('*').in('song_id', groups.map(function(g) { return g.base; })).order('created_at', { ascending: false })).then(function(res) {
+      if (!_sbmTs || _sbmTs.tok !== tok || !document.getElementById('sbmSheet')) return;
+      if (!res || res.error) throw new Error(res && res.error ? res.error.message : 'no answer from the database');
+      var by = {};
+      (res.data || []).forEach(function(r) { (by[r.song_id] = by[r.song_id] || []).push(r); });
+      groups.forEach(function(g) { g.takes = by[g.base] || []; });
+      var withTakes = groups.filter(function(g) { return g.takes.length; });
+      _sbmTs = { tok: tok, groups: withTakes, on: {}, none: groups.length - withTakes.length };
+      withTakes.forEach(function(g) { g.takes.forEach(function(r) { _sbmTs.on[r.id] = true; }); });
+      _sbmTsDraw();
+    }).catch(function(err) {
+      console.error(err);
+      if (_sbmTs && _sbmTs.tok === tok) _sbmSheet('Share a playlist', '<p class="sbm-ts__lead">Could not read the tracks: ' + escapeHtml(err.message) + '</p>');
+    });
+  }
+  function _sbmTsDraw() {
+    var T = _sbmTs; if (!T) return;
+    if (!T.groups.length) {
+      _sbmSheet('Share a playlist', '<p class="sbm-ts__lead">No song in this songbook has a recording yet. Record a take, or import one, in Practice Tracks first.</p>');
+      return;
+    }
+    var html = '<div class="sbm-ts"><p class="sbm-ts__lead">Tick the tracks to send. Each line of the message opens its song in this songbook, with the track ready to play.</p>' +
+      '<div class="sbm-ts__all"><button type="button" class="sbm-chip" onclick="WO.sbmTsAll(true)">Select all</button><button type="button" class="sbm-chip" onclick="WO.sbmTsAll(false)">Select none</button></div>' +
+      T.groups.map(function(g, gi) {
+        return '<div class="sbm-ts__song"><div class="sbm-ts__hd"><span class="sbm-ts__n">' + (gi + 1) + '</span><b>' + escapeHtml(g.song.title || 'Song') + '</b>' +
+          '<button type="button" class="sbm-ts__tog" onclick="WO.sbmTsSong(' + gi + ')">All / none</button></div>' +
+          g.takes.map(function(r) {
+            var vid = _sbmIsVideo(r);
+            var bits = [_sbmTakeWho(r, g.song) || _sbmTakePartLabel(r, g.song), _sbFmtDur(r.duration_sec)].concat(vid ? ['Video'] : []);
+            var from = _sbRecFromNow(r);
+            if (from && from.kind === 'other') bits.push(from.text.replace(/ \u00b7 .*$/, ''));
+            return '<label class="sbm-ts__take"><input type="checkbox" data-ts="' + escapeHtml(String(r.id)) + '"' + (T.on[r.id] ? ' checked' : '') + ' onchange="WO.sbmTsTick(this)">' +
+              '<span class="sbm-ts__txt"><b>' + (vid ? '<i class="fa-solid fa-video" aria-hidden="true"></i> ' : '') + escapeHtml(_sbmTakeTitle(r, g.song, g.takes)) + '</b><small>' + escapeHtml(bits.filter(Boolean).join(' \u00b7 ')) + '</small></span></label>';
+          }).join('') + '</div>';
+      }).join('') +
+      (T.none ? '<p class="sbm-ts__none">' + T.none + ' song' + (T.none === 1 ? ' has' : 's have') + ' no recordings yet.</p>' : '') +
+      '<div class="sbm-ts__foot"><button type="button" class="sbm-btn sbm-btn--block sbm-ts__send" id="sbmTsSend" onclick="WO.sbmTsSend()"><i class="fa-brands fa-whatsapp"></i><span></span></button>' +
+      '<button type="button" class="sbm-btn sbm-btn--block" onclick="WO.sbmTsCopy()"><i class="fa-regular fa-copy"></i>Copy the message</button></div></div>';
+    _sbmSheet('Share a playlist', html);
+    _sbmTsCount();
+  }
+  function _sbmTsCount() {
+    var T = _sbmTs; if (!T) return;
+    var n = _sbmTsPicked().length;
+    var b = document.getElementById('sbmTsSend');
+    if (b) { b.disabled = !n; var sp = b.querySelector('span'); if (sp) sp.textContent = n ? 'Send ' + n + ' track' + (n === 1 ? '' : 's') + ' on WhatsApp' : 'Tick a track to send'; }
+  }
+  function _sbmTsPicked() {
+    var T = _sbmTs, out = [];
+    if (T) T.groups.forEach(function(g) { g.takes.forEach(function(r) { if (T.on[r.id]) out.push({ g: g, r: r }); }); });
+    return out;
+  }
+  function sbmTsTick(el) {
+    if (!_sbmTs || !el) return;
+    _sbmTs.on[el.getAttribute('data-ts')] = !!el.checked;
+    _sbmTsCount();
+  }
+  function _sbmTsSet(ids, on) {
+    ids.forEach(function(id) { _sbmTs.on[id] = on; });
+    Array.prototype.forEach.call(document.querySelectorAll('#sbmSheet input[data-ts]'), function(el) {
+      if (ids.indexOf(el.getAttribute('data-ts')) !== -1) el.checked = on;
+    });
+    _sbmTsCount();
+  }
+  function sbmTsAll(on) {
+    if (!_sbmTs) return;
+    var ids = []; _sbmTs.groups.forEach(function(g) { g.takes.forEach(function(r) { ids.push(String(r.id)); }); });
+    _sbmTsSet(ids, !!on);
+  }
+  // A song's tracks: all of them, or none when all were ticked.
+  function sbmTsSong(gi) {
+    var T = _sbmTs, g = T && T.groups[gi]; if (!g) return;
+    var ids = g.takes.map(function(r) { return String(r.id); });
+    _sbmTsSet(ids, !ids.every(function(id) { return T.on[id]; }));
+  }
+  function _sbmTsText() {
+    var picked = _sbmTsPicked();
+    var book = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
+    return { n: picked.length, text: _sbTracksMessage({
+      book: book,
+      all: _sbTracksShortUrl(picked.map(function(x) { return x.r.id; })),
+      tracks: picked.map(function(x) {
+        return { song: x.g.song.title || '', take: _sbmTakeTitle(x.r, x.g.song, x.g.takes), part: _sbmTakeWho(x.r, x.g.song),
+          dur: _sbFmtDur(x.r.duration_sec), video: _sbmIsVideo(x.r), link: _sbTakeShortUrl(x.g.song, x.r) };
+      })
+    }) };
+  }
+  function sbmTsSend() {
+    var m = _sbmTsText(); if (!m.n) return;
+    // A long message goes by the phone's own share sheet, which takes it whole.
+    if (m.text.length > 3500 && navigator.share) { navigator.share({ text: m.text }).catch(function() {}); return; }
+    window.open(window.lhcWhatsAppUrl(m.text), '_blank', 'noopener');
+  }
+  function sbmTsCopy() {
+    var m = _sbmTsText(); if (!m.n) return;
+    var done = function() { showToast('Copied: paste it into WhatsApp', 'success'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(m.text).then(done, function() { showToast('Could not copy it', 'error'); });
+    else showToast('This browser cannot copy', 'error');
   }
 
   // ==================== THE SAME BOOK ON A WIDE SCREEN ====================
@@ -67676,6 +68240,11 @@ var WO = (function() {
       window.__sbmTakePending = '';
       setTimeout(function() { _sbmOpenTake(_pendTake); }, 250);
     }
+    if (window.__sbmPlayPending && song) {
+      var _pendPlay = String(window.__sbmPlayPending);
+      window.__sbmPlayPending = '';
+      setTimeout(function() { _sbmOpenTracksPlaylist(_pendPlay); }, 300);
+    }
     var orderTitle = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
     var idx = song ? list.indexOf(song) : -1;
 
@@ -67841,6 +68410,8 @@ var WO = (function() {
   // Tracks button beside the parts, or the Practice tile.
   function _sbmPracticeHtml() {
     return '<div class="sbm-card" id="sbmPractice"><div class="sbm-label"><i class="fa-solid fa-music"></i>Practice tracks<span class="sbm-practice__sel"></span></div>' +
+      // A video take shows here, over the player (gotcha 166).
+      '<div class="sbm-player__screen" id="sbmPlayerScreen" hidden><button type="button" class="sbm-player__full" onclick="WO.sbmVideoFull()" aria-label="Full screen" title="Full screen"><i class="fa-solid fa-expand"></i></button></div>' +
       '<div class="sbm-player" id="sbmPlayer"><button class="sbm-player__btn" onclick="WO.sbmPlayToggle()"><i class="fa-solid fa-play"></i></button>' +
         '<div style="min-width:0;"><div class="sbm-player__name"></div><div class="sbm-player__part"></div>' +
         // The timeline is dragged, or tapped, to any point of the take -- before
@@ -67851,8 +68422,14 @@ var WO = (function() {
           '<div class="sbm-player__time"></div>' +
           '<button type="button" class="sbm-player__skip" onclick="WO.sbmSkip(10)" aria-label="On ten seconds" disabled>10s<i class="fa-solid fa-rotate-right"></i></button></div></div></div>' +
       '<div class="sbm-recs" id="sbmRecList"></div>' +
-      '<div class="sbm-pair"><button class="sbm-btn" onclick="WO.sbmRecord()"><i class="fa-solid fa-microphone"></i>Record a take</button>' +
-      '<button class="sbm-btn" onclick="WO.sbmImport()"><i class="fa-solid fa-file-import"></i>Import audio</button></div></div>';
+      // Record or bring in a take: sound, or a video (the operator,
+      // 2026-12-15: "Record video" beside Record a take, "Import video" beside
+      // Import audio), then the whole set on WhatsApp as a playlist.
+      '<div class="sbm-pair sbm-prac__adds"><button class="sbm-btn" onclick="WO.sbmRecord()"><i class="fa-solid fa-microphone"></i>Record a take</button>' +
+      '<button class="sbm-btn sbm-btn--vid" onclick="WO.sbmRecordVideo()"><i class="fa-solid fa-video"></i>Record video</button>' +
+      '<button class="sbm-btn" onclick="WO.sbmImport()"><i class="fa-solid fa-file-import"></i>Import audio</button>' +
+      '<button class="sbm-btn sbm-btn--vid" onclick="WO.sbmImportVideo()"><i class="fa-solid fa-film"></i>Import video</button></div>' +
+      '<button class="sbm-btn sbm-btn--block sbm-prac__share" onclick="WO.sbmShareTracks()"><i class="fa-brands fa-whatsapp"></i>Share a playlist on WhatsApp</button></div>';
   }
   function sbmPractice() {
     var song = _sbmSong(); if (!song) return;
@@ -67877,6 +68454,7 @@ var WO = (function() {
   }
   function _sbmPracClose() {
     document.removeEventListener('keydown', _sbmPracKey, true);
+    if (_sbmCam && !(_sbmCam.mr && _sbmCam.mr.state === 'recording')) sbmCamClose(true);
     var host = document.getElementById('sbmPrac');
     if (!host) return;
     host.remove();
@@ -67888,6 +68466,8 @@ var WO = (function() {
     // on document in the capture phase, where stopPropagation cannot keep
     // this one, registered first, from closing the page underneath.
     if (_sbmCut) return;
+    // The camera page over it has its own Escape.
+    if (document.getElementById('sbmCam')) return;
     // A take's name being typed has its own Escape (put the name back), and so
     // has the delete question over the page.
     if (ev.target && ev.target.classList && ev.target.classList.contains('lhc-rename')) return;
@@ -69173,6 +69753,7 @@ var WO = (function() {
   // ---- the page ----
   function sbmCut(id) {
     var h = _sbmRecById(id); if (!h) return;
+    if (_sbmIsVideo(h.rec)) { showToast('A video is not cut into takes', 'error'); return; }
     if (!window.AudioContext && !window.webkitAudioContext) { showToast('This browser cannot decode audio', 'error'); return; }
     _sbmCutClose();
     _sbmCloseSheet();
@@ -117115,6 +117696,9 @@ var WO = (function() {
     sbmPasteFound: sbmPasteFound,
     sbmBrowseRemove: sbmBrowseRemove,
     sbmPlay: sbmPlay, sbmPlayToggle: sbmPlayToggle, sbmSeekTo: sbmSeekTo, sbmSkip: sbmSkip, sbmImport: sbmImport,
+    sbmImportVideo: sbmImportVideo, sbmRecordVideo: sbmRecordVideo, sbmCamFlip: sbmCamFlip, sbmCamToggle: sbmCamToggle, sbmCamClose: sbmCamClose,
+    sbmCamRetry: sbmCamRetry, sbmCamDownload: sbmCamDownload, sbmVideoFull: sbmVideoFull,
+    sbmShareTracks: sbmShareTracks, sbmTsTick: sbmTsTick, sbmTsAll: sbmTsAll, sbmTsSong: sbmTsSong, sbmTsSend: sbmTsSend, sbmTsCopy: sbmTsCopy,
     sbmShare: sbmShare, sbmRedraw: sbmRedraw, sbmInstRecord: sbmInstRecord,
     // Step 2: the inbox, adding a song, medleys
     openSongbookInbox: openSongbookInbox, sbmInbox: sbmInbox, sbmInboxAttach: sbmInboxAttach,
@@ -149810,6 +150394,76 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbm-rec__cut { color: var(--sbm-teal); font-size: 14px; }
 .sbm-empty { padding: 14px 4px; font: 400 14px/1.4 var(--sbm-font-body); color: var(--sbm-muted); font-style: italic; }
 .sbm-practice__add { margin-left: auto; font: 600 13px/1 var(--sbm-font-ui); color: var(--sbm-teal); background: none; border: 0; cursor: pointer; }
+/* ---- Practice videos (gotcha 166) ---------------------------------------- */
+.sbm-player__screen { position: relative; margin-bottom: 10px; border-radius: var(--sbm-radius-md); overflow: hidden; background: #000; }
+.sbm-player__screen[hidden] { display: none; }
+.sbm-player__video { display: block; width: 100%; max-height: 56vh; background: #000; cursor: pointer; }
+.sbm-player__full { position: absolute; top: 8px; right: 8px; z-index: 1; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(0,0,0,0.55); color: #fff; font-size: 15px; cursor: pointer; }
+.sbm-rec__vid { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; padding: 2px 7px; border-radius: 999px; background: #ede9fe; color: #5b21b6; font: 700 11px/1.3 var(--sbm-font-ui); vertical-align: 1px; }
+.sbm-rec__vid i { font-size: 10px; }
+.sbm-btn--vid i { color: #6d28d9; }
+.sbm-prac__adds { grid-template-columns: 1fr 1fr; }
+.sbm-prac__share { margin-top: 10px; background: #e7f8ee; border-color: #25d366; color: #0b5d2d; font-weight: 700; }
+.sbm-prac__share i { color: #128c3f; }
+#sbmCam { position: fixed; inset: 0; z-index: 3700; display: flex; align-items: center; justify-content: center; background: rgba(4,12,28,0.72); font-family: var(--sbm-font-ui); }
+.sbm-cam__dlg { width: min(720px, 100%); max-height: 100%; display: flex; flex-direction: column; background: #0b1220; color: #fff; border-radius: 18px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,0.55); }
+.sbm-cam__head { display: flex; align-items: center; gap: 12px; padding: 12px 14px 10px 18px; }
+.sbm-cam__title { font: 700 18px/1.2 var(--sbm-font-serif, Georgia, serif); }
+.sbm-cam__song { font: 500 13px/1.3 var(--sbm-font-ui); color: rgba(255,255,255,0.7); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sbm-cam__x { margin-left: auto; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,0.12); color: #fff; font-size: 17px; cursor: pointer; flex: 0 0 auto; }
+#sbmCam.is-recording .sbm-cam__x { visibility: hidden; }
+.sbm-cam__stage { position: relative; background: #000; aspect-ratio: 16 / 9; min-height: 200px; display: flex; align-items: center; justify-content: center; }
+.sbm-cam__live { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.sbm-cam__live.is-front { transform: scaleX(-1); }
+.sbm-cam__msg { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); text-align: center; font: 500 15px/1.45 var(--sbm-font-ui); color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+.sbm-cam__msg[hidden] { display: none; }
+.sbm-cam__rec { position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,0.55); font: 700 14px/1 var(--sbm-font-ui); font-variant-numeric: tabular-nums; }
+.sbm-cam__rec[hidden] { display: none; }
+.sbm-cam__dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; animation: sbmCamBlink 1s steps(2, start) infinite; }
+@keyframes sbmCamBlink { to { visibility: hidden; } }
+.sbm-cam__flip { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0,0,0,0.55); color: #fff; font-size: 18px; cursor: pointer; }
+#sbmCam.is-recording .sbm-cam__flip, #sbmCam.is-saving .sbm-cam__flip { display: none; }
+.sbm-cam__bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 14px 18px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.sbm-cam__for { display: flex; flex-direction: column; gap: 4px; min-width: 0; font: 600 11px/1 var(--sbm-font-ui); text-transform: uppercase; letter-spacing: 0.06em; color: rgba(255,255,255,0.65); }
+.sbm-cam__for select { min-height: 38px; max-width: 100%; border-radius: 10px; border: 1px solid rgba(255,255,255,0.25); color: #fff; padding: 0 30px 0 10px; font: 600 14px/1 var(--sbm-font-ui); text-transform: none; letter-spacing: 0;
+  /* Light text on a dark box: Safari draws its own light grey unless the native look is off (gotcha 71). */
+  -webkit-appearance: none; appearance: none; background: #1b2436 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.sbm-cam__go { width: 72px; height: 72px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.sbm-cam__go span { width: 54px; height: 54px; border-radius: 50%; background: #ef4444; transition: all .18s ease; }
+#sbmCam.is-recording .sbm-cam__go span { width: 28px; height: 28px; border-radius: 6px; }
+.sbm-cam__go:disabled { opacity: 0.4; cursor: default; }
+.sbm-cam__size { min-width: 0; text-align: right; font: 500 12px/1.35 var(--sbm-font-ui); color: rgba(255,255,255,0.75); }
+.sbm-cam__meter { height: 6px; border-radius: 99px; background: rgba(255,255,255,0.18); overflow: hidden; margin-bottom: 6px; }
+.sbm-cam__meter i { display: block; height: 100%; width: 0; background: #22c55e; }
+.sbm-ts__lead { margin: 0 0 10px; font: 500 14px/1.45 var(--sbm-font-ui); color: var(--sbm-text-2, #334155); }
+.sbm-ts__all { display: flex; gap: 8px; margin-bottom: 10px; }
+.sbm-ts__song { border: 1px solid var(--sbm-line); border-radius: var(--sbm-radius-md); background: var(--sbm-card); margin-bottom: 10px; overflow: hidden; }
+.sbm-ts__hd { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--sbm-card-2); }
+.sbm-ts__hd b { flex: 1 1 auto; min-width: 0; font: 700 15px/1.25 var(--sbm-font-serif); color: var(--sbm-text); }
+.sbm-ts__n { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; background: var(--sbm-teal); color: #fff; font: 700 12px/24px var(--sbm-font-ui); text-align: center; }
+.sbm-ts__tog { flex: 0 0 auto; min-height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--sbm-line); background: #fff; font: 600 12px/1 var(--sbm-font-ui); color: var(--sbm-teal); cursor: pointer; }
+.sbm-ts__take { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-top: 1px solid var(--sbm-line); cursor: pointer; }
+.sbm-ts__take input { width: 20px; height: 20px; flex: 0 0 auto; accent-color: var(--sbm-teal); }
+.sbm-ts__txt { display: flex; flex-direction: column; min-width: 0; }
+.sbm-ts__txt b { font: 700 14px/1.25 var(--sbm-font-ui); color: var(--sbm-text); }
+.sbm-ts__txt b i { color: #6d28d9; font-size: 12px; }
+.sbm-ts__txt small { font: 500 12px/1.3 var(--sbm-font-ui); color: var(--sbm-muted); }
+.sbm-ts__none { margin: 0 0 10px; font: 500 13px/1.4 var(--sbm-font-ui); color: var(--sbm-muted); font-style: italic; }
+.sbm-ts__foot { position: sticky; bottom: calc(-1 * (var(--sbm-gutter, 16px) + env(safe-area-inset-bottom, 0px))); display: flex; flex-direction: column; gap: 8px; padding: 10px 0 4px; background: var(--sbm-surface); }
+.sbm-ts__send { background: #25d366; border-color: #25d366; color: #fff; font-weight: 700; }
+.sbm-ts__send i { color: #fff; }
+.sbm-ts__send:disabled { background: #cbd5e1; border-color: #cbd5e1; }
+.sbm-cam__after { grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.sbm-cam__after[hidden] { display: none; }
+@media (max-width: 640px) {
+  #sbmCam { align-items: stretch; background: #0b1220; }
+  .sbm-cam__dlg { border-radius: 0; width: 100%; height: 100%; }
+  .sbm-cam__stage { flex: 1 1 auto; aspect-ratio: auto; }
+  .sbm-cam__bar { grid-template-columns: 1fr auto; grid-template-areas: "for go" "size go"; }
+  .sbm-cam__for { grid-area: for; }
+  .sbm-cam__go { grid-area: go; }
+  .sbm-cam__size { grid-area: size; text-align: left; }
+}
 
 /* ---- Lyrics ------------------------------------------------------------- */
 .sbm-lyrics {
@@ -162682,12 +163336,13 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
       return '<div style="text-align:center;padding:40px 20px;max-width:500px;width:100%;">' +
         '<i class="fa-solid fa-music" style="font-size:3rem;color:#f59e0b;margin-bottom:20px;display:block;"></i>' +
         '<audio controls autoplay style="width:100%;border-radius:8px;margin-bottom:16px;" onended="window._plAudioEnded()">' +
-        '<source src="' + escOrAttr(url) + '"></audio>' +
+        // A practice take's file is given by lhcRecAudio.source (loadItem).
+        (item.recPath ? '' : '<source src="' + escOrAttr(url) + '">') + '</audio>' +
         '<p style="color:#94a3b8;font-size:0.8rem;margin:0;">' + escOrAttr(item.label || item.songTitle || '') + '</p></div>';
     }
     if (type === 'video') {
-      return '<video controls autoplay style="max-width:100%;max-height:100%;border-radius:8px;" onended="window._plAudioEnded()">' +
-        '<source src="' + escOrAttr(url) + '"></video>';
+      return '<video controls autoplay playsinline style="max-width:100%;max-height:100%;border-radius:8px;" onended="window._plAudioEnded()">' +
+        (item.recPath ? '' : '<source src="' + escOrAttr(url) + '">') + '</video>';
     }
     // Google Docs / Drive / other embeddable
     if (type === 'document' || type === 'drive' || type === 'pdf') {
@@ -162798,6 +163453,18 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
     }
 
     embedArea.innerHTML = buildEmbed(item);
+
+    // A practice take (gotcha 166) is given its file by lhcRecAudio.source:
+    // an iPhone's take is made whole on an Apple device before it plays.
+    if (item.recPath) {
+      var me = embedArea.querySelector('audio, video'), at = idx;
+      if (me) {
+        if (window.lhcRecAudio && window.lhcRecAudio.source) window.lhcRecAudio.source(me, item.url, item.recPath, { live: function() { return _idx === at; }, play: function() { return true; } });
+        else me.src = item.url;
+        me.addEventListener('playing', function() { _plErrors = 0; _plPlaying = true; _plHint(false); _plWake(); });
+        me.addEventListener('pause', function() { _plPlaying = false; _plUnwake(); });
+      }
+    }
 
     // Init YouTube IFrame player
     if (info.type === 'youtube' && info.id) {
@@ -162915,6 +163582,15 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
   window.plShare = function() {
     if (!_items.length) return;
     var name = _meta.name || '';
+    // Practice tracks carry their own short link (gotcha 166): one link, so
+    // WhatsApp's picture is the playlist's.
+    if (_meta.shareUrl) {
+      var pl = ['*' + (name || 'Practice tracks') + '*', ''];
+      _items.forEach(function(it, i) { pl.push((i + 1) + '. ' + [it.songTitle, it.label].filter(Boolean).join(' \u00b7 ')); });
+      pl.push('', 'Play them all: ' + _meta.shareUrl, '', '_LHC Worship Prep_');
+      window.open(window.lhcWhatsAppUrl(pl.join('\n')), '_blank', 'noopener');
+      return;
+    }
     var lines = ['*Song Playlist (YouTube)*'];
     if (name) lines.push('_' + name + '_');
     lines.push('');

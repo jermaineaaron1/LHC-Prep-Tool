@@ -6,6 +6,8 @@
 //                 service, its date and day, and the numbered overview
 //   songbookCard  navy and gold, the songs in sung order each with its key,
 //                 under a chord sheet's chords
+//   tracksCard    practice tracks (gotcha 166): a big play button and the
+//                 tracks, numbered, each with its song, take and length
 //   appCard       the app's own card, for every other link and for an order
 //                 that could not be read
 //
@@ -15,6 +17,7 @@
 // it unless told otherwise.
 
 import { LiturgyModel, SongbookModel, Target, linesFor, rowsThatFit, plain, sungKey } from './linkPreview';
+import { TracksModel } from './trackLinks';
 
 export type El = { type: string; props: { [k: string]: any } };
 type Kid = El | string | null | undefined | false;
@@ -292,5 +295,72 @@ export function appCard(W: number, H: number, opts: { rose?: string; target?: Ta
     what ? el('div', { marginTop: u(28), fontFamily: SANS, fontWeight: 900, fontSize: u(30), letterSpacing: u(2), color: GOLD }, what.toUpperCase()) : null,
     el('div', { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: u(28), maxWidth: u(900) },
       ['Songs & Songbooks', 'Worship Roster', 'Orders of Worship', 'Liturgy Library'].map(chip)),
+  ]);
+}
+
+// ---------------------------------------------------------------- practice tracks
+// A practice track's link, or a playlist of them (gotcha 166): the operator
+// asked that WhatsApp's picture show "the playback tracks". The Songbook's
+// green, a big play button as Practice Tracks has, and the tracks under it on
+// a white card, numbered, each its song, its take and its length, a video
+// marked. What matters is in the middle, for an app that cuts a tall picture
+// to a square.
+function playIcon(size: number, color: string): El {
+  return el('svg', {}, [el('path', {}, null, { d: 'M8 5.5v13l11-6.5z', fill: color })], { width: size, height: size, viewBox: '0 0 24 24' });
+}
+function videoIcon(size: number, color: string): El {
+  return el('svg', {}, [el('path', {}, null, { d: 'M3 6.5C3 5.7 3.7 5 4.5 5h10c.8 0 1.5.7 1.5 1.5v11c0 .8-.7 1.5-1.5 1.5h-10C3.7 19 3 18.3 3 17.5zM17 10l4-2.5v9L17 14z', fill: color })], { width: size, height: size, viewBox: '0 0 24 24' });
+}
+function micIcon(size: number, color: string): El {
+  return el('svg', {}, [el('path', {}, null, { d: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11h2a5 5 0 0 0 10 0h2a7 7 0 0 1-6 6.9V21h-2v-2.1A7 7 0 0 1 5 11z', fill: color })], { width: size, height: size, viewBox: '0 0 24 24' });
+}
+export function tracksCard(m: TracksModel, W: number, H: number, opts: { rose?: string } = {}): El {
+  const k = W / 1080, u = (n: number) => Math.round(n * k);
+  const low = H < 800;
+  const PAD = u(56), DISC = u(low ? 96 : 150), TITLE = u(low ? 54 : 74), BOOK = u(low ? 26 : 32);
+  const one = m.kind === 't' || m.tracks.length === 1;
+  const title = one ? 'Practice ' + (m.tracks[0] && m.tracks[0].video ? 'video' : 'track') : 'Practice tracks';
+  const sub = one && m.tracks[0] ? m.tracks[0].song : m.book;
+  const head = u(42) + u(18) + DISC + u(26) + TITLE * 1.1 + (sub ? u(10) + BOOK * 1.3 : 0) + u(34);
+  const FOOT = u(low ? 84 : 112);
+  const ROWF = u(32), SUBF = u(24), ROWPAD = u(16);
+  const rowH = ROWF * 1.2 + u(4) + SUBF * 1.3 + ROWPAD * 2 + u(2);
+  const room = H - PAD * 2 - head - FOOT - u(28);
+  const n = rowsThatFit(m.tracks.map(() => rowH), room, SUBF * 1.4 + u(18));
+  const left = m.tracks.length - n;
+  const row = (t: TracksModel['tracks'][number], i: number) => el('div', {
+    flexDirection: 'row', alignItems: 'center', padding: ROWPAD + 'px ' + u(26) + 'px',
+    borderTop: i ? u(2) + 'px solid #e7efe9' : 'none',
+  }, [
+    el('div', { width: u(50), height: u(50), borderRadius: 999, backgroundColor: '#14532d', color: '#fff', alignItems: 'center', justifyContent: 'center', fontFamily: SANS, fontWeight: 900, fontSize: u(24), flexShrink: 0 }, String(i + 1)),
+    el('div', { flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0, marginLeft: u(20), marginRight: u(16) }, [
+      el('div', { display: 'block', lineClamp: 1, fontFamily: SERIF, fontWeight: 700, fontSize: ROWF, lineHeight: 1.2, color: INK }, t.song),
+      el('div', { display: 'block', lineClamp: 1, marginTop: u(4), fontFamily: SANS, fontSize: SUBF, lineHeight: 1.3, color: GREY }, [t.take, t.dur].filter(Boolean).join('  ·  ')),
+    ]),
+    el('div', { width: u(56), height: u(56), borderRadius: 999, backgroundColor: t.video ? '#ede9fe' : '#dcfce7', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+      t.video ? videoIcon(u(30), '#6d28d9') : micIcon(u(30), '#15803d')),
+  ]);
+  return el('div', { width: W, height: H, flexDirection: 'column', padding: PAD,
+    backgroundImage: 'linear-gradient(165deg, #0f3d2e 0%, #14532d 55%, #166534 100%)', fontFamily: SANS, color: '#fff' }, [
+    el('div', { flexDirection: 'row', alignItems: 'center', height: u(42) }, [
+      opts.rose ? el('img', { width: u(42), height: u(42), marginRight: u(14) }, null, { src: opts.rose, width: u(42), height: u(42) }) : null,
+      el('div', { fontFamily: SANS, fontWeight: 900, fontSize: u(24), letterSpacing: u(3), color: '#bbf7d0' }, 'LHC WORSHIP PREP  ·  SONGBOOK'),
+    ]),
+    el('div', { flexDirection: 'column', alignItems: 'center', marginTop: u(18) }, [
+      el('div', { width: DISC, height: DISC, borderRadius: 999, backgroundColor: '#22c55e', alignItems: 'center', justifyContent: 'center',
+        boxShadow: '0 ' + u(10) + 'px ' + u(30) + 'px rgba(0,0,0,0.35)' }, [playIcon(Math.round(DISC * 0.56), '#fff')]),
+      el('div', { marginTop: u(26), fontFamily: DISPLAY, fontWeight: 700, fontSize: TITLE, lineHeight: 1.1, color: '#fff', textAlign: 'center' }, title),
+      sub ? el('div', { display: 'block', lineClamp: 1, marginTop: u(10), fontFamily: SERIF, fontStyle: 'italic', fontSize: BOOK, lineHeight: 1.3, color: '#dcfce7', textAlign: 'center', maxWidth: W - PAD * 2 }, sub) : null,
+    ]),
+    el('div', { flexDirection: 'column', marginTop: u(34), backgroundColor: '#fff', borderRadius: u(28), overflow: 'hidden',
+      boxShadow: '0 ' + u(12) + 'px ' + u(36) + 'px rgba(0,0,0,0.3)' },
+      m.tracks.slice(0, n).map(row).concat(left > 0 ? [el('div', { padding: u(12) + 'px ' + u(26) + 'px ' + u(18) + 'px', fontFamily: SANS, fontStyle: 'italic', fontSize: SUBF, color: GREY, borderTop: u(2) + 'px solid #e7efe9' }, '+ ' + left + ' more track' + (left === 1 ? '' : 's'))] : [])),
+    el('div', { flexGrow: 1 }),
+    el('div', { flexDirection: 'row', justifyContent: 'center' }, [
+      el('div', { flexDirection: 'row', alignItems: 'center', padding: u(16) + 'px ' + u(34) + 'px', borderRadius: 999, backgroundColor: '#fff', color: '#14532d', fontFamily: SANS, fontWeight: 900, fontSize: u(28) }, [
+        playIcon(u(30), '#14532d'),
+        el('div', { marginLeft: u(10) }, one ? 'Tap to play it in the Songbook' : 'Tap to play them in the Songbook'),
+      ]),
+    ]),
   ]);
 }

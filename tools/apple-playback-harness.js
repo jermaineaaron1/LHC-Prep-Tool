@@ -353,7 +353,8 @@ console.log('Index: ' + INDEX);
   // ====================================================== 4. the players
   section('4. Practice Tracks\' player, a line\'s takes and the other players use it');
   // _sbmSource is new: pre-fix source runs without it.
-  const pieces = ['_sbmAudioFor', '_sbmSource', '_sbmStartAudio', '_sbmLoad'].map(fnSrc).filter(Boolean);
+  // _sbmIsVideo (practice videos, gotcha 166) is newer still.
+  const pieces = ['_sbmIsVideo', '_sbmAudioFor', '_sbmSource', '_sbmStartAudio', '_sbmLoad'].map(fnSrc).filter(Boolean);
   async function practice(apple, file, eager, url, pth) {
     url = url || URLT; pth = pth || PATH;
     const B = browser({ apple, files: { [url]: Array.from(file) } });
@@ -363,7 +364,7 @@ console.log('Index: ' + INDEX);
     B.window._supabase = { storage: { from: () => ({ getPublicUrl: () => ({ data: { publicUrl: url } }) }) } };
     const made = [];
     const AudioC = class extends FakeAudio { constructor(s) { super(s); made.push(this); } };
-    if (pieces.length < 3) return null;
+    if (pieces.filter(p => !/function _sbmIsVideo\(/.test(p)).length < 3) return null;
     const api = new Function('window', 'Audio', 'showToast', 'LHC_SUPABASE_BUCKET',
       'var _sbmPlayer = null; var _sbPlayingAudio = null;\n' +
       'function _sbmPaintPlayer() {} function _sbmStopPlayer() { _sbmPlayer = null; }\n' + pieces.join('\n') +

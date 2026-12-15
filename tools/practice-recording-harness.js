@@ -474,11 +474,14 @@ function readLink(url) {
 
 section('11. A take opened from its link: Practice Tracks, its part, ready to play');
 const TAKES = ['_sbmTakeHit', '_sbTakeShareText', 'sbmRecShare', '_sbmOpenTake', 'sbmRecRenameStart', '_sbmRecRenameSave', '_sbmRecRowHtml'].map(n => [n, fnSrc(n)]);
+// What the takes call since practice videos and short links (gotcha 166),
+// run as they are; missing from source before them.
+const TAKES_SINCE = ['_sbmIsVideo', '_sbmTakesByCode', '_sbmPickCode', '_sbmBookBases', '_sbTakeShortUrl', '_sbTrackOrigin', '_sbTrackBookKey'].map(n => fnSrc(n)).filter(Boolean);
 function takesEnv(stubs) {
   if (TAKES.some(t => !t[1])) return null;
   const names = Object.keys(stubs);
   const body = 'var _sbmRenaming = false, _sbmPracLater = false, _sbmTakeLit = "", _sbmTakeLitScroll = false;\n' +
-    TAKES.map(t => t[1]).join('\n') +
+    TAKES.map(t => t[1]).concat(TAKES_SINCE).join('\n') +
     '\nreturn { open: _sbmOpenTake, share: sbmRecShare, renameStart: sbmRecRenameStart, renameSave: _sbmRecRenameSave, row: _sbmRecRowHtml,' +
     ' state: function() { return { lit: _sbmTakeLit, scroll: _sbmTakeLitScroll, renaming: _sbmRenaming, later: _sbmPracLater }; } };';
   return new Function(names.join(','), body).apply(null, names.map(n => stubs[n]));
@@ -488,13 +491,16 @@ const escJs = s => esc(String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 function supWith(rows, log) {
   return {
     from: t => ({
-      select: () => ({ eq: (k, v) => Promise.resolve({ data: rows.filter(r => String(r[k]) === String(v)) }) }),
+      select: () => ({ eq: (k, v) => Promise.resolve({ data: rows.filter(r => String(r[k]) === String(v)) }),
+        // A take read by its id among the codes of a short link (_sbmTakesByCode).
+        or: f => Promise.resolve({ data: rows.filter(r => f.indexOf('id.eq.' + String(r.id).toLowerCase()) > -1) }) }),
       update: patch => ({ eq: (k, v) => ({ select: () => { log && log.push(['update', patch, v]); return Promise.resolve(log && log.fail ? { error: { message: 'refused' } } : { data: [Object.assign({ id: v }, patch)] }); } }) })
     })
   };
 }
 {
-  const rec = { id: 'r9', song_id: 'song_9', name: 'General recording take 2', storage_path: 'practice-recordings/song_9/general__1.webm', line_id: null, duration_sec: 4 };
+  const R9 = 'a9a9a9a9-0000-4000-8000-000000000009';
+  const rec = { id: R9, song_id: 'song_9', name: 'General recording take 2', storage_path: 'practice-recordings/song_9/general__1.webm', line_id: null, duration_sec: 4 };
   const songA = { id: 'eA', songId: 'song_1', title: 'Other' }, songB = { id: 'eB', songId: 'song_9', title: 'Joy to the World' };
   const log = []; let cur = songA, part = '';
   const playerEl = { classList: { add: c => log.push('cue ' + c), remove() {} } };
@@ -512,12 +518,12 @@ function supWith(rows, log) {
     _sbmRecRefresh: () => {}, _sbmCloseSheet: () => {}, _sbmPlayer: null, _sbmPaintPlayer: () => {}, escapeHtml: esc, escapeJsArg: escJs,
     _sbmTakeSub: () => '', _sbRecFromNow: () => null, _sbmPracPart: ''
   });
-  const ok = env ? await tryAsync(() => env.open('r9')) : false;
+  const ok = env ? await tryAsync(() => env.open(R9)) : false;
   const st = env ? env.state() : {};
   fixPresent('the take is read by its id and its song brought in front', ok === true && log.indexOf('select eB') > -1);
-  fixPresent('Practice Tracks opens, the take in the player read whole ("auto")', log.indexOf('practice') > -1 && log.indexOf('load r9 eB true') > log.indexOf('practice'));
-  fixPresent('its row lit and brought into sight, the play button cued', st.lit === 'r9' && st.scroll === true && log.indexOf('cue sbm-player--cue') > -1 && (recsStore.song_9 || [])[0] === rec);
-  fixPresent('...and the part it is filed under shown', log.indexOf('bucket r9') > -1);
+  fixPresent('Practice Tracks opens, the take in the player read whole ("auto")', log.indexOf('practice') > -1 && log.indexOf('load ' + R9 + ' eB true') > log.indexOf('practice'));
+  fixPresent('its row lit and brought into sight, the play button cued', st.lit === R9 && st.scroll === true && log.indexOf('cue sbm-player--cue') > -1 && (recsStore.song_9 || [])[0] === rec);
+  fixPresent('...and the part it is filed under shown', log.indexOf('bucket ' + R9) > -1);
   const log2 = []; let none;
   const env2 = env && takesEnv({
     window: { _supabase: supWith([]) }, showToast: (m) => log2.push(m), console: { error() {} }, _sbmSong: () => songA, _sbmSongs: () => [songA], _sbBaseSongId: x => x.songId,
@@ -703,7 +709,8 @@ section('16. A line\'s takes list: the name renames, WhatsApp beside Delete');
 section('17. The player: read whole before it plays, loading shown, every way back to rest');
 {
   // _sbmSource (2026-12-15) gives the element its source; null before it existed, which join() leaves out.
-  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmSource'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay')];
+  // _sbmIsVideo: practice videos (gotcha 166); absent before them.
+  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmIsVideo') || '', fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmSource'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay')];
   const audios = [];
   function Audio() { const h = {}; this.paused = true; this.preload = ''; this.h = h; audios.push(this);
     this.addEventListener = (t, f) => { (h[t] = h[t] || []).push(f); };
