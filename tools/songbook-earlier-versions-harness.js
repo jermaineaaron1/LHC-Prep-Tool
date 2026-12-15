@@ -273,7 +273,7 @@ function fakeSup(tables, log) {
   const play = fn('sbEvPlay');
   check('its player: one take at a time, back to rest when it ends, fails or is refused; closing the sheet stops it',
     /a\.addEventListener\('ended', rest\); a\.addEventListener\('error', rest\);/.test(play) && /var p = a\.play\(\); if \(p && p\.catch\) p\.catch\(function\(\) \{ if \(!a\.__lhcWhole\) rest\(\); \}\);/.test(play) &&
-    /_sbEvStop\(\);/.test(play) && /function _sbmCloseSheet\(\) \{ var el = document\.getElementById\('sbmSheet'\); if \(el\) el\.remove\(\); if \(_sbEvAudio\) _sbEvStop\(\); \}/.test(SRC));
+    /_sbEvStop\(\);/.test(play) && /function _sbmCloseSheet\(\) \{ var el = document\.getElementById\('sbmSheet'\);(?: if \(el && el\.__cc\) _ccClosed\(\);)? if \(el\) el\.remove\(\); if \(_sbEvAudio\) _sbEvStop\(\); \}/.test(SRC));
 
   // ------------------------------------------------- 4. Use here
   console.log('\n4. Use here');
