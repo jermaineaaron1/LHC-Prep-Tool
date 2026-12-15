@@ -17286,6 +17286,10 @@ window.lhcRecAudio = {
         try { r = audio.play(); } catch (e) { r = null; }
         if (r && r.catch) r.catch(function(err) {
           if (err && err.name === 'AbortError') return;
+          // Refused for want of a tap (a browser that does not carry the tap
+          // over to a play() a moment later): the take is ready now, and the
+          // next press plays it at once. Not a take that will not play.
+          if (err && err.name === 'NotAllowedError' && o.refused) { o.refused(); return; }
           try { audio.dispatchEvent(new Event('error')); } catch (e) {}
         });
       }
@@ -18296,7 +18300,11 @@ window.lhcVoiceRec = {
     var au = R._audio, start = Number(from) || 0;
     // An Apple take on an Apple device is played from a copy made whole there.
     var RA = window.lhcRecAudio, live = function() { return R._audio === au; };
-    if (RA && RA.source) RA.source(au, url, path, { live: live, play: live }); else au.src = url;
+    if (RA && RA.source) RA.source(au, url, path, { live: live, play: live, refused: function() {
+      if (R._audio !== au) return;
+      R._playing = null; R._audio = null; R.paintAll(root);
+      showToast('The take is ready: press play again');
+    } }); else au.src = url;
     if (start > 0) {
       try { au.currentTime = start; } catch (e) {}
       au.addEventListener('loadedmetadata', function() { try { if (au.currentTime < start - 0.3) au.currentTime = start; } catch (e) {} }, { once: true });
@@ -63462,7 +63470,11 @@ var WO = (function() {
     p.later = false;
     var RA = window.lhcRecAudio;
     if (!RA || !RA.source) { p.audio.src = p.url; return; }
-    RA.source(p.audio, p.url, p.path, { live: function() { return _sbmPlayer === p; }, play: function() { return !!p.want; } });
+    RA.source(p.audio, p.url, p.path, { live: function() { return _sbmPlayer === p; }, play: function() { return !!p.want; }, refused: function() {
+      if (_sbmPlayer !== p) return;
+      p.want = false; p.waiting = false; _sbmPaintPlayer();
+      showToast('The take is ready: press play again');
+    } });
   }
   // Put a take in the player without starting it: name, part and length
   // show, and the big button plays it. eager: read it whole now.
@@ -65487,7 +65499,9 @@ var WO = (function() {
     // An Apple take on an Apple device is played from a copy made whole there.
     var RA = window.lhcRecAudio, url = sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(path).data.publicUrl;
     var live = function() { return _sbEvAudio === a && _sbEvPlaying === id; };
-    if (RA && RA.source) RA.source(a, url, path, { live: live, play: live }); else a.src = url;
+    if (RA && RA.source) RA.source(a, url, path, { live: live, play: live, refused: function() {
+      rest(); showToast('The take is ready: press play again');
+    } }); else a.src = url;
     var p = a.play(); if (p && p.catch) p.catch(function() { if (!a.__lhcWhole) rest(); });
     _sbEvPaint();
   }
@@ -74515,7 +74529,10 @@ var WO = (function() {
     _sbPlayingAudio.onerror = function() { _sbRecRest('That recording would not play'); };
     // An Apple take on an Apple device is played from a copy made whole there.
     var RA = window.lhcRecAudio, live = function() { return _sbPlayingAudio === au; };
-    if (RA && RA.source) RA.source(au, pub.data.publicUrl, storagePath, { live: live, play: live }); else au.src = pub.data.publicUrl;
+    if (RA && RA.source) RA.source(au, pub.data.publicUrl, storagePath, { live: live, play: live, refused: function() {
+      if (_sbPlayingId === id) _sbRecRest('');
+      showToast('The take is ready: press play again');
+    } }); else au.src = pub.data.publicUrl;
     var started = _sbPlayingAudio.play();
     if (started && started.catch) started.catch(function() {
       if (_sbPlayingId === id && !au.__lhcWhole) _sbRecRest('That recording would not play');
@@ -163759,12 +163776,31 @@ window.LHC_Offline = (function () {
     return navigator.serviceWorker.register('/sw.js', { scope: '/' })
       .then(function (r) {
         _reg = r;
+        _askForNewWorker();
         return r;
       })
       .catch(function (e) {
         console.warn('[LHC] offline worker did not register:', e && e.message);
         return null;
       });
+  }
+
+  /* A phone keeps the app open for days, and a browser looks for a new
+     worker only when a page is opened. So the page asks again whenever it
+     comes back into view, at most every ten minutes: a worker that was
+     wrong (gotcha 165) is replaced on the phone that has it the next time
+     somebody comes back to the app, not the next time it is closed. */
+  var _askedAt = 0, _askBound = false;
+  function _askForNewWorker() {
+    if (_askBound) return;
+    _askBound = true;
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible' || !_reg || !_reg.update) return;
+      var now = Date.now();
+      if (now - _askedAt < 10 * 60 * 1000) return;
+      _askedAt = now;
+      try { var u = _reg.update(); if (u && u.catch) u.catch(function () {}); } catch (e) {}
+    });
   }
 
   function ready() {
