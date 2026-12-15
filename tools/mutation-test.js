@@ -182,6 +182,22 @@ const SHUFFLE_HASH = 'var h = 2166136261 ^ Math.floor(_shuffleSalt * 4294967295)
 const PAIRING_ANSWERED = '      if (answered) return;';
 
 const CASES = [
+  ["drawings-per-songbook-harness.js", "a drawing on Standard shows in every songbook again",
+    s => s.replace("      return by === null || !m.book || m.book === by;", "      return true;")],
+  ["drawings-per-songbook-harness.js", "drawings from before books were kept vanish",
+    s => s.replace("      return by === null || !m.book || m.book === by;", "      return by === null || m.book === by;")],
+  ["drawings-per-songbook-harness.js", "a named version's drawings are kept to one songbook",
+    s => s.replace("    var by = (_sbmBookOk === true && !v) ? (book === undefined ? _sbmBookNow() : book) : null;", "    var by = (_sbmBookOk === true) ? (book === undefined ? _sbmBookNow() : book) : null;")],
+  ["drawings-per-songbook-harness.js", "a new stroke does not say its songbook",
+    s => s.replace("    if (_sbmBookOk === true) mark.book = _sbmBookNow() || null;\r\n", "")],
+  ["drawings-per-songbook-harness.js", "Use on an earlier service brings every songbook's drawings",
+    s => s.replace("    var theirs = (_sbmMarks[base] || []).filter(function(m) { return m && !m.version_id && m.book === from; });", "    var theirs = (_sbmMarks[base] || []).filter(function(m) { return m && !m.version_id; });")],
+  ["drawings-per-songbook-harness.js", "Undo leaves the copied drawings behind",
+    s => s.replace("        _sbArrDropMarks(song, ids);\r\n", "")],
+  ["drawings-per-songbook-harness.js", "an earlier copy opened shows this songbook's drawings",
+    s => s.replace("    if ((r.kind === 'earlier' || r.kind === 'member') && r.orderId) temp.__book = String(r.orderId);\r\n", "")],
+  ["drawings-per-songbook-harness.js", "drawings are copied onto a copy singing a named version",
+    s => s.replace("    if (!sup || _sbmBookOk !== true || !here || song.versionId || ((r.src || {}).versionId)) return Promise.resolve([]);", "    if (!sup || _sbmBookOk !== true || !here || ((r.src || {}).versionId)) return Promise.resolve([]);")],
   ['order-read-failure-harness.js', 'Restore refuses an order that is completely empty again',
     s => s.replace('        if (!_ologLast[o.id]) { _ologLast[o.id] = _ologNowData(); _ologSitSet(o.id, null); }', '')],
   ['order-read-failure-harness.js', 'an empty order\'s version is written over this device\'s sitting',

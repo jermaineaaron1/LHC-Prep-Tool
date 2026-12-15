@@ -60989,8 +60989,13 @@ var WO = (function() {
       if (!_sbmMarksOk) return false;
       // ...and whether drawings know whose they are (_sbmLayerKeep).
       return sup.from('song_marks').select('owner, owner_name, part, shared').limit(1).then(
-        function(r2) { _sbmLayersOk = !r2.error; if (_sbmLayersOk) _sbmPrefsPull(); return true; },
-        function() { _sbmLayersOk = false; return true; });
+        function(r2) { _sbmLayersOk = !r2.error; if (_sbmLayersOk) _sbmPrefsPull(); },
+        function() { _sbmLayersOk = false; }).then(function() {
+        // ...and which songbook each is in (gotcha 176).
+        return sup.from('song_marks').select('book').limit(1).then(
+          function(r3) { _sbmBookOk = !r3.error; return true; },
+          function() { _sbmBookOk = false; return true; });
+      });
     }).catch(function() { _sbmMarksOk = false; return false; });
     return _sbmMarksProbe;
   }
@@ -61701,7 +61706,7 @@ var WO = (function() {
     cv.style.width = Wl + 'px'; cv.style.height = Hl + 'px';
     var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
     _sbmGlowDraw(g, card, W);
-    var marks = _sbmMarksOf(base, song && song.versionId), memo = {}, laid = [], byAnchor = {};
+    var marks = _sbmMarksOf(base, song && song.versionId, song ? song.__book : undefined), memo = {}, laid = [], byAnchor = {};
     cv.__laid = [];
     marks.forEach(function(m) {
       if (memo[m.anchor] === undefined) memo[m.anchor] = _sbmMarkFrame(card, m.anchor);
@@ -62915,6 +62920,8 @@ var WO = (function() {
     // On the version this copy of the song sings (null: Standard) -- only
     // once the column is there, or the insert would be refused whole.
     if (_sbVerOk === true) mark.version_id = song.versionId || null;
+    // ...in this songbook (gotcha 176).
+    if (_sbmBookOk === true) mark.book = _sbmBookNow() || null;
     // Whose it is, and whether anybody else sees it (_sbmLayerKeep).
     if (_sbmLayersOk === true) {
       var me = _sbmMe();
@@ -66273,11 +66280,54 @@ var WO = (function() {
     _sbArrApply(song, r.src);
     _sbVerSaved();
     _sbmCloseSheet();
-    showToast('Using the arrangement from ' + r.title + (r.here || !r.sub ? '' : ' (' + r.sub + ')'), 'success', { action: 'Undo', duration: 6000, onAction: function() {
-      if (_sbmSong() !== song) sbmSelectSong(song.id);
-      _sbArrRestore(song, before);
-      _sbVerSaved();
-    } });
+    // Choosing another songbook's way of singing it is the opting in, so its
+    // drawings come too -- copied into this songbook, so neither changes the
+    // other after (gotcha 176). Undo takes the copies away.
+    var brought = (r.kind === 'earlier' && r.orderId) ? _sbArrBringMarks(song, r) : Promise.resolve([]);
+    brought.then(function(ids) {
+      showToast('Using the arrangement from ' + r.title + (r.here || !r.sub ? '' : ' (' + r.sub + ')') +
+        (ids.length ? ', with its ' + ids.length + ' drawing' + (ids.length === 1 ? '' : 's') : ''), 'success', { action: 'Undo', duration: 6000, onAction: function() {
+        if (_sbmSong() !== song) sbmSelectSong(song.id);
+        _sbArrRestore(song, before);
+        _sbArrDropMarks(song, ids);
+        _sbVerSaved();
+      } });
+    });
+  }
+
+  // An earlier service's drawings on the standard version, copied into the
+  // songbook in front (gotcha 176): whose each is and who it is for kept,
+  // only those this songbook does not already show (drawings from before
+  // books were kept show everywhere). Answers the new rows' ids.
+  function _sbArrBringMarks(song, r) {
+    var sup = window._supabase, base = _sbBaseSongId(song), here = _sbmBookNow();
+    if (!sup || _sbmBookOk !== true || !here || song.versionId || ((r.src || {}).versionId)) return Promise.resolve([]);
+    var from = String(r.orderId);
+    if (from === here) return Promise.resolve([]);
+    var theirs = (_sbmMarks[base] || []).filter(function(m) { return m && !m.version_id && m.book === from; });
+    if (!theirs.length) return Promise.resolve([]);
+    var rows = theirs.map(function(m) {
+      var c = { song_id: base, anchor: m.anchor, tool: m.tool, colour: m.colour, width: m.width, points: m.points, version_id: null, book: here };
+      if (_sbmLayersOk === true) { c.owner = m.owner || null; c.owner_name = m.owner_name || null; c.part = m.part || null; c.shared = m.shared !== false; }
+      return c;
+    });
+    return sup.from('song_marks').insert(rows).select().then(function(res) {
+      if (res.error) { showToast('Its drawings could not be copied: ' + res.error.message, 'warning'); return []; }
+      (res.data || []).forEach(function(m) { (_sbmMarks[base] = _sbmMarks[base] || []).push(m); });
+      _sbmMarksPaintAll();
+      _sbmLiveSend();
+      return (res.data || []).map(function(m) { return m.id; });
+    }, function() { return []; });
+  }
+  function _sbArrDropMarks(song, ids) {
+    var sup = window._supabase, base = _sbBaseSongId(song);
+    if (!sup || !ids || !ids.length) return;
+    _sbmMarks[base] = (_sbmMarks[base] || []).filter(function(m) { return ids.indexOf(m.id) < 0; });
+    _sbmMarksPaintAll();
+    sup.from('song_marks').delete().in('id', ids).then(function(res) {
+      if (res && res.error) showToast('Its drawings could not be taken away: ' + res.error.message, 'error');
+      else _sbmLiveSend();
+    });
   }
 
   // ---- Open: an earlier arrangement, read-only ----
@@ -66316,6 +66366,8 @@ var WO = (function() {
   }
   function _sbEvSongOpen(song, r, i, parent) {
     var base = r.songId || _sbBaseSongId(song), temp = _sbEvTemp(base, r.songTitle || song.title, r.src);
+    // Its drawings are those of the songbook it was sung in (gotcha 176).
+    if ((r.kind === 'earlier' || r.kind === 'member') && r.orderId) temp.__book = String(r.orderId);
     var lib = _lbdLibSong(base) || {}, other = base !== _sbBaseSongId(song);
     // A song with choir parts shows its score too, with the score's drawings.
     var hasChoir = _sbSongHasChoir({ songId: base });
@@ -66403,7 +66455,7 @@ var WO = (function() {
   }
   // ...counted on the tabs, so a choir score's drawings are seen to be there.
   function _sbEvViewCounts(temp) {
-    var n = _sbEvViewSplit(_sbmMarksOf(temp.songId, temp.versionId || ''));
+    var n = _sbEvViewSplit(_sbmMarksOf(temp.songId, temp.versionId || '', temp.__book));
     Object.keys(n).forEach(function(k) {
       var el = document.querySelector('#sbmSheet [data-ev-n="' + k + '"]'); if (!el) return;
       el.textContent = String(n[k]); el.hidden = !n[k];
@@ -68809,7 +68861,7 @@ var WO = (function() {
     var base = r.songId || _sbBaseSongId(song), temp = _sbEvTemp(base, r.songTitle || song.title, r.src);
     var lib = _lbdLibSong(base) || {};
     var vName = !temp.versionId ? 'Standard' : ((_sbVerOk === true && _sbVerById(base, temp.versionId)) || {}).name || 'A saved version';
-    var nDraw = _sbVerMarks(_sbmMarks[base], temp.versionId).length;
+    var nDraw = _sbVerMarks(_sbmMarks[base], temp.versionId, temp.__book).length;
     var box = document.createElement('div'), kept = [], lines = 0;
     box.innerHTML = _sbBkLyricsHtml(temp);
     Array.prototype.forEach.call(box.children, function(el) {
@@ -72190,13 +72242,35 @@ var WO = (function() {
     return _sbVerProbe;
   }
 
-  // The drawn remarks of one version, out of all of a song's (pure).
-  function _sbVerMarks(marks, versionId) {
+  // The drawn remarks of one version, out of all of a song's (pure but for
+  // the songbook in front).
+  //
+  // A drawing on a song's STANDARD version is the songbook's it was drawn in
+  // (gotcha 176, song_marks.book): the operator, 2026-12-15, on a "2x" and a
+  // crossed-out verse 3 drawn for 25 Dec showing in 24 Dec -- "These
+  // arrangements and the annotations are tailored to that songbook, it
+  // shouldn't be in another songbook unless the user has consciously opted
+  // those versions". So Standard shows the drawings of `book` (the songbook
+  // in front when not given) and those from before books were kept (no
+  // book, filed by the migration where a song was in one songbook only). A
+  // NAMED version is chosen on purpose -- that is the opting in -- and its
+  // drawings are every songbook's that sings it, as before.
+  function _sbVerMarks(marks, versionId, book) {
     var v = versionId || '';
-    return (marks || []).filter(function(m) { return m && (m.version_id || '') === v; });
+    var by = (_sbmBookOk === true && !v) ? (book === undefined ? _sbmBookNow() : book) : null;
+    return (marks || []).filter(function(m) {
+      if (!m || (m.version_id || '') !== v) return false;
+      return by === null || !m.book || m.book === by;
+    });
+  }
+  // The songbook in front, as song_marks.book names it: a service's order
+  // id, or a standalone songbook's pseudo-order (standalone_<id>).
+  var _sbmBookOk = null;
+  function _sbmBookNow() {
+    return (currentOrderData && currentOrderData.id) ? String(currentOrderData.id) : (_sbStandaloneId ? 'standalone_' + _sbStandaloneId : '');
   }
   // ...of the drawings this reader is shown (_sbmLayerKeep).
-  function _sbmMarksOf(base, versionId) { return _sbmLayerFilter(_sbVerMarks(_sbmMarks[base], versionId)); }
+  function _sbmMarksOf(base, versionId, book) { return _sbmLayerFilter(_sbVerMarks(_sbmMarks[base], versionId, book)); }
 
   // Words as a comparison sees them: the same text however it is spaced.
   function _sbVerNorm(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); }
@@ -72421,7 +72495,7 @@ var WO = (function() {
     var recs = _sbmRecs[base] || [];
     var cur = song.versionId || '', curV = cur ? _sbVerById(base, cur) : null, steps = _sbVerSteps(song);
     var drift = _sbVerDrift(song, curV, steps);
-    var drawN = function(vid) { return _sbmMarksOk === true ? _sbmMarksOf(base, vid || '').length : 0; };
+    var drawN = function(vid, book) { return _sbmMarksOk === true ? _sbmMarksOf(base, vid || '', book).length : 0; };
     var recN = function(orderId) { return orderId ? recs.filter(function(x) { return String(x.order_id || '') === String(orderId); }).length : 0; };
     var kept = list.filter(_sbVerIsKept), origId = kept.length ? kept[0].id : '';
     var srcOf = function(v) { return { steps: parseInt(v.transpose_steps, 10) || 0, versionId: v.id, customLyrics: v.lyrics || '', lyrics: v.lyrics || '', richLyrics: v.rich_lyrics || null }; };
@@ -72438,7 +72512,7 @@ var WO = (function() {
     _sbArrRows = past.concat(D.medleys);
     var nP = past.length;
     var row = function(r, i) {
-      var src = r.src || {}, d = r.kind === 'medley' ? 0 : drawN(src.versionId), n = r.kind === 'earlier' ? recN(r.orderId) : 0;
+      var src = r.src || {}, d = r.kind === 'medley' ? 0 : drawN(src.versionId, r.kind === 'earlier' ? r.orderId : undefined), n = r.kind === 'earlier' ? recN(r.orderId) : 0;
       var meta = [r.kind === 'main' ? 'As in the Songs page' : _sbVerShortDate(r.at)];
       if (r.kind === 'medley') meta.push(r.songs.length + ' songs', r.saved ? 'Saved medley' : r.sub);
       else { meta.push(_sbVerKeyText(song, src.steps, libKey)); if (r.kind === 'copy') meta.push(r.title === 'This service' ? '' : 'This service'); if (r.kind === 'earlier' && r.sub) meta.push(r.sub); }
@@ -72711,6 +72785,7 @@ var WO = (function() {
       var copies = _sbVerMarks(_sbmMarks[base], from).map(function(m) {
         var c = { song_id: base, anchor: m.anchor, tool: m.tool, colour: m.colour, width: m.width, points: m.points, version_id: v.id };
         if (_sbmLayersOk === true) { c.owner = m.owner || null; c.owner_name = m.owner_name || null; c.part = m.part || null; c.shared = m.shared !== false; }
+        if (_sbmBookOk === true) c.book = _sbmBookNow() || null;
         return c;
       });
       var done = copies.length ? sup.from('song_marks').insert(copies).select() : Promise.resolve({ data: [] });

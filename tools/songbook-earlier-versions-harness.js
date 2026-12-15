@@ -258,7 +258,7 @@ function fakeSup(tables, log) {
     const n = Sp ? Sp([{ anchor: 's:Verse 1|3/c:2' }, { anchor: 'l:4/w:2' }, { anchor: 's:CHORUS#2|1>l:2@g7' }, { anchor: 'l:1' }, { anchor: 's:Bridge|2/w:men:1' }, null]) : null;
     check('each tab counts the drawings on it: a moment of the score, or the words and chords', !!n && n.choir === 3 && n.words === 2, JSON.stringify(n));
   }
-  check('...counted from what this reader is shown of the version', /var n = _sbEvViewSplit\(_sbmMarksOf\(temp\.songId, temp\.versionId \|\| ''\)\);/.test(fn('_sbEvViewCounts')) &&
+  check('...counted from what this reader is shown of the version', /var n = _sbEvViewSplit\(_sbmMarksOf\(temp\.songId, temp\.versionId \|\| '', temp\.__book\)\);/.test(fn('_sbEvViewCounts')) &&
     /Promise\.resolve\(_sbmLoadMarks\(temp\)\)\.then\(function\(\) \{ paint\(\); _sbEvViewCounts\(temp\); \}/.test(mount));
   check('choosing a tab shows its card and paints it again (a hidden card measures nothing)',
     /c\.hidden = c\.getAttribute\('data-ev-view'\) !== which;\r?\n\s*if \(!c\.hidden\) setTimeout\(function\(\) \{ if \(c\.isConnected\) _sbmMarksPaint\(c\); \}, 0\);/.test(fn('sbEvTab')) &&
@@ -389,7 +389,7 @@ function fakeSup(tables, log) {
   check('Show the tips again plays the badge hint too', /_sbmCoachDraw\(true\); _sbmReplayRecall\(\); return;/.test(SRC) && /setTimeout\(function\(\) \{ _sbmCoachRecall\(true\); \}, 350\);/.test(fn('_sbmReplayRecall')));
   check('the badge pulses (a ring that breathes) while the song is new to this service', has(/\.sbm-badge--ev\.is-pulsing \{ animation: sbmEvPulse 1\.6s ease-in-out infinite; \}/));
   check('...with the drawings on each one\'s version and the recordings made for each service counted',
-    /var drawN = function\(vid\) \{ return _sbmMarksOk === true \? _sbmMarksOf\(base, vid \|\| ''\)\.length : 0; \};/.test(render) &&
+    /var drawN = function\(vid, book\) \{ return _sbmMarksOk === true \? _sbmMarksOf\(base, vid \|\| '', book\)\.length : 0; \};/.test(render) &&
     /recs\.filter\(function\(x\) \{ return String\(x\.order_id \|\| ''\) === String\(orderId\); \}\)\.length/.test(render));
   check('every new handler is reachable from the page', ['sbEvOpen', 'sbEvOpenMember', 'sbEvBack', 'sbEvUseMedley', 'sbEvPlay', 'sbVerSaveAsk', 'sbVerRenameAsk', 'sbVerSaveMedley'].every(n => new RegExp(n + ': ' + n + ',').test(SRC)));
 
