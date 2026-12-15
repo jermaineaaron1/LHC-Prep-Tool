@@ -17459,6 +17459,413 @@ window.lhcRecAudio = {
     return out;
   }
 };
+// ============ Takes that wait to upload (gotcha 166) ============
+//
+// "How will the users be able to record if suddenly the app goes offline and
+// then comes back online?" (the operator, 2026-12-15). Recording itself needs
+// no network; the upload at Stop does. A take whose upload did not go through
+// used to be gone with an error toast. It is kept on this device now, in
+// IndexedDB with everything its row needs, shown as "Waiting to upload", and
+// sent -- once, by one window -- when the internet is back, when the app is
+// opened, or from its Retry button.
+//
+// NOT a write queue in the service worker (gotcha 88): an order's save is a
+// whole-order prune whose rails live in page memory, and replaying one later
+// is dangerous. A take is different -- one new file and one new row, both
+// written under a path chosen when it was recorded -- so sending it late is
+// the ordinary save made later, and a send that half landed is finished, not
+// repeated. Never in the desk's phone preview (gotcha 33): ok() is false
+// there, so nothing is kept, read or sent.
+window.lhcTakeWait = {
+  DB: 'lhc-waiting-takes',
+  STORE: 'takes',
+  _list: [],          // what is waiting, oldest first, as kept
+  _loading: null,
+  _urls: {},          // id -> a local address to play it from
+  _sending: {},       // id -> the send in flight in this window
+  _all: null,
+  _shownAt: 0,
+
+  ok: function() {
+    try { return !window.__SBM_PREVIEW && typeof indexedDB !== 'undefined' && !!indexedDB; }
+    catch (e) { return false; }
+  },
+
+  // ---- the store: IndexedDB behind four calls (a harness stands in for them) ----
+  _db: null,
+  _open: function() {
+    var W = window.lhcTakeWait;
+    if (W._db) return W._db;
+    W._db = new Promise(function(resolve, reject) {
+      var rq;
+      try { rq = indexedDB.open(W.DB, 1); } catch (e) { reject(e); return; }
+      rq.onupgradeneeded = function() {
+        var db = rq.result;
+        if (!db.objectStoreNames.contains(W.STORE)) db.createObjectStore(W.STORE, { keyPath: 'id' });
+      };
+      rq.onsuccess = function() { resolve(rq.result); };
+      rq.onerror = function() { reject(rq.error || new Error('IndexedDB would not open')); };
+      rq.onblocked = function() { reject(new Error('IndexedDB is blocked')); };
+    });
+    W._db.catch(function() { W._db = null; });
+    return W._db;
+  },
+  _tx: function(mode, fn) {
+    var W = window.lhcTakeWait;
+    return W._open().then(function(db) {
+      return new Promise(function(resolve, reject) {
+        var tx = db.transaction(W.STORE, mode), out;
+        var rq = fn(tx.objectStore(W.STORE));
+        if (rq) rq.onsuccess = function() { out = rq.result; };
+        tx.oncomplete = function() { resolve(out); };
+        tx.onerror = tx.onabort = function() { reject(tx.error || new Error('IndexedDB refused it')); };
+      });
+    });
+  },
+  _store: {
+    all: function() { return window.lhcTakeWait._tx('readonly', function(st) { return st.getAll(); }); },
+    get: function(id) { return window.lhcTakeWait._tx('readonly', function(st) { return st.get(id); }); },
+    put: function(rec) { return window.lhcTakeWait._tx('readwrite', function(st) { return st.put(rec); }); },
+    del: function(id) { return window.lhcTakeWait._tx('readwrite', function(st) { return st.delete(id); }); }
+  },
+
+  // The bytes, kept as an ArrayBuffer: a Blob in IndexedDB is not to be
+  // trusted on every iPhone that may hold one.
+  _buf: function(blob) {
+    if (blob && typeof blob.arrayBuffer === 'function') return blob.arrayBuffer();
+    return new Promise(function(resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function() { resolve(fr.result); };
+      fr.onerror = function() { reject(fr.error || new Error('could not read the take')); };
+      fr.readAsArrayBuffer(blob);
+    });
+  },
+
+  load: function() {
+    var W = window.lhcTakeWait;
+    if (!W.ok()) return Promise.resolve([]);
+    if (W._loading) return W._loading;
+    W._loading = W._store.all().then(function(list) {
+      W._list = (list || []).filter(function(r) { return r && r.id && r.buf; })
+        .sort(function(a, b) { return (a.made || 0) - (b.made || 0); });
+      W._tell(null);
+      return W._list;
+    }).catch(function(e) {
+      W._loading = null;
+      try { console.warn('[lhcTakeWait] could not read the takes waiting:', e && e.message); } catch (x) {}
+      return [];
+    });
+    return W._loading;
+  },
+
+  // Keep a take the upload did not take. job: kind ('voice' | 'sheet'),
+  // songId, lineId, section, slot (the file name's part), part, partName,
+  // label (an imported file's name), whole, catLabel, secs, orderId, ext,
+  // path (chosen now, so a send that half landed is found again), name.
+  keep: function(job, blob) {
+    var W = window.lhcTakeWait;
+    if (!W.ok()) return Promise.reject(new Error('this device cannot keep it'));
+    if (!blob || !blob.size) return Promise.reject(new Error('nothing was recorded'));
+    return W._buf(blob).then(function(buf) {
+      var made = Date.now();
+      var rec = {
+        id: 'w' + made + '-' + Math.random().toString(36).slice(2, 8), made: made,
+        kind: job.kind === 'sheet' ? 'sheet' : 'voice',
+        songId: String(job.songId), lineId: job.lineId == null ? null : String(job.lineId),
+        section: job.section || null, slot: job.slot || 'general', part: job.part || job.slot || 'general',
+        partName: job.partName || '', label: job.label || null, whole: !!job.whole, catLabel: job.catLabel || '',
+        secs: Number(job.secs) || 0, orderId: job.orderId || null,
+        mime: blob.type || 'audio/webm', ext: job.ext || 'webm', path: job.path, name: job.name || 'Take',
+        buf: buf, tries: 0, lastError: ''
+      };
+      return W._store.put(rec).then(function() {
+        W._list.push(rec);
+        W._tell(rec.songId);
+        return rec;
+      });
+    });
+  },
+
+  // A take the upload did not take, kept and said so -- or, where it cannot
+  // be kept, handed over as a file, so a take sung is never simply lost.
+  hold: function(job, blob, why) {
+    var W = window.lhcTakeWait;
+    if (window.__SBM_PREVIEW) {
+      showToast('Could not save the take: ' + (why || 'this view only reads'), 'error');
+      return Promise.resolve(null);
+    }
+    return W.keep(job, blob).then(function(rec) {
+      showToast('Not uploaded: the take is kept on this device, and uploads by itself when the internet is back', 'warning', { duration: 6000 });
+      return rec;
+    }, function() {
+      var saved = W.saveBlob(blob, job.name, job.ext);
+      showToast(saved ? 'Could not upload the take, so it was saved to this device as a file'
+                      : 'Could not save the take: ' + (why || 'no connection'), 'error', { duration: 7000 });
+      return null;
+    });
+  },
+
+  forSong: function(songId) {
+    var s = String(songId);
+    return window.lhcTakeWait._list.filter(function(r) { return r.songId === s; });
+  },
+  // As the lists draw a take: shaped like its song_recordings row, marked.
+  rows: function(songId) {
+    return window.lhcTakeWait.forSong(songId).map(function(r) {
+      return {
+        id: 'wait:' + r.id, song_id: r.songId, line_id: r.lineId, section: r.section,
+        storage_path: r.path, name: r.name, duration_sec: r.secs,
+        created_at: new Date(r.made).toISOString(), order_id: r.orderId,
+        __waiting: true, __wid: r.id, __error: r.lastError || ''
+      };
+    });
+  },
+  isWaitId: function(id) { return String(id == null ? '' : id).indexOf('wait:') === 0; },
+  widOf: function(id) { return String(id == null ? '' : id).replace(/^wait:/, ''); },
+  find: function(id) {
+    var W = window.lhcTakeWait, wid = W.widOf(id);
+    for (var i = 0; i < W._list.length; i++) if (W._list[i].id === wid) return W._list[i];
+    return null;
+  },
+  // Played from here, not the bucket: it is not in the bucket.
+  url: function(id) {
+    var W = window.lhcTakeWait, r = W.find(id);
+    if (!r) return '';
+    if (!W._urls[r.id]) W._urls[r.id] = URL.createObjectURL(new Blob([r.buf], { type: r.mime }));
+    return W._urls[r.id];
+  },
+  _drop: function(wid) {
+    var W = window.lhcTakeWait;
+    W._list = W._list.filter(function(r) { return r.id !== wid; });
+    if (W._urls[wid]) { try { URL.revokeObjectURL(W._urls[wid]); } catch (e) {} delete W._urls[wid]; }
+  },
+  remove: function(id) {
+    var W = window.lhcTakeWait, r = W.find(id);
+    if (!r) return Promise.resolve(false);
+    return W._store.del(r.id).then(function() { W._drop(r.id); W._tell(r.songId); return true; });
+  },
+  askDelete: function(id) {
+    var W = window.lhcTakeWait, r = W.find(id);
+    if (!r) return Promise.resolve(false);
+    var ask = (typeof window.lhcAskDelete === 'function')
+      ? window.lhcAskDelete({ title: 'Delete “' + (r.name || 'this take') + '”?',
+          message: 'It has not been uploaded: it is only on this device, and deleted it cannot be brought back.',
+          okLabel: 'Delete take' })
+      : Promise.resolve(false);
+    return ask.then(function(ok) {
+      if (!ok) return false;
+      return W.remove(r.id).then(function() { showToast('Take deleted', 'success'); return true; });
+    }).catch(function() { showToast('Could not delete the take', 'error'); return false; });
+  },
+
+  // "Save to this device": the file itself, named for the take.
+  fileName: function(name, ext) {
+    var base = String(name || 'Take').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Take';
+    return base + '.' + (String(ext || 'webm').replace(/[^a-z0-9]/gi, '') || 'webm');
+  },
+  saveBlob: function(blob, name, ext) {
+    try {
+      if (!blob || !blob.size) return false;
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url;
+      a.download = window.lhcTakeWait.fileName(name, ext);
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function() { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+      return true;
+    } catch (e) { return false; }
+  },
+  download: function(id) {
+    var W = window.lhcTakeWait, r = W.find(id);
+    if (!r) return false;
+    return W.saveBlob(new Blob([r.buf], { type: r.mime }), r.name, r.ext);
+  },
+
+  // ---- what it is called once it is up (pure) ----
+  // One past the highest "take N" / "run-through N" used, or past how many
+  // there are: the ordinary save's own rule.
+  nextNumber: function(list) {
+    var n = (list || []).length;
+    (list || []).forEach(function(d) {
+      var m = /(?:take|run-through)\s+(\d+)\s*$/i.exec((d && d.name) || '');
+      if (m) n = Math.max(n, parseInt(m[1], 10));
+    });
+    return n + 1;
+  },
+  // Numbered among the rows there are WHEN IT GOES UP, not when it was sung:
+  // takes saved meanwhile, here or on another device, are counted.
+  nameFor: function(rec, rows) {
+    var W = window.lhcTakeWait;
+    if (rec.label) return String(rec.label).replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 80);
+    var key = function(x) { return String(x || '').trim().toLowerCase(); };
+    var slotOf = function(p) { var m = /\/([a-z0-9-]+)__\d+\.[a-z0-9]+$/.exec(p || ''); return m ? m[1] : 'general'; };
+    var mine = (rows || []).filter(function(x) {
+      if (!x) return false;
+      if (rec.kind === 'sheet') return x.line_id == null && !x.section && slotOf(x.storage_path) === rec.slot;
+      if (rec.whole) return x.line_id == null && !x.section;
+      if (rec.section) return !!x.section && key(x.section) === key(rec.section) && slotOf(x.storage_path) === rec.slot;
+      return x.line_id != null && String(x.line_id) === String(rec.lineId);
+    });
+    var n = W.nextNumber(mine);
+    if (rec.kind === 'sheet') return (rec.catLabel || 'General') + ' take ' + n;
+    if (rec.whole) return 'Run-through ' + n;
+    var who = String(rec.partName || '').trim() || (rec.part === 'men' ? 'Men' : rec.part === 'women' ? 'Women' : 'Line');
+    return who + ' take ' + n;
+  },
+
+  // ---- sending ----
+  // Once, by one window: this window's own send in flight is shared, and
+  // another window's is kept out by a lock (Web Locks; a lease in
+  // localStorage where there are none). Inside, the take is read again --
+  // another window may have sent it -- and a row already naming its file
+  // means an earlier send landed: it is not sent twice.
+  send: function(id) {
+    var W = window.lhcTakeWait, wid = W.widOf(id);
+    if (W._sending[wid]) return W._sending[wid];
+    var run = function() { return W._sendNow(wid); };
+    var p;
+    try {
+      p = (navigator.locks && typeof navigator.locks.request === 'function')
+        ? navigator.locks.request('lhc-take-' + wid, { ifAvailable: true }, function(lock) { return lock ? run() : { skipped: true }; })
+        : W._lease(wid, run);
+    } catch (e) { p = W._lease(wid, run); }
+    var done = function() { delete W._sending[wid]; };
+    W._sending[wid] = Promise.resolve(p).then(function(r) { done(); return r; }, function(e) { done(); throw e; });
+    return W._sending[wid];
+  },
+  _tab: Math.random().toString(36).slice(2),
+  _lease: function(wid, run) {
+    var W = window.lhcTakeWait, k = 'lhc_take_lease_' + wid;
+    var read = function() { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+    var held = read();
+    if (held && held.tab !== W._tab && Date.now() - held.at < 120000) return Promise.resolve({ skipped: true });
+    try { localStorage.setItem(k, JSON.stringify({ tab: W._tab, at: Date.now() })); } catch (e) {}
+    return new Promise(function(r) { setTimeout(r, 60); }).then(function() {
+      var now = read();
+      if (now && now.tab !== W._tab) return { skipped: true };
+      return Promise.resolve(run()).then(function(r) { try { localStorage.removeItem(k); } catch (e) {} return r; },
+        function(e) { try { localStorage.removeItem(k); } catch (x) {} throw e; });
+    });
+  },
+  _sendNow: function(wid) {
+    var W = window.lhcTakeWait, sb = window._supabase || null, rec = null;
+    if (!sb || window.__SBM_PREVIEW) return Promise.reject(new Error('not connected'));
+    return W._store.get(wid).then(function(r) {
+      rec = r || null;
+      if (!rec) { W._drop(wid); W._tell(null); return { gone: true }; }
+      return sb.from('song_recordings').select('id,name,line_id,section,storage_path').eq('song_id', rec.songId).then(function(res) {
+        if (res.error) throw new Error(res.error.message);
+        var rows = res.data || [];
+        var there = rows.filter(function(x) { return x && x.storage_path === rec.path; })[0];
+        if (there) return W._done(rec, there);
+        var name = W.nameFor(rec, rows), placed = false;
+        return sb.storage.from(LHC_SUPABASE_BUCKET).upload(rec.path, new Blob([rec.buf], { type: rec.mime }), {
+          contentType: rec.mime || 'audio/webm', upsert: false
+        }).then(function(up) {
+          // Already there, and no row names it: this take's own file, from a
+          // send whose row did not land. The row is what is missing.
+          if (up && up.error && !/exist|duplicate|409/i.test(String(up.error.message || '') + ' ' + String(up.error.statusCode || ''))) {
+            throw new Error(up.error.message);
+          }
+          placed = true;
+          var ins = { song_id: rec.songId, line_id: rec.lineId, name: name, storage_path: rec.path,
+                      duration_sec: Math.round(rec.secs * 100) / 100 };
+          if (rec.section) ins.section = rec.section;
+          if (rec.orderId) ins.order_id = rec.orderId;
+          return sb.from('song_recordings').insert(ins).select();
+        }).then(function(res2) {
+          if (res2.error) throw new Error(res2.error.message);
+          // The row read back: an insert the key cannot read returns success
+          // and leaves nothing behind.
+          var row = (res2.data || [])[0];
+          if (!row) throw new Error('the take did not come back from the database');
+          return W._done(rec, row);
+        }).catch(function(err) {
+          // A file no row names is audio nothing can reach: taken out again.
+          if (placed) sb.storage.from(LHC_SUPABASE_BUCKET).remove([rec.path]).catch(function() {});
+          throw err;
+        });
+      });
+    }).catch(function(err) {
+      if (rec) {
+        rec.tries = (rec.tries || 0) + 1;
+        rec.lastError = String((err && err.message) || err || 'not sent');
+        var mine = W.find(rec.id);
+        if (mine) { mine.tries = rec.tries; mine.lastError = rec.lastError; }
+        W._store.put(rec).catch(function() {});
+        W._tell(rec.songId);
+      }
+      throw err;
+    });
+  },
+  _done: function(rec, row) {
+    var W = window.lhcTakeWait;
+    var after = function() {
+      W._drop(rec.id);
+      // Its row handed over before the lists are told, so they redraw with it.
+      try { window.dispatchEvent(new CustomEvent('lhc:take-uploaded', { detail: { songId: rec.songId, row: row, wid: rec.id } })); } catch (e) {}
+      W._tell(rec.songId);
+      if (window.lhcVoiceRec && window.lhcVoiceRec._changed) window.lhcVoiceRec._changed(rec.songId);
+      return { row: row };
+    };
+    // Kept here if the delete fails: the next send finds the row and ends.
+    return W._store.del(rec.id).then(after, after);
+  },
+  // Every take waiting, one after another.
+  sendAll: function() {
+    var W = window.lhcTakeWait;
+    if (!W.ok() || !window._supabase) return Promise.resolve(0);
+    if (window.LHC_Net && LHC_Net.offline && LHC_Net.offline()) return Promise.resolve(0);
+    if (W._all) return W._all;
+    W._all = W.load().then(function() {
+      var ids = W._list.map(function(r) { return r.id; }), sent = 0;
+      var step = function(i) {
+        if (i >= ids.length) return sent;
+        return W.send(ids[i]).then(function(r) { if (r && r.row) sent++; }, function() {}).then(function() { return step(i + 1); });
+      };
+      return step(0);
+    }).then(function(sent) {
+      W._all = null;
+      if (sent) showToast(sent === 1 ? 'A take recorded without a connection has uploaded'
+                                     : sent + ' takes recorded without a connection have uploaded', 'success');
+      return sent;
+    }, function() { W._all = null; return 0; });
+    return W._all;
+  },
+  // The Retry button.
+  retry: function(id) {
+    var W = window.lhcTakeWait;
+    if (!window._supabase) { showToast('Not connected yet: the take stays on this device', 'warning'); return Promise.resolve(null); }
+    showToast('Uploading the take…', '');
+    return W.send(id).then(function(r) {
+      if (r && r.row) showToast('Take uploaded', 'success');
+      else if (r && r.skipped) showToast('Another window is uploading this take', '');
+      return r;
+    }, function(err) {
+      showToast('Not uploaded yet (' + ((err && err.message) || 'no connection') + '). It stays on this device.', 'error', { duration: 6000 });
+      return null;
+    });
+  },
+  _tell: function(songId) {
+    try { window.dispatchEvent(new CustomEvent('lhc:takes-waiting', { detail: { songId: songId } })); } catch (e) {}
+  },
+  // At boot: read what is waiting, and send it when there is a connection.
+  init: function() {
+    var W = window.lhcTakeWait;
+    if (W._inited || !W.ok()) return;
+    W._inited = true;
+    W.load().then(function(list) { if (list && list.length) setTimeout(function() { W.sendAll(); }, 4000); });
+    window.addEventListener('lhc:net', function(e) { if (e && e.detail && e.detail.reachable) W.sendAll(); });
+    window.addEventListener('online', function() { setTimeout(function() { W.sendAll(); }, 2000); });
+    document.addEventListener('visibilitychange', function() {
+      if (document.visibilityState !== 'visible' || !W._list.length || Date.now() - W._shownAt < 30000) return;
+      W._shownAt = Date.now();
+      W.sendAll();
+    });
+  }
+};
 
 // Rename in place (the operator, 2026-12-11: "Rename can be as easy as
 // clicking or tapping on the title to activate renaming and then clicking
@@ -17575,13 +17982,20 @@ window.lhcVoiceRec = {
   },
   _songOf: function(root) { return (root && root.__vlRecSong) || null; },
 
+  // What is listed includes the takes waiting on this device to upload
+  // (lhcTakeWait), marked __waiting: a badge counts them, a list shows them.
   _takesFor: function(songId, lineId) {
-    var R = window.lhcVoiceRec;
-    return ((R._takes[songId] || {})[String(lineId)]) || [];
+    var R = window.lhcVoiceRec, W = window.lhcTakeWait;
+    var mine = ((R._takes[songId] || {})[String(lineId)]) || [];
+    var wait = W ? W.rows(songId).filter(function(t) { return t.line_id != null && String(t.line_id) === String(lineId); }) : [];
+    return wait.length ? mine.concat(wait) : mine;
   },
 
   _draftsFor: function(songId) {
-    return window.lhcVoiceRec._drafts[songId] || [];
+    var R = window.lhcVoiceRec, W = window.lhcTakeWait;
+    var mine = R._drafts[songId] || [];
+    var wait = W ? W.rows(songId).filter(function(t) { return t.line_id == null; }) : [];
+    return wait.length ? mine.concat(wait) : mine;
   },
 
   loaded: function(songId) { return !!window.lhcVoiceRec._loaded[songId]; },
@@ -17687,7 +18101,7 @@ window.lhcVoiceRec = {
     // Newest first: the one just sung is the one anybody wants to hear.
     box.innerHTML = drafts.slice().reverse().map(function(t) {
       var esc = window.lhcVoiceLines._esc;
-      return '<span class="vl-draft' + (R._playing === t.id ? ' is-playing' : '') + '">' +
+      return '<span class="vl-draft' + (R._playing === t.id ? ' is-playing' : '') + (t.__waiting ? ' vl-draft--waiting' : '') + '">' +
         '<button type="button" class="vl-draft-play" data-rec-act="play" ' +
         'data-rec-id="' + t.id + '" data-rec-path="' + esc(t.storage_path) + '" ' +
         'title="Play this run-through">' +
@@ -17695,6 +18109,7 @@ window.lhcVoiceRec = {
         R._dur(t.duration_sec) + '</button>' +
         (t.section ? '<span class="vl-draft-sec">' + esc(t.section) + '</span>' : '') +
         '<span class="vl-draft-when">' + esc(R._when(t.created_at)) + '</span>' +
+        (t.__waiting ? '<span class="vl-draft-wait">Waiting to upload</span>' : '') +
         '<button type="button" class="vl-draft-del" data-rec-act="del" ' +
         'data-rec-id="' + t.id + '" data-rec-path="' + esc(t.storage_path) + '" ' +
         'title="Delete this run-through" aria-label="Delete this run-through">' +
@@ -17719,7 +18134,7 @@ window.lhcVoiceRec = {
     slot.innerHTML = takes.map(function(t, i) {
       var esc = window.lhcVoiceLines._esc;
       return '<span class="vl-take-wrap"><button type="button" class="vl-take' +
-        (R._playing === t.id ? ' is-playing' : '') + '" data-rec-act="play" ' +
+        (R._playing === t.id ? ' is-playing' : '') + (t.__waiting ? ' vl-take--waiting' : '') + '" data-rec-act="play" ' +
         'data-rec-id="' + t.id + '" data-rec-path="' + esc(t.storage_path) + '" ' +
         'title="Play take ' + (i + 1) + '">' +
         '<i class="fa-solid fa-' + (R._playing === t.id ? 'stop' : 'play') + '"></i>' +
@@ -17736,7 +18151,10 @@ window.lhcVoiceRec = {
       var cnt = badge.querySelector('.vl-rec-n');
       if (cnt) cnt.textContent = String(takes.length);
       badge.classList.toggle('has-takes', takes.length > 0);
-      var tip = takes.length ? takes.length + ' take' + (takes.length === 1 ? '' : 's') + ' of this line' : 'No takes of this line yet';
+      var wn = takes.filter(function(t) { return t.__waiting; }).length;
+      badge.classList.toggle('has-waiting', wn > 0);
+      var tip = (takes.length ? takes.length + ' take' + (takes.length === 1 ? '' : 's') + ' of this line' : 'No takes of this line yet') +
+        (wn ? ' \u00b7 ' + wn + ' waiting to upload' : '');
       badge.title = tip;
       badge.setAttribute('aria-label', tip);
     }
@@ -17776,6 +18194,8 @@ window.lhcVoiceRec = {
       else if (act === 'del') R.del(L.root, b.getAttribute('data-rec-id'), b.getAttribute('data-rec-path'));
       else if (act === 'rename') R.renameStart(b, b.getAttribute('data-rec-id'));
       else if (act === 'share') { if (R.share) R.share(b.getAttribute('data-rec-id')); }
+      else if (act === 'retry') { if (window.lhcTakeWait) window.lhcTakeWait.retry(b.getAttribute('data-rec-id')); }
+      else if (act === 'save') { if (!window.lhcTakeWait || !window.lhcTakeWait.download(b.getAttribute('data-rec-id'))) showToast('Could not save the file', 'error'); }
       else if (act === 'import') {
         // An instrument moment asks which instrument the file is first.
         if (L.section) { if (R.onSecImport) R.onSecImport(L.root, L.section, R._listAnchor()); }
@@ -17851,11 +18271,13 @@ window.lhcVoiceRec = {
     var drafts = R._draftsFor(R._songOf(root));
     Array.prototype.forEach.call(root.querySelectorAll('.vl-rec-list[data-rec-sec]'), function(b) {
       var k = R._secKey(b.getAttribute('data-rec-sec'));
-      var n = drafts.filter(function(d) { return d.section && R._secKey(d.section) === k; }).length;
+      var here = drafts.filter(function(d) { return d.section && R._secKey(d.section) === k; }), n = here.length;
+      var wn = here.filter(function(d) { return d.__waiting; }).length;
       var c = b.querySelector('.vl-rec-n');
       if (c) c.textContent = String(n);
       b.classList.toggle('has-takes', n > 0);
-      var tip = n ? n + ' take' + (n === 1 ? '' : 's') + ' here' : 'Nothing recorded here yet';
+      b.classList.toggle('has-waiting', wn > 0);
+      var tip = (n ? n + ' take' + (n === 1 ? '' : 's') + ' here' : 'Nothing recorded here yet') + (wn ? ' \u00b7 ' + wn + ' waiting to upload' : '');
       b.title = tip;
       b.setAttribute('aria-label', tip);
     });
@@ -17896,6 +18318,22 @@ window.lhcVoiceRec = {
     el.style.left = Math.round(x) + 'px';
     el.style.top = Math.round(y) + 'px';
   },
+  // A take waiting to upload, in a line's or a moment's list: played from
+  // this device, sent now, saved as a file, or deleted. Not renamed or shared
+  // until it is up.
+  _waitRowHtml: function(t, on) {
+    var R = window.lhcVoiceRec, esc = window.lhcVoiceLines._esc, name = esc(t.name || 'Take'), id = esc(t.id);
+    return '<div class="vl-pop-take vl-pop-take--waiting' + (on ? ' is-playing' : '') + '">' +
+      '<button type="button" class="vl-pop-play" data-pop-act="play" data-rec-id="' + id + '" data-rec-path="' + esc(t.storage_path) + '" aria-label="' + (on ? 'Stop ' : 'Play ') + name + '">' +
+        '<i class="fa-solid fa-' + (on ? 'stop' : 'play') + '" aria-hidden="true"></i></button>' +
+      '<div class="vl-pop-txt"><div class="vl-pop-name vl-pop-name--plain"><span>' + name + '</span></div>' +
+        '<div class="vl-pop-sub">' + esc(R._dur(t.duration_sec)) + (t.created_at ? ' \u00b7 ' + esc(R._when(t.created_at)) : '') + '</div>' +
+        '<div class="vl-pop-wait"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>Waiting to upload' + (t.__error ? ' \u00b7 not sent yet' : '') + '</div></div>' +
+      '<button type="button" class="vl-pop-retry" data-pop-act="retry" data-rec-id="' + id + '" title="Upload it now" aria-label="Upload ' + name + ' now"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i></button>' +
+      '<button type="button" class="vl-pop-save" data-pop-act="save" data-rec-id="' + id + '" title="Save to this device as a file" aria-label="Save ' + name + ' to this device"><i class="fa-solid fa-download" aria-hidden="true"></i></button>' +
+      '<button type="button" class="vl-pop-del" data-pop-act="del" data-rec-id="' + id + '" data-rec-path="' + esc(t.storage_path) + '" title="Delete ' + name + '" aria-label="Delete ' + name + '">' +
+        '<i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div>';
+  },
   paintList: function() {
     var R = window.lhcVoiceRec, L = R._list;
     if (!L) return;
@@ -17926,6 +18364,7 @@ window.lhcVoiceRec = {
       '<div class="vl-pop-list">' +
         (takes.length ? takes.map(function(t) {
           var on = R._playing === t.id;
+          if (t.__waiting) return R._waitRowHtml(t, on);
           var name = esc(t.name || 'Take');
           // Which service it was made for, marked when it is another's.
           var from = R.fromLabel ? R.fromLabel(t) : null;
@@ -17963,10 +18402,41 @@ window.lhcVoiceRec = {
   // song. The choir view is re-rendered whenever anything changes, so
   // binding each button individually would leave a trail of listeners on
   // elements that no longer exist.
+  // Takes waiting to upload (lhcTakeWait): drawn again wherever their song
+  // is on the page when one is kept, sent or deleted; a take sent goes into
+  // the store as the ordinary save puts it there.
+  _repaintSong: function(songId) {
+    var R = window.lhcVoiceRec;
+    (R._roots || []).forEach(function(root) {
+      if (root && root.isConnected && (songId == null || String(root.__vlRecSong) === String(songId))) R.paintAll(root);
+    });
+    if (R._list) R.paintList();
+  },
+  _hookWaiting: function() {
+    var R = window.lhcVoiceRec;
+    if (R._waitHooked) return;
+    R._waitHooked = true;
+    window.addEventListener('lhc:takes-waiting', function(e) { R._repaintSong(e && e.detail ? e.detail.songId : null); });
+    window.addEventListener('lhc:take-uploaded', function(e) {
+      var d = (e && e.detail) || {}, row = d.row, sid = d.songId;
+      if (!row || !sid) return;
+      var has = function(list) { return (list || []).some(function(x) { return String(x.id) === String(row.id); }); };
+      if (row.line_id == null) { if (R._drafts[sid] && !has(R._drafts[sid])) R._drafts[sid].push(row); }
+      else if (R._takes[sid]) {
+        var k = String(row.line_id);
+        if (!has(R._takes[sid][k])) (R._takes[sid][k] = R._takes[sid][k] || []).push(row);
+      }
+      R._repaintSong(sid);
+    });
+  },
+
   bind: function(root, songId) {
     var R = window.lhcVoiceRec;
     if (!root) return;
     root.__vlRecSong = songId;
+    R._roots = (R._roots || []).filter(function(x) { return x && x.isConnected; });
+    if (R._roots.indexOf(root) < 0) R._roots.push(root);
+    R._hookWaiting();
     // The score was redrawn: the open list follows its line, or closes.
     if (R._list) setTimeout(function() { R.paintList(); }, 0);
     if (root._vlRecBound) return;
@@ -18187,8 +18657,8 @@ window.lhcVoiceRec = {
 
   _save: function(root, songId, lineId, part, blob, secs, label, partName, section) {
     var R = window.lhcVoiceRec;
-    var sb = R._sb();
-    if (!sb || !blob || !blob.size) { showToast('Nothing was recorded', 'error'); return; }
+    var sb = R._sb(), W = window.lhcTakeWait;
+    if (!blob || !blob.size) { showToast('Nothing was recorded', 'error'); return; }
     // The songbook-recordings bucket was never given anon policies, so these
     // go in the app's working bucket under the same prefix the whole-song
     // takes already use.
@@ -18208,9 +18678,21 @@ window.lhcVoiceRec = {
     // digits of an imported file's name, which made the next one
     // "Run-through 201544".
     var next = function(list) { var n = list.length; list.forEach(function(d) { var m = /(?:take|run-through)\s+(\d+)\s*$/i.exec((d && d.name) || ''); if (m) n = Math.max(n, parseInt(m[1], 10)); }); return n + 1; };
-    var n = whole ? next(R._drafts[songId].filter(function(d) { return !d.section; }))
-                  : section ? next(R._drafts[songId].filter(function(d) { return d.section && secKey(d.section) === secKey(section) && R._slotOf(d.storage_path) === part; }))
+    var n = whole ? next(R._draftsFor(songId).filter(function(d) { return !d.section; }))
+                  : section ? next(R._draftsFor(songId).filter(function(d) { return d.section && secKey(d.section) === secKey(section) && R._slotOf(d.storage_path) === part; }))
                   : next(R._takesFor(songId, lineId));
+    // A take the upload does not take is kept on this device and uploads by
+    // itself later (lhcTakeWait, gotcha 166); stopped with no connection it
+    // is kept at once, rather than waiting on an upload that cannot go.
+    var forOrder = R.orderId ? R.orderId() : null;
+    var job = { kind: 'voice', songId: songId, lineId: whole ? null : lineId, section: section || null,
+                slot: whole ? 'draft' : part, part: part, partName: partName, label: label || null, whole: whole,
+                secs: secs, orderId: forOrder, ext: ext, path: path, name: R._takeName(whole, part, partName, n, label) };
+    var hold = function(why) {
+      if (!W) { showToast('Could not save the take: ' + why, 'error'); return; }
+      W.hold(job, blob, why).then(function() { R.paintAll(root); });
+    };
+    if (!sb || (W && W.ok() && window.LHC_Net && LHC_Net.offline && LHC_Net.offline())) { hold('no connection'); return; }
     if (typeof showLoader === 'function') showLoader(true);
     var uploaded = false;
     sb.storage.from(LHC_SUPABASE_BUCKET).upload(path, blob, {
@@ -18226,7 +18708,6 @@ window.lhcVoiceRec = {
       // Only offered once the column exists (migrations/2026-10-30_song_recordings_section.sql).
       if (section) ins.section = section;
       // The service it is made for (2026-11-08): the songbook says, while it is open.
-      var forOrder = R.orderId ? R.orderId() : null;
       if (forOrder) ins.order_id = forOrder;
       return sb.from('song_recordings').insert(ins).select();
     }).then(function(res) {
@@ -18261,7 +18742,7 @@ window.lhcVoiceRec = {
       // nothing else knows its name -- left behind it is audio no screen
       // can ever reach and no cleanup can identify.
       if (uploaded) sb.storage.from(LHC_SUPABASE_BUCKET).remove([path]).catch(function() {});
-      showToast('Could not save the take: ' + err.message, 'error');
+      hold(err.message);
     }).finally(function() {
       if (typeof showLoader === 'function') showLoader(false);
     });
@@ -18293,14 +18774,17 @@ window.lhcVoiceRec = {
     var was = R._playing;
     R._playing = null;
     R.paintAll(root);
-    if (was === id || !sb) return;
+    // A take waiting to upload plays from this device (lhcTakeWait).
+    var W = window.lhcTakeWait, waiting = !!(W && W.isWaitId(id));
+    if (was === id || (!sb && !waiting)) return;
     R._playing = id;
-    var url = sb.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(path).data.publicUrl;
+    var url = waiting ? W.url(id) : sb.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(path).data.publicUrl;
     R._audio = new Audio();
     var au = R._audio, start = Number(from) || 0;
     // An Apple take on an Apple device is played from a copy made whole there.
     var RA = window.lhcRecAudio, live = function() { return R._audio === au; };
-    if (RA && RA.source) RA.source(au, url, path, { live: live, play: live, refused: function() {
+    if (waiting) au.src = url;
+    else if (RA && RA.source) RA.source(au, url, path, { live: live, play: live, refused: function() {
       if (R._audio !== au) return;
       R._playing = null; R._audio = null; R.paintAll(root);
       showToast('The take is ready: press play again');
@@ -18354,6 +18838,7 @@ window.lhcVoiceRec = {
   _renaming: false,
   _paintLater: false,
   renameStart: function(btn, id) {
+    if (window.lhcTakeWait && window.lhcTakeWait.isWaitId(id)) { showToast('A take can be renamed once it has uploaded', ''); return; }
     var R = window.lhcVoiceRec, t = R._findAll(id)[0];
     if (!btn || !t || R._renaming) return;
     R._renaming = true;
@@ -18405,7 +18890,13 @@ window.lhcVoiceRec = {
 
   del: function(root, id, path) {
     var R = window.lhcVoiceRec;
-    var sb = R._sb();
+    var sb = R._sb(), W = window.lhcTakeWait;
+    // A take waiting to upload is only on this device: deleted from here.
+    if (W && W.isWaitId(id)) {
+      if (String(R._playing) === String(id)) R.stopPlayback(root);
+      W.askDelete(id);
+      return;
+    }
     if (!sb) return;
     // Which take, by its name, length and when, from whichever store holds it.
     var t = null;
@@ -35712,6 +36203,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       if (window.LHC_Notif) LHC_Notif.init();
       if (window.LHC_Install) LHC_Install.init();
       if (window.LHC_Offline) LHC_Offline.register();
+      if (window.lhcTakeWait) lhcTakeWait.init();
     }
 
     // Handle deep-link media parameter
@@ -59630,6 +60122,23 @@ var WO = (function() {
       var b = ev && ev.detail && ev.detail.songId;
       if (b && typeof _sbmRecRefresh === 'function') _sbmRecRefresh(String(b));
     });
+    // A take kept, sent or deleted on this device (lhcTakeWait): Practice
+    // Tracks drawn again, if it is showing that song.
+    window.addEventListener('lhc:takes-waiting', function(ev) {
+      if (!_sbmActive() || !_sbmSid) return;
+      var song = _sbmSong(); if (!song) return;
+      var b = ev && ev.detail && ev.detail.songId;
+      if (b && String(b) !== String(_sbBaseSongId(song))) return;
+      var nEl = document.getElementById('sbmPracN'); if (nEl) nEl.textContent = _sbmPracCount(song);
+      if (document.getElementById('sbmPractice')) _sbmPaintPractice(song);
+    });
+    // Sent: its row goes into the list at once, so it is not missing if the
+    // read that follows fails on a weak connection.
+    window.addEventListener('lhc:take-uploaded', function(ev) {
+      var d = ev && ev.detail, row = d && d.row; if (!row || !d.songId) return;
+      var list = _sbmRecs[d.songId];
+      if (list && !list.some(function(r) { return String(r.id) === String(row.id); })) list.unshift(row);
+    });
     window.addEventListener('lhc:recordings-changed', function(ev) {
       if (typeof _sbmLiveSend === 'function') _sbmLiveSend();
       if (!_sbmActive() || !_sbmSid) return;
@@ -63028,7 +63537,7 @@ var WO = (function() {
     return 'general';
   }
   function _sbmPracCount(song) {
-    var recs = _sbmRecs[_sbBaseSongId(song)];
+    var recs = _sbmRecsWith(_sbBaseSongId(song));
     return (recs && recs.length) ? String(recs.length) : '';
   }
   // How many takes a part has: its own and its family's (a Soprano take
@@ -63081,7 +63590,7 @@ var WO = (function() {
   function _sbmRecById(id) {
     var hit = function(sg) {
       var base = _sbBaseSongId(sg);
-      var rec = (_sbmRecs[base] || []).find(function(r) { return String(r.id) === String(id); });
+      var rec = _sbmRecsWith(base).find(function(r) { return String(r.id) === String(id); });
       return rec ? { song: sg, rec: rec, base: base } : null;
     };
     var song = _sbmSong(), h = song ? hit(song) : null;
@@ -63308,6 +63817,12 @@ var WO = (function() {
   }
   function sbmRecDelete(id) {
     var h = _sbmRecById(id); if (!h) return;
+    // A take waiting to upload is only on this device: deleted from here.
+    if (h.rec.__waiting) {
+      if (_sbmPlayer && _sbmPlayer.rec && String(_sbmPlayer.rec.id) === String(id)) { _sbmStopPlayer(); _sbmPaintPlayer(); }
+      if (window.lhcTakeWait) window.lhcTakeWait.askDelete(id);
+      return;
+    }
     var sup = window._supabase; if (!sup) return;
     window.lhcAskDelete({ title: 'Delete \u201c' + _sbmTakeTitle(h.rec, h.song, _sbmRecs[h.base] || []) + '\u201d?',
       detail: _sbmTakeSub(h.rec, h.song) + ' \u00b7 ' + _sbFmtDur(h.rec.duration_sec),
@@ -63441,8 +63956,11 @@ var WO = (function() {
     _sbmPlayer = null;
   }
   function _sbmAudioFor(rec, song, preload) {
-    var sup = window._supabase || null; if (!sup || !rec) return null;
-    var url = sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(rec.storage_path).data.publicUrl;
+    var sup = window._supabase || null, W = window.lhcTakeWait;
+    // A take waiting to upload plays from this device (lhcTakeWait).
+    var waiting = !!(rec && rec.__waiting && W);
+    if (!rec || (!sup && !waiting)) return null;
+    var url = waiting ? W.url(rec.__wid) : sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(rec.storage_path).data.publicUrl;
     var audio = new Audio();
     audio.preload = preload || 'metadata';
     var p = { audio: audio, rec: rec, songId: song ? song.id : null, waiting: false, asked: false };
@@ -63462,7 +63980,8 @@ var WO = (function() {
     // is only put in the player behind the page.
     p.url = url; p.path = rec.storage_path;
     var RA = window.lhcRecAudio;
-    if (RA && RA.wantsWhole && RA.wantsWhole(rec.storage_path) && preload !== 'auto') p.later = true;
+    if (waiting) audio.src = url;
+    else if (RA && RA.wantsWhole && RA.wantsWhole(rec.storage_path) && preload !== 'auto') p.later = true;
     else _sbmSource(p);
     return p;
   }
@@ -63509,7 +64028,7 @@ var WO = (function() {
       if (a.paused) _sbmStartAudio(_sbmPlayer); else { _sbmPlayer.want = false; a.pause(); }
       _sbmPaintPlayer(); return;
     }
-    var recs = _sbmRecs[_sbBaseSongId(song)] || [];
+    var recs = _sbmRecsWith(_sbBaseSongId(song));
     var rec = recs.find(function(r) { return String(r.id) === String(recId); });
     if (!rec) return;
     var p = _sbmAudioFor(rec, song, 'auto'); if (!p) return;
@@ -66210,13 +66729,20 @@ var WO = (function() {
     var when = _sbmTakeWhen(rec); if (when) bits.push(when);
     return bits.join(' \u00b7 ');
   }
+  // This song's takes, with those waiting on this device to upload
+  // (lhcTakeWait) first: they are the newest.
+  function _sbmRecsWith(base) {
+    var W = window.lhcTakeWait, mine = _sbmRecs[base] || [];
+    var wait = W ? W.rows(base).reverse() : [];
+    return wait.length ? wait.concat(mine) : mine;
+  }
   function _sbmPaintPractice(song) {
     var box = document.getElementById('sbmPractice'); if (!box) return;
     // A take's name being typed: drawn once the field closes (sbmRecRenameStart).
     if (_sbmRenaming) { _sbmPracLater = true; return; }
     var V = window.lhcVoiceLines;
     var base = _sbBaseSongId(song);
-    var all = _sbmRecs[base] || [];
+    var all = _sbmRecsWith(base);
     var lanes = (V && _sbSongHasChoir(song)) ? V.lanes(_sbVoiceRowsFor(song)) : [];
     var cur = lanes.length ? _sbChoirPartFor(song, lanes) : '';
     var curKey = V ? V.partKey(cur) : '';
@@ -66264,7 +66790,26 @@ var WO = (function() {
   // who sang it and when, and the service it was made for; its length; then
   // WhatsApp, the cutter (a run-through only), Delete, and the rest under ⋮.
   // On a phone the buttons take a line of their own under the words.
+  // A take waiting on this device to upload (lhcTakeWait, gotcha 166): played
+  // from here, sent now, saved as a file, or deleted. Not renamed, shared or
+  // cut until it is up.
+  function _sbmWaitRowHtml(r, song, all) {
+    var id = String(r.id), q = escapeJsArg(id), t = escapeHtml(_sbmTakeTitle(r, song, all || []));
+    return '<div class="sbm-rec sbm-rec--waiting" data-rec="' + escapeHtml(id) + '">' +
+      '<button class="sbm-rec__play" onclick="WO.sbmPlay(\'' + q + '\')" aria-label="Play ' + t + '"><i class="fa-solid fa-play"></i></button>' +
+      '<div class="sbm-rec__txt"><div class="sbm-rec__name sbm-rec__name--plain"><span>' + t + '</span></div>' +
+        '<div class="sbm-rec__sub">' + escapeHtml(_sbmTakeSub(r, song)) + '</div>' +
+        '<div class="sbm-rec__wait"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>Waiting to upload' + (r.__error ? ' \u00b7 not sent yet' : '') + '</div></div>' +
+      '<div class="sbm-rec__dur">' + _sbFmtDur(r.duration_sec) + '</div>' +
+      '<div class="sbm-rec__acts">' +
+        '<button class="sbm-rec__act sbm-rec__retry" onclick="WO.sbmRecRetry(\'' + q + '\')" title="Upload it now" aria-label="Upload ' + t + ' now"><i class="fa-solid fa-arrow-rotate-right"></i></button>' +
+        '<button class="sbm-rec__act sbm-rec__save" onclick="WO.sbmRecSaveFile(\'' + q + '\')" title="Save to this device as a file" aria-label="Save ' + t + ' to this device"><i class="fa-solid fa-download"></i></button>' +
+        '<button class="sbm-rec__act sbm-rec__del" onclick="WO.sbmRecDelete(\'' + q + '\')" title="Delete this take" aria-label="Delete ' + t + '"><i class="fa-solid fa-trash-can"></i></button></div></div>';
+  }
+  function sbmRecRetry(id) { if (window.lhcTakeWait) window.lhcTakeWait.retry(id); }
+  function sbmRecSaveFile(id) { if (!window.lhcTakeWait || !window.lhcTakeWait.download(id)) showToast('Could not save the file', 'error'); }
   function _sbmRecRowHtml(r, song, all, from) {
+    if (r && r.__waiting) return _sbmWaitRowHtml(r, song, all);
     from = from || { kind: 'none', text: '' };
     var id = String(r.id), q = escapeJsArg(id), title = _sbmTakeTitle(r, song, all || []), t = escapeHtml(title);
     var lit = !!(_sbmTakeLit && id === _sbmTakeLit);
@@ -66292,6 +66837,7 @@ var WO = (function() {
   var _sbmRenaming = false, _sbmPracLater = false;
   function sbmRecRenameStart(id, el) {
     var h = _sbmRecById(id); if (!h) return;
+    if (h.rec.__waiting) { showToast('A take can be renamed once it has uploaded', ''); return; }
     if (!el) {
       var row = document.querySelector('#sbmRecList .sbm-rec[data-rec="' + String(id).replace(/["\\]/g, '') + '"]');
       el = row ? row.querySelector('.sbm-rec__name') : null;
@@ -74224,22 +74770,30 @@ var WO = (function() {
       ? window.lhcVoiceRec._ext(blob.type, blob.name)
       : 'webm';
     var storagePath = 'practice-recordings/' + songId + '/' + recCat + '__' + Date.now() + '.' + recExt;
-    var sup = window._supabase || null; if (!sup) { sbShowRecStatus('Storage unavailable', 'error'); return; }
+    var recName = label
+      ? String(label).replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 80)
+      : recCatLabel + ' take ' + (existing + 1);
+    // Not uploaded -- no connection, or the upload or its row refused -- the
+    // take is kept on this device and uploads by itself later (lhcTakeWait,
+    // gotcha 166). It used to be gone with "Upload failed".
+    var W = window.lhcTakeWait;
+    var hold = function(why) {
+      if (!W) { sbShowRecStatus('Upload failed: ' + why, 'error'); return; }
+      sbShowRecStatus('Kept on this device: it uploads when the internet is back', '');
+      W.hold({ kind: 'sheet', songId: songId, lineId: null, section: null, slot: recCat, part: recCat, catLabel: recCatLabel,
+               label: label || null, whole: false, secs: durationSec, orderId: orderId || null, ext: recExt,
+               path: storagePath, name: recName }, blob, why);
+    };
+    var sup = window._supabase || null;
+    if (!sup || (W && W.ok() && window.LHC_Net && LHC_Net.offline && LHC_Net.offline())) { hold('no connection'); return; }
+    var placed = false;
     sup.storage.from(LHC_SUPABASE_BUCKET).upload(storagePath, blob, { contentType: blob.type || 'audio/webm', upsert: false })
       .then(function(res) {
-        if (res.error) { sbShowRecStatus('Upload failed: ' + res.error.message, 'error'); return; }
-        var recName = label
-          ? String(label).replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 80)
-          : recCatLabel + ' take ' + (existing + 1);
+        if (res.error) throw new Error(res.error.message);
+        placed = true;
         return sup.from('song_recordings').insert({ song_id: songId, order_id: orderId || null, name: recName, storage_path: storagePath, duration_sec: durationSec });
       }).then(function(res2) {
-        if (!res2) return;
-        if (res2.error) {
-          // The audio is in the bucket and the row that names it is not,
-          // so nothing will ever reach that file again.
-          sup.storage.from(LHC_SUPABASE_BUCKET).remove([storagePath]).catch(function() {});
-          sbShowRecStatus('DB error: ' + res2.error.message, 'error'); return;
-        }
+        if (res2.error) throw new Error(res2.error.message);
         sbShowRecStatus('Saved!', ''); setTimeout(function() { sbShowRecStatus('', ''); }, 2000);
         // The status line lives in the recordings panel, which is very
         // likely closed by the time a take saved on the way out lands.
@@ -74249,7 +74803,13 @@ var WO = (function() {
         }
         sbLoadRecordings(songId);
         if (window.lhcVoiceRec && window.lhcVoiceRec._changed) window.lhcVoiceRec._changed(songId);
-      }).catch(function(err) { sbShowRecStatus('Error: ' + err.message, 'error'); });
+      }).catch(function(err) {
+        // The audio is in the bucket and the row that names it is not, so
+        // nothing would ever reach that file again: taken out, and the take
+        // kept here instead.
+        if (placed) sup.storage.from(LHC_SUPABASE_BUCKET).remove([storagePath]).catch(function() {});
+        hold(err.message);
+      });
   }
   function sbLoadRecordings(songId) {
     if (!songId) return; _sbRecCurrentSongId = songId;
@@ -117254,7 +117814,7 @@ var WO = (function() {
     sbVerRename: sbVerRename, sbVerDelete: sbVerDelete,
     sbShareSongWhatsApp: sbShareSongWhatsApp, sbCopySongLink: sbCopySongLink,
     sbmPractice: sbmPractice, sbmPracClose: sbmPracClose, sbmIndex: sbmIndex, sbmIndexReorder: sbmIndexReorder, sbmMoveSong: sbmMoveSong,
-    sbmRecMenu: sbmRecMenu, sbmRecRename: sbmRecRename, sbmRecRenameStart: sbmRecRenameStart, sbmRecShare: sbmRecShare, sbmRecMove: sbmRecMove, sbmRecMoveTo: sbmRecMoveTo, sbmRecDelete: sbmRecDelete, sbOverviewFor: sbOverviewFor,
+    sbmRecMenu: sbmRecMenu, sbmRecRename: sbmRecRename, sbmRecRenameStart: sbmRecRenameStart, sbmRecShare: sbmRecShare, sbmRecMove: sbmRecMove, sbmRecMoveTo: sbmRecMoveTo, sbmRecDelete: sbmRecDelete, sbmRecRetry: sbmRecRetry, sbmRecSaveFile: sbmRecSaveFile, sbOverviewFor: sbOverviewFor,
     sbmPracPart: sbmPracPart, sbRecMoveFromPanel: sbRecMoveFromPanel,
     sbmDraw: sbmDraw, sbmDrawColour: sbmDrawColour, sbmDrawWeight: sbmDrawWeight, sbmDrawTool: sbmDrawTool, sbmDrawScroll: sbmDrawScroll, sbmDrawUndo: sbmDrawUndo, sbmAudience: sbmAudience, sbmLayerPart: sbmLayerPart,
     sbmWho: sbmWho, sbmWhoSave: sbmWhoSave, sbmLayers: sbmLayers, sbmLayersAll: sbmLayersAll, sbmLayersDraw: sbmLayersDraw, sbmPrivToggle: sbmPrivToggle, sbmLayerToggle: sbmLayerToggle, sbmLayersAudience: sbmLayersAudience,
@@ -167909,6 +168469,18 @@ window.LHC_Offline = (function () {
   }
 </style>
 
+<style id="lhc-wait-takes-css">
+/* Takes waiting on this device to upload (gotcha 166). */
+.sbm-rec.sbm-rec--waiting { border: 1.5px dashed #d97706; background: #fffbeb; }
+.sbm-rec__wait, .vl-pop-wait { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; font-weight: 700; color: #b45309; }
+.sbm-rec__name--plain, .vl-pop-name--plain { cursor: default; }
+.vl-pop-take.vl-pop-take--waiting { background: #fffbeb; box-shadow: inset 3px 0 0 #d97706; }
+.vl-pop-retry, .vl-pop-save { flex: 0 0 auto; width: 38px; height: 38px; border: 1px solid rgba(180,83,9,0.28); border-radius: 50%; background: #fff7ed; color: #b45309; font-size: 14px; cursor: pointer; }
+.vl-rec-list.has-waiting { box-shadow: 0 0 0 2px #f59e0b; }
+.vl-take.vl-take--waiting { outline: 1.5px dashed #d97706; outline-offset: 1px; }
+.vl-draft.vl-draft--waiting { outline: 1.5px dashed #d97706; }
+.vl-draft-wait { font-size: 11px; font-weight: 700; color: #b45309; }
+</style>
 <style id="sbv-css">
 /* ==================== THE SONG VIEW, AS THE OPERATOR DREW IT (2026-12-12) ====================
    The Songbook's reading view (#sbmRoot), dressed as the mockup in
