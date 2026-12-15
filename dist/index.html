@@ -20675,7 +20675,7 @@ function lyricsEditorPaste() {
   if (!richEditor) return;
 
   // The press took the focus, so the selection is the one the editor kept
-  // when it lost it (gotcha 171); the paste is placed as any other.
+  // when it lost it (gotcha 174); the paste is placed as any other.
   function _doInsert(text) {
     if (!text) return;
     var sel = richEditor._savedSel || (document.activeElement === richEditor ? _lyrSelOffsets(richEditor) : null);
@@ -25293,7 +25293,7 @@ function getPlainTextFromRichEditor() {
   return _lyrReadText(richEditor, false);
 }
 
-// The editor's words, read one way (gotcha 171). A top-level block is a line;
+// The editor's words, read one way (gotcha 174). A top-level block is a line;
 // a <br> inside it is a line too -- an Android keyboard's Enter, or
 // Shift+Enter, puts one there, and reading a line by its textContent ran the
 // two into one, which is how a heading "went out of place" on a phone. A <br>
@@ -25410,7 +25410,7 @@ function _lyrTagOf(line) {
   return (typeof lhcSectionTag === 'function') ? lhcSectionTag(line) : null;
 }
 
-// Where a paste goes (pure, gotcha 171): `existing` the editor's words,
+// Where a paste goes (pure, gotcha 174): `existing` the editor's words,
 // start..end what is selected (a phone often has a word highlighted under the
 // finger) -- which the paste REPLACES. One line pasted goes in where the
 // cursor is. A block starts on a line of its own, a heading with a blank line
@@ -25505,7 +25505,7 @@ function _lyrCaretAtLine(ed, text, caret) {
   } catch (e) {}
 }
 
-// A line's look follows its words while they are typed (gotcha 171): the
+// A line's look follows its words while they are typed (gotcha 174): the
 // browser splits a line itself when Enter comes from a phone's keyboard, and
 // the new line kept the old one's class -- typed under [CHORUS], it looked
 // like a heading until the editor was left. Only a line's class changes,
@@ -25543,7 +25543,7 @@ function getCaretCharacterOffsetWithin(element) {
   if (!sel || !sel.rangeCount) return 0;
   var range = sel.getRangeAt(0);
   // The editor's own words are read by _lyrReadText, and a point in them by
-  // the same walk (gotcha 171); the loop below is for any other element.
+  // the same walk (gotcha 174); the loop below is for any other element.
   if (element && element.id === 'lyricsRichEditor' && element.contains(range.startContainer)) {
     return _lyrOffsetAt(element, range.startContainer, range.startOffset);
   }
@@ -25980,7 +25980,7 @@ function setupPasteHandler() {
   var richEditor = document.getElementById('lyricsRichEditor');
   if (!richEditor) return;
 
-  // A paste (gotcha 171): plain words, replacing what is selected, placed by
+  // A paste (gotcha 174): plain words, replacing what is selected, placed by
   // _lyrPastePlace. A clipboard with no plain text is left to the browser,
   // whose own insert arrives at beforeinput below.
   richEditor.addEventListener('paste', function(e) {
@@ -26016,7 +26016,7 @@ function setupPasteHandler() {
   // Save the caret position first so we can restore it when the user
   // taps/clicks back into the editor (prevents the cursor jumping to 0).
   // The selection is kept whole as well, for the Paste button, whose press
-  // takes the focus away (gotcha 171).
+  // takes the focus away (gotcha 174).
   richEditor.addEventListener('blur', function() {
     var selNow = _lyrSelOffsets(richEditor);
     richEditor._savedSel = selNow;
@@ -63927,7 +63927,7 @@ var WO = (function() {
   }
   function sbmDragEndSong() { _sbmDragId = null; document.querySelectorAll('.sbm-side__item.is-over').forEach(function(el) { el.classList.remove('is-over'); }); }
 
-  // ---- the song list, dragged (gotcha 172) ----
+  // ---- the song list, dragged (gotcha 175) ----
   //
   // The operator (2026-12-15): "drag & hold reorder" on the Song List. It was
   // the browser's own drag, which a phone does not have -- a finger on a song
@@ -67301,7 +67301,7 @@ var WO = (function() {
   //
   // Going looking, saving what you find, and seeing what everyone else
   // saved, in one place. The search buttons open a real tab: no search
-  // engine or tab site lets itself be framed (gotcha 43), so pretending
+  // engine or tab site lets itself be framed (gotcha 172), so pretending
   // otherwise would just be a blank panel. The paste box is waiting
   // underneath for when you come back.
   // One search, not four. The three site buttons that were here were a
@@ -69378,7 +69378,7 @@ var WO = (function() {
     // typed, so it waits for Enter, Esc or a tap elsewhere (gotcha 65).
     if (_sbNp && _sbNp.where === 'view' && _sbNp.el && _sbNp.el.isConnected) { _sbNp.renderAfter = true; return; }
     _sbmFontApply();
-    // A song held in the list: the rows stay under the finger (gotcha 172).
+    // A song held in the list: the rows stay under the finger (gotcha 175).
     if (_sbmLD && _sbmLD.on) { _sbmLD.renderAfter = true; return; }
     _sbmInit();
     // The drawing hint's clock starts with the book.
@@ -128707,7 +128707,7 @@ var LiturgyModule = (function() {
     }, 0);
   }
   // A phone's one Add (layout A): a liturgy uploaded, a Google Doc, a year.
-  // (Not spAddMenu: that name is the old Add Item menu's -- gotcha 42.)
+  // (Not spAddMenu: that name is the old Add Item menu's -- gotcha 171.)
   function spAddDocs(btn) {
     if (document.getElementById('spAddDocsMenu')) { _spFloatClose('spAddDocsMenu'); return; }
     var item = function(act, icon, label) { return '<button type="button" role="menuitem" data-act="' + act + '" onclick="LiturgyModule.spAddDocsAct(this)"><i class="' + icon + '" aria-hidden="true"></i>' + label + '</button>'; };
@@ -152407,7 +152407,7 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbm-side__hint { margin-left: auto; font: 500 10px/1 var(--sbm-font-ui); letter-spacing: 0.02em; text-transform: none; color: var(--sbm-muted); }
 .sbm-side__item { cursor: grab; }
 .sbm-side__item.is-over { box-shadow: inset 0 3px 0 var(--sbm-teal); }
-/* The song list, dragged (gotcha 172): held, lifted, where it will go. */
+/* The song list, dragged (gotcha 175): held, lifted, where it will go. */
 [data-sbm-ld] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .sbm-side__item[data-sbm-ld] { touch-action: manipulation; }
 [data-sbm-ld].is-holding { background: rgba(4, 117, 111, .08); transition: background .3s; }

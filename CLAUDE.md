@@ -1944,43 +1944,6 @@ the anon key -- verify as `postgres`, not as the app.
     there is that song's, listed on its badge and in its Tracks once it is
     the song in front.
 
-42. **A new function in these IIFEs can silently steal an old one's
-    name.** `function foo(){}` twice in one scope is not an error in
-    JavaScript: the later declaration wins and every existing caller of
-    the first is rerouted to it. In a 113,000-line file that is easy to
-    do by accident -- a `_sbmLinkView` added for shared links was first
-    called `_sbmLinkFrame`, which was already the drawn remarks'
-    two-anchor helper, so remark links began being handed URLs.
-    `node --check` is happy with it and no harness covered that call, so
-    the suite stayed green. **Grep the name before you add a function.**
-    A mechanical check was tried and dropped: without real scope
-    analysis it cannot tell one IIFE's top level from another's, and it
-    reports 11 existing pairs (`sbIsChordLine`, `prevSlide`,
-    `updatePreview`...) that are almost certainly harmless.
-
-43. **A website cannot be shown inside the app unless it allows it.**
-    `_sbmLinkView(url)` is the one place that decides: YouTube and
-    Spotify by their embed address, Google documents and Drive through
-    `sbBuildEmbedUrl`, any PDF or Office file through Google's viewer,
-    an image as an image -- and **everything else as a card naming the
-    site that refused, with a button to open the tab**. Most sites
-    (Ultimate Guitar among them) send `X-Frame-Options`/`frame-ancestors`
-    and will never frame. `sbBuildProxyUrl` was the old answer and is
-    retired to `return null`: it built `<this app's own URL>?proxy=...`,
-    which under Apps Script was a server that fetched the page and on
-    Vercel is THIS APP, so the panel loaded a second songbook inside
-    itself. Framing a page that forbids it needs a server that fetches
-    it; there isn't one.
-
-44. **`sbm-live-<key>` carries two events, not one.** `changed` means
-    "go and look" (gotcha 32). `show` carries `{url, title, from}` and
-    every open book OPENS it -- except a screen that is projecting
-    (`_sbLiveFullscreen` or `_sbmPageView`), which gets a toast with an
-    Open action instead, because a panel across the words mid-verse is
-    the one place this must not barge in. The channel is
-    `broadcast: { self: false }`, so a sender never hears its own and
-    opens its copy directly.
-
 54. **The builder's All Slides is the words as one text, held to the parts
     by their headings.** The ribbon's All Slides (a phone's More) opens the
     whole liturgy; a part's own button, or its options, opens just that part
@@ -3729,7 +3692,7 @@ the anon key -- verify as `postgres`, not as the app.
       single-song `_sbPersistChoirView` called three times would write the
       book back over itself) -- and announced.
     - **Every open copy gets them at once.** A `choir` broadcast on the
-      book's live channel (`sbm-live-<key>`, gotcha 44; `_sbmChoirAnnounce`)
+      book's live channel (`sbm-live-<key>`, gotcha 173; `_sbmChoirAnnounce`)
       makes every other device read the new parts (`_sbmChoirArrived`:
       `voiceLayout`, the prefetch flags cleared, `forSong`), show those songs
       in Choir and say so when it is the song in front, then take what it
@@ -5209,7 +5172,7 @@ the anon key -- verify as `postgres`, not as the app.
       background or padding); Upload and Google Doc are one **Add** (`.sp-addm`
       -> `spAddDocs` / `spAddDocsAct` on `_spFloat`: Upload a liturgy, Add a
       Google Doc, Make a year folder -- NOT `spAddMenu`, which is the old Add
-      Item menu's name, gotcha 42); the row of file-type tabs is a dropdown
+      Item menu's name, gotcha 171); the row of file-type tabs is a dropdown
       (`.sp-rsel`, each kind with its count, `spResTab`) at the head of the
       year chips -- alone in a row for LCD (`.sp-years--sel`) -- and the year
       chips are one line that scrolls sideways. This year's liturgy is one
@@ -10495,7 +10458,44 @@ the anon key -- verify as `postgres`, not as the app.
     themselves rather than matching them -- including that a moved verse keeps
     every chord in the song.
 
-171. **A paste into the Lyrics & Chords editor is placed, not dropped where the
+171. **A new function in these IIFEs can silently steal an old one's
+    name.** `function foo(){}` twice in one scope is not an error in
+    JavaScript: the later declaration wins and every existing caller of
+    the first is rerouted to it. In a 113,000-line file that is easy to
+    do by accident -- a `_sbmLinkView` added for shared links was first
+    called `_sbmLinkFrame`, which was already the drawn remarks'
+    two-anchor helper, so remark links began being handed URLs.
+    `node --check` is happy with it and no harness covered that call, so
+    the suite stayed green. **Grep the name before you add a function.**
+    A mechanical check was tried and dropped: without real scope
+    analysis it cannot tell one IIFE's top level from another's, and it
+    reports 11 existing pairs (`sbIsChordLine`, `prevSlide`,
+    `updatePreview`...) that are almost certainly harmless.
+
+172. **A website cannot be shown inside the app unless it allows it.**
+    `_sbmLinkView(url)` is the one place that decides: YouTube and
+    Spotify by their embed address, Google documents and Drive through
+    `sbBuildEmbedUrl`, any PDF or Office file through Google's viewer,
+    an image as an image -- and **everything else as a card naming the
+    site that refused, with a button to open the tab**. Most sites
+    (Ultimate Guitar among them) send `X-Frame-Options`/`frame-ancestors`
+    and will never frame. `sbBuildProxyUrl` was the old answer and is
+    retired to `return null`: it built `<this app's own URL>?proxy=...`,
+    which under Apps Script was a server that fetched the page and on
+    Vercel is THIS APP, so the panel loaded a second songbook inside
+    itself. Framing a page that forbids it needs a server that fetches
+    it; there isn't one.
+
+173. **`sbm-live-<key>` carries two events, not one.** `changed` means
+    "go and look" (gotcha 32). `show` carries `{url, title, from}` and
+    every open book OPENS it -- except a screen that is projecting
+    (`_sbLiveFullscreen` or `_sbmPageView`), which gets a toast with an
+    Open action instead, because a panel across the words mid-verse is
+    the one place this must not barge in. The channel is
+    `broadcast: { self: false }`, so a sender never hears its own and
+    opens its copy directly.
+
+174. **A paste into the Lyrics & Chords editor is placed, not dropped where the
     cursor happens to be; the editor's words are read one way.** From the
     operator (2026-12-15): on a phone, copying and pasting was "very
     troublesome as the cursor point keeps moving and the header (e.g.
@@ -10546,7 +10546,7 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/editor-paste-list-drag-harness.js` runs the reading, the tidy, the
     placing and the line looks over a small DOM with text nodes.
 
-172. **The Songbook's Song List is dragged by pointer events: a mouse at once,
+175. **The Songbook's Song List is dragged by pointer events: a mouse at once,
     a finger after a hold.** From the operator (2026-12-15), on the Song
     List: "drag & hold reorder". It was the browser's own drag
     (`draggable`), which a phone does not have -- a finger on a song only
