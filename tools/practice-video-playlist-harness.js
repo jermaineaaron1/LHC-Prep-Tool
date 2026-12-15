@@ -202,6 +202,17 @@ if (V) {
   check('the recorder: VP8 and Opus first, at 1 Mbps and 128 kbps', V.options(all, false), { videoBitsPerSecond: 1000000, audioBitsPerSecond: 128000, mimeType: 'video/webm;codecs=vp8,opus' });
   check('...on Apple, H.264 and AAC in MP4 first', V.options(all, true).mimeType, 'video/mp4;codecs=avc1.42E01E,mp4a.40.2');
   check('...the first a browser has', V.options((t) => t === 'video/webm', false).mimeType, 'video/webm');
+  // A phone that keeps a noise filter on: the camera's microphone is asked
+  // once more for music (as a take's is, gotcha 152). Settled before done().
+  const asked = [];
+  const track = { getSettings: () => ({ noiseSuppression: true, echoCancellation: false }), applyConstraints: (c) => { asked.push(c); return Promise.resolve(); } };
+  const stream = { getAudioTracks: () => [track], getVideoTracks: () => [] };
+  const camNav = { mediaDevices: { getSupportedConstraints: () => ({ noiseSuppression: true, echoCancellation: true, autoGainControl: true }), getUserMedia: (c) => { asked.push(c); return Promise.resolve(stream); } } };
+  const VC = recModules({ navigator: camNav }).lhcRecVideo;
+  CAM_ASK = VC ? Promise.resolve(VC.open('environment')).then((got) => {
+    check('the camera is asked for the back camera and music from the microphone, together', !!asked[0] && [asked[0].video.facingMode.ideal, asked[0].audio.noiseSuppression], ['environment', false]);
+    check('...a microphone that kept a noise filter on is asked once more, and the stream kept', [asked.length, !!asked[1] && asked[1].noiseSuppression, got === stream], [2, false, true]);
+  }, () => check('the camera opens with a stub that answers', false, true)) : null;
   check('about five minutes fit, and a recording stops itself under 50 MB', [V.minutesLeft(0), V.STOP_AT < V.CAP, V.CAP], [5, true, 50 * 1024 * 1024]);
   check('a video take is known by its folder', [V.isPath('practice-recordings/s1/video/general__1.webm'), V.isPath('practice-recordings/s1/general__1.webm'), V.isPath('practice-recordings/s1/video/x.mp4?t=1')], [true, false, true]);
   check('its extension from its type, else its name', [V.ext('video/webm;codecs=vp8'), V.ext('video/mp4'), V.ext('video/quicktime'), V.ext('', 'clip.M4V'), V.ext('', 'x')], ['webm', 'mp4', 'mov', 'm4v', 'webm']);
@@ -563,7 +574,10 @@ function rest8() {
   })().catch((e) => { console.log('  FAIL the server checks threw: ' + (e && e.stack)); failures++; done(); });
 }
 
+var CAM_ASK = null;
 function done() {
-  console.log('\n' + passes + ' passed, ' + failures + ' failed');
-  process.exit(failures ? 1 : 0);
+  Promise.resolve(CAM_ASK).then(() => {
+    console.log('\n' + passes + ' passed, ' + failures + ' failed');
+    process.exit(failures ? 1 : 0);
+  });
 }

@@ -10335,11 +10335,14 @@ the anon key -- verify as `postgres`, not as the app.
       for) played in Practice Tracks' player. Not seen: a real camera, an
       iPhone recording, and WhatsApp drawing the picture, which needs the
       live site.
-    `tools/practice-video-playlist-harness.js` checks it (119 checks: the
+    `tools/practice-video-playlist-harness.js` checks it (122 checks: the
     codes both sides, the camera and recorder asks, the repair over the
     fixtures, the save, the sheet and message, the link opened, the worker
-    and the routes and picture RUN), with 21 mutation cases in
+    and the routes and picture RUN), with 23 mutation cases in
     `tools/mutation-test.js` and 16 in `tools/track-link-mutations.js`.
+    The video repair repeats lines of the audio one, and comes first in the
+    file, so two older cases were anchored to their own function's context
+    (gotcha 124): unanchored, they broke the video repair instead.
 
 ## Quick Commands for Claude Code
 
