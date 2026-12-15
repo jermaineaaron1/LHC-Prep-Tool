@@ -38565,7 +38565,7 @@ var SBQ = {
       if (!or.data) throw new Error('Order not found: ' + id);
       SBQ._noteSeenEdit(id, or.data.last_edited);
       // A read of the items that FAILED is not an order with no items
-      // (gotcha 168). Answered as one, the live sync took every item off the
+      // (gotcha 169). Answered as one, the live sync took every item off the
       // screen, and the next save -- seeing nothing on screen and nothing in
       // its snapshot -- deleted all 36 rows of 25 Dec. On a slow connection
       // the item list (every slide's words) is the read that times out, while
@@ -43904,7 +43904,7 @@ var WO = (function() {
       // row as something another device just added.
       if (!seen) { _orderSyncSeen[oid] = live; return; }
       // Every item gone at once is what a failed read looks like, not what
-      // another device does (gotcha 168): never taken off this screen. The
+      // another device does (gotcha 169): never taken off this screen. The
       // baseline stays, so the next reading that has the items is no change.
       if (_orderSyncAllGone(Object.keys(seen).length, Object.keys(live).length)) { _orderSyncPending = null; return; }
 
@@ -44248,7 +44248,7 @@ var WO = (function() {
   // asked for that; losing every item of a type any other way is a collection
   // failure, not an edit. Reset once the save that carries it succeeds.
   var _woUserClearedTypes = {};
-  // Whether a save may say the order really is empty (pure, gotcha 168):
+  // Whether a save may say the order really is empty (pure, gotcha 169):
   // nothing collected, sections on screen with nothing in them, nothing in
   // the snapshot, and the operator having removed something this session.
   function _woMayClaimEmpty(itemCount, sectionsVisible, domCount, snapCount, userCleared) {
@@ -45453,7 +45453,7 @@ var WO = (function() {
     // ...and only when the operator took something out this session
     // (_woUserClearedTypes, set by every remove button, gotcha 122). An empty
     // screen the operator did not empty -- a read that failed, a sync that
-    // trusted it -- is never permission to delete the stored copy (gotcha 168).
+    // trusted it -- is never permission to delete the stored copy (gotcha 169).
     var _allowEmptyItems = _woMayClaimEmpty(items.length, _serviceSectionsVisible,
                             _domContentCount, _snapshotItemCount, _woUserClearedTypes);
 
@@ -100457,7 +100457,7 @@ var WO = (function() {
       return _ologSavedNow().then(function() {
         // An order with nothing in it notes no version when it saves
         // (_ologAfterSave), so Restore had nothing to keep and refused -- the
-        // one case it is most needed for: 25 Dec, emptied (gotcha 168). The
+        // one case it is most needed for: 25 Dec, emptied (gotcha 169). The
         // liturgy as it is now is kept anyway, as a file of its own, never
         // over this device's sitting, which may hold the last good copy.
         if (!_ologLast[o.id]) { _ologLast[o.id] = _ologNowData(); _ologSitSet(o.id, null); }
