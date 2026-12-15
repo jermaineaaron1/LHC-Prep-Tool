@@ -59417,7 +59417,8 @@ var WO = (function() {
         var fam = _sbmPartFamily(p || '');
         b.style.setProperty('--p', (fam === 'other' && p && V) ? _sbPartColourFor(_sbBaseSongId(song), V.partKey(p)) : 'var(--sbm-part-' + fam + ')');
         b.title = _sbmTakeSub(r, song);
-        b.innerHTML = '<i class="fa-solid fa-play"></i>' + escapeHtml(who + ' take ' + _sbmTakeNumber(r, recs));
+        // A take somebody named is shown by its name, as Practice Tracks shows it.
+        b.innerHTML = '<i class="fa-solid fa-play"></i>' + escapeHtml(_sbmAutoTakeName(r.name, r, song) ? who + ' take ' + _sbmTakeNumber(r, recs) : String(r.name).replace(/\s+/g, ' ').trim());
         b.onclick = function(ev) { ev.stopPropagation(); sbmPlay(String(r.id)); };
         row.appendChild(b);
       });
@@ -62633,10 +62634,38 @@ var WO = (function() {
   }
   // Whether a take's name is one the app gave it -- "Melody take 2",
   // "Run-through 1" -- rather than one a person typed or imported. Only
-  // the app's own are given again when the take moves.
-  function _sbmAutoTakeName(name) {
-    var s = String(name || '').trim();
-    return !s || /^(?:.+ take \d+|Run-through \d+|Recording)$/i.test(s);
+  // the app's own are given again when the take moves, and only they are
+  // shown as "Take 2" (_sbmTakeTitle).
+  //
+  // "<label> take N" is the app's only when the label is one the app gives
+  // THIS take (2026-12-15, "Can you make the rename track stick"). Any name
+  // ending in "take N" used to count, so a take renamed "Medley take 1" was
+  // saved, read back -- and shown as "Take 1", and the rename looked lost.
+  // The labels: the words every slot has (General, All, Everyone, Line...),
+  // the take's own slot ("General recording", its instrument's name), its
+  // part, and the song's parts. An instrument's name counts only on its own
+  // slot: "Guitar take 1" is a person's name for a run-through, whatever the
+  // song calls Instrument 2.
+  function _sbmAppTakeWord(k) { return /^(?:general(?: recording)?|all|everyone|both|line|take|draft|recording|instrumental|instrument \d+|men|women)$/.test(k); }
+  function _sbmTakeLabelKey(s) { return String(s || '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function _sbmAppTakeLabels(rec, song) {
+    var out = {}, add = function(s) { var k = _sbmTakeLabelKey(s); if (k) out[k] = 1; };
+    if (!rec) return out;
+    var tok = _sbmRecTok(rec.storage_path), base = song ? _sbBaseSongId(song) : String(rec.song_id || '');
+    add(tok);
+    try { add(_SB_REC_CATS[tok]); add(_sbRecCatLabel(tok, base)); } catch (e) {}
+    if (!song) return out;
+    try { add(_sbmTakePartLabel(rec, song)); } catch (e) {}
+    var V = window.lhcVoiceLines;
+    try { if (V && _sbSongHasChoir(song)) V.lanes(_sbVoiceRowsFor(song)).forEach(function(q) { add(V.partLabel(q)); add(V.partKey(q)); }); } catch (e) {}
+    return out;
+  }
+  function _sbmAutoTakeName(name, rec, song) {
+    var s = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!s || /^(?:Run-through \d+|Recording)$/i.test(s)) return true;
+    var m = /^(.+) take \d+$/i.exec(s); if (!m) return false;
+    var k = _sbmTakeLabelKey(m[1]);
+    return _sbmAppTakeWord(k) || !!_sbmAppTakeLabels(rec, song)[k];
   }
   // The takes a moved take is numbered after: the destination line's when
   // it lands on a line; otherwise the same slot's -- and, for a section
@@ -62685,7 +62714,7 @@ var WO = (function() {
         var others = _sbmMoveSiblings(res.data, rec, destLine, cat);
         var n = 0; others.forEach(function(x) { var mm = /take (\d+)\s*$/i.exec(x.name || ''); n = Math.max(n, mm ? parseInt(mm[1], 10) : 0); });
         n = Math.max(n, others.length) + 1;
-        name = _sbmAutoTakeName(rec.name) ? label + ' take ' + n : rec.name;
+        name = _sbmAutoTakeName(rec.name, rec, h.song) ? label + ' take ' + n : rec.name;
         return sup.from('song_recordings').update({ storage_path: next, line_id: destLine, name: name }).eq('id', rec.id).select();
       })
       .then(function(res) {
@@ -65539,7 +65568,7 @@ var WO = (function() {
   function _sbmTakeTitle(rec, song, recs) {
     // "Take 2" -- its number among the takes of its line, section or slot
     // -- unless somebody named it, in which case the name they gave.
-    return _sbmAutoTakeName(rec.name) ? 'Take ' + _sbmTakeNumber(rec, recs) : String(rec.name).trim();
+    return _sbmAutoTakeName(rec.name, rec, song) ? 'Take ' + _sbmTakeNumber(rec, recs) : String(rec.name).replace(/\s+/g, ' ').trim();
   }
   // Who sang it: the line's part, the slot's part, an instrument, or everyone.
   function _sbmTakePartLabel(rec, song) {

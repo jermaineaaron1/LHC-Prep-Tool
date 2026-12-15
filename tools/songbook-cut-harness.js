@@ -79,6 +79,9 @@ const WANTED = [
   [/^  function _sbmRecSlug\(/, '_sbmRecSlug'],
   [/^  function _sbmCutShort\(/, '_sbmCutShort'],
   [/^  function _sbmCutNextTarget\(/, '_sbmCutNextTarget'],
+  [/^  function _sbmAppTakeWord\(/, '_sbmAppTakeWord'],
+  [/^  function _sbmTakeLabelKey\(/, '_sbmTakeLabelKey'],
+  [/^  function _sbmAppTakeLabels\(/, '_sbmAppTakeLabels'],
   [/^  function _sbmAutoTakeName\(/, '_sbmAutoTakeName']
 ];
 
@@ -197,8 +200,11 @@ check('  nothing after the last', S.nextTarget(score, 7, 'melody'), null);
 check('  nothing for a line that is not there', S.nextTarget(score, 99, 'melody'), null);
 
 console.log('\nwhich names a move gives again');
-check('the app\'s own names', [S.autoName('Melody take 2'), S.autoName('Run-through 1'), S.autoName(''), S.autoName('Recording')], [true, true, true, true]);
-check('  not one a person typed or imported', [S.autoName('Sunday rehearsal'), S.autoName('chorus-alto-take3')], [false, false]);
+// "<label> take N" is the app's when the label is the take's own slot or a
+// word every slot has (2026-12-15): a person's "Medley take 1" is theirs.
+const melodyTake = { storage_path: 'practice-recordings/s1/melody__1797.webm' };
+check('the app\'s own names', [S.autoName('Melody take 2', melodyTake), S.autoName('Women take 1'), S.autoName('General recording take 3'), S.autoName('Run-through 1'), S.autoName(''), S.autoName('Recording')], [true, true, true, true, true, true]);
+check('  not one a person typed or imported', [S.autoName('Sunday rehearsal'), S.autoName('chorus-alto-take3'), S.autoName('Medley take 1'), S.autoName('Guitar take 1', { storage_path: 'practice-recordings/s1/general__1797.webm' })], [false, false, false, false]);
 
 console.log('\nwhere a moved take lands');
 // A moment everyone sings, and one the parts sing apart.
