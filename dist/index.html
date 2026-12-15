@@ -59535,7 +59535,8 @@ var WO = (function() {
         var fam = _sbmPartFamily(p || '');
         b.style.setProperty('--p', (fam === 'other' && p && V) ? _sbPartColourFor(_sbBaseSongId(song), V.partKey(p)) : 'var(--sbm-part-' + fam + ')');
         b.title = _sbmTakeSub(r, song);
-        b.innerHTML = '<i class="fa-solid fa-play"></i>' + escapeHtml(who + ' take ' + _sbmTakeNumber(r, recs));
+        // A take somebody named is shown by its name, as Practice Tracks shows it.
+        b.innerHTML = '<i class="fa-solid fa-play"></i>' + escapeHtml(_sbmAutoTakeName(r.name, r, song) ? who + ' take ' + _sbmTakeNumber(r, recs) : String(r.name).replace(/\s+/g, ' ').trim());
         b.onclick = function(ev) { ev.stopPropagation(); sbmPlay(String(r.id)); };
         row.appendChild(b);
       });
@@ -59785,10 +59786,12 @@ var WO = (function() {
     var kp = _sbmKeyParts(key).ends[0], base = _sbmMarkBaseEl(card, kp.base), sub = kp.sub;
     if (!base) return null;
     var m = /^(c|w|t|r):(.*)$/.exec(sub);
-    if (!m) return rel(base.getBoundingClientRect(), base, 'box');
+    // A chord line the Lyrics view hides, or a chord Choir with the chords
+    // off hides, stands in at the letter it sits over (_sbmChordStandIn).
+    if (!m) return rel(base.getBoundingClientRect(), base, 'box') || _sbmChordStandIn(card, base, '', key);
     if (m[1] === 'c') {
       var cs = _sbmChordTokens(base), ck = parseInt(m[2], 10);
-      if (cs[ck]) return rel(cs[ck].rect, cs[ck].el, 'token');
+      if (cs[ck]) return rel(cs[ck].rect, cs[ck].el, 'token') || _sbmChordStandIn(card, base, sub, key);
       var lead = base.querySelector('.vl-ln .vl-words') || base; return rel(lead.getBoundingClientRect(), lead, 'box');
     }
     if (m[1] === 'w') {
@@ -59796,11 +59799,109 @@ var WO = (function() {
       var container = base;
       if (wm[1] != null) { var row = _sbmMarkRow(base, wm[1]); if (!row) return null; container = row.querySelector('.vl-words') || row; }
       var ws = _sbmTokenRects(container, '.vl-w__c'), wk = parseInt(wm[2], 10);
-      return ws[wk] ? rel(ws[wk].rect, ws[wk].el, 'token') : rel(container.getBoundingClientRect(), container, 'box');
+      return ws[wk] ? (rel(ws[wk].rect, ws[wk].el, 'token') || (wm[1] == null ? _sbmChordStandIn(card, base, sub, key) : null)) : rel(container.getBoundingClientRect(), container, 'box');
     }
     var row2 = _sbmMarkRow(base, m[2]); if (!row2) return null;
     var el2 = (m[1] === 't' && row2.querySelector('.vl-words')) || row2;
     return rel(el2.getBoundingClientRect(), el2, 'box');
+  }
+  // ---- a chord that is not shown (2026-12-15) ----
+  //
+  // The operator: drawings made in Chords + Lyrics were gone in Lyrics.
+  // Lyrics keeps every chord line in the card and hides it, and Choir with
+  // the chords off hides the chord row and the chords riding on the words,
+  // so the lines, moments and tokens count the same in every view (gotcha
+  // 31) -- and a stroke kept against a chord, which is what a stroke drawn
+  // in the chords' row usually is, had no box there and was not drawn. A
+  // chord not shown stands in at the letter it sits over: as wide and its
+  // em as large as the chord is drawn where it shows, so the drawing keeps
+  // its size; as tall as that letter, so its centre is on the letter's row.
+  // One set of drawings: nothing stored changes. Null when the words under
+  // it are not shown either (a part filtered out) -- the stroke goes, as
+  // its words did.
+  //
+  // A chord's tokens and the column each starts at (pure).
+  function _sbmChordCols(t) {
+    var out = [], re = /\S+/g, m; t = String(t == null ? '' : t);
+    while ((m = re.exec(t))) out.push({ c: m.index, t: m[0] });
+    return out;
+  }
+  // Where a line's i-th character is on the screen, with its height; null
+  // past the end or when the line is not laid out.
+  function _sbmCharRect(el, i) {
+    var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n, at = 0;
+    while ((n = w.nextNode())) {
+      var len = n.nodeValue.length;
+      if (i < at + len) {
+        var r = document.createRange(); r.setStart(n, i - at); r.setEnd(n, i - at + 1);
+        var b = (r.getClientRects && r.getClientRects()[0]) || r.getBoundingClientRect();
+        return (b && b.height > 0) ? { left: b.left, right: b.left + b.width, top: b.top, height: b.height } : null;
+      }
+      at += len;
+    }
+    return null;
+  }
+  function _sbmChordStandIn(card, base, sub, key) {
+    if (!card || !base || !base.classList) return null;
+    var host = null, col = 0, text = '', font = null, dx = 0, sc = _sbmCardScale(card), k, tk, toks;
+    if (base.classList.contains('wo-lyrics-chord-line')) {
+      // The words under a chord line: the very next line, when it is words
+      // (the pair _sbvFitPlace places a chord line over).
+      host = base.nextElementSibling;
+      if (!host || !host.classList.contains('wo-lyrics-lyric-line')) return null;
+      if (sub === '') return _sbmStandInRel(card, host.getBoundingClientRect(), host, 'box', key);
+      var wm = /^w:(\d+)$/.exec(sub || ''); if (!wm) return null;
+      tk = _sbmChordCols(base.textContent)[parseInt(wm[1], 10)]; if (!tk) return null;
+      col = tk.c; text = tk.t;
+      // the chord as Chords + Lyrics draws it: in the serif, its span
+      // (_sbvFitPlace gives a hidden chord line its spans too); in a
+      // fixed-width font, the grid the words share
+      font = base.querySelector('.sbv-ch') || ((base.closest && base.closest('.sbv-serif')) ? base : host);
+    } else {
+      var cm = /^c:(\d+)$/.exec(sub || ''); if (!cm) return null;
+      k = parseInt(cm[1], 10);
+      var row = base.querySelector('.vl-chord-text');
+      if (row) {
+        // a desk's chord row, over the line after it, by column
+        tk = _sbmChordCols(row.textContent)[k]; if (!tk) return null;
+        var line = row.closest ? row.closest('.vl-chords') : null;
+        do { line = line ? line.nextElementSibling : null; } while (line && !line.classList.contains('vl-ln'));
+        host = line ? (line.querySelector('.vl-words') || line) : null;
+        col = tk.c; text = tk.t; font = row;
+      } else {
+        // a phone's chords ride on their words: the word a chip rides on
+        var chips = base.querySelectorAll('.vl-w__c'), n = 0;
+        for (var i = 0; i < chips.length && !host; i++) {
+          toks = _sbmChordCols(chips[i].textContent);
+          if (k < n + toks.length) {
+            tk = toks[k - n]; host = chips[i].parentNode; text = tk.t; font = chips[i];
+            col = String(chips[i].textContent || '').length;   // the word's first letter, after the chip
+            dx = tk.c ? _sbmTextPx(chips[i], String(chips[i].textContent).slice(0, tk.c), 1) * sc : 0;
+          }
+          n += toks.length;
+        }
+      }
+    }
+    if (!host || !font) return null;
+    var all = String(host.textContent || ''), at = col, brk = host.__sbvOffs || [];
+    // over the spaces before a broken line's next row: that row's first word (as _sbvPlace)
+    for (var b = 0; b < brk.length; b++) { if (col < brk[b] && !/\S/.test(all.slice(col, brk[b]))) { at = brk[b]; break; } }
+    var unit = (_sbmTextPx(host, 'abcdefghijklmnopqrstuvwxyz ', 1) / 27 || 9) * sc, r = null, x = 0;
+    if (at < all.length) { r = _sbmCharRect(host, at); if (r) x = r.left; }
+    else if (all.length) {
+      // past the words' end: it keeps its distance in letters (as _sbvLayout)
+      r = _sbmCharRect(host, all.length - 1); if (r) x = r.right + (col - all.length) * unit;
+    }
+    if (!r) return null;
+    var w = _sbmTextPx(font, text, 1) * sc; if (!(w > 0)) w = text.length * unit;
+    var em = (parseFloat(getComputedStyle(font).fontSize) || 16) * sc, cr = card.getBoundingClientRect();
+    return { key: key, x: x + dx - cr.left, y: r.top - cr.top, w: w, h: r.height, em: em > 0 ? em : 16 * sc, kind: 'token' };
+  }
+  // A box of the card, as _sbmMarkBox's own makes one.
+  function _sbmStandInRel(card, r, el, kind, key) {
+    if (!r || !(r.height > 0)) return null;
+    var cr = card.getBoundingClientRect(), sc = _sbmCardScale(card), em = el ? parseFloat(getComputedStyle(el).fontSize) * sc : 0;
+    return { key: key, x: r.left - cr.left, y: r.top - cr.top, w: r.width, h: r.height, em: em > 0 ? em : 16 * sc, kind: kind };
   }
   // The frame a stroke is drawn in on this screen: the box of its anchor,
   // or for a stroke kept between two (keyA>keyB) the line from the one to
@@ -62651,10 +62752,38 @@ var WO = (function() {
   }
   // Whether a take's name is one the app gave it -- "Melody take 2",
   // "Run-through 1" -- rather than one a person typed or imported. Only
-  // the app's own are given again when the take moves.
-  function _sbmAutoTakeName(name) {
-    var s = String(name || '').trim();
-    return !s || /^(?:.+ take \d+|Run-through \d+|Recording)$/i.test(s);
+  // the app's own are given again when the take moves, and only they are
+  // shown as "Take 2" (_sbmTakeTitle).
+  //
+  // "<label> take N" is the app's only when the label is one the app gives
+  // THIS take (2026-12-15, "Can you make the rename track stick"). Any name
+  // ending in "take N" used to count, so a take renamed "Medley take 1" was
+  // saved, read back -- and shown as "Take 1", and the rename looked lost.
+  // The labels: the words every slot has (General, All, Everyone, Line...),
+  // the take's own slot ("General recording", its instrument's name), its
+  // part, and the song's parts. An instrument's name counts only on its own
+  // slot: "Guitar take 1" is a person's name for a run-through, whatever the
+  // song calls Instrument 2.
+  function _sbmAppTakeWord(k) { return /^(?:general(?: recording)?|all|everyone|both|line|take|draft|recording|instrumental|instrument \d+|men|women)$/.test(k); }
+  function _sbmTakeLabelKey(s) { return String(s || '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function _sbmAppTakeLabels(rec, song) {
+    var out = {}, add = function(s) { var k = _sbmTakeLabelKey(s); if (k) out[k] = 1; };
+    if (!rec) return out;
+    var tok = _sbmRecTok(rec.storage_path), base = song ? _sbBaseSongId(song) : String(rec.song_id || '');
+    add(tok);
+    try { add(_SB_REC_CATS[tok]); add(_sbRecCatLabel(tok, base)); } catch (e) {}
+    if (!song) return out;
+    try { add(_sbmTakePartLabel(rec, song)); } catch (e) {}
+    var V = window.lhcVoiceLines;
+    try { if (V && _sbSongHasChoir(song)) V.lanes(_sbVoiceRowsFor(song)).forEach(function(q) { add(V.partLabel(q)); add(V.partKey(q)); }); } catch (e) {}
+    return out;
+  }
+  function _sbmAutoTakeName(name, rec, song) {
+    var s = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!s || /^(?:Run-through \d+|Recording)$/i.test(s)) return true;
+    var m = /^(.+) take \d+$/i.exec(s); if (!m) return false;
+    var k = _sbmTakeLabelKey(m[1]);
+    return _sbmAppTakeWord(k) || !!_sbmAppTakeLabels(rec, song)[k];
   }
   // The takes a moved take is numbered after: the destination line's when
   // it lands on a line; otherwise the same slot's -- and, for a section
@@ -62703,7 +62832,7 @@ var WO = (function() {
         var others = _sbmMoveSiblings(res.data, rec, destLine, cat);
         var n = 0; others.forEach(function(x) { var mm = /take (\d+)\s*$/i.exec(x.name || ''); n = Math.max(n, mm ? parseInt(mm[1], 10) : 0); });
         n = Math.max(n, others.length) + 1;
-        name = _sbmAutoTakeName(rec.name) ? label + ' take ' + n : rec.name;
+        name = _sbmAutoTakeName(rec.name, rec, h.song) ? label + ' take ' + n : rec.name;
         return sup.from('song_recordings').update({ storage_path: next, line_id: destLine, name: name }).eq('id', rec.id).select();
       })
       .then(function(res) {
@@ -65557,7 +65686,7 @@ var WO = (function() {
   function _sbmTakeTitle(rec, song, recs) {
     // "Take 2" -- its number among the takes of its line, section or slot
     // -- unless somebody named it, in which case the name they gave.
-    return _sbmAutoTakeName(rec.name) ? 'Take ' + _sbmTakeNumber(rec, recs) : String(rec.name).trim();
+    return _sbmAutoTakeName(rec.name, rec, song) ? 'Take ' + _sbmTakeNumber(rec, recs) : String(rec.name).replace(/\s+/g, ' ').trim();
   }
   // Who sang it: the line's part, the slot's part, an instrument, or everyone.
   function _sbmTakePartLabel(rec, song) {
@@ -66424,7 +66553,9 @@ var WO = (function() {
     var chordsOn = !ly.classList.contains('sbm-lyrics--nochords');
     Array.prototype.forEach.call(ly.querySelectorAll('.wo-lyrics-chord-line, .wo-lyrics-lyric-line'), function(el) {
       if (el.classList.contains('wo-lyrics-chord-line')) {
-        if (!chordsOn) return;
+        // Hidden in Lyrics, a chord line still gets its spans: a drawing on
+        // a chord is drawn at its size over the letter (_sbmChordStandIn).
+        if (!chordsOn) { _sbvChordSpans(el); return; }
         _sbvChordSpans(el);
         var lyr = el.nextElementSibling;
         if (!lyr || !lyr.classList.contains('wo-lyrics-lyric-line')) { _sbvPlace(el, null); return; }

@@ -9203,6 +9203,23 @@ the anon key -- verify as `postgres`, not as the app.
       name (measured at 360, 375 and 430px: nothing past the edge). A line's
       takes list (`paintList`) has the same name button, and WhatsApp beside
       its Delete while the songbook is open (`R.canShare`).
+      **A name a person gives is shown as given** (2026-12-15, "Can you make
+      the rename track stick"). The title is "Take <n>" only for a name the
+      app gave (`_sbmAutoTakeName(name, rec, song)`): none, "Recording",
+      "Run-through <n>", or "<label> take <n>" where the label is a word every
+      slot has (General, All, Everyone, Line, Men, Women, Instrument <n>...,
+      `_sbmAppTakeWord`), the take's own slot's ("General recording", its
+      instrument's name), its part, or one of the song's parts
+      (`_sbmAppTakeLabels`). Any name ending in "take <n>" used to count, so a
+      take renamed "Medley take 1" was saved, read back -- the live row says
+      so -- and still shown as "Take 1": the rename looked lost. An
+      instrument's name counts only on its own slot, so "Guitar take 1" on a
+      run-through is a person's name, whatever Instrument 2 is called. A move
+      renumbers only the app's names, and a section's chips show a person's
+      (`_sbmPaintSectionTakes`). Updates to `song_recordings` do land through
+      the page's key: 19 line takes were re-pointed on 2026-11-18 and
+      2026-12-02. `tools/take-name-harness.js` checks it, with 9 mutation
+      cases.
     - **WhatsApp** (`sbmRecShare`) sends the song, the take, its part, length,
       when it was made and the songbook, with a link: the songbook's own
       (`_sbShareUrl`), `&sbSong=` and `&sbTake=<id>` (`_sbTakeShareUrl`),
@@ -9834,7 +9851,58 @@ the anon key -- verify as `postgres`, not as the app.
     the families, the themes in use, the three rows, the cut, the addresses,
     the guide's steps and the cover write, all RUN), with 27 mutation cases.
 
-160. **Two Enters start a slide wherever the cursor is; a size has a way
+160. **A drawing on a chord is drawn in Lyrics too: a chord not shown stands
+    in at the letter it sits over.** From the operator (2026-12-15), two
+    screenshots of "O Come All Ye Faithful": X's across Verse 3 and the
+    Chorus in Chords + Lyrics, nothing at all in Lyrics ("No annotations").
+    - **Every one of the song's seven strokes was kept against a CHORD**
+      (`l:51/w:2`, the G over "glory"; `l:60/w:0>l:65/w:5`, the F over "O
+      come" to "Him,"), read from `song_marks` that day: a stroke drawn in the
+      chords' row is nearest a chord (gotcha 31). Lyrics keeps every chord line
+      in the card and hides it (`.sbm-lyrics--nochords`, `display: none`), so
+      the blocks count the same in both views and every `l:<i>` key still
+      names its line -- but a hidden chord's token measures nothing, so
+      `_sbmMarkBox` answered null and the stroke was not drawn. Choir with the
+      chords off (`.sbv-choir-noch`) hid `s:<moment>/c:<k>` the same way.
+    - **`_sbmChordStandIn(card, base, sub, key)`**, asked by `_sbmMarkBox`
+      only when the chord's own box measures nothing: a chord line's k-th
+      token's column (`_sbmChordCols`) names a letter of the lyric line
+      straight after it -- over the spaces before a broken line's next row,
+      that row's first word, and past the words' end, its distance in letters,
+      as `_sbvPlace` and `_sbvLayout` place it; a desk's chord row, the line
+      after it, by column; a phone's chip, the word it rides on, a chip's later
+      chords along by the ones before. The box is a token: x the letter's left,
+      as wide and its em as large as the chord is drawn where it shows, as tall
+      as the letter's row (`_sbmCharRect`), so the drawing keeps its size and
+      its centre is on the words. Times the card's scale. A chord line over
+      anything but words (an intro's chords, a heading under them) stands in
+      for nothing, as its chords are not shown; a part filtered out takes its
+      chords' strokes with it, as before.
+    - **The size is the chord's span**, so `_sbvFitPlace` gives a hidden chord
+      line its `.sbv-ch` spans too (`_sbvChordSpans`, idempotent, the line's
+      text unchanged): the spans' rule (13px, 14.5px on a desk) applies
+      whether the line is shown or not, the line's own font does not. In a
+      fixed-width font the chords are the words' grid, so the words measure it.
+    - **Nothing stored changes**, and a visible chord is never stood in for.
+      Drawn in Lyrics, a stroke is kept on a word already: `_sbmMarkNearest`
+      skips a box with no height and `_sbmMarkTokenNear` / `_sbmMarkRinged` a
+      token with no width, so Chords + Lyrics draws it on the same word. The
+      Phone view, the glow, the rubber, Undo, layers and versions all read
+      `_sbmMarkFrame`, so they have the stand-in; Book Mode and print always
+      show chords and are unchanged.
+    - **What still differs, stated:** Lyrics has no chord rows, so its lines
+      are closer. A stroke kept against one chord or word keeps its shape and
+      size exactly (the verse's X, both strokes on the G: only moved down to
+      the words' row). A stroke kept BETWEEN two ends (gotcha 31's link) is
+      drawn between those ends wherever they are -- shorter and flatter in
+      Lyrics -- while the other strokes of its drawing, kept against one end,
+      keep their size: the chorus's X is one of each, so in Lyrics its two
+      strokes still cross, not where they did.
+    `tools/songbook-marks-views-harness.js` checks it (51 checks), running
+    the anchor code over a DOM that lays out text -- both views built from that
+    service's lines, the stored strokes drawn in each, a ring drawn in Lyrics,
+    Choir on a desk and a phone -- with 14 mutation cases.
+161. **Two Enters start a slide wherever the cursor is; a size has a way
     back; and the All Slides editor is the Slide Editor's window.** From the
     operator (2026-12-15), on marked-up screenshots of both editors: "make
     new slide spaces by hitting enter twice not just on empty lines but also
@@ -9903,7 +9971,7 @@ the anon key -- verify as `postgres`, not as the app.
     DOM with a stand-in execCommand that nests the sentinel the way Chrome
     does), with 17 mutation cases.
 
-161. **A phone can set a slide's background, because the Media Tray is not
+162. **A phone can set a slide's background, because the Media Tray is not
     there.** From the operator (2026-12-15): "For the phone version of the
     LCD projection, I don't see the pictures that we're added by another user
     from another device ... I should be able to [make] the background changes
