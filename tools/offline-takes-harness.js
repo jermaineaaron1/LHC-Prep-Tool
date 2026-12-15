@@ -1,5 +1,5 @@
 'use strict';
-// Harness for takes recorded without a connection (gotcha 165).
+// Harness for takes recorded without a connection (gotcha 166).
 //
 // WHY THIS EXISTS
 // "How will the users be able to record if suddenly the app goes offline and

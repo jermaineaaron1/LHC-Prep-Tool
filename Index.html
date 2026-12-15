@@ -17458,7 +17458,7 @@ window.lhcRecAudio = {
     return out;
   }
 };
-// ============ Takes that wait to upload (gotcha 165) ============
+// ============ Takes that wait to upload (gotcha 166) ============
 //
 // "How will the users be able to record if suddenly the app goes offline and
 // then comes back online?" (the operator, 2026-12-15). Recording itself needs
@@ -18681,7 +18681,7 @@ window.lhcVoiceRec = {
                   : section ? next(R._draftsFor(songId).filter(function(d) { return d.section && secKey(d.section) === secKey(section) && R._slotOf(d.storage_path) === part; }))
                   : next(R._takesFor(songId, lineId));
     // A take the upload does not take is kept on this device and uploads by
-    // itself later (lhcTakeWait, gotcha 165); stopped with no connection it
+    // itself later (lhcTakeWait, gotcha 166); stopped with no connection it
     // is kept at once, rather than waiting on an upload that cannot go.
     var forOrder = R.orderId ? R.orderId() : null;
     var job = { kind: 'voice', songId: songId, lineId: whole ? null : lineId, section: section || null,
@@ -66596,7 +66596,7 @@ var WO = (function() {
   // who sang it and when, and the service it was made for; its length; then
   // WhatsApp, the cutter (a run-through only), Delete, and the rest under ⋮.
   // On a phone the buttons take a line of their own under the words.
-  // A take waiting on this device to upload (lhcTakeWait, gotcha 165): played
+  // A take waiting on this device to upload (lhcTakeWait, gotcha 166): played
   // from here, sent now, saved as a file, or deleted. Not renamed, shared or
   // cut until it is up.
   function _sbmWaitRowHtml(r, song, all) {
@@ -74581,7 +74581,7 @@ var WO = (function() {
       : recCatLabel + ' take ' + (existing + 1);
     // Not uploaded -- no connection, or the upload or its row refused -- the
     // take is kept on this device and uploads by itself later (lhcTakeWait,
-    // gotcha 165). It used to be gone with "Upload failed".
+    // gotcha 166). It used to be gone with "Upload failed".
     var W = window.lhcTakeWait;
     var hold = function(why) {
       if (!W) { sbShowRecStatus('Upload failed: ' + why, 'error'); return; }
@@ -98581,9 +98581,13 @@ var WO = (function() {
   // this device is keeping, { id, at }; latest: the order's newest file that
   // was not saved by hand. Someone else's file since, mine deleted, or a
   // break longer than gap: a new file.
-  function _ologPlan(sit, latest, now, gap) {
+  // ...and a change of SURFACE starts a new file, or the name on it would be
+  // whichever surface happened to be open for the first save of the sitting
+  // and the rest would be filed under it.
+  function _ologPlan(sit, latest, now, gap, where) {
     if (!sit || !sit.id || !(now - (sit.at || 0) <= gap)) return 'new';
     if (!latest || latest.id !== sit.id) return 'new';
+    if (where !== undefined && (sit.where || '') !== (where || '')) return 'new';
     return 'over';
   }
   function _ologSits() {
@@ -98608,8 +98612,30 @@ var WO = (function() {
     }
     return d;
   }
+  // WHERE this sitting's edits are being made. The operator, 2026-12-15, of
+  // a reorder done on the rail: "The liturgy builder will be able to pickup
+  // where the change came from in the log." Both surfaces write the same
+  // order to the same place, so after the fact nothing says which one it
+  // came from -- every file read "Edits by <name>".
+  //
+  // Asked at save time, like _lbdMarkTyping: it is a reading of what is on
+  // the screen, so it needs no state to keep in step. Order matters -- LCD
+  // Projection's schedule is in the page while the Builder is merely open
+  // behind it, and the Liturgy Book opens OVER the Builder.
+  function _ologWhere() {
+    try {
+      if (typeof _woLcdInPage === 'function' && _woLcdInPage()) return 'LCD Projection';
+      if (typeof _lb2Open === 'function' && _lb2Open()) return 'the Liturgy Book';
+      if (typeof _lbdIsActive === 'function' && _lbdIsActive()) return 'the Liturgy Builder';
+      if (typeof _sbmBookOpen === 'function' && _sbmBookOpen()) return 'the Songbook';
+    } catch (e) {}
+    return '';
+  }
   function _ologWho() { var me = _sbmMe(); return me ? me.name : ''; }
-  function _ologAutoName(who) { return who ? 'Edits by ' + who : 'Edits on an unnamed device'; }
+  function _ologAutoName(who, where) {
+    var name = who ? 'Edits by ' + who : 'Edits on an unnamed device';
+    return where ? (name + ' in ' + where) : name;
+  }
   function _ologSb() { return (typeof SBQ !== 'undefined' && SBQ._sb) ? SBQ._sb() : null; }
   function _ologMissing(err) {
     var m = err ? String((err.code || '') + ' ' + (err.message || '')) : '';
@@ -98668,14 +98694,15 @@ var WO = (function() {
         .order('saved_at', { ascending: false }).limit(1)).then(function(r) {
         if (r.error) throw new Error(r.error.message);
         var latest = (r.data || [])[0] || null, sit = _ologSits()[id] || null, who = _ologWho();
+        var where = _ologWhere();
         var first = (!latest && _ologBase[id] && !lhcJsonSame(_ologBase[id], data))
           ? _ologInsert(sb, id, 'As it was before the log began', 'before', _ologBase[id], '') : Promise.resolve(null);
         return first.then(function() {
-          if (_ologPlan(sit, latest, Date.now(), _OLOG_GAP) !== 'over') return _ologNew(sb, id, data, who);
+          if (_ologPlan(sit, latest, Date.now(), _OLOG_GAP, where) !== 'over') return _ologNew(sb, id, data, who, where);
           return Promise.resolve(sb.from('order_logs').update({ data: data, saved_by: who }).eq('id', sit.id).select('id')).then(function(u) {
             if (u.error) throw new Error(u.error.message);
-            if (!u.data || !u.data.length) return _ologNew(sb, id, data, who);
-            _ologSitSet(id, { id: sit.id, at: Date.now() });
+            if (!u.data || !u.data.length) return _ologNew(sb, id, data, who, where);
+            _ologSitSet(id, { id: sit.id, at: Date.now(), where: where });
             _ologRedraw(id);
             return sit.id;
           });
@@ -98692,10 +98719,10 @@ var WO = (function() {
       return row.id;
     });
   }
-  function _ologNew(sb, id, data, who) {
-    return _ologInsert(sb, id, _ologNextName[id] || _ologAutoName(who), 'auto', data, who).then(function(fid) {
+  function _ologNew(sb, id, data, who, where) {
+    return _ologInsert(sb, id, _ologNextName[id] || _ologAutoName(who, where), 'auto', data, who).then(function(fid) {
       delete _ologNextName[id];
-      _ologSitSet(id, { id: fid, at: Date.now() });
+      _ologSitSet(id, { id: fid, at: Date.now(), where: where });
       _ologRedraw(id);
       return fid;
     });
@@ -106801,7 +106828,7 @@ var WO = (function() {
       : '';
     var _drag = (kind === 'song' || kind === 'liturgy') && groupId && sectionId;
     return '<div class="lcd-rail-item-group ' + kind + '"' +
-      (_drag ? ' draggable="true" data-item-kind="' + kind +
+      (_drag ? ' data-item-kind="' + kind +
                '" data-item-id="' + escapeHtml(groupId).replace(/"/g, '&quot;') +
                '" data-item-sec="' + escapeHtml(sectionId).replace(/"/g, '&quot;') + '"' : '') +
       ' title="' + escapeHtml(title).replace(/"/g, '&quot;') + '">' +
@@ -106823,7 +106850,7 @@ var WO = (function() {
     // needs to pick the run's boxes up again without re-reading the rail.
     var _pItem = box.getAttribute('data-song-id') || box.getAttribute('data-liturgy-id') || '';
     var _pSec = box.getAttribute('data-section') || '';
-    return '<div class="lcd-rail-part" draggable="true" data-part="' + _lcdPartKind(part.label) + '" id="' + rowId +
+    return '<div class="lcd-rail-part" data-part="' + _lcdPartKind(part.label) + '" id="' + rowId +
         '" data-run-item="' + escapeHtml(_pItem).replace(/"/g, '&quot;') +
         '" data-run-sec="' + escapeHtml(_pSec).replace(/"/g, '&quot;') +
         '" data-run-size="' + part.of +
@@ -107628,6 +107655,7 @@ var WO = (function() {
       } catch (e) {}
     }
     _lcdWireSectionDrag(rail);
+    _lcdWirePointerDrag(rail);
     _lcdWireLibraryDrop(rail);
     // If a change lands on the slide the operator currently has open -- e.g.
     // the worship team edits it in the songbook mid-service-prep -- surface it
@@ -109178,15 +109206,15 @@ var WO = (function() {
   // ---- Drag-to-reorder slides within a group in the compact rail ------
   var _lcdDragRowId = null;
   var _lcdDropBelow = false;
+  // Marks the rows a slide can be moved by. The gesture itself is
+  // _lcdWirePointerDrag's: the browser's own drag and drop is gone from the
+  // rail (it is mouse only, and two systems racing for one gesture would
+  // each fire a drop).
   function _lcdWireRailDrag(rail) {
     Array.from(rail.querySelectorAll('.lcd-rail-slide-row')).forEach(function(row) {
       var entry = _lcdRailRowMap[row.id];
       if (!entry || !entry.nodeType) return; // only real slide-box rows are reorderable
-      row.setAttribute('draggable', 'true');
-      row.addEventListener('dragstart', function(e) { lcdRailDragStart(e, row.id); });
-      row.addEventListener('dragover', function(e) { lcdRailDragOver(e, row.id); });
-      row.addEventListener('drop', function(e) { lcdRailDrop(e, row.id); });
-      row.addEventListener('dragend', lcdRailDragEnd);
+      row.classList.add('lcd-rail-movable');
     });
   }
   function _lcdGroupKey(box) {
@@ -109310,9 +109338,7 @@ var WO = (function() {
   var _lcdRunDropBelow = false;
   function _lcdWirePartDrag(rail) {
     Array.from(rail.querySelectorAll('.lcd-rail-part[data-run-item]')).forEach(function(row) {
-      row.addEventListener('dragstart', function(e) { _lcdRunDragStart(e, row); });
-      row.addEventListener('dragover', function(e) { _lcdRunDragOver(e, row); });
-      row.addEventListener('drop', function(e) { _lcdRunDrop(e, row); });
+      row.classList.add('lcd-rail-movable');
       row.addEventListener('dragend', _lcdRunDragEnd);
     });
   }
@@ -109497,13 +109523,8 @@ var WO = (function() {
   // their own drag handlers and those bail while an item is the thing moving.
   function _lcdWireItemDrag(rail) {
     Array.from(rail.querySelectorAll('.lcd-rail-item-group[data-item-id]')).forEach(function(row) {
-      row.addEventListener('dragstart', function(e) { _lcdItemDragStart(e, row); });
-      row.addEventListener('dragend', _lcdItemDragEnd);
+      row.classList.add('lcd-rail-movable');
     });
-    if (rail.__lcdItemDrop) return;   // the rail outlives a render; bind once
-    rail.__lcdItemDrop = true;
-    rail.addEventListener('dragover', _lcdItemRailOver);
-    rail.addEventListener('drop', _lcdItemRailDrop);
   }
   // Which subsection a point in the rail belongs to: its heading, one of its
   // part badges, or any of its slide rows.
@@ -109616,6 +109637,23 @@ var WO = (function() {
     if (el) el.style.display = 'none';
   }
 
+  // The subsection after this one in its section, and the first in a section
+  // -- the two places an accurate cross-section landing needs. Null means
+  // last, which is what the move does on its own.
+  function _lcdItemHeadsIn(sectionId) {
+    var esc = (window.CSS && CSS.escape) ? CSS.escape(sectionId) : sectionId;
+    return Array.prototype.slice.call(document.querySelectorAll(
+      '#lcdCompactRail .lcd-rail-item-group[data-item-sec="' + esc + '"][data-item-id]'));
+  }
+  function _lcdItemNextIn(it) {
+    var all = _lcdItemHeadsIn(it.sec);
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].getAttribute('data-item-id') === it.id) return _lcdItemOf(all[i + 1]);
+    }
+    return null;
+  }
+  function _lcdItemFirstIn(sectionId) { return _lcdItemOf(_lcdItemHeadsIn(sectionId)[0]); }
+
   function _lcdItemRailDrop(e) {
     if (!_lcdDragItem) return;
     var to = _lcdItemAtEl(e.target);
@@ -109624,7 +109662,10 @@ var WO = (function() {
     if (e.stopPropagation) e.stopPropagation();
     var from = _lcdDragItem, below = _lcdItemDropBelow;
     _lcdItemDragEnd();
-    if (from.sec !== to.sec) { _lcdItemToSection(from, to.sec); return; }
+    // Where it was let go, not last in the section (the ask: "landing is
+    // accurate"). Dropped ABOVE a subsection it goes before it; below it,
+    // before whatever follows that one -- which is last when nothing does.
+    if (from.sec !== to.sec) { _lcdItemToSection(from, to.sec, below ? _lcdItemNextIn(to) : to); return; }
     _lcdItemReorder(from, to, below);
   }
   function _lcdItemOf(row) {
@@ -109818,13 +109859,16 @@ var WO = (function() {
     });
     return out;
   }
-  function _lcdItemReorder(from, to, below) {
+  // `quiet` is for the second half of a cross-section move: the move has
+  // already pushed an undo step, and a drag the operator made once should
+  // come back on one Ctrl+Z, not two.
+  function _lcdItemReorder(from, to, below, quiet) {
     var container = document.getElementById(from.sec + '-boxes');
     if (!container) return;
     var moving = _lcdItemNodes(container, from.kind, from.id);
     var onto = _lcdItemNodes(container, to.kind, to.id);
     if (!moving.length || !onto.length) return;
-    _lcdPushUndo();
+    if (!quiet) _lcdPushUndo();
     var bgs = _lcdCaptureSectionBgs(from.sec);
     var at = below ? onto[onto.length - 1] : onto[0];
     if (below) {
@@ -109844,7 +109888,11 @@ var WO = (function() {
     if (typeof autoSaveOrder === 'function') autoSaveOrder();
     if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
     _lcdRailFocusOn(_lcdFindItemRow(from.kind, from.id, from.sec));
-    showToast(from.kind === 'song' ? 'Song moved' : 'Liturgy moved', 'success');
+    // `quiet` means this reorder is the TAIL of a bigger move -- the placing
+    // half of a cross-section drop -- which has pushed the undo step and said
+    // its own word. Saying "Liturgy moved" after "Liturgy moved to Confession"
+    // is one action reported twice.
+    if (!quiet) showToast(from.kind === 'song' ? 'Song moved' : 'Liturgy moved', 'success');
     _lcdApplyMixDom(from.sec);
   }
   // songOrderSections put in the schedule's order for this section, with a
@@ -109886,11 +109934,21 @@ var WO = (function() {
   // A subsection moved to another section. It lands LAST among its own kind
   // there, which is what lbdMoveItemToSection does and all the order's shape
   // allows: within a section the songs come first and the other parts after.
-  function _lcdItemToSection(from, toSec) {
+  // `before` is the subsection it was let go above, in the section it is
+  // going to -- the operator, 2026-12-15: "make the dragging and dropping
+  // experience good and landing is accurate". Both moves below put it LAST
+  // in the target (which is all a drop on a section heading can mean), so
+  // the accurate landing is a reorder straight after, inside the same undo
+  // step.
+  function _lcdItemToSection(from, toSec, before) {
     if (!from || !toSec || from.sec === toSec) return;
     if (!document.getElementById(toSec + '-boxes')) return;
-    if (from.kind === 'song') return _lcdSongToSection(from, toSec);
-    return _lcdLiturgyToSection(from, toSec);
+    var moved = (from.kind === 'song') ? _lcdSongToSection(from, toSec) : _lcdLiturgyToSection(from, toSec);
+    if (moved === false || !before || !before.id || before.id === from.id) return moved;
+    // It is in the target section now, so it is reordered there as any
+    // within-section drag would be -- quietly, on the step the move pushed.
+    _lcdItemReorder({ kind: from.kind, id: from.id, sec: toSec }, before, false, true);
+    return moved;
   }
   function _lcdSongToSection(from, toSec) {
     var song = songOrderSections.find(function(s) { return s && s.id === from.id; });
@@ -109901,7 +109959,7 @@ var WO = (function() {
       var dup = _woSongCopyIn(song.songId || song.id, toSec);
       if (dup && dup.id !== song.id) {
         showToast('That section already sings ' + (song.title || 'this song'), 'info');
-        return;
+        return false;
       }
     }
     _lcdPushUndo();
@@ -109995,13 +110053,281 @@ var WO = (function() {
   // ---- Drag-to-reorder whole sections in the compact rail -------------
   var _lcdDragSectionId = null;
   var _lcdSectionDropBelow = false;
+  // ── One pointer drag for the whole rail (2026-12-15) ──────────────────
+  //
+  // The rail's four levels -- a SECTION, a SUBSECTION (a song, a liturgy
+  // part, a text, a deck), a SUB-SUBSECTION (a verse or chorus RUN inside a
+  // song, gotcha 73) and a single SLIDE -- all moved by the browser's own
+  // drag and drop: draggable="true" plus dragstart/dragover/drop. That is
+  // MOUSE ONLY. A touch screen fires no dragstart at all, so on the phone
+  // and the tablet a service is actually run from, nothing in the rail could
+  // be reordered -- which from the operator's side looks exactly like a
+  // change that did not carry over.
+  //
+  // The operator, 2026-12-15: "I want to be able to drag both sections and
+  // subsections and even sub-subsections. Make the dragging and dropping
+  // experience good and landing is accurate", and "When clicking and
+  // holding, I want the particular item to be highlighted and darken the
+  // background to give it more attention and then the user hover the
+  // selected part on to a different section (any part within the section,
+  // show a ghost preview) and when dropped ... prompt the user on whether
+  // they confirm the change".
+  //
+  // This is a LAYER OVER the handlers that were already there, not a rewrite
+  // of them. Every decision (_lcdItemDropOk, _lcdItemSide, _lcdSameGroup,
+  // _lcdRunDest) and every apply (lcdRailDrop, _lcdRunDrop, _lcdItemRailDrop,
+  // lcdSectionDrop) is the one that was already tested -- they are handed a
+  // stand-in event and left to do what they do. What is new is how a drag
+  // STARTS (a hold, on a touch screen), what it looks like while it runs,
+  // where a cross-section drop lands, and the question asked on a drop that
+  // moves something into a different section.
+  var _LCD_HOLD_MS = 380;
+  var _lcdPtr = null;
+  var _lcdPtrUpAt = 0;
+
+  // The stand-in. Every old handler reads only these: target, clientY, the
+  // two no-ops, and dataTransfer, which each of them guards.
+  function _lcdPtrEv(x, y) {
+    return { target: document.elementFromPoint(x, y), clientX: x, clientY: y,
+             preventDefault: function() {}, stopPropagation: function() {}, dataTransfer: null };
+  }
+  // Which level the pointer went down on, innermost first. A button is not a
+  // handle -- the rail's rows carry their own.
+  function _lcdPtrLevel(t) {
+    if (!t || !t.closest) return null;
+    if (t.closest('button, a, input, select, textarea, [contenteditable="true"]')) return null;
+    var el = t.closest('#lcdCompactRail .lcd-rail-slide-row');
+    if (el) { var ent = _lcdRailRowMap[el.id]; return (ent && ent.nodeType) ? { kind: 'slide', el: el } : null; }
+    el = t.closest('#lcdCompactRail .lcd-rail-part[data-run-item]');
+    if (el) return { kind: 'part', el: el };
+    el = t.closest('#lcdCompactRail .lcd-rail-item-group[data-item-id]');
+    if (el) return { kind: 'item', el: el };
+    el = t.closest('#lcdCompactRail .lcd-rail-section-header[data-section-id]');
+    if (el) return { kind: 'section', el: el };
+    return null;
+  }
+  // The rows the held thing owns, so a subsection lifts as one block rather
+  // than a heading that has come loose from its slides.
+  function _lcdPtrBlock(kind, el) {
+    if (kind === 'slide') return [el];
+    if (kind === 'item') return _lcdItemBlockRows(_lcdItemOf(el));
+    var out = [el], n = el.nextElementSibling;
+    var stop = (kind === 'section')
+      ? ['lcd-rail-section-header']
+      : ['lcd-rail-part', 'lcd-rail-item-group', 'lcd-rail-scr-group', 'lcd-rail-ppt-group',
+         'lcd-rail-section-header', 'lcd-rail-addslide-row'];
+    while (n && !stop.some(function(c) { return n.classList.contains(c); })) { out.push(n); n = n.nextElementSibling; }
+    return out;
+  }
+  // The row's own textContent carries its count badge and its buttons' text
+  // ("Invocation liturgy1"), so the NAME span is asked for first where the row
+  // has one. The title attribute is the row's own name and nothing else.
+  function _lcdPtrName(kind, el) {
+    var name = el.querySelector('.lcd-rail-item-group-name, .lcd-rail-section-title, .lcd-rail-part-name');
+    var t = (el.getAttribute('data-drag-name') || (name && name.textContent) ||
+             el.getAttribute('title') || el.textContent || '').replace(/\s+/g, ' ').trim();
+    return t.slice(0, 48);
+  }
+
+  function _lcdPtrDown(e) {
+    if (_lcdPtr) return;                      // a second finger
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    var lv = _lcdPtrLevel(e.target);
+    if (!lv) return;
+    _lcdPtr = { kind: lv.kind, el: lv.el, pid: e.pointerId, touch: e.pointerType !== 'mouse',
+                x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false };
+    // A finger HOLDS first: one that moves before then is scrolling the rail
+    // and is left to scroll. A mouse arms on the first real move, which is
+    // what draggable="true" did.
+    if (_lcdPtr.touch) _lcdPtr.holdTimer = setTimeout(_lcdPtrArm, _LCD_HOLD_MS);
+    document.addEventListener('pointermove', _lcdPtrMove, true);
+    document.addEventListener('pointerup', _lcdPtrUp, true);
+    document.addEventListener('pointercancel', _lcdPtrCancel, true);
+  }
+  function _lcdPtrArm() {
+    if (!_lcdPtr || _lcdPtr.on) return;
+    clearTimeout(_lcdPtr.holdTimer); _lcdPtr.holdTimer = null;
+    _lcdPtr.on = true;
+    // Set the old handlers' own state exactly as a dragstart would have.
+    var el = _lcdPtr.el, ev = { dataTransfer: null, stopPropagation: function() {} };
+    if (_lcdPtr.kind === 'slide') lcdRailDragStart(ev, el.id);
+    else if (_lcdPtr.kind === 'part') _lcdRunDragStart(ev, el);
+    else if (_lcdPtr.kind === 'item') _lcdItemDragStart(ev, el);
+    else lcdSectionDragStart(ev, el.getAttribute('data-section-id'));
+    _lcdPtr.rows = _lcdPtrBlock(_lcdPtr.kind, el);
+    _lcdPtrSkin(true);
+    // The chip is drawn HERE, not on the first move: a finger arms by holding
+    // still, so on a phone nothing said what was in hand until the drag began.
+    _lcdPtrChip();
+    try { if (_lcdPtr.touch && navigator.vibrate) navigator.vibrate(8); } catch (x) {}
+  }
+  function _lcdPtrMove(e) {
+    if (!_lcdPtr || e.pointerId !== _lcdPtr.pid) return;
+    _lcdPtr.x = e.clientX; _lcdPtr.y = e.clientY;
+    if (!_lcdPtr.on) {
+      var dx = Math.abs(e.clientX - _lcdPtr.x0), dy = Math.abs(e.clientY - _lcdPtr.y0);
+      if (_lcdPtr.touch) { if (dx > 10 || dy > 10) _lcdPtrReset(); return; }
+      if (dx > 5 || dy > 5) _lcdPtrArm();
+      if (!_lcdPtr.on) return;
+    }
+    if (e.cancelable) e.preventDefault();
+    _lcdPtrHover();
+    _lcdPtrEdge();
+  }
+  // The rail scrolls when the pointer nears the top or the foot of its
+  // scroller, or a long order could not be crossed in one drag.
+  function _lcdPtrEdge() {
+    var rail = document.getElementById('lcdCompactRail');
+    var sc = rail && _scrollParentOf(rail);
+    if (!sc) return;
+    var r = sc.getBoundingClientRect(), pad = 48;
+    if (_lcdPtr.y < r.top + pad) sc.scrollTop -= Math.max(6, (r.top + pad - _lcdPtr.y) / 3);
+    else if (_lcdPtr.y > r.bottom - pad) sc.scrollTop += Math.max(6, (_lcdPtr.y - (r.bottom - pad)) / 3);
+  }
+  function _lcdPtrHover() {
+    var ev = _lcdPtrEv(_lcdPtr.x, _lcdPtr.y), t = ev.target;
+    _lcdClearDropMarkers();
+    _lcdPtrSecTarget(null);
+    var hdr = (t && t.closest) ? t.closest('#lcdCompactRail .lcd-rail-section-header[data-section-id]') : null;
+    if (_lcdPtr.kind === 'section') {
+      if (hdr) lcdSectionDragOver(ev, hdr);
+    } else if (_lcdPtr.kind === 'item') {
+      if (hdr) { lcdSectionDragOver(ev, hdr); _lcdPtrSecTarget(hdr.getAttribute('data-section-id')); }
+      else {
+        _lcdItemRailOver(ev);
+        var to = _lcdItemAtEl(t);
+        if (to && _lcdDragItem && to.sec !== _lcdDragItem.sec) _lcdPtrSecTarget(to.sec);
+      }
+    } else if (_lcdPtr.kind === 'part') {
+      var rr = (t && t.closest) ? t.closest('#lcdCompactRail .lcd-rail-part[data-run-item]') : null;
+      if (rr) _lcdRunDragOver(ev, rr);
+    } else {
+      var sr = (t && t.closest) ? t.closest('#lcdCompactRail .lcd-rail-slide-row') : null;
+      if (sr) lcdRailDragOver(ev, sr.id);
+    }
+    _lcdPtrChip();
+  }
+  function _lcdPtrUp(e) {
+    if (!_lcdPtr || (e && e.pointerId !== _lcdPtr.pid)) return;
+    var p = _lcdPtr;
+    _lcdPtrUnbind();
+    if (!p.on) { _lcdPtrReset(); return; }
+    _lcdPtrUpAt = Date.now();
+    _lcdPtrSkin(false);
+    var ev = _lcdPtrEv(p.x, p.y);
+    var ask = _lcdPtrAsk(p, ev.target);
+    if (!ask) { _lcdPtrDrop(p, ev); _lcdPtrReset(); return; }
+    // A move into another section is the one the operator asked to confirm.
+    // A plain reorder applies at once, with its own toast and Ctrl+Z: asking
+    // every time would make putting four slides in order four questions.
+    window.lhcAskToast({ title: ask.title, message: ask.message, danger: false,
+                         icon: 'fa-arrow-right-arrow-left', okIcon: 'fa-arrow-right-arrow-left',
+                         okLabel: 'Move it', cancelLabel: 'Leave it' }).then(function(yes) {
+      if (yes) _lcdPtrDrop(p, ev);
+      _lcdPtrReset();
+    });
+  }
+  function _lcdPtrCancel() { _lcdPtrUnbind(); _lcdPtrSkin(false); _lcdPtrReset(); }
+  function _lcdPtrAsk(p, t) {
+    if (p.kind !== 'item' || !_lcdDragItem || !t || !t.closest) return null;
+    var hdr = t.closest('#lcdCompactRail .lcd-rail-section-header[data-section-id]');
+    var toSec = hdr ? hdr.getAttribute('data-section-id') : ((_lcdItemAtEl(t) || {}).sec || '');
+    if (!toSec || toSec === _lcdDragItem.sec) return null;
+    return { title: 'Move it to another section?',
+             message: '\u201c' + _lcdPtrName(p.kind, p.el) + '\u201d goes from ' +
+                      _lcdSectionName(_lcdDragItem.sec) + ' to ' + _lcdSectionName(toSec) + '.' };
+  }
+  function _lcdPtrDrop(p, ev) {
+    var t = ev.target, c = (t && t.closest) ? function(sel) { return t.closest(sel); } : function() { return null; };
+    if (p.kind === 'slide') { var sr = c('#lcdCompactRail .lcd-rail-slide-row'); if (sr) lcdRailDrop(ev, sr.id); return; }
+    if (p.kind === 'part') { var rr = c('#lcdCompactRail .lcd-rail-part[data-run-item]'); if (rr) _lcdRunDrop(ev, rr); return; }
+    var hdr = c('#lcdCompactRail .lcd-rail-section-header[data-section-id]');
+    if (hdr) { lcdSectionDrop(ev, hdr.getAttribute('data-section-id')); return; }
+    // Let go off the rail entirely: nothing moves. _lcdItemRailDrop would
+    // find no target and return, but a drop that reaches an apply at all is
+    // one more place for a later change to go wrong in.
+    if (p.kind === 'item' && c('#lcdCompactRail')) _lcdItemRailDrop(ev);
+  }
+  function _lcdPtrUnbind() {
+    document.removeEventListener('pointermove', _lcdPtrMove, true);
+    document.removeEventListener('pointerup', _lcdPtrUp, true);
+    document.removeEventListener('pointercancel', _lcdPtrCancel, true);
+  }
+  function _lcdPtrReset() {
+    if (_lcdPtr && _lcdPtr.holdTimer) clearTimeout(_lcdPtr.holdTimer);
+    _lcdPtrUnbind();
+    _lcdPtrSkin(false);
+    lcdRailDragEnd(); _lcdRunDragEnd(); _lcdItemDragEnd(); lcdSectionDragEnd();
+    _lcdPtr = null;
+  }
+  // A drag that ended on a row must not also count as a tap on it -- on the
+  // rail a tap PROJECTS the slide.
+  function _lcdPtrEatClick(e) {
+    if (Date.now() - _lcdPtrUpAt > 400) return;
+    if (!e.target || !e.target.closest || !e.target.closest('#lcdCompactRail')) return;
+    _lcdPtrUpAt = 0;
+    e.preventDefault(); e.stopPropagation();
+  }
+
+  // ---- what it looks like -------------------------------------------
+  function _lcdPtrSkin(on) {
+    document.body.classList.toggle('lcd-rail-dragging', !!on);
+    document.querySelectorAll('.lcd-rail-lift, .lcd-rail-lift-kin').forEach(function(el) {
+      el.classList.remove('lcd-rail-lift', 'lcd-rail-lift-kin');
+    });
+    if (!on) { _lcdPtrChipOff(); _lcdPtrSecTarget(null); _lcdInsLineOff(); return; }
+    if (!document.getElementById('lcdRailScrim')) {
+      var sc = document.createElement('div'); sc.id = 'lcdRailScrim'; document.body.appendChild(sc);
+    }
+    (_lcdPtr.rows || []).forEach(function(el, i) {
+      el.classList.add(i === 0 ? 'lcd-rail-lift' : 'lcd-rail-lift-kin');
+    });
+  }
+  function _lcdPtrChip() {
+    var chip = document.getElementById('lcdDragChip');
+    if (!chip) {
+      chip = document.createElement('div'); chip.id = 'lcdDragChip';
+      document.body.appendChild(chip);
+    }
+    var kinds = { section: 'Section', item: 'Subsection', part: 'Part', slide: 'Slide' };
+    chip.innerHTML = '<span class="lcd-drag-chip-kind">' + kinds[_lcdPtr.kind] + '</span>' +
+                     escapeHtml(_lcdPtrName(_lcdPtr.kind, _lcdPtr.el));
+    chip.style.display = 'block';
+    // Beside the pointer, never under it: elementFromPoint would answer the
+    // chip on every move and the drag would have no target at all.
+    chip.style.left = Math.min(window.innerWidth - chip.offsetWidth - 8, _lcdPtr.x + 16) + 'px';
+    chip.style.top = Math.max(8, _lcdPtr.y - chip.offsetHeight - 14) + 'px';
+  }
+  function _lcdPtrChipOff() { var c = document.getElementById('lcdDragChip'); if (c) c.style.display = 'none'; }
+  function _lcdPtrSecTarget(sectionId) {
+    document.querySelectorAll('.lcd-rail-sec-target').forEach(function(el) { el.classList.remove('lcd-rail-sec-target'); });
+    if (!sectionId) return;
+    var esc = (window.CSS && CSS.escape) ? CSS.escape(sectionId) : sectionId;
+    var hdr = document.querySelector('#lcdCompactRail .lcd-rail-section-header[data-section-id="' + esc + '"]');
+    if (hdr) hdr.classList.add('lcd-rail-sec-target');
+  }
+  // Bound once on the rail, which outlives a render. The blocking touchmove
+  // is per ROW and has to be there before the touch starts: Chrome decides
+  // at touchstart whether a touch may be cancelled at all, so a listener
+  // added later cannot stop the rail scrolling under a held finger.
+  function _lcdWirePointerDrag(rail) {
+    Array.prototype.forEach.call(rail.querySelectorAll(
+      '.lcd-rail-slide-row, .lcd-rail-part[data-run-item], .lcd-rail-item-group[data-item-id], .lcd-rail-section-header[data-section-id]'
+    ), function(row) {
+      if (row.__lcdPtrTouch) return;
+      row.__lcdPtrTouch = true;
+      row.addEventListener('touchmove', function(e) {
+        if (_lcdPtr && _lcdPtr.on && e.cancelable) e.preventDefault();
+      }, { passive: false });
+    });
+    if (rail.__lcdPtrBound) return;
+    rail.__lcdPtrBound = true;
+    rail.addEventListener('pointerdown', _lcdPtrDown);
+    rail.addEventListener('click', _lcdPtrEatClick, true);
+  }
   function _lcdWireSectionDrag(rail) {
     Array.from(rail.querySelectorAll('.lcd-rail-section-header[data-section-id]')).forEach(function(hdr) {
-      hdr.setAttribute('draggable', 'true');
-      hdr.addEventListener('dragstart', function(e) { lcdSectionDragStart(e, hdr.getAttribute('data-section-id')); });
-      hdr.addEventListener('dragover', function(e) { lcdSectionDragOver(e, hdr); });
-      hdr.addEventListener('drop', function(e) { lcdSectionDrop(e, hdr.getAttribute('data-section-id')); });
-      hdr.addEventListener('dragend', lcdSectionDragEnd);
+      hdr.classList.add('lcd-rail-movable');
     });
   }
   function lcdSectionDragStart(e, sectionId) {
@@ -110039,7 +110365,11 @@ var WO = (function() {
     if (_lcdDragItem) {
       var moving = _lcdDragItem;
       _lcdItemDragEnd();
-      if (targetSectionId && targetSectionId !== moving.sec) _lcdItemToSection(moving, targetSectionId);
+      // A drop on the section's own heading lands at the TOP of it, which is
+      // where the heading is and so where the operator let it go.
+      if (targetSectionId && targetSectionId !== moving.sec) {
+        _lcdItemToSection(moving, targetSectionId, _lcdItemFirstIn(targetSectionId));
+      }
       return;
     }
     var draggedId = _lcdDragSectionId;
@@ -136884,6 +137214,85 @@ function filterLiturgyItems() {
   /* Drop indicators stay obvious on the light surface */
   .lcd-rail-drop-above { box-shadow: inset 0 4px 0 0 var(--lcd-gold-600); }
   .lcd-rail-drop-below { box-shadow: inset 0 -4px 0 0 var(--lcd-gold-600); }
+  /* ── What a drag looks like (2026-12-15) ───────────────────────────────
+     The operator: "I want dragging and dropping experience to be more
+     animative, thoughtful, focused. When clicking and holding, I want the
+     particular item to be highlighted and darken the background to give it
+     more attention and then the user hover the selected part on to a
+     different section (any part within the section, show a ghost preview)
+     and when dropped (i.e. the user lets go to signify the change, prompt
+     the user on whether they confirm the change ...)"
+
+     The scrim is FIXED and the rail's scroller is raised above it, so the
+     thing being moved and the places it can land are the only lit things on
+     the screen. Nothing else in the console is dimmed by opacity, which
+     would take the rail with it. */
+  #lcdRailScrim {
+    position: fixed; inset: 0; z-index: 900;
+    background: rgba(6, 11, 22, 0.62);
+    opacity: 0; transition: opacity .14s ease; pointer-events: none;
+  }
+  body.lcd-rail-dragging #lcdRailScrim { opacity: 1; }
+  body.lcd-rail-dragging #woWorshipOrder { z-index: 901; }
+  body.lcd-rail-dragging { -webkit-user-select: none; user-select: none; }
+  /* The row in hand: lifted off the rail, in the gold the console uses for
+     'this is the thing you are working on'. */
+  .lcd-rail-lift {
+    position: relative; z-index: 2;
+    outline: 2px solid var(--lcd-gold-400, #d9b46a); outline-offset: -1px;
+    border-radius: 6px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .5);
+    transform: scale(1.015);
+    background: var(--lcd-navy-700, #1e2c4a);
+  }
+  /* ...and the rows it owns travel with it, so a subsection reads as one
+     block rather than a heading that has come loose from its slides. */
+  .lcd-rail-lift-kin { position: relative; z-index: 2; background: rgba(217, 180, 106, .10); }
+  /* Where it would land: a dashed ghost of the block, the height the block
+     really is, so the drop is previewed rather than guessed at. */
+  .lcd-rail-ghost {
+    border: 2px dashed var(--lcd-gold-500, #c1993f); border-radius: 6px;
+    background: rgba(217, 180, 106, .08);
+    display: flex; align-items: center; gap: 7px;
+    padding: 0 10px; margin: 2px 0; overflow: hidden;
+    font-family: 'Poppins', sans-serif; font-size: 0.7rem; font-weight: 600;
+    color: var(--lcd-gold-400, #d9b46a); white-space: nowrap;
+  }
+  .lcd-rail-ghost i { opacity: .8; }
+  /* A section being hovered over from another section: the whole block says
+     'in here', because the ask was 'any part within the section'. */
+  .lcd-rail-sec-target { box-shadow: inset 0 0 0 2px var(--lcd-gold-500, #c1993f); border-radius: 6px; }
+  /* The chip under the finger. Fixed, and never under the pointer itself,
+     or elementFromPoint would answer the chip on every move. */
+  #lcdDragChip {
+    position: fixed; z-index: 16060; pointer-events: none;
+    background: var(--lcd-navy-800, #16213b); color: var(--lcd-ivory-100, #f8f4ea);
+    border: 1px solid var(--lcd-gold-500, #c1993f); border-radius: 8px;
+    padding: 5px 10px; font-family: 'Poppins', sans-serif; font-size: 0.72rem;
+    font-weight: 600; box-shadow: 0 8px 22px rgba(0,0,0,.5); max-width: 240px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #lcdDragChip .lcd-drag-chip-kind {
+    display: block; font-size: 0.56rem; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--lcd-gold-400, #d9b46a);
+  }
+  /* A grip on every row that can be moved. On a touch screen it is the way
+     in, so it is a real target; touch-action: none is what lets a finger on
+     it drag instead of scrolling the rail. */
+  .lcd-rail-grip {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 18px; min-width: 18px; align-self: stretch; cursor: grab;
+    color: var(--lcd-ivory-muted, #9aa3bf); font-size: 0.66rem;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+  }
+  .lcd-rail-grip:hover { color: var(--lcd-gold-400, #d9b46a); }
+  @media (hover: none) and (pointer: coarse) {
+    .lcd-rail-grip { width: 26px; min-width: 26px; font-size: 0.78rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #lcdRailScrim { transition: none; }
+    .lcd-rail-lift { transform: none; }
+  }
 
   /* ---- 3. Slide Editor on the same parchment ----------------------------- */
   .lcd-lyrics-panel {
@@ -137568,8 +137977,8 @@ function filterLiturgyItems() {
   .lcd-rail-addslide-row:hover { background: var(--lcd-gold-wash, rgba(193,153,63,.14)); }
   .lcd-rail-add-section { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: var(--lcd-btn-h-secondary, 42px); background: var(--lcd-gold-wash, rgba(193,153,63,.14)); border: 1px solid var(--lcd-gold-500, #c1993f); color: var(--lcd-gold-400, #d9b46a); border-radius: var(--lcd-radius-sm, 8px); padding: 0 10px; margin-bottom: var(--lcd-space-3, 12px); font-size: 0.75rem; font-weight: 700; cursor: pointer; font-family: 'Poppins', sans-serif; transition: background var(--lcd-motion-fast, 150ms); }
   .lcd-rail-add-section:hover { background: rgba(193,153,63,0.26); }
-  .lcd-rail-section-header[draggable="true"] { cursor: grab; }
-  .lcd-rail-section-header[draggable="true"]:active { cursor: grabbing; }
+  .lcd-rail-section-header.lcd-rail-movable { cursor: grab; }
+  .lcd-rail-section-header.lcd-rail-movable:active { cursor: grabbing; }
   /* Where a drag just landed: the rail is brought here and held, so the
      operator keeps their place instead of being thrown to the live slide. */
   .lcd-rail-just-moved { animation: lcdRailJustMoved 1.8s ease-out 1; }
@@ -137594,10 +138003,10 @@ function filterLiturgyItems() {
   }
   .lcd-rail-ins-line::before { left: -3px; }
   .lcd-rail-ins-line::after { right: -3px; }
-  .lcd-rail-item-group[draggable="true"] { cursor: grab; }
-  .lcd-rail-item-group[draggable="true"]:active { cursor: grabbing; }
-  .lcd-rail-part[draggable="true"] { cursor: grab; }
-  .lcd-rail-part[draggable="true"]:active { cursor: grabbing; }
+  .lcd-rail-item-group.lcd-rail-movable { cursor: grab; }
+  .lcd-rail-item-group.lcd-rail-movable:active { cursor: grabbing; }
+  .lcd-rail-part.lcd-rail-movable { cursor: grab; }
+  .lcd-rail-part.lcd-rail-movable:active { cursor: grabbing; }
   .lcd-rail-ppt-row { align-items: center; }
   /* Removing one page from the schedule side, where the operator actually
      works. Revealed on hover so a long presentation is not a column of Xs. */
@@ -137609,8 +138018,8 @@ function filterLiturgyItems() {
   .lcd-rail-slide-row { display: flex; gap: var(--lcd-space-2, 8px); align-items: flex-start; padding: 8px 10px; border-radius: var(--lcd-radius-sm, 8px); cursor: pointer; border: 1.5px solid transparent; transition: background var(--lcd-motion-fast, 150ms), border-color var(--lcd-motion-fast, 150ms); }
   .lcd-rail-slide-row:hover { background: var(--lcd-navy-700, #1e2c4a); }
   .lcd-rail-slide-row.selected { background: var(--lcd-gold-wash, rgba(193,153,63,.14)); border-color: var(--lcd-gold-500, #c1993f); }
-  .lcd-rail-slide-row[draggable="true"] { cursor: grab; }
-  .lcd-rail-slide-row[draggable="true"]:active { cursor: grabbing; }
+  .lcd-rail-slide-row.lcd-rail-movable { cursor: grab; }
+  .lcd-rail-slide-row.lcd-rail-movable:active { cursor: grabbing; }
   .lcd-rail-drop-above { box-shadow: inset 0 4px 0 0 var(--lcd-gold-400, #d9b46a); }
   .lcd-rail-drop-below { box-shadow: inset 0 -4px 0 0 var(--lcd-gold-400, #d9b46a); }
   /* Numbering stays deliberately small and quiet -- it must never compete
@@ -163745,7 +164154,7 @@ window.LHC_Offline = (function () {
   /* A phone keeps the app open for days, and a browser looks for a new
      worker only when a page is opened. So the page asks again whenever it
      comes back into view, at most every ten minutes: a worker that was
-     wrong (gotcha 164) is replaced on the phone that has it the next time
+     wrong (gotcha 165) is replaced on the phone that has it the next time
      somebody comes back to the app, not the next time it is closed. */
   var _askedAt = 0, _askBound = false;
   function _askForNewWorker() {
@@ -167841,7 +168250,7 @@ window.LHC_Offline = (function () {
 </style>
 
 <style id="lhc-wait-takes-css">
-/* Takes waiting on this device to upload (gotcha 165). */
+/* Takes waiting on this device to upload (gotcha 166). */
 .sbm-rec.sbm-rec--waiting { border: 1.5px dashed #d97706; background: #fffbeb; }
 .sbm-rec__wait, .vl-pop-wait { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; font-weight: 700; color: #b45309; }
 .sbm-rec__name--plain, .vl-pop-name--plain { cursor: default; }
