@@ -94,6 +94,12 @@ function _swRoute(rawUrl, method, isNavigate, origin) {
   try { u = new URL(rawUrl, here); }
   catch (e) { return null; }
 
+  /* A practice track's short link (/t/<code>, /p/<code>) goes to the
+     network: the server answers it with a redirect to the ?sb= link, or
+     with a preview for WhatsApp. Answered with the shell instead, the page
+     would open on Home (gotcha 167). The page reads the path too, for an
+     older worker that still answers it from its copy. */
+  if (isNavigate && u.origin === here && /^\/[tp]\/[^\/]+\/?$/.test(u.pathname)) return null;
   /* Every navigation is the one shell, whatever the query string. A deep link
      (?order=..., ?view=..., a share-target arrival) must open the SAME cached
      document, or every link but the bare root would miss. */
