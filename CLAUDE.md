@@ -9195,6 +9195,23 @@ the anon key -- verify as `postgres`, not as the app.
       name (measured at 360, 375 and 430px: nothing past the edge). A line's
       takes list (`paintList`) has the same name button, and WhatsApp beside
       its Delete while the songbook is open (`R.canShare`).
+      **A name a person gives is shown as given** (2026-12-15, "Can you make
+      the rename track stick"). The title is "Take <n>" only for a name the
+      app gave (`_sbmAutoTakeName(name, rec, song)`): none, "Recording",
+      "Run-through <n>", or "<label> take <n>" where the label is a word every
+      slot has (General, All, Everyone, Line, Men, Women, Instrument <n>...,
+      `_sbmAppTakeWord`), the take's own slot's ("General recording", its
+      instrument's name), its part, or one of the song's parts
+      (`_sbmAppTakeLabels`). Any name ending in "take <n>" used to count, so a
+      take renamed "Medley take 1" was saved, read back -- the live row says
+      so -- and still shown as "Take 1": the rename looked lost. An
+      instrument's name counts only on its own slot, so "Guitar take 1" on a
+      run-through is a person's name, whatever Instrument 2 is called. A move
+      renumbers only the app's names, and a section's chips show a person's
+      (`_sbmPaintSectionTakes`). Updates to `song_recordings` do land through
+      the page's key: 19 line takes were re-pointed on 2026-11-18 and
+      2026-12-02. `tools/take-name-harness.js` checks it, with 9 mutation
+      cases.
     - **WhatsApp** (`sbmRecShare`) sends the song, the take, its part, length,
       when it was made and the songbook, with a link: the songbook's own
       (`_sbShareUrl`), `&sbSong=` and `&sbTake=<id>` (`_sbTakeShareUrl`),
