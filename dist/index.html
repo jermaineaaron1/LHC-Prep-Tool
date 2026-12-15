@@ -15,6 +15,98 @@
   <base target="_top" />
 
   <!-- ================================================================
+       A PRACTICE TRACK'S SHORT LINK (gotcha 164). /t/<book>~<take> is one
+       take, /p/<book>~<take><take>... a playlist of them. The server
+       redirects such a link to the ?sb= link the app reads; this reads it
+       here too, before anything else reads the address, for a page the
+       offline worker answered from its own copy. The same codes are
+       written in app/api/_lib/trackLinks.ts, and the harness holds the two
+       together.
+       ================================================================ -->
+  <script>
+  (function () {
+    var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    var ID = /^[A-Za-z0-9_.:-]{1,120}$/;
+    var L = window.lhcTrackLink = {
+      // A songbook -- 'order-order_1795792766858', 'sb-sb_1761...', or any
+      // other id -- as a few letters: its number in base 36 where it has one.
+      book: function (key) {
+        var m = /^(order|sb)-(.+)$/.exec(String(key || ''));
+        if (!m) return '';
+        var k = m[1] === 'order' ? 'o' : 's', id = m[2];
+        var n = (k === 'o' ? /^order_([1-9]\d{0,14})$/ : /^sb_([1-9]\d{0,14})$/).exec(id);
+        if (n) return k + Number(n[1]).toString(36);
+        return ID.test(id) ? k.toUpperCase() + id : '';
+      },
+      unbook: function (code) {
+        code = String(code || '');
+        var k = code.charAt(0), rest = code.slice(1);
+        if ((k === 'o' || k === 's') && /^[0-9a-z]{1,11}$/.test(rest)) {
+          var n = parseInt(rest, 36);
+          if (!(n > 0) || n > 999999999999999) return '';
+          return k === 'o' ? 'order-order_' + n : 'sb-sb_' + n;
+        }
+        if ((k === 'O' || k === 'S') && ID.test(rest)) return (k === 'O' ? 'order-' : 'sb-') + rest;
+        return '';
+      },
+      // A take's id as six letters: its first nine hex digits, 36 bits.
+      take: function (uuid) {
+        var h = String(uuid || '').toLowerCase().replace(/-/g, '');
+        if (!/^[0-9a-f]{32}$/.test(h)) return '';
+        var n = parseInt(h.slice(0, 9), 16), out = '';
+        for (var i = 0; i < 6; i++) { out = B64.charAt(n % 64) + out; n = Math.floor(n / 64); }
+        return out;
+      },
+      // ...and back: the lowest and the highest id it can stand for.
+      range: function (code) {
+        code = String(code || '');
+        if (!/^[A-Za-z0-9_-]{6}$/.test(code)) return null;
+        var n = 0;
+        for (var i = 0; i < 6; i++) n = n * 64 + B64.indexOf(code.charAt(i));
+        var h = n.toString(16);
+        while (h.length < 9) h = '0' + h;
+        var f = function (x) { return x.slice(0, 8) + '-' + x.slice(8, 12) + '-' + x.slice(12, 16) + '-' + x.slice(16, 20) + '-' + x.slice(20); };
+        return [f(h + '00000000000000000000000'), f(h + 'fffffffffffffffffffffff')];
+      },
+      // A link's code read: 't' one take, 'p' a playlist; null for anything else.
+      parse: function (kind, code) {
+        var m = /^([A-Za-z][A-Za-z0-9_.:-]{0,120})~((?:[A-Za-z0-9_-]{6})+)$/.exec(String(code || ''));
+        if (!m || (kind !== 't' && kind !== 'p')) return null;
+        var book = L.unbook(m[1]);
+        if (!book) return null;
+        var takes = m[2].match(/.{6}/g);
+        if (kind === 't' ? takes.length !== 1 : takes.length > 60) return null;
+        return { kind: kind, book: book, takes: takes };
+      },
+      path: function (pathname) {
+        var m = /^\/([tp])\/([^\/?#]+)\/?$/.exec(String(pathname || ''));
+        if (!m) return null;
+        var code = m[2];
+        try { code = decodeURIComponent(code); } catch (e) {}
+        return L.parse(m[1], code);
+      },
+      // What the app reads: the songbook (?sb=) and the take (sbTake) or
+      // the list (sbPlay).
+      query: function (x) {
+        return '?sb=' + encodeURIComponent(x.book) + (x.kind === 't' ? '&sbTake=' + x.takes[0] : '&sbPlay=' + x.takes.join('.'));
+      },
+      // A short link; '' when the songbook or a take has no code.
+      url: function (origin, kind, bookKey, uuids) {
+        var b = L.book(bookKey);
+        if (!b) return '';
+        var t = (uuids || []).map(L.take);
+        if (!t.length || t.some(function (c) { return !c; })) return '';
+        return String(origin || '').replace(/\/+$/, '') + '/' + kind + '/' + b + '~' + t.join('');
+      }
+    };
+    try {
+      var got = L.path(location.pathname);
+      if (got && history.replaceState) history.replaceState(null, '', '/' + L.query(got) + location.hash);
+    } catch (e) {}
+  })();
+  </script>
+
+  <!-- ================================================================
        EVERY PHONE AND BROWSER. Runs before anything else on the page.
        1. .at() for browsers that predate it (Chrome 92, Safari 15.4). The
           app and the Tailwind runtime both call it, and several Android
@@ -17032,7 +17124,7 @@ window.lhcRecAudio = {
     if ((low.indexOf('webm') === -1 && !mp4) || !blob.size) return Promise.resolve({ blob: blob, secs: secs });
     return A._bytes(blob).then(function(u8) {
       if (mp4) {
-        var whole = A.defragMp4(u8);
+        var whole = A.defragMp4(u8) || A.defragMp4Av(u8);
         return whole ? { blob: new Blob([whole.bytes], { type: type }), secs: Math.round(whole.secs * 100) / 100 } : { blob: blob, secs: secs };
       }
       var end = A.webmEndMs(u8);
@@ -17094,6 +17186,211 @@ window.lhcRecAudio = {
   // is: not a fragmented MP4, more than one track, samples played out of
   // order (not audio as it was recorded), or nothing whole in it. A take cut
   // short keeps what is whole.
+  // A fragmented MP4 with more than one track -- a video Safari recorded:
+  // H.264 and AAC, each fragment a traf per track -- written out as one plain
+  // MP4: one header with every length and every table (the sync samples and
+  // the composition offsets a video needs, which an audio take has none of),
+  // then the samples, run by run as the fragments held them. Null to leave
+  // the file as it is: not a fragmented MP4, a track the fragments name that
+  // the header does not, a sample description it cannot read, or nothing
+  // whole in it. A video cut short keeps what is whole. Pure, over bytes.
+  defragMp4Av: function(b) {
+    var A = window.lhcRecAudio, u32r = A._u32;
+    if (!b || !b.length) return null;
+    var top = A._mp4Kids(b, 0, b.length), F = A._mp4Find;
+    var moov = F(top, 'moov');
+    if (!moov || moov.cut || !F(top, 'moof')) return null;
+    var full = function(x) { return x.off + x.hdr; };
+    var ver = function(x) { return b[full(x)]; };
+    var kids = function(x) { return A._mp4Kids(b, full(x), x.off + x.size); };
+    var u64r = function(p) { return u32r(b, p) * 4294967296 + u32r(b, p + 4); };
+    var s32r = function(p) { var v = u32r(b, p); return v >= 2147483648 ? v - 4294967296 : v; };
+    var mk = kids(moov);
+    var mvhd = F(mk, 'mvhd'), mvex = F(mk, 'mvex');
+    var traks = mk.filter(function(x) { return x.type === 'trak'; });
+    if (!mvhd || !traks.length || traks.length > 8) return null;
+    var mts = u32r(b, full(mvhd) + (ver(mvhd) ? 20 : 12));
+    if (!mts) return null;
+    var T = [], byId = {};
+    for (var ti = 0; ti < traks.length; ti++) {
+      var tk = kids(traks[ti]);
+      var tkhd = F(tk, 'tkhd'), mdia = F(tk, 'mdia'), edts = F(tk, 'edts');
+      if (!tkhd || !mdia) return null;
+      var md = kids(mdia);
+      var mdhd = F(md, 'mdhd'), hdlr = F(md, 'hdlr'), minf = F(md, 'minf');
+      if (!mdhd || !hdlr || !minf) return null;
+      var mi = kids(minf), stbl = F(mi, 'stbl');
+      var stsd = stbl ? F(kids(stbl), 'stsd') : null;
+      var ts = u32r(b, full(mdhd) + (ver(mdhd) ? 20 : 12));
+      if (!stsd || !ts) return null;
+      var id = u32r(b, full(tkhd) + (ver(tkhd) ? 20 : 12));
+      if (byId[id]) return null;
+      var hp = full(hdlr) + 8;
+      var t = { trak: traks[ti], tk: tk, tkhd: tkhd, mdia: mdia, md: md, mdhd: mdhd, minf: minf, mi: mi, stsd: stsd, ts: ts, id: id,
+        kind: String.fromCharCode(b[hp], b[hp + 1], b[hp + 2], b[hp + 3]),
+        edits: [], dDur: 0, dSize: 0, dFlags: 0, sizes: [], durs: [], cts: [], sync: [], runs: [], cut: false };
+      var elst = edts ? F(kids(edts), 'elst') : null;
+      if (elst) {
+        var en = u32r(b, full(elst) + 4), eq = full(elst) + 8, v1 = ver(elst);
+        for (var e = 0; e < en && eq + (v1 ? 20 : 12) <= elst.off + elst.size; e++) {
+          if (v1) { t.edits.push({ dur: u64r(eq), mt: u32r(b, eq + 8) === 4294967295 ? -1 : u64r(eq + 8), rate: u32r(b, eq + 16) }); eq += 20; }
+          else { t.edits.push({ dur: u32r(b, eq), mt: s32r(eq + 4), rate: u32r(b, eq + 8) }); eq += 12; }
+        }
+      }
+      T.push(t); byId[id] = t;
+    }
+    if (mvex) kids(mvex).forEach(function(x) {
+      if (x.type !== 'trex') return;
+      var t2 = byId[u32r(b, full(x) + 4)];
+      if (t2) { t2.dDur = u32r(b, full(x) + 12); t2.dSize = u32r(b, full(x) + 16); t2.dFlags = u32r(b, full(x) + 20); }
+    });
+    // Every sample, track by track: its size, length, composition offset and
+    // whether it is a sync sample; and every run, in the file's order, with
+    // where its bytes are.
+    var runs = [];
+    for (var i = 0; i < top.length; i++) {
+      var mf = top[i]; if (mf.type !== 'moof' || mf.cut) continue;
+      var trafs = kids(mf).filter(function(x) { return x.type === 'traf'; });
+      var prevEnd = mf.off;
+      for (var tf = 0; tf < trafs.length; tf++) {
+        var tr = kids(trafs[tf]), tfhd = F(tr, 'tfhd');
+        if (!tfhd) return null;
+        var fl = u32r(b, full(tfhd)) & 0xffffff, q = full(tfhd) + 4;
+        var tt = byId[u32r(b, q)];
+        if (!tt) return null;
+        q += 4;
+        // The base: given, or the moof's own (default-base-is-moof, or the
+        // first traf); a later traf with neither runs on from the one before.
+        var base = (fl & 0x020000) || tf === 0 ? mf.off : prevEnd;
+        if (fl & 0x01) { base = u64r(q); q += 8; }
+        if (fl & 0x02) { if (u32r(b, q) !== 1) return null; q += 4; }
+        var fDur = tt.dDur, fSize = tt.dSize, fFlags = tt.dFlags;
+        if (fl & 0x08) { fDur = u32r(b, q); q += 4; }
+        if (fl & 0x10) { fSize = u32r(b, q); q += 4; }
+        if (fl & 0x20) { fFlags = u32r(b, q); q += 4; }
+        var pos = base;
+        var truns = tr.filter(function(x) { return x.type === 'trun'; });
+        for (var r = 0; r < truns.length; r++) {
+          var trun = truns[r], tv = ver(trun);
+          var rf = u32r(b, full(trun)) & 0xffffff, n = u32r(b, full(trun) + 4), p = full(trun) + 8;
+          var each = 4 * (((rf & 0x100) ? 1 : 0) + ((rf & 0x200) ? 1 : 0) + ((rf & 0x400) ? 1 : 0) + ((rf & 0x800) ? 1 : 0));
+          if (p + ((rf & 0x01) ? 4 : 0) + ((rf & 0x04) ? 4 : 0) + each * n > trun.off + trun.size) return null;
+          if (rf & 0x01) { pos = base + s32r(p); p += 4; }
+          var first = null;
+          if (rf & 0x04) { first = u32r(b, p); p += 4; }
+          var start = pos, count = 0, len = 0;
+          for (var s = 0; s < n && !tt.cut; s++) {
+            var du = fDur, sz = fSize, sf = fFlags, ct = 0;
+            if (rf & 0x100) { du = u32r(b, p); p += 4; }
+            if (rf & 0x200) { sz = u32r(b, p); p += 4; }
+            if (rf & 0x400) { sf = u32r(b, p); p += 4; }
+            if (rf & 0x800) { ct = tv ? s32r(p) : u32r(b, p); p += 4; }
+            if (s === 0 && first !== null) sf = first;
+            if (pos < 0 || pos + sz > b.length) { tt.cut = true; break; }
+            tt.sizes.push(sz); tt.durs.push(du); tt.cts.push(ct); tt.sync.push(!(sf & 0x10000));
+            pos += sz; len += sz; count++;
+          }
+          if (count) { var run = { t: tt, src: start, len: len, count: count }; runs.push(run); tt.runs.push(run); }
+        }
+        prevEnd = pos;
+      }
+    }
+    var live = T.filter(function(t) { return t.sizes.length; });
+    if (!live.length) return null;
+    // ---- written out ----
+    var put = function(arr, v) { arr.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); return arr; };
+    var u32 = function(v) { return put([], v); };
+    var tag = function(s) { return [s.charCodeAt(0), s.charCodeAt(1), s.charCodeAt(2), s.charCodeAt(3)]; };
+    var raw = function(x) { return x ? Array.prototype.slice.call(b.subarray(x.off, x.off + x.size)) : []; };
+    var box = function(type, body) { return u32(8 + body.length).concat(tag(type), body); };
+    var fbox = function(type, v, flags, body) { return box(type, [v, (flags >>> 16) & 255, (flags >>> 8) & 255, flags & 255].concat(body)); };
+    // A box copied with one length written in: 4 bytes at v0's place, 8 at v1's.
+    var patched = function(x, at0, at1, v) {
+      var out = raw(x), at = (b[full(x)] ? at1 : at0) + x.hdr;
+      if (b[full(x)]) { var hi = Math.floor(v / 4294967296), lo = v % 4294967296; out.splice(at, 8, (hi >>> 24) & 255, (hi >>> 16) & 255, (hi >>> 8) & 255, hi & 255, (lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255); }
+      else out.splice(at, 4, (v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);
+      return out;
+    };
+    var rle = function(list) {
+      var out = [], last = null, n2 = 0;
+      list.forEach(function(v) { if (n2 && v === last) n2++; else { if (n2) out.push([n2, last]); last = v; n2 = 1; } });
+      if (n2) out.push([n2, last]);
+      return out;
+    };
+    var movieDur = 0;
+    live.forEach(function(t) {
+      var total = 0; t.durs.forEach(function(d) { total += d; });
+      t.total = total;
+      // An edit list that gave its segment no length (Safari's) is given the
+      // media's, less what it skips; an empty edit keeps its own.
+      t.edits = t.edits.map(function(x) {
+        if (x.mt < 0 || x.dur > 0) return x;
+        var mt = x.mt < total ? x.mt : 0;
+        return { dur: Math.round((total - mt) * mts / t.ts), mt: mt, rate: x.rate };
+      });
+      var tdur = 0;
+      if (t.edits.length) t.edits.forEach(function(x) { tdur += x.dur; });
+      else tdur = Math.round(total * mts / t.ts);
+      t.tdur = tdur;
+      if (tdur > movieDur) movieDur = tdur;
+    });
+    if (movieDur > 4294967295) return null;
+    var trakOf = function(t, offs) {
+      var stts = rle(t.durs), sttsB = u32(stts.length); stts.forEach(function(e) { put(sttsB, e[0]); put(sttsB, e[1]); });
+      var anyCt = t.cts.some(function(c) { return c !== 0; }), negCt = t.cts.some(function(c) { return c < 0; });
+      var cttsB = null;
+      if (anyCt) { var ctl = rle(t.cts); cttsB = u32(ctl.length); ctl.forEach(function(e) { put(cttsB, e[0]); put(cttsB, e[1] < 0 ? e[1] + 4294967296 : e[1]); }); }
+      var allSync = t.sync.every(function(x) { return x; });
+      var stssB = null;
+      if (!allSync) { var syncs = []; t.sync.forEach(function(x, k) { if (x) syncs.push(k + 1); }); stssB = u32(syncs.length); syncs.forEach(function(k) { put(stssB, k); }); }
+      var stsc = []; t.runs.forEach(function(c, k) { if (!stsc.length || stsc[stsc.length - 1][1] !== c.count) stsc.push([k + 1, c.count]); });
+      var stscB = u32(stsc.length); stsc.forEach(function(e) { put(stscB, e[0]); put(stscB, e[1]); put(stscB, 1); });
+      var same = t.sizes.every(function(z) { return z === t.sizes[0]; });
+      var stszB = put(u32(same ? t.sizes[0] : 0), t.sizes.length);
+      if (!same) t.sizes.forEach(function(z) { put(stszB, z); });
+      var stcoB = u32(t.runs.length); t.runs.forEach(function(c) { put(stcoB, offs ? c.at : 0); });
+      var stblB = box('stbl', [].concat(raw(t.stsd), fbox('stts', 0, 0, sttsB),
+        cttsB ? fbox('ctts', negCt ? 1 : 0, 0, cttsB) : [], stssB ? fbox('stss', 0, 0, stssB) : [],
+        fbox('stsc', 0, 0, stscB), fbox('stsz', 0, 0, stszB), fbox('stco', 0, 0, stcoB)));
+      var minfB = [];
+      t.mi.forEach(function(x) { minfB = minfB.concat(x.type === 'stbl' ? stblB : raw(x)); });
+      var mdiaB = [];
+      t.md.forEach(function(x) { mdiaB = mdiaB.concat(x.type === 'mdhd' ? patched(x, 16, 24, t.total) : x.type === 'minf' ? box('minf', minfB) : raw(x)); });
+      var edtsB = [];
+      if (t.edits.length) {
+        var el = u32(t.edits.length);
+        t.edits.forEach(function(x) { put(el, x.dur); put(el, x.mt < 0 ? 4294967295 : x.mt); put(el, x.rate); });
+        edtsB = box('edts', fbox('elst', 0, 0, el));
+      }
+      var trakB = [];
+      t.tk.forEach(function(x) {
+        if (x.type === 'tkhd') trakB = trakB.concat(patched(x, 20, 28, t.tdur), edtsB);
+        else if (x.type === 'mdia') trakB = trakB.concat(box('mdia', mdiaB));
+        else if (x.type !== 'edts') trakB = trakB.concat(raw(x));
+      });
+      return box('trak', trakB);
+    };
+    var moovOf = function(offs) {
+      var body = [];
+      mk.forEach(function(x) {
+        if (x.type === 'mvhd') body = body.concat(patched(x, 16, 24, movieDur));
+        else if (x.type === 'trak') { var t = live.find(function(y) { return y.trak === x; }); if (t) body = body.concat(trakOf(t, offs)); }
+        else if (x.type !== 'mvex') body = body.concat(raw(x));
+      });
+      return box('moov', body);
+    };
+    var ftyp = box('ftyp', [].concat(tag('mp42'), u32(0), tag('mp42'), tag('isom'), tag('mp41')));
+    var data = 0; runs.forEach(function(c) { data += c.len; });
+    var at = ftyp.length + moovOf(false).length + 8;
+    if (at + data > 4294967295) return null;
+    runs.forEach(function(c) { c.at = at; at += c.len; });
+    var head = ftyp.concat(moovOf(true), u32(8 + data), tag('mdat'));
+    var out = new Uint8Array(head.length + data);
+    out.set(head, 0);
+    var w = head.length;
+    runs.forEach(function(c) { out.set(b.subarray(c.src, c.src + c.len), w); w += c.len; });
+    return { bytes: out, secs: movieDur / mts, tracks: live.length };
+  },
   defragMp4: function(b) {
     var A = window.lhcRecAudio, u32r = A._u32;
     if (!b || !b.length) return null;
@@ -17115,6 +17412,9 @@ window.lhcRecAudio = {
     var md = kids(mdia);
     var mdhd = F(md, 'mdhd'), hdlr = F(md, 'hdlr'), minf = F(md, 'minf');
     if (!mdhd || !hdlr || !minf) return null;
+    // Sound only: a video of one track is defragMp4Av's.
+    var hp0 = full(hdlr) + 8;
+    if (String.fromCharCode(b[hp0], b[hp0 + 1], b[hp0 + 2], b[hp0 + 3]) !== 'soun') return null;
     var ts = u32r(b, full(mdhd) + (ver(mdhd) ? 20 : 12));
     var langAt = full(mdhd) + (ver(mdhd) ? 32 : 20), lang = [b[langAt], b[langAt + 1]];
     var mi = kids(minf), stbl = F(mi, 'stbl');
@@ -17224,11 +17524,14 @@ window.lhcRecAudio = {
   // Only an Apple device needs it, and only for an MP4: anything else plays
   // from its own address, as it always did.
   wantsWhole: function(path) {
+    // Not a video take: made whole before it went up (defragMp4Av), and
+    // read whole first it would wait for every byte of up to 50 MB.
+    if (window.lhcRecVideo && window.lhcRecVideo.isPath(path)) return false;
     return window.lhcRecAudio._apple() && /\.(m4a|mp4|m4b)$/i.test(String(path || '').split('?')[0]);
   },
   // The stored bytes made whole (pure); the same bytes when they already are.
   wholeBytes: function(u8) {
-    var A = window.lhcRecAudio, w = A.mp4Fragmented(u8) ? A.defragMp4(u8) : null;
+    var A = window.lhcRecAudio, w = A.mp4Fragmented(u8) ? (A.defragMp4(u8) || A.defragMp4Av(u8)) : null;
     return w ? w.bytes : u8;
   },
   // A local address for a stored take made whole, kept for the last few;
@@ -17244,9 +17547,9 @@ window.lhcRecAudio = {
       return r.arrayBuffer();
     }).then(function(buf) {
       var u8 = new Uint8Array(buf);
-      var w = A.mp4Fragmented(u8) ? A.defragMp4(u8) : null;
+      var w = A.mp4Fragmented(u8) ? (A.defragMp4(u8) || A.defragMp4Av(u8)) : null;
       if (!w) { hit.plain = true; return null; }
-      hit.url = URL.createObjectURL(new Blob([w.bytes], { type: 'audio/mp4' }));
+      hit.url = URL.createObjectURL(new Blob([w.bytes], { type: w.tracks > 1 ? 'video/mp4' : 'audio/mp4' }));
       A._localOrder.push(path);
       while (A._localOrder.length > 4) {
         var old = A._localOrder.shift(), o = A._local[old];
@@ -17452,6 +17755,120 @@ window.lhcRecAudio = {
     var at = 0;
     parts.forEach(function(x) { out.set(x, at); at += x.length; });
     return out;
+  }
+};
+
+// ============ Practice videos, straight from the camera (2026-12-15) ========
+//
+// The operator, on Practice Tracks: "I want to be able to record videos
+// (straight from camera), import videos from other sources." A video take is
+// an ordinary take -- a song_recordings row, filed by the slot in its file's
+// name -- whose file sits under practice-recordings/<song>/video/, which is
+// how every view knows it is one (isPath). Gotcha 164.
+//   constraints  the camera: front or back, 720p, 30 frames a second at most.
+//   options      VP8 and Opus in WebM; on Apple, H.264 and AAC in MP4 first,
+//                made whole before it goes up (lhcRecAudio.defragMp4Av).
+//                1 Mbps for the picture and 128 kbps for the sound: about
+//                8.5 MB a minute, so the 50 MB one file may be holds about
+//                five minutes, and a recording stops itself at STOP_AT.
+//   open         the camera and the microphone; the microphone asked for
+//                MUSIC, as lhcRecAudio asks for it.
+//   recorder     a MediaRecorder with those options, or with fewer.
+window.lhcRecVideo = {
+  CAP: 50 * 1024 * 1024,
+  STOP_AT: 47 * 1024 * 1024,
+  VIDEO_BPS: 1000000,
+  AUDIO_BPS: 128000,
+  MAX_PER_SONG: 10,
+  isPath: function(path) { return /\/video\/[^\/]+$/.test(String(path || '').split('?')[0]); },
+  ext: function(type, filename) {
+    var t = String(type || '').toLowerCase();
+    if (t.indexOf('quicktime') !== -1) return 'mov';
+    if (t.indexOf('mp4') !== -1) return 'mp4';
+    if (t.indexOf('webm') !== -1) return 'webm';
+    if (t.indexOf('matroska') !== -1) return 'mkv';
+    if (t.indexOf('ogg') !== -1) return 'ogv';
+    var m = /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.exec(String(filename || ''));
+    return m ? m[1].toLowerCase() : 'webm';
+  },
+  typeOf: function(ext) {
+    return { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', ogv: 'video/ogg' }[String(ext || '').toLowerCase()] || 'video/webm';
+  },
+  isFile: function(f) { return !!f && (/^video\//i.test(f.type || '') || /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(f.name || '')); },
+  constraints: function(facing) {
+    return { facingMode: { ideal: facing === 'environment' ? 'environment' : 'user' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+  },
+  options: function(isSupported, apple) {
+    var V = window.lhcRecVideo;
+    var order = apple
+      ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm']
+      : ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'];
+    var o = { videoBitsPerSecond: V.VIDEO_BPS, audioBitsPerSecond: V.AUDIO_BPS };
+    for (var i = 0; i < order.length; i++) {
+      var ok = false;
+      try { ok = !!isSupported(order[i]); } catch (e) {}
+      if (ok) { o.mimeType = order[i]; break; }
+    }
+    return o;
+  },
+  open: function(facing) {
+    var A = window.lhcRecAudio, V = window.lhcRecVideo, md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) return Promise.reject(new Error('this browser cannot use the camera'));
+    var sup = {};
+    try { if (md.getSupportedConstraints) sup = md.getSupportedConstraints() || {}; } catch (e) {}
+    var want = A.constraints(sup), cam = V.constraints(facing);
+    var plain = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    var ask = function(audio, video) { return md.getUserMedia({ audio: audio, video: video }); };
+    return ask(want, cam).catch(function(err) {
+      if (A._final(err)) throw err;
+      return ask(plain, cam).catch(function(err2) {
+        if (A._final(err2)) throw err2;
+        return ask(true, true);
+      });
+    }).then(function(stream) {
+      var t = (stream && stream.getAudioTracks) ? stream.getAudioTracks()[0] : null;
+      var st = A.settingsOf(stream);
+      if (!t || !t.applyConstraints || !A.FILTERS.some(function(k) { return st[k] === true; })) return stream;
+      return Promise.resolve(t.applyConstraints(want)).then(function() { return stream; }, function() { return stream; });
+    });
+  },
+  recorder: function(stream) {
+    var V = window.lhcRecVideo, A = window.lhcRecAudio;
+    var isSup = function(t) { return !!(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)); };
+    var o = V.options(isSup, A._apple());
+    try { return new MediaRecorder(stream, o); } catch (e) {}
+    try { return new MediaRecorder(stream, { videoBitsPerSecond: o.videoBitsPerSecond, audioBitsPerSecond: o.audioBitsPerSecond }); } catch (e2) {}
+    return new MediaRecorder(stream);
+  },
+  // How long a file runs, from a video element; 0 when it cannot be read,
+  // which costs a number and never the video.
+  durationOf: function(file) {
+    return new Promise(function(resolve) {
+      var url = null, settled = false;
+      var done = function(secs) {
+        if (settled) return;
+        settled = true;
+        if (url) { try { URL.revokeObjectURL(url); } catch (e) {} }
+        resolve(secs);
+      };
+      try {
+        url = URL.createObjectURL(file);
+        var v = document.createElement('video');
+        v.preload = 'metadata'; v.muted = true;
+        v.onloadedmetadata = function() { var d = v.duration; done((isFinite(d) && d > 0) ? Math.round(d * 100) / 100 : 0); };
+        v.onerror = function() { done(0); };
+        v.src = url;
+        setTimeout(function() { done(0); }, 8000);
+      } catch (e) { done(0); }
+    });
+  },
+  // "12.3 MB" (pure).
+  mb: function(bytes) { return (Math.round((bytes || 0) / 104857.6) / 10) + ' MB'; },
+  // The minutes still to go before a recording stops itself, at the rates
+  // asked (pure).
+  minutesLeft: function(bytes) {
+    var V = window.lhcRecVideo, per = (V.VIDEO_BPS + V.AUDIO_BPS) / 8 * 60;
+    return Math.max(0, Math.floor((V.STOP_AT - (bytes || 0)) / per));
   }
 };
 
