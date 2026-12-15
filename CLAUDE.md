@@ -3532,7 +3532,8 @@ the anon key -- verify as `postgres`, not as the app.
       with a 3s fallback; the cache is only reached when the network does not
       answer. Measured: changing the served bytes and reloading gave the new
       bytes AND refreshed the cache. Immutables (versioned CDN files, Storage
-      objects whose paths carry a timestamp) are cache-first.
+      objects whose paths carry a timestamp) are cache-first -- but never a
+      practice take, and never a byte range (gotcha 162).
     - **The routing decision is one pure function**, `_swRoute(url, method,
       isNavigate, origin)`, lifted out of `sw.js` and RUN by the harness --
       a wrong answer here is silent and only shows on a Sunday. Every
@@ -9939,10 +9940,75 @@ the anon key -- verify as `postgres`, not as the app.
       takes and the cutter (which also decodes the whole bytes) all go
       through it.
     - Not proved here: an iPhone playing it. The take on a real iPad is the
-      test.
+      test. **It was not enough on its own**: the iPhone and iPad still could
+      not play it once this was live, because the offline worker had kept two
+      bytes of the take on each of them (gotcha 162).
     `tools/apple-playback-harness.js` checks it (52 checks, over a real iPad
     take's header, `tools/fixtures/safari-fmp4-header.json`, and fragments
     made in the harness), with 20 mutation cases.
+
+162. **The offline worker never keeps a piece of a file, and leaves a take
+    alone.** From the operator (2026-12-15), once #603 was live: the iPhone
+    and iPad STILL could not play the recording. `public/sw.js` answered
+    every Storage file cache-first, takes included:
+    - Safari's media loader asks first for bytes 0-1, as a no-cors request.
+      Supabase answers a 206 of two bytes (measured: `Content-Range: bytes
+      0-1/7141532`), which reaches the worker OPAQUE.
+    - WebKit's `DOMCache::put` refuses a 206 by `response->status()`, and
+      `FetchResponse::status()` is the FILTERED response's: for an opaque one,
+      a fresh `ResourceResponse`, status 0 (WebKit main, `FetchResponse.h`
+      line 86, `ResourceResponseBase::filter`). So the two bytes were kept,
+      under the take's address -- Chromium keeps an opaque 206 the same way
+      (measured in Edge on the real worker).
+    - Cache-first never asks again. Every later request for the take on that
+      device -- the real range, the next play, #603's whole read -- got those
+      two bytes, and #603's read, handed an opaque answer it cannot read,
+      failed ("Failed to fetch", measured) and fell back to the same address.
+      Chrome asks for `bytes=0-`, the whole file, so a PC and an Android phone
+      kept a copy that worked. That is why only Apple devices failed, and why
+      #603 alone could not mend a device that had tried the take before.
+    It was not the tap: WebKit's `HTMLMediaElement::play()` removes
+    `RequireUserGestureForAudioRateChange` and `RequireUserGestureForLoad`
+    whenever it runs in a tap, source or none (`removeBehaviorRestrictions-
+    AfterFirstUserGesture`), so #603's later `play()` is allowed. Nor the
+    rewritten file: all 20,131 samples and 834 chunks inside its `mdat`, no
+    gaps, mvhd / tkhd / edit 429.42 s, media after the priming 429.42 s.
+    Nor the two newest WebM takes: Chrome wrote them, not an Apple device
+    (iOS plays Opus in an `<audio>` from 18.4, by caniuse).
+    - **`_swRoute` leaves a practice take alone** (`/practice-recordings/`):
+      nothing offline needs one (gotcha 88), and an `<audio>` asks for it a
+      range at a time.
+    - **A request with a Range header goes to the network** (`_rangeAnswer`),
+      never cache-first and never kept. Only with no network is it cut from a
+      copy kept whole and readable -- as Download for Sunday keeps a video --
+      into a real 206 with `Content-Range`, or a 416 (`_rangeSpan`, pure;
+      `_rangeFromCopy`). An opaque copy cannot be cut and is answered as is.
+    - **A readable request is never handed an opaque copy** (`_cacheFirst`):
+      a cors `fetch()` asks the network and keeps what it says; the opaque
+      copy is the answer only offline.
+    - **The new worker deletes what the old one kept wrongly**
+      (`_purgeMedia`, on activate): every practice take, and every audio or
+      video kept opaque or partial (`AV_EXT`). A copy kept whole and readable
+      stays, and so does every picture.
+    - **The page asks for a new worker when it comes back into view**
+      (`_askForNewWorker`, at most every ten minutes): a browser looks for one
+      only when a page is opened, and an iPhone keeps the app open for days.
+    - **Chrome on an iPad failed where Safari played the same take** (the
+      operator, the same day). On iOS they are two apps with two stores, each
+      its own worker and cache: Chrome had tried the take before #603 and kept
+      the two bytes, Safari had not. Chrome there is a WKWebView, whose
+      `navigator.vendor` is Apple's, so `_apple()` holds in it too. The tap's
+      unlock is WebCore's in both, but a WKWebView was not measured, so a late
+      `play()` refused with NotAllowedError now hands the take back as ready
+      (`source`'s `o.refused`: "The take is ready: press play again") rather
+      than as a take that will not play -- in Practice Tracks, a line's takes,
+      the Record sheet and the Versions sheet.
+    `tools/sw-media-range-harness.js` runs the real worker in a sandbox
+    against a network that answers ranges as Supabase does and a cache that
+    keeps by WebKit's rule (48 checks; master fails the 27 about the fix);
+    `tools/sw-media-mutations.js` breaks the worker 14 ways, and
+    `tools/mutation-test.js` the page 4, and the refusal 5
+    (`tools/apple-playback-harness.js`).
 
 ## Quick Commands for Claude Code
 

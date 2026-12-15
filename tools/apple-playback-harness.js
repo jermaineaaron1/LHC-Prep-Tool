@@ -313,6 +313,24 @@ console.log('Index: ' + INDEX);
     fixPresent('a refused play() once it is whole reaches the player\'s own error', errs === 1);
   }
   {
+    // Refused for want of a tap (a browser that does not carry the tap over
+    // to a play() a moment later): ready, not failed (gotcha 162).
+    const B = browser({ apple: true, files: { [URLT]: Array.from(take) } });
+    const RA2 = tryRun(() => loadRecAudio(B)) || {};
+    const au = new FakeAudio(); let errs = 0, refused = 0;
+    au.addEventListener('error', () => errs++);
+    au.playResult = () => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
+    tryRun(() => RA2.source(au, URLT, PATH, { live: () => true, play: () => true, refused: () => refused++ }));
+    await settle(5);
+    fixPresent('a play() refused for want of a tap is handed back as ready, not as an error', refused === 1 && errs === 0 && /^blob:/.test(au.src));
+    const au2 = new FakeAudio(); let errs2 = 0;
+    au2.addEventListener('error', () => errs2++);
+    au2.playResult = au.playResult;
+    tryRun(() => RA2.source(au2, URLT.replace('general__1', 'general__7'), PATH.replace('general__1', 'general__7'), { live: () => true, play: () => true }));
+    await settle(5);
+    fixPresent('  a player that cannot take it back still hears an error', typeof RA2.source === 'function' && errs2 === 1);
+  }
+  {
     const plainUrl = URLT.replace('general__1', 'general__2'), plainPath = PATH.replace('general__1', 'general__2');
     const plain = has ? A.defragMp4(take).bytes : new Uint8Array(0);
     const B = browser({ apple: true, files: { [plainUrl]: Array.from(plain) } });
@@ -392,6 +410,17 @@ console.log('Index: ' + INDEX);
     check('  and a play() refused while it was being made whole is not called a failure', !!P && !P.toasts.some(t => t[0] === 'error'), true);
   }
   {
+    const P = await practice(true, take, false);
+    const a = P && P.made[0];
+    if (P) {
+      a.playResult = () => Promise.reject(Object.assign(new Error('not in a tap'), { name: 'NotAllowedError' }));
+      P.api.start(P.api.player());
+    }
+    await settle(5);
+    fixPresent('Practice Tracks: a late play() refused says the take is ready, not that it failed',
+      !!P && !P.toasts.some(t => t[0] === 'error') && P.toasts.some(t => /ready: press play again/.test(t[1])) && P.api.player() && !P.api.player().want && /^blob:/.test(a.src));
+  }
+  {
     const webmTake = Uint8Array.from([0x1A, 0x45, 0xDF, 0xA3]);
     const wUrl = URLT.replace('.m4a', '.webm');
     const P = await practice(true, webmTake, true, wUrl, PATH.replace('.m4a', '.webm'));
@@ -421,11 +450,28 @@ console.log('Index: ' + INDEX);
     fixPresent('  played from the copy made whole', a && /^blob:/.test(a.src) && a.plays >= 1);
     check('  and nothing said about a failure', toasts.length, 0);
   }
+  {
+    const B = browser({ apple: true, files: { [URLT]: Array.from(take) } });
+    const RA2 = tryRun(() => loadRecAudio(B));
+    const made = [];
+    const AudioC = class extends FakeAudio { constructor(s) { super(s); made.push(this); this.playResult = () => Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })); } };
+    const toasts = [];
+    const R = tryRun(() => new Function('window', 'Audio', 'showToast', 'LHC_SUPABASE_BUCKET', VOICEREC + '\nreturn window.lhcVoiceRec;')(
+      Object.assign(B.window, { lhcRecAudio: RA2 }), AudioC, (m, t) => toasts.push([t, m]), 'Liturgy Files'));
+    if (R) {
+      R._sb = () => ({ storage: { from: () => ({ getPublicUrl: () => ({ data: { publicUrl: URLT } }) }) } });
+      R.paintAll = () => {}; R._tickList = () => {};
+      tryRun(() => R.play(null, 'r1', PATH));
+    }
+    await settle(5);
+    fixPresent('a line\'s take refused late: back to rest, said to be ready',
+      !!R && R._playing === null && !toasts.some(t => t[0] === 'error') && toasts.some(t => /ready: press play again/.test(t[1])));
+  }
   fixPresent('the big button spins while an Apple take is being made whole', /var busy = !a\.paused && \(p\.waiting \|\| !!a\.__lhcWhole\);/.test(fnSrc('_sbmPaintPlayer') || ''));
   // The rest, by what they say.
   const sbPlay = fnSrc('sbPlayRecording') || '', evPlay = fnSrc('sbEvPlay') || '', cutOpen = fnSrc('sbmCut') || '';
-  fixPresent('the Record sheet\'s list takes its source through lhcRecAudio.source', /RA\.source\(au, pub\.data\.publicUrl, storagePath, \{ live: live, play: live \}\)/.test(sbPlay) && !/new Audio\(pub\.data\.publicUrl\)/.test(sbPlay));
-  fixPresent('the Versions sheet\'s takes do too', /RA\.source\(a, url, path, \{ live: live, play: live \}\)/.test(evPlay) && !/new Audio\(sup\.storage/.test(evPlay));
+  fixPresent('the Record sheet\'s list takes its source through lhcRecAudio.source', /RA\.source\(au, pub\.data\.publicUrl, storagePath, \{ live: live, play: live, refused: function\(\) \{/.test(sbPlay) && /_sbRecRest\(''\);\s*showToast\('The take is ready: press play again'\);/.test(sbPlay) && !/new Audio\(pub\.data\.publicUrl\)/.test(sbPlay));
+  fixPresent('the Versions sheet\'s takes do too', /RA\.source\(a, url, path, \{ live: live, play: live, refused: function\(\) \{\s*rest\(\); showToast\('The take is ready: press play again'\);/.test(evPlay) && !/new Audio\(sup\.storage/.test(evPlay));
   fixPresent('the cutter plays from the copy and draws from the whole bytes', /RA\.source\(audio, url, h\.rec\.storage_path,/.test(cutOpen) && /ab = RA\.wholeBytes\(new Uint8Array\(ab\)\)\.buffer;/.test(SRC));
 
   console.log('\n' + passes + ' passed, ' + failures + ' failed' + (EXPECT_BROKEN ? ' (--expect-broken)' : ''));
