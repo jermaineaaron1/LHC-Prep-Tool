@@ -703,7 +703,8 @@ section('16. A line\'s takes list: the name renames, WhatsApp beside Delete');
 section('17. The player: read whole before it plays, loading shown, every way back to rest');
 {
   // _sbmSource (2026-12-15) gives the element its source; null before it existed, which join() leaves out.
-  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmSource'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay')];
+  // _sbmRecsWith lists the takes waiting to upload too (gotcha 165); pre-fix source runs without it.
+  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmSource'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay'), fnSrc('_sbmRecsWith')].filter(Boolean);
   const audios = [];
   function Audio() { const h = {}; this.paused = true; this.preload = ''; this.h = h; audios.push(this);
     this.addEventListener = (t, f) => { (h[t] = h[t] || []).push(f); };

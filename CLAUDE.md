@@ -3563,6 +3563,9 @@ the anon key -- verify as `postgres`, not as the app.
       later is detached from all three, so it would re-assert deletion
       authority the client no longer has -- the 9:58 snapshot deleting the four
       slides somebody added at 10:04. Offline refuses writes and says so.
+      A practice TAKE is the one exception, and not through the worker:
+      one new file and one new row under a path chosen when it was sung, so
+      sending it late is the ordinary save made later (gotcha 165).
     - **`Index.html:249` used to throw with no network.**
       `window.supabase.createClient(...)` was bare, so with the library absent
       it took the rest of that 575-line block with it -- the URL-param
@@ -10132,6 +10135,54 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/sw-media-mutations.js` breaks the worker 14 ways, and
     `tools/mutation-test.js` the page 4, and the refusal 5
     (`tools/apple-playback-harness.js`).
+
+165. **A take that cannot upload waits on the device, and goes up by itself
+    when the connection is back.** From the operator (2026-12-15): "how will
+    the users be able to record if suddenly the app goes offline and then
+    comes back online?" Recording needs no network; the upload at Stop does.
+    Both savers -- `lhcVoiceRec._save` (a line, a section, a run-through, an
+    imported file) and the Record sheet's `_sbSaveRecording` -- showed "Could
+    not save the take" / "Upload failed" and the take was gone.
+    - **Kept** (`window.lhcTakeWait`, IndexedDB `lhc-waiting-takes`): when
+      the upload or its row fails, when Stop comes while `LHC_Net.offline()`
+      (kept at once, no upload tried), or when the database library is not
+      there at all. The record holds the bytes (an ArrayBuffer: a Blob in
+      IndexedDB is not trusted on every iPhone), the song, line, section,
+      slot and part, the name it was given, the length, the service, the
+      type and extension, when it was made, and the storage PATH -- chosen
+      when it was sung, which is what makes a late send safe to retry. The
+      Apple MP4 is made whole before (gotcha 161): `finish()` runs first.
+      A device that cannot keep it (no IndexedDB, storage full) is handed the
+      file to save (`saveBlob`), so a take sung is never simply lost.
+    - **Shown** as rows shaped like their `song_recordings` row, id
+      `wait:<id>`, marked `__waiting` (`lhcTakeWait.rows`): `_takesFor` and
+      `_draftsFor` include them, so a line's or section's badge counts them
+      (`has-waiting`, "1 waiting to upload"), and Practice Tracks lists them
+      first (`_sbmRecsWith`). Their rows say "Waiting to upload", play from
+      the device (`lhcTakeWait.url`, never the bucket, offline too), and offer
+      Retry, Save to this device and Delete (`lhcAskDelete`) -- no rename,
+      WhatsApp or cut until they are up (`_waitRowHtml`, `_sbmWaitRowHtml`).
+    - **Sent** (`send`, `sendAll`) on `lhc:net` reachable, the browser's
+      `online`, the app opening (`init`, from boot beside `LHC_Offline`),
+      coming back into view, and Retry. Once, by one window: this window's
+      send in flight is shared, another window's is kept out by a Web Lock
+      (`lhc-take-<id>`; a localStorage lease where there are none), the take
+      is read again inside it, and a row already naming its path means an
+      earlier send landed. Numbered among the takes there are WHEN IT GOES UP
+      (`nameFor`, the ordinary save's rule: one past the highest "take N"),
+      so takes saved meanwhile, here or elsewhere, are counted. The ordinary
+      rules: the row read back; a file already at the path with no row is
+      this take's (the row is what is missing); a refused row takes its file
+      out again, and the take waits on with why (`lastError`). Sent, it goes
+      into the stores as a save puts it there (`lhc:take-uploaded`) and other
+      devices are told (`_changed`).
+    - **Never** in the service worker (gotcha 88), and never in the desk's
+      phone preview (gotcha 33): `ok()` is false there, so nothing is kept,
+      read, sent or saved as a file.
+    `tools/offline-takes-harness.js` (47 checks) runs the page's code against
+    a Supabase told to fail each step, a store in memory and a lock shared by
+    two windows; 30 mutation cases. The IndexedDB adapter itself was run in
+    a real browser engine: 2 MB kept, read back byte for byte, played, sent.
 
 ## Quick Commands for Claude Code
 
