@@ -121,7 +121,7 @@ function _swRoute(rawUrl, method, isNavigate, origin) {
          browser. Routed here, Safari's first ask -- bytes 0-1, no-cors -- came
          back opaque, WebKit's Cache.put does not see the 206 inside an opaque
          response, and those two bytes were the take on that device for good
-         (gotcha 164). */
+         (gotcha 165). */
       if (u.pathname.indexOf('/practice-recordings/') !== -1) return null;
       return 'media';
     }
@@ -258,7 +258,7 @@ function _cacheFirst(kind, request) {
  *
  * A piece is never kept, and a range is never answered with a whole file
  * from the cache: Safari asks for bytes 0-1 first, as a no-cors request,
- * and a cache-first answer kept those two bytes as the file (gotcha 164).
+ * and a cache-first answer kept those two bytes as the file (gotcha 165).
  * So a range goes to the network, as the browser would send it; only with no
  * network is it cut from a copy kept whole -- a readable 200, the way
  * "Download for Sunday" keeps a video -- as a real 206.
@@ -332,7 +332,7 @@ self.addEventListener('install', function (e) {
   );
 });
 
-/* What an earlier worker kept that can only do harm (gotcha 164): every
+/* What an earlier worker kept that can only do harm (gotcha 165): every
    practice take -- none should have been kept -- and every audio or video kept
    opaque or partial, which on an iPhone or iPad may be the two bytes Safari
    asked for first. A copy kept whole and readable stays. */

@@ -314,7 +314,7 @@ console.log('Index: ' + INDEX);
   }
   {
     // Refused for want of a tap (a browser that does not carry the tap over
-    // to a play() a moment later): ready, not failed (gotcha 164).
+    // to a play() a moment later): ready, not failed (gotcha 165).
     const B = browser({ apple: true, files: { [URLT]: Array.from(take) } });
     const RA2 = tryRun(() => loadRecAudio(B)) || {};
     const au = new FakeAudio(); let errs = 0, refused = 0;
