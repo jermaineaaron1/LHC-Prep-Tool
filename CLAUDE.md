@@ -7149,10 +7149,12 @@ the anon key -- verify as `postgres`, not as the app.
       ten page PDF passes it. The person counts pages. So `_asPageCount()`
       drives every word the tray says ("Read these 3 pages", "Pages 1-3",
       and a photo after a 3 page PDF is page 4), while `AS_MAX_PAGES` still
-      limits files. `AS_MAX_PDF_PAGES` (12) is the separate question of when
-      a PDF stops being a song -- a hymnal sent whole comes back as one
-      confident, wrong song -- and it can only be asked once the document is
-      open, so the file is taken back OUT with its page count named.
+      limits files. `AS_MAX_PDF_PAGES` (12) is how much of a PDF the AI is
+      given -- a hymnal sent whole comes back as one confident, wrong song.
+      Since 2026-12-15 a longer PDF is kept and read from its own words
+      (gotcha 168); `AS_MAX_PDF_PAGES_FILE` (40) is when it is a book, which
+      can only be asked once the document is open, so the file is taken back
+      OUT with its page count named.
     - **The count first, the picture after.** Measured on that hymn with the
       pane visible (so nothing was throttled): `getDocument` 200ms, `render`
       3000ms, `toBlob` 1000ms. Four seconds of a tile reading "PDF..." looks
@@ -10394,6 +10396,104 @@ the anon key -- verify as `postgres`, not as the app.
     The video repair repeats lines of the audio one, and comes first in the
     file, so two older cases were anchored to their own function's context
     (gotcha 124): unanchored, they broke the video repair instead.
+
+168. **A PDF over twelve pages is read from its own words, and the scan's
+    files are put in order with arrows.** From the operator (2026-12-15), a
+    19-page song refused by "That PDF has 19 pages. Up to 12 can be read as
+    one song": could split files be combined in one editor? They already
+    were -- four files a scan, read as one song in the order added -- and the
+    operator asked for both of what was offered: PDFs over 12 pages taken,
+    and the files reordered.
+    - **Twelve is what the AI is given; forty is a book.** A PDF of 13 to 40
+      pages (`AS_MAX_PDF_PAGES_FILE`) stays in the tray, its tile tagged
+      "Read from the file" over the picture (`_asIsLong`). It is never sent
+      to the model: on top of the hymnal problem, 19 pages of pictures do
+      not fit the route's 54 seconds. Its words are read out of the file in
+      the browser (gotcha 127, no time limit), and the model is handed that
+      TEXT in `mode: 'document'` -- title, key, themes, no transcription
+      (`body.mode` is set after the `mode: mode,` line, which a mutation
+      case pins). The route needed no change: it already took `text` when no
+      page was sent, for Word.
+    - **A chord scan with a long PDF is read from the files or not at all.**
+      `_asExactRead` is all or nothing, so every file in the tray must have
+      words of its own (`_asLongState`, its `problem`): a photograph, a PDF
+      that is pictures of its pages, or a file its reader could not make a
+      chord sheet of stops Read and the tray says which and what to do --
+      take it out, keep them as sheet music, or split the PDF into files of
+      12 pages or fewer -- in a red note (`#asptNote.is-warn`). As sheet
+      music anything goes: the short files' pictures go to the model as
+      before, the long one's words as text (`_asRawText`, any words at all),
+      and with neither the files are kept and nothing is asked
+      (`__noRead`, which the banner says: type the title and key in).
+    - **Read waits for the words** (`pending`): Read is off while any PDF is
+      still being opened (its length is not known yet) and, with a long PDF,
+      while its words are being read; `_asReadPdf` marks a PDF `read` once
+      its text read ends, whatever came of it, and draws the tray again. A
+      press that gets through anyway toasts "Still opening the PDF" and
+      stays. pdf.js comes over the network the first time, so the wait for
+      the count is `AS_PDF_OPEN_WAIT` (6 seconds) at most: past it the PDF
+      is let go to the AI as it always was (`slow`), and a count that comes
+      later still lands -- a stalled connection must not leave Read off.
+    - **The form has one reading** when there is no AI one: no AI button
+      (`_asmReadingHtml`), and `asmUseReading('ai')` does nothing -- it used
+      to empty the words. `chordsFound` is taken from the file's words
+      (`isChordLineGlobal`), not from the filing answer's `false`. Kept
+      documents are counted as files when they are files ("all 2 files"),
+      where a 22-page scan once said "all 2 pages".
+    - **The arrows** (`asMovePage(i, d)`): under each file once there are
+      two, earlier and later, off at the ends, 40px tall on a phone. The
+      three lists move together (`_asPages`, `_asThumbs`, `_asMeta`);
+      `_asReadPdf` finds its file again by the File object, so a read that
+      lands after a move lands on the right tile. Upload order is by index,
+      so Read sends them as they stand. The focus goes back to the moved
+      file's arrow (`asptMv<i>L` / `R`).
+    `tools/multipage-scan-harness.js` checks it (205 checks; 59 fail on the
+    source before), running the tray, the run and the form's readings
+    against stand-ins (the wait is 60ms there), with 23 new mutation cases.
+
+168. **A read of an order's items that failed is an error, never an empty
+    order -- and only the operator can empty one.** 2026-12-15: every item of
+    the 25 Dec service (8 songs, 25 liturgy parts, 3 readings) was deleted
+    between 05:01 and about 06:50 UTC by a save that left no change-log
+    entry; the change log's 05:01 copy held all 36. Read in the code (the
+    Supabase API log would name the device; the prune's DELETE carries
+    `id=in.(...)`, `deleteOrder`'s does not), three links made it possible:
+    - **`SBQ.loadOrder` never looked at the items read's error.** It reads the
+      order row and its items side by side; when only the items read failed
+      it returned the order with `items: []` and no error. On a slow connection
+      that is the read that fails: the item list carries every slide's words,
+      and the offline worker gives a database read six seconds before it falls
+      back to a copy, or to a network error when it has none (gotcha 88). It
+      now rejects (`itemsUnread`); every caller already has a catch, and the
+      live sync's frees itself to try again.
+    - **The live sync took every item off the screen.** `_orderSyncTick`
+      trusts a difference seen on two readings in a row, and a connection that
+      stays slow fails both. A reading with no items for an order whose
+      screen holds some (`_orderSyncAllGone`, pure) is now not trusted at all:
+      the baseline stays, so the next good reading is no change. A genuine
+      "everything deleted" on another device shows on the next reload.
+    - **The save took the empty screen for an empty order.** With LCD
+      Projection in the page, nothing collected, nothing on screen and nothing
+      in the snapshot was `allowEmptyItems`, which lets `SBQ.saveOrder` prune
+      every stored row this device had seen -- and it had seen all 36 when the
+      order first opened. `_woMayClaimEmpty` (pure) now also asks that the
+      operator took something out this session (`_woUserClearedTypes`, which
+      every remove button notes, gotcha 122): an operator emptying an order
+      still can; a screen emptied by anything else cannot.
+    - **Restore could not bring back an EMPTY order** -- the one case it is
+      most needed for. Restore keeps the liturgy as it is now in the log
+      before it puts a version back, and refuses when it cannot; but an order
+      with nothing in it notes no version when it saves (`_ologAfterSave`), so
+      there was nothing to keep, and 25 Dec could not be restored ("Could not
+      keep the liturgy as it is now in the log"). `_ologRestore` now keeps the
+      empty version itself (`_ologNowData`) as a file of its own: the sitting
+      is let go first, so it is never written over this device's own file,
+      which may hold the last good copy.
+    Restoring is the change log's Restore (gotcha 143), from the newest file
+    with the parts in it. `tools/order-read-failure-harness.js` runs
+    `loadOrder` against failed reads, `_orderSyncAllGone`,
+    `_woMayClaimEmpty` and `_ologRestore` on an empty order, with 8 mutation
+    cases.
 
 ## Quick Commands for Claude Code
 

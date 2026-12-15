@@ -11432,6 +11432,7 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
       </div>
       <p class="asc-sub" id="asptSub"></p>
       <div id="asptPages" class="aspt-pages"></div>
+      <p id="asptNote" class="aspt-note" hidden></p>
       <button type="button" class="aspt-add" id="asptAddBtn" onclick="asAddAnotherPage()">
         <i class="fa-solid fa-plus" aria-hidden="true"></i> <span id="asptAddLabel">Add another page</span>
       </button>
@@ -22266,12 +22267,30 @@ var AS_MAX_PAGES = 4;
 // thing being kept, so it has to stay worth reading on a music stand.
 var AS_MAX_EDGE = 2400;
 
-// Pages inside ONE PDF. The four-file limit above is the server's -- it reads
-// that many urls -- and a PDF is a single url however many pages it carries,
-// so this is the separate question of when a PDF stops being a song. Twelve
-// is generous for an anthem and far short of a hymnal: a 300 page book sent
-// to the model comes back as one confident, wrong song.
+// Pages inside ONE PDF that the AI is given. The four-file limit above is
+// the server's -- it reads that many urls -- and a PDF is a single url however
+// many pages it carries, so this is the separate question of how much one
+// read can take. Twelve is generous for an anthem and far short of a hymnal:
+// a 300 page book sent to the model comes back as one confident, wrong song,
+// and a long one runs out of the 54 seconds the read has.
 var AS_MAX_PDF_PAGES = 12;
+
+// A PDF longer than that is still taken (the operator, 2026-12-15, after a
+// 19 page song was turned away) -- but it is never given to the model. Its
+// words are read out of the file itself (gotcha 127), which has no time
+// limit, and the model is handed that text and asked for the title, key and
+// themes only. So in a chord scan every file beside it must have words of its
+// own too (_asLongState). Past this many it is a book, not a song, and is
+// turned away as before.
+var AS_MAX_PDF_PAGES_FILE = 40;
+
+// How long Read waits for pdf.js to say how long a PDF is. It is the count
+// that says whether the file is "long", so Read is off until then -- but
+// pdf.js comes over the network the first time, the scan never needed it for
+// a short PDF (the AI reads the file itself), and a slow church connection
+// must not leave Read off for good. Past this the PDF is let go as it always
+// was; a count that arrives later still lands, and can still make it long.
+var AS_PDF_OPEN_WAIT = 6000;
 
 // Refused HERE rather than by the server, which stops at 14MB and can only
 // answer with a byte count. The browser knows which files they are and can
@@ -22356,6 +22375,78 @@ function _asPageCount() {
     var m = _asMeta[i];
     return n + ((m && m.pages) || 1);
   }, 0);
+}
+
+// A PDF over AS_MAX_PDF_PAGES: taken, but read only from its own words.
+function _asIsLong(i) {
+  var m = _asMeta[i];
+  return !!(m && m.pdf && m.pages > AS_MAX_PDF_PAGES);
+}
+
+// What each tile is called. Numbered across the files, so a photo after a
+// three page PDF is page 4; a PDF still being opened is shown as itself, so
+// nothing has to be taken back when its count arrives.
+function _asLabels() {
+  var at = 1;
+  return _asPages.map(function(f, i) {
+    var m = _asMeta[i] || {};
+    var count = m.pages || 1;
+    var first = at;
+    at += count;
+    return !_asIsPdf(f) ? 'Page ' + first
+      : !m.pages ? 'PDF\u2026'
+      : count > 1 ? 'Pages ' + first + '\u2013' + (first + count - 1)
+      : 'Page ' + first;
+  });
+}
+
+// Whether the scan can go yet. `pending` while a PDF is still being opened
+// (how long it is is not known) or, in a scan holding a long PDF, while any
+// file's words are still being read. A long PDF is never given to the model,
+// so in a chord scan every file must have words the app can read itself:
+// `problem` names the first that has not, and says what to do.
+function _asLongState(mode) {
+  var st = { long: false, pending: false, problem: '' };
+  var i, m, f;
+  for (i = 0; i < _asPages.length; i++) {
+    if (_asIsPdf(_asPages[i]) && !_asMeta[i]) st.pending = true;
+    if (_asIsLong(i)) st.long = true;
+  }
+  if (!st.long) return st;
+  for (i = 0; i < _asPages.length; i++) {
+    f = _asPages[i]; m = _asMeta[i];
+    if ((_asIsPdf(f) || _asIsDocx(f)) && !(m && (m.read || m.docx || m.failed))) st.pending = true;
+  }
+  if (st.pending || mode !== 'chords') return st;
+  var labels = _asLabels();
+  for (i = 0; i < _asPages.length; i++) {
+    f = _asPages[i]; m = _asMeta[i];
+    if (m && m.sheet && m.sheet.ok && m.sheet.lines.length) continue;
+    var why = !_asIsPdf(f) && !_asIsDocx(f) ? 'a photograph, which only the AI can read'
+      : m && m.failed ? 'a file that could not be opened here'
+      : !m || !m.sheet || !/[A-Za-z]/.test(m.sheet.lines.join(' '))
+        ? 'no words of its own, only pictures of the pages'
+      : 'its words could not be read as a chord sheet (' + (m.sheet.why || 'none were found') + ')';
+    st.problem = labels[i] + ': ' + why + '. A PDF over ' + AS_MAX_PDF_PAGES +
+      ' pages is read only from the words in the files, so take that out, keep them as sheet music' +
+      ' instead, or split the PDF into files of ' + AS_MAX_PDF_PAGES + ' pages or fewer.';
+    break;
+  }
+  return st;
+}
+
+// Every word the files hold, for a sheet-music scan with a PDF too long for
+// the AI: only the title and key are wanted, so a file that is not a tidy
+// chord sheet still helps, and one with no words simply adds none.
+function _asRawText() {
+  var out = [];
+  for (var i = 0; i < _asPages.length; i++) {
+    var m = _asMeta[i];
+    var got = (m && m.sheet && m.sheet.lines) || [];
+    if (got.length) out = out.concat(out.length ? [''] : [], got);
+  }
+  var t = out.join('\n').trim();
+  return /[A-Za-z]/.test(t) ? t : '';
 }
 
 function _asIsPdf(f) {
@@ -22468,6 +22559,10 @@ function _asWarmPdf() {
 // at once and fills in. Matched back by the File OBJECT rather than by index:
 // a page removed while this was out would otherwise land on its neighbour.
 function _asReadPdf(file) {
+  setTimeout(function() {
+    var w = _asPages.indexOf(file);
+    if (w >= 0 && !_asMeta[w]) { _asMeta[w] = { pdf: true, slow: true }; _asRenderTray(); }
+  }, AS_PDF_OPEN_WAIT);
   _asPdfLib().then(function(lib) {
     return file.arrayBuffer().then(function(ab) {
       return lib.getDocument({ data: ab }).promise;
@@ -22481,13 +22576,15 @@ function _asReadPdf(file) {
     // Only knowable once the document is open, so the file is taken back out
     // rather than refused at the picker. Saying the number is the point:
     // "too many pages" leaves somebody guessing what would be few enough.
-    if (pages > AS_MAX_PDF_PAGES) {
+    // Over AS_MAX_PDF_PAGES and up to this it stays, and is read from its own
+    // words (_asLongState); past it, it is a book.
+    if (pages > AS_MAX_PDF_PAGES_FILE) {
       // window. rather than bare: these are assigned onto window, and a bare
       // call only resolves because a browser makes those globals too. Saying
       // which object it is on costs nothing and can be run outside one.
       window.asRemovePage(i);
-      showToast('That PDF has ' + pages + ' pages. Up to ' + AS_MAX_PDF_PAGES +
-        ' can be read as one song \u2014 pull out the pages for this song and try those.', 'info');
+      showToast('That PDF has ' + pages + ' pages \u2014 a book rather than one song. Up to ' +
+        AS_MAX_PDF_PAGES_FILE + ' can be read as one song: pull out the pages for this song and try those.', 'info');
       return null;
     }
     _asRenderTray();          // the count, at about 200ms
@@ -22524,7 +22621,14 @@ function _asReadPdf(file) {
         }
       }
       return pdf;
-    })['catch'](function() { return pdf; });
+    })['catch'](function() { return pdf; }).then(function(pdf) {
+      // Read, whatever came of it. A PDF longer than the AI is given can only
+      // be read this way, so the tray waits on this before it says whether
+      // the scan can go (_asLongState).
+      var k = _asPages.indexOf(file);
+      if (k >= 0 && _asMeta[k]) { _asMeta[k].read = true; _asRenderTray(); }
+      return pdf;
+    });
   }).then(function(pdf) {
     if (!pdf) return null;
     return _asPdfThumb(pdf);  // the picture, which takes seconds
@@ -22659,6 +22763,20 @@ window.asRemovePage = function(i) {
   _asRenderTray();
 };
 
+// A file a place earlier (d = -1) or later (d = 1). The three lists move
+// together, and _asReadPdf finds its file again by the File object, so a read
+// that lands after a move still lands on the right tile. The focus goes back
+// to the moved file's arrow, or a keyboard is left on nothing.
+window.asMovePage = function(i, d) {
+  var j = i + d;
+  if (_asScanning || i < 0 || j < 0 || i >= _asPages.length || j >= _asPages.length) return;
+  [_asPages, _asThumbs, _asMeta].forEach(function(a) { var t = a[i]; a[i] = a[j]; a[j] = t; });
+  _asRenderTray();
+  var b = document.getElementById('asptMv' + j + (d < 0 ? 'L' : 'R'));
+  if (b && b.disabled) b = document.getElementById('asptMv' + j + (d < 0 ? 'R' : 'L'));
+  if (b && b.focus) b.focus();
+};
+
 // Pages from a scan whose song was never saved.
 //
 // The list is checked against the library before anything is deleted, even
@@ -22742,25 +22860,18 @@ function _asRenderTray() {
       : (n === 1
           ? 'Lyrics and chords are read off this page.'
           : 'Read as one song: page 2 carries on from page 1.');
+    // Files go in the order they were added, and a phone's picker hands
+    // several over in an order of its own.
+    if (_asPages.length > 1) sub.textContent += ' Use the arrows to put the files in order.';
   }
 
   var grid = document.getElementById('asptPages');
   if (grid) {
-    var at = 1;   // running page number, so a 3 page PDF moves it by three
+    // Running page numbers, so a 3 page PDF moves the next by three.
+    var labels = _asLabels();
+    var last = _asPages.length - 1;
     grid.innerHTML = _asPages.map(function(f, i) {
-      var m = _asMeta[i] || {};
-      var pdf = _asIsPdf(f);
-      var count = m.pages || 1;
-      var first = at;
-      at += count;
-
-      // Still being opened: a PDF whose page count is not known yet. Shown as
-      // itself rather than as a page, so nothing has to be taken back when
-      // the count arrives.
-      var label = !pdf ? 'Page ' + first
-                : !m.pages ? 'PDF\u2026'
-                : count > 1 ? 'Pages ' + first + '\u2013' + (first + count - 1)
-                : 'Page ' + first;
+      var label = labels[i];
 
       var face = _asThumbs[i]
         ? '<img src="' + _asThumbs[i] + '" alt="' + label + '">'
@@ -22769,13 +22880,46 @@ function _asRenderTray() {
         // missing -- so this says what it is instead of showing a torn image.
         : '<span class="aspt-page-file"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i>PDF</span>';
 
+      // A place at a time, earlier or later. Only when there is an order to
+      // change, and never past either end.
+      var mv = last > 0
+        ? '<span class="aspt-page-mv">' +
+            '<button type="button" id="asptMv' + i + 'L" aria-label="Move ' + label + ' earlier"' +
+              (i === 0 ? ' disabled' : '') + ' onclick="asMovePage(' + i + ',-1)">' +
+              '<i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>' +
+            '<button type="button" id="asptMv' + i + 'R" aria-label="Move ' + label + ' later"' +
+              (i === last ? ' disabled' : '') + ' onclick="asMovePage(' + i + ',1)">' +
+              '<i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>' +
+          '</span>'
+        : '';
+
       return '<div class="aspt-page">' +
                face +
                '<button type="button" class="aspt-page-del" aria-label="Remove ' + label + '"' +
                  ' onclick="asRemovePage(' + i + ')"><i class="fa-solid fa-xmark"></i></button>' +
                '<span class="aspt-page-n">' + label + '</span>' +
+               (_asIsLong(i) ? '<span class="aspt-page-long">Read from the file</span>' : '') +
+               mv +
              '</div>';
     }).join('');
+  }
+
+  // A PDF over AS_MAX_PDF_PAGES: said how it will be read, and -- in a chord
+  // scan with a file beside it that has no words of its own -- why it cannot
+  // be read, and what to do instead.
+  var st = onSong ? { long: false, pending: false, problem: '' } : _asLongState(_asMode);
+  var note = document.getElementById('asptNote');
+  if (note) {
+    var said = !st.long ? ''
+      : st.pending ? 'Reading the words out of the PDF\u2026'
+      : st.problem ? st.problem
+      : doc ? 'A PDF over ' + AS_MAX_PDF_PAGES + ' pages is not given to the AI. Its title and key are' +
+              ' read from the words in it, if it has any.'
+      : 'A PDF over ' + AS_MAX_PDF_PAGES + ' pages is read from its own words, not by the AI, which is' +
+        ' only asked for the title, key and themes.';
+    note.textContent = said;
+    note.hidden = !said;
+    note.classList.toggle('is-warn', !!st.problem);
   }
 
   // The limit here is FILES, not pages: the server reads four urls, and a
@@ -22798,6 +22942,7 @@ function _asRenderTray() {
       : doc
       ? (n === 1 ? 'Keep this page as sheet music' : 'Keep these ' + n + ' pages as sheet music')
       : (n === 1 ? 'Read this page' : 'Read these ' + n + ' pages');
+    go.disabled = !!(st.pending || st.problem);
   }
 
   // There is nothing to switch to when the song already exists: it has its
@@ -22864,6 +23009,16 @@ window.asHandleScanFile = function(input) {
 // Uploads the pages, then reads them as one song.
 window.asRunScan = function() {
   if (_asScanning || !_asPages.length) return;
+  // A PDF over AS_MAX_PDF_PAGES is read from its own words. Until they are
+  // read, or when the scan cannot be read that way, it stays in the tray (the
+  // button is off then; this is for anything that presses it anyway).
+  var longSt = _asTarget === 'song' ? { long: false } : _asLongState(_asMode);
+  if (longSt.pending) {
+    showToast('Still opening the PDF \u2014 one moment.', 'info');
+    return;
+  }
+  if (longSt.problem) { showToast(longSt.problem, 'error', { duration: 10000 }); return; }
+  var isLong = !!longSt.long;
   _asScanning = true;
   var pages = _asPages.slice();
   var mode = _asMode;
@@ -22912,8 +23067,17 @@ window.asRunScan = function() {
     // fetches images and PDFs from our own bucket. It is still uploaded above
     // -- it travels with the song as a document like any other page -- but
     // what the model is asked to read is the TEXT we pulled out of it.
+    //
+    // Nor is a PDF over AS_MAX_PDF_PAGES: the model is handed the text taken
+    // out of it instead -- in a chord scan the text of every file, so all the
+    // words come from one reading (_asExactRead is all or nothing) -- and is
+    // asked only to file the song, as for sheet music.
     var routeUrls = [];
-    for (var u = 0; u < pages.length; u++) if (!_asIsDocx(pages[u]) && urls[u]) routeUrls.push(urls[u]);
+    for (var u = 0; u < pages.length; u++) {
+      if (_asIsDocx(pages[u]) || !urls[u]) continue;
+      if (isLong && (mode !== 'document' || _asIsLong(u))) continue;
+      routeUrls.push(urls[u]);
+    }
     var body = {
         mode: mode,
         vocab: {
@@ -22924,9 +23088,15 @@ window.asRunScan = function() {
           themes: meta.themes || []
         }
     };
+    // The title, key and themes; the words, when there are any, are the file's.
+    if (isLong) body.mode = 'document';
     if (routeUrls.length) body.urls = routeUrls;
-    else body.text = _asExactRead({});
+    else body.text = (isLong && mode === 'document') ? _asRawText() : _asExactRead({});
     if (!routeUrls.length && !body.text) {
+      // Sheet music nothing may read: a PDF too long for the AI, with no
+      // words in it. Keeping it is the whole point of this mode, so it is
+      // kept, and the title is left to type.
+      if (isLong && mode === 'document') return { ok: true, body: { confidence: 'low', __noRead: true } };
       var e = new Error('That file holds no text and no page that can be read.');
       e.__asKeepPages = true;
       throw e;
@@ -22935,9 +23105,9 @@ window.asRunScan = function() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
+    }).then(function(r) {
+      return r.json().then(function(body) { return { ok: r.ok, body: body }; });
     });
-  }).then(function(r) {
-    return r.json().then(function(body) { return { ok: r.ok, body: body }; });
   }).then(function(out) {
     _asScanning = false;
     if (typeof showLoader === 'function') showLoader(false);
@@ -22953,6 +23123,18 @@ window.asRunScan = function() {
     out.body.__exactLyrics = _asExactRead(out.body);
     out.body.__exactScore = !!out.body.__exactLyrics && _asExactIsScore();
     if (!out.body.__exactLyrics) out.body.__exactWhy = _asExactWhy();
+    if (isLong) {
+      out.body.__scanLong = true;
+      // The model was asked to file the song, not to read it. Whether there
+      // are chords is the file's to say, not a sheet-music answer's "false".
+      if (mode === 'chords') {
+        out.body.lyrics = null;
+        out.body.chordsSuggested = false;
+        out.body.chordsFound = String(out.body.__exactLyrics || '').split('\n').some(function(l) {
+          return /\S/.test(l) && isChordLineGlobal(l);
+        });
+      }
+    }
     var kinds = {};
     for (var q = 0; q < _asPages.length; q++) {
       kinds[_asIsPdf(_asPages[q]) ? 'pdf' : _asIsDocx(_asPages[q]) ? 'docx' : 'photo'] = 1;
@@ -23076,7 +23258,7 @@ function _asmSourceSaid() {
 function _docMode0(d) { return !!d && d.__scanMode === 'document'; }
 
 // The two readings of a scanned page, and which one the form is showing.
-var _asmReadings = { exact: '', ai: '', why: '', which: 'ai', score: false };
+var _asmReadings = { exact: '', ai: '', why: '', which: 'ai', score: false, long: false };
 
 // Switching is only ever the lyrics field: every other field came from the
 // model either way, because reading a page exactly says nothing about what
@@ -23084,6 +23266,8 @@ var _asmReadings = { exact: '', ai: '', why: '', which: 'ai', score: false };
 window.asmUseReading = function(which) {
   var want = which === 'exact' ? 'exact' : 'ai';
   if (!_asmReadings.exact && want === 'exact') return;
+  // No AI reading to go to: a long PDF is never given to it.
+  if (!_asmReadings.ai && want === 'ai') return;
   _asmReadings.which = want;
   _asmSetNewLyrics(want === 'exact' ? _asmReadings.exact : _asmReadings.ai);
   var row = document.getElementById('asmReadingRow');
@@ -23106,8 +23290,11 @@ function _asmReadingHtml() {
       '" onclick="asmUseReading(&#39;' + key + '&#39;)">' + escapeHtml(label) + '</button>';
   };
   return '<span class="asm-read-pick">' +
-    '<b>Words read from:</b> ' + btn('exact', 'The file') + btn('ai', 'AI') +
-    '<span class="asm-read-note">' + (on
+    '<b>Words read from:</b> ' + btn('exact', 'The file') + (_asmReadings.ai ? btn('ai', 'AI') : '') +
+    '<span class="asm-read-note">' + (_asmReadings.long
+      ? 'A PDF over ' + AS_MAX_PDF_PAGES + ' pages is not given to the AI: the words are the file\u2019s own,' +
+        ' and the AI only read the title, key and themes from them. '
+      : '') + (on
       ? (_asmReadings.score
         ? 'Straight out of the score \u2014 each chord over the syllable it is sung on, the verses and choruses in the order they are sung.'
         : 'Straight out of the file \u2014 every line and chord column exactly as the page sets them.')
@@ -23397,7 +23584,8 @@ function _asmApplyScan(d) {
     ai: d.lyrics || '',
     why: d.__exactWhy || '',
     which: d.__exactLyrics ? 'exact' : 'ai',
-    score: !!d.__exactScore
+    score: !!d.__exactScore,
+    long: !!d.__scanLong
   };
   if (_asmReadings.exact || d.lyrics) {
     _asmSetNewLyrics(_asmReadings.which === 'exact' ? _asmReadings.exact : _asmReadings.ai);
@@ -23434,9 +23622,12 @@ function _asmApplyScan(d) {
       window.songData.new.attachments.push(info);
     });
     if (typeof renderAttachments === 'function') renderAttachments('new');
+    // Files, not pages: two PDFs of 19 and 3 pages are two documents, and
+    // "all 2 pages" said so of 22. A photograph is a page, so it is one.
+    var _photos = _asmSourceKind === 'photo';
     filled.push(_scanUrls.length === 1
-      ? 'the photo, kept as a document'
-      : 'all ' + _scanUrls.length + ' pages, kept as documents');
+      ? (_photos ? 'the photo' : 'the file') + ', kept as a document'
+      : 'all ' + _scanUrls.length + (_photos ? ' pages' : ' files') + ', kept as documents');
   }
 
   // Watching the key field, so changing it after the scan can offer to bring
@@ -23471,8 +23662,11 @@ function _asmApplyScan(d) {
   if (_docMode) {
     bits.push('<b>Kept as sheet music.</b> '
       + (_scanUrls.length === 1 ? 'The page is' : 'All ' + _scanUrls.length + ' pages are')
-      + ' attached to this song. Only the title and key were read off '
-      + (_scanUrls.length === 1 ? 'it' : 'them') + '.');
+      + ' attached to this song. '
+      + (d.__noRead
+        ? 'Nothing was read off ' + (_scanUrls.length === 1 ? 'it' : 'them') + ': a PDF over ' + AS_MAX_PDF_PAGES
+          + ' pages is not given to the AI, and this one has no words of its own. Type the title and key in.'
+        : 'Only the title and key were read off ' + (_scanUrls.length === 1 ? 'it' : 'them') + '.'));
   } else {
     if (d.__videoUrl) {
     var _vl = d.__videoLabel || 'shared link';
@@ -38370,6 +38564,17 @@ var SBQ = {
       if (or.error) throw new Error(or.error.message);
       if (!or.data) throw new Error('Order not found: ' + id);
       SBQ._noteSeenEdit(id, or.data.last_edited);
+      // A read of the items that FAILED is not an order with no items
+      // (gotcha 168). Answered as one, the live sync took every item off the
+      // screen, and the next save -- seeing nothing on screen and nothing in
+      // its snapshot -- deleted all 36 rows of 25 Dec. On a slow connection
+      // the item list (every slide's words) is the read that times out, while
+      // the small read of the order row does not.
+      if (ir.error || !Array.isArray(ir.data)) {
+        var _unread = new Error('Could not read the items of this order' + (ir.error && ir.error.message ? ': ' + ir.error.message : ''));
+        _unread.itemsUnread = true;
+        throw _unread;
+      }
       var order = SBQ._orderFromRow(or.data);
       // Straight from the database, so these fingerprints are the truth about
       // what is stored right now. Taken from the raw rows, before they are
@@ -43650,6 +43855,8 @@ var WO = (function() {
     _orderSyncClearBanner();
   }
 
+  // A reading with no items, for an order whose screen holds some (pure).
+  function _orderSyncAllGone(seenCount, liveCount) { return seenCount > 0 && liveCount === 0; }
   function _orderSyncTick() {
     if (_orderSyncBusy) return;
     // A hidden tab does not poll -- unless something is on the wall. The
@@ -43696,6 +43903,10 @@ var WO = (function() {
       // Take this reading as the baseline rather than reporting every stored
       // row as something another device just added.
       if (!seen) { _orderSyncSeen[oid] = live; return; }
+      // Every item gone at once is what a failed read looks like, not what
+      // another device does (gotcha 168): never taken off this screen. The
+      // baseline stays, so the next reading that has the items is no change.
+      if (_orderSyncAllGone(Object.keys(seen).length, Object.keys(live).length)) { _orderSyncPending = null; return; }
 
       var added   = Object.keys(live).filter(function(k) { return !seen[k]; }).sort();
       var removed = Object.keys(seen).filter(function(k) { return !live[k]; }).sort();
@@ -44037,6 +44248,13 @@ var WO = (function() {
   // asked for that; losing every item of a type any other way is a collection
   // failure, not an edit. Reset once the save that carries it succeeds.
   var _woUserClearedTypes = {};
+  // Whether a save may say the order really is empty (pure, gotcha 168):
+  // nothing collected, sections on screen with nothing in them, nothing in
+  // the snapshot, and the operator having removed something this session.
+  function _woMayClaimEmpty(itemCount, sectionsVisible, domCount, snapCount, userCleared) {
+    return itemCount === 0 && !!sectionsVisible && domCount === 0 && snapCount === 0 &&
+      !!userCleared && Object.keys(userCleared).some(function(k) { return userCleared[k]; });
+  }
 
   // The one way that flag is ever set. Nothing about a payload tells a
   // deliberate removal apart from a collection that came back short, so
@@ -45232,8 +45450,12 @@ var WO = (function() {
     // Genuinely empty means empty everywhere we can look: nothing collected,
     // nothing on screen, and nothing in the last snapshot. A transient DOM
     // state alone must never be enough to authorise clearing the stored items.
-    var _allowEmptyItems = (items.length === 0 && _serviceSectionsVisible &&
-                            _domContentCount === 0 && _snapshotItemCount === 0);
+    // ...and only when the operator took something out this session
+    // (_woUserClearedTypes, set by every remove button, gotcha 122). An empty
+    // screen the operator did not empty -- a read that failed, a sync that
+    // trusted it -- is never permission to delete the stored copy (gotcha 168).
+    var _allowEmptyItems = _woMayClaimEmpty(items.length, _serviceSectionsVisible,
+                            _domContentCount, _snapshotItemCount, _woUserClearedTypes);
 
     // The same question asked per kind of item, because collection can lose a
     // whole category while still returning something. An order that kept its
@@ -100233,6 +100455,12 @@ var WO = (function() {
       lbdLogClose();
       showToast('Keeping the liturgy as it is now in the log…', 'info');
       return _ologSavedNow().then(function() {
+        // An order with nothing in it notes no version when it saves
+        // (_ologAfterSave), so Restore had nothing to keep and refused -- the
+        // one case it is most needed for: 25 Dec, emptied (gotcha 168). The
+        // liturgy as it is now is kept anyway, as a file of its own, never
+        // over this device's sitting, which may hold the last good copy.
+        if (!_ologLast[o.id]) { _ologLast[o.id] = _ologNowData(); _ologSitSet(o.id, null); }
         return _ologWrite(o.id);
       }).then(function(kept) {
         if (currentOrderData !== o) return;
@@ -167137,6 +167365,32 @@ window.LHC_Offline = (function () {
     font-family: inherit; font-size: .84rem; color: var(--sf-blue-deep, #188e44);
   }
   .aspt-add:disabled { opacity: .45; cursor: default; }
+  /* Earlier / later, under each file once there are two. */
+  .aspt-page-mv { display: flex; gap: 4px; margin-top: 4px; }
+  .aspt-page-mv button {
+    flex: 1 1 0; height: 30px; padding: 0; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--sf-line, #c7d0e6); background: #fff;
+    color: var(--sf-blue-deep, #188e44); font-size: .74rem;
+  }
+  .aspt-page-mv button:disabled { opacity: .3; cursor: default; }
+  /* Over the foot of the picture, so every tile's arrows stay in one row. */
+  .aspt-page-long {
+    position: absolute; left: 4px; right: 4px; top: 84px; padding: 2px 0;
+    border-radius: 6px; background: rgba(240, 253, 250, .96); text-align: center;
+    font-size: .58rem; font-weight: 700; color: #0f766e; pointer-events: none;
+  }
+  /* How a PDF over twelve pages will be read, or why it cannot be. */
+  .aspt-note {
+    margin: -4px 0 12px; padding: 8px 10px; border-radius: 10px;
+    background: #f0fdfa; color: #134e4a; font-size: .76rem; line-height: 1.4;
+  }
+  .aspt-note[hidden] { display: none; }
+  .aspt-note.is-warn { background: #fef2f2; color: #991b1b; }
+  .aspt-go:disabled { opacity: .5; cursor: default; }
+  @media (max-width: 768px) {
+    /* A finger's target, as the remove button has there. */
+    .aspt-page-mv button { height: 40px; font-size: .9rem; }
+  }
   .aspt-go {
     width: 100%; padding: 13px; border: 0; border-radius: 12px; cursor: pointer;
     font-family: inherit; font-size: .9rem; font-weight: 700; color: #fff;

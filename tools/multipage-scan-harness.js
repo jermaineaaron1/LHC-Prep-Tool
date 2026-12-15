@@ -94,7 +94,11 @@ if (!block) {
 // The whole block, up to and including asRunScan.
 const upToRun = raw.slice(raw.indexOf('var AS_MAX_PAGES'));
 const runEnd = upToRun.indexOf('\r\n};', upToRun.indexOf('window.asRunScan'));
-const source = upToRun.slice(0, runEnd + 4).replace(/\r/g, '');
+// The wait for pdf.js is seconds in the app; here it is 60ms, so the one
+// test of it does not hold every run of this harness for six seconds. The
+// stand-in pdf.js answers at once, well inside it.
+const source = upToRun.slice(0, runEnd + 4).replace(/\r/g, '')
+  .replace('var AS_PDF_OPEN_WAIT = 6000;', 'var AS_PDF_OPEN_WAIT = 60;');
 
 // ---- the environment the block expects ----------------------------------
 function makeEnv(opts) {
@@ -105,6 +109,7 @@ function makeEnv(opts) {
   const clicked = [];
   const uploaded = [];
   const deleted = [];
+  const focused = [];
 
   // _asPdfThumb draws the first page to a canvas. Enough of one to run it:
   // the point of the test is the caption and the page count, not the pixels.
@@ -133,6 +138,7 @@ function makeEnv(opts) {
       };
     })(),
     click() { clicked.push(this._id); },
+    focus() { focused.push(this._id); },
   });
   const nodes = {};
   const doc = {
@@ -154,19 +160,44 @@ function makeEnv(opts) {
   // A stand-in pdf.js. _asPdfLib takes window.pdfjsLib when it is there, so
   // setting it here runs the REAL _asReadPdf against a document of a known
   // length -- which is the whole question a PDF raises for this tray.
-  if (opts.pdfPages) {
+  //
+  // opts.pdfText gives every page those lines of text (an empty list is a PDF
+  // that is pictures of its pages); without it a page has no getTextContent,
+  // which the tray takes as words it could not read. opts.pdfPagesByLen
+  // gives each file the page count its pdfFile() was made with.
+  if (opts.pdfPages || opts.pdfPagesByLen) {
     win.pdfjsLib = {
       GlobalWorkerOptions: { workerSrc: '' },
-      getDocument: () => ({
+      getDocument: ({ data }) => ({
         promise: Promise.resolve({
-          numPages: opts.pdfPages,
+          numPages: opts.pdfPagesByLen ? data.byteLength : opts.pdfPages,
           getPage: () => Promise.resolve({
             getViewport: ({ scale }) => ({ width: 100 * scale, height: 140 * scale }),
             render: () => ({ promise: Promise.resolve() }),
+            getTextContent: opts.pdfText
+              ? () => Promise.resolve({ items: opts.pdfText.map(s => ({ str: s })) })
+              : undefined,
           }),
         }),
       }),
     };
+  }
+  // Stand-ins for the sheet reader (its own harness reads real captures):
+  // a line of text is a line of the sheet, and the sheet is usable when it
+  // has words and chords, with the real reader's reasons when it is not.
+  const isChord = l => /^\s*([A-G][#b]?m?7?\s*)+$/.test(l);
+  win.lhcSheetGrid = items => ({ lines: items.map(it => it.str) });
+  win.lhcScoreRead = () => ({ ok: false });
+  win.lhcSheetUsable = g => {
+    const words = g.lines.filter(l => /[a-z]/.test(l)).length;
+    const chords = g.lines.filter(l => isChord(l)).length;
+    if (words + chords < 4) return { ok: false, why: 'there is almost no text in the file' };
+    if (!chords) return { ok: false, why: 'no chord rows could be found' };
+    return { ok: true, why: '' };
+  };
+  win.lhcSheetTidy = l => l.join('\n');
+  if (opts.pdfHang) {
+    win.pdfjsLib = { GlobalWorkerOptions: {}, getDocument: () => ({ promise: new Promise(() => {}) }) };
   }
   if (opts.pdfBroken) {
     win.pdfjsLib = { GlobalWorkerOptions: {}, getDocument: () => ({ promise: Promise.reject(new Error('bad pdf')) }) };
@@ -213,21 +244,22 @@ function makeEnv(opts) {
         json: () => Promise.resolve(opts.reply || { title: 'A Song', lyrics: 'x' }),
       });
     },
+    isChordLineGlobal: isChord,
     Promise, setTimeout, Array, Number, String, JSON, Math, Object,
   };
 
   const names = Object.keys(env);
   const fn = new Function(...names, source + '\nreturn { nodes: arguments };');
   fn(...names.map(n => env[n]));
-  return { win, posted, toasts, opened, clicked, nodes, uploaded, deleted };
+  return { win, posted, toasts, opened, clicked, nodes, uploaded, deleted, focused };
 }
 
 const file = n => ({ name: 'page' + n + '.jpg' });
-const pdfFile = (name, size) => ({
+const pdfFile = (name, size, pages) => ({
   name: name || 'hymn.pdf',
   type: 'application/pdf',
   size: size || 40000,
-  arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
+  arrayBuffer: () => Promise.resolve(new ArrayBuffer(pages || 8)),
 });
 const sizedImage = (n, size) => ({ name: 'page' + n + '.jpg', type: 'image/jpeg', size });
 
@@ -876,12 +908,14 @@ async function rest() {
     // Only knowable once the document is open, so it is taken back OUT
     // rather than refused at the picker -- and the message says the number,
     // because "too many" leaves somebody guessing what would be few enough.
-    const e = makeEnv({ pdfPages: 40 });
+    // Forty pages is a long song now (read from its own words, below); a
+    // hymnal is still a book.
+    const e = makeEnv({ pdfPages: 300 });
     e.win.addSongScan('file', 'chords');
     e.win.asHandleScanFile({ files: [pdfFile('hymnal.pdf')] });
     await new Promise(r => setTimeout(r, 30));
-    check('a 40 page PDF is a hymnal, not a song, and is refused',
-      e.toasts.some(t => /40 pages/.test(t.m)), true);
+    check('a 300 page PDF is a hymnal, not a song, and is refused',
+      e.toasts.some(t => /300 pages/.test(t.m) && /book/.test(t.m)), true);
     check('  and the tray goes with it, rather than sitting there empty',
       e.nodes.asPageTray.classList.contains('show'), false);
   }
@@ -915,6 +949,292 @@ async function rest() {
     check('  the pages stay in the tray to take one out of',
       /aspt-page-del/.test(e.nodes.asptPages.innerHTML), true);
     check('  and no empty Add Song form opens over them', e.opened.length, 0);
+  }
+
+  // ---- a PDF over twelve pages -------------------------------------------
+  //
+  // The operator, 2026-12-15, with a 19 page song turned away: "can you
+  // combine them in one sheet editor?" -- and then: accept PDFs over 12 pages.
+  // Twelve is what the AI can read in its 54 seconds, so a longer PDF is never
+  // given to it. Its words are read out of the file itself, the model is
+  // handed that text to file the song (title, key, themes), and in a chord
+  // scan every file beside it must have words of its own, or the words would
+  // be two readings spliced together.
+  console.log('\na PDF over twelve pages is read from its own words');
+  const tick = ms => new Promise(r => setTimeout(r, ms));
+  // Read through these: on source without the note there is no such node.
+  const noteText = e => (e.nodes.asptNote && e.nodes.asptNote.textContent) || '';
+  const noteWarn = e => !!(e.nodes.asptNote && e.nodes.asptNote.classList.contains('is-warn'));
+  const SONG = ['G       C', 'Amazing grace how sweet the sound', 'D       G', 'That saved a wretch like me'];
+  {
+    const e = makeEnv({ pdfPages: 19, pdfText: SONG,
+      reply: { title: 'Amazing Grace', key: 'G', lyrics: null, chordsFound: false } });
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [pdfFile('anthem.pdf')] });
+    check('while it is being opened, Read is off', e.nodes.asptGoBtn.disabled, true);
+    await tick(40);
+    const html = e.nodes.asptPages.innerHTML;
+    check('a 19 page PDF is kept, not refused', e.toasts.some(t => /19 pages/.test(t.m)), false);
+    check('  the tray stays up with it', e.nodes.asPageTray.classList.contains('show'), true);
+    check('  its tile spans its pages', /Pages 1\u201319/.test(html), true);
+    check('  and says it is read from the file', /Read from the file/.test(html), true);
+    check('  the tray says the AI is not given it', /not by the AI/.test(noteText(e)), true);
+    check('  where it can be seen', (e.nodes.asptNote || {}).hidden, false);
+    check('  as a note, not a warning', noteWarn(e), false);
+    check('  and Read is on', e.nodes.asptGoBtn.disabled, false);
+    e.win.asRunScan();
+    await tick(60);
+    const req = (e.posted[0] && e.posted[0].body) || {};
+    check('Read sends no file to the model', !!req.urls, false);
+    check('  but the words taken out of it', /Amazing grace/.test(req.text || ''), true);
+    check('  and asks only to file the song', req.mode, 'document');
+    check('  the PDF is still uploaded, to be kept with the song', e.uploaded.length, 1);
+    const d = e.opened[0] || {};
+    check('the form gets the file\u2019s words', /Amazing grace/.test(d.__exactLyrics || ''), true);
+    check('  and no AI reading of them', d.lyrics, null);
+    check('  marked as a long PDF', d.__scanLong, true);
+    check('  still a chord scan, not sheet music', d.__scanMode, 'chords');
+    check('  with the chords the file has, whatever filing said', d.chordsFound, true);
+    check('  and the PDF kept as the song\u2019s document', (d.__scanUrls || []).length, 1);
+  }
+
+  {
+    // Pressed before pdf.js has said how long it is. The button is off then,
+    // and a press that gets through anyway (a stale tap) waits.
+    const e = makeEnv({ pdfPages: 19, pdfText: SONG });
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [pdfFile('anthem.pdf')] });
+    e.win.asRunScan();
+    await tick(40);
+    check('Read before the PDF is open uploads nothing', e.uploaded.length, 0);
+    check('  and says it is still opening', e.toasts.some(t => /Still opening/.test(t.m)), true);
+    check('  the tray is still there', e.nodes.asPageTray.classList.contains('show'), true);
+    e.win.asRunScan();
+    await tick(60);
+    check('  once open, Read goes', e.posted.length, 1);
+  }
+
+  {
+    // pdf.js that never answers -- a connection that stalls rather than
+    // fails. Read is off while the PDF is opened, and must not stay off: the
+    // AI reads a short PDF itself, and did before any of this.
+    const e = makeEnv({ pdfHang: true });
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [pdfFile('hymn.pdf')] });
+    check('a PDF pdf.js has not opened holds Read off', e.nodes.asptGoBtn.disabled, true);
+    await tick(120);
+    check('  but only for a while', e.nodes.asptGoBtn.disabled, false);
+    check('  shown as the file it is', /PDF\u2026/.test(e.nodes.asptPages.innerHTML), true);
+    e.win.asRunScan();
+    await tick(60);
+    const req = (e.posted[0] && e.posted[0].body) || {};
+    check('  and Read gives it to the AI, as before', (req.urls || []).length, 1);
+  }
+
+  {
+    // Pictures of pages: nothing to read without the AI, which may not have it.
+    const e = makeEnv({ pdfPages: 19, pdfText: [] });
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [pdfFile('scanned.pdf')] });
+    await tick(40);
+    const note = noteText(e);
+    check('a 19 page PDF of pictures cannot be read as chords', e.nodes.asptGoBtn.disabled, true);
+    check('  the tray says why', /Pages 1\u201319: no words of its own/.test(note), true);
+    check('  and what to do instead', /sheet music/.test(note) && /12 pages or fewer/.test(note), true);
+    check('  as a warning', noteWarn(e), true);
+    e.win.asRunScan();
+    await tick(40);
+    check('  a press that gets through uploads nothing', e.uploaded.length, 0);
+    check('  sends nothing to the model', e.posted.length, 0);
+    check('  and says why', e.toasts.some(t => t.t === 'error' && /no words of its own/.test(t.m)), true);
+    e.win.asToggleScanMode();
+    check('kept as sheet music it can go', e.nodes.asptGoBtn.disabled, false);
+    e.win.asRunScan();
+    await tick(60);
+    check('  it is uploaded, to be kept', e.uploaded.length, 1);
+    check('  and nothing is asked of the model, which may not read it', e.posted.length, 0);
+    const d = e.opened[0] || {};
+    check('  the form opens as sheet music', d.__scanMode, 'document');
+    check('  saying nothing was read off it', d.__noRead, true);
+    check('  with the PDF on it', (d.__scanUrls || []).length, 1);
+  }
+
+  {
+    // Sheet music with words in it: the title and key are read from them.
+    const e = makeEnv({ pdfPages: 19, pdfText: SONG });
+    e.win.addSongScan('file', 'document');
+    e.win.asHandleScanFile({ files: [pdfFile('anthem.pdf')] });
+    await tick(40);
+    check('a long PDF kept as sheet music can go', e.nodes.asptGoBtn.disabled, false);
+    e.win.asRunScan();
+    await tick(60);
+    const req = (e.posted[0] && e.posted[0].body) || {};
+    check('  the model gets its words, not the file', !req.urls && /Amazing grace/.test(req.text || ''), true);
+    check('  in sheet-music mode', req.mode, 'document');
+  }
+
+  {
+    // A photograph beside it: a chord scan cannot splice the AI\u2019s reading of
+    // one page onto the file\u2019s reading of the rest. As sheet music the
+    // photo is the only thing the model is shown.
+    const e = makeEnv({ pdfPages: 19, pdfText: SONG });
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [pdfFile('anthem.pdf')] });
+    await tick(40);
+    e.win.asHandleScanFile({ files: [file(2)] });
+    check('a photo beside a long PDF stops a chord scan', e.nodes.asptGoBtn.disabled, true);
+    check('  naming the photo by its page', /Page 20: a photograph/.test(noteText(e)), true);
+    e.win.asToggleScanMode();
+    e.win.asRunScan();
+    await tick(60);
+    const req = (e.posted[0] && e.posted[0].body) || {};
+    check('  as sheet music only the photo goes to the model', req.urls, ['https://store/p2.jpg']);
+  }
+
+  {
+    // Two PDFs, one long: the short one has words too, so a chord scan reads
+    // both from the files, in the order they stand in the tray.
+    const e = makeEnv({ pdfPagesByLen: true, pdfText: SONG });
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [pdfFile('part1.pdf', 0, 19), pdfFile('part2.pdf', 0, 3)] });
+    await tick(60);
+    const html = e.nodes.asptPages.innerHTML;
+    check('a 19 and a 3 page PDF are pages 1\u201319 and 20\u201322',
+      /Pages 1\u201319/.test(html) && /Pages 20\u201322/.test(html), true);
+    check('  only the long one is marked', (html.match(/Read from the file/g) || []).length, 1);
+    check('  and Read is on', e.nodes.asptGoBtn.disabled, false);
+    e.win.asRunScan();
+    await tick(60);
+    const req = (e.posted[0] && e.posted[0].body) || {};
+    check('  neither file goes to the model', !!req.urls, false);
+    check('  both are kept', (e.opened[0] && e.opened[0].__scanUrls || []).length, 2);
+  }
+
+  {
+    // Twelve is still the AI's: a 12 page PDF goes to it as before.
+    const e = makeEnv({ pdfPages: 12, pdfText: SONG });
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [pdfFile('anthem.pdf')] });
+    await tick(40);
+    check('a 12 page PDF carries no long-PDF note', (e.nodes.asptNote || {}).hidden, true);
+    e.win.asRunScan();
+    await tick(60);
+    const req = (e.posted[0] && e.posted[0].body) || {};
+    check('  and is given to the AI as before', (req.urls || []).length, 1);
+    check('  in the mode it was asked in', req.mode, 'chords');
+  }
+
+  {
+    // The ceiling: forty pages is a long song, forty-one a book.
+    const e = makeEnv({ pdfPages: 40, pdfText: SONG });
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [pdfFile('anthem.pdf')] });
+    await tick(40);
+    check('a 40 page PDF is kept',
+      e.nodes.asPageTray.classList.contains('show') && !e.toasts.some(t => /40 pages/.test(t.m)), true);
+    const f = makeEnv({ pdfPages: 41 });
+    f.win.addSongScan('file', 'chords');
+    f.win.asHandleScanFile({ files: [pdfFile('book.pdf')] });
+    await tick(40);
+    check('  a 41 page PDF is turned away as a book', f.toasts.some(t => /41 pages/.test(t.m)), true);
+  }
+
+  // ---- files put in order ------------------------------------------------
+  //
+  // Asked the same day. A phone's picker hands several files over in an
+  // order of its own, and before this the only fix was to take them all out
+  // and add them again one at a time.
+  console.log('\nfiles are put in order with the arrows');
+  // Through this, so source without the arrows fails its checks rather than throwing.
+  const moveFile = (e, i, d) => { if (e.win.asMovePage) e.win.asMovePage(i, d); };
+  {
+    const e = makeEnv({});
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [file(1), file(2), file(3)] });
+    let html = e.nodes.asptPages.innerHTML;
+    check('each file has an earlier and a later arrow', (html.match(/asMovePage\(/g) || []).length, 6);
+    check('  the first cannot go earlier', /id="asptMv0L"[^>]*disabled/.test(html), true);
+    check('  the last cannot go later', /id="asptMv2R"[^>]*disabled/.test(html), true);
+    check('  a middle one goes both ways',
+      /id="asptMv1L"[^>]*disabled/.test(html) || /id="asptMv1R"[^>]*disabled/.test(html), false);
+    check('  named for what they move', /aria-label="Move Page 2 earlier"/.test(html), true);
+    check('  and the tray says to use them', /arrows/.test(e.nodes.asptSub.textContent), true);
+    moveFile(e, 2, -1);     // page 3 before page 2
+    check('  the focus stays on the moved file\u2019s arrow', e.focused[e.focused.length - 1], 'asptMv1L');
+    moveFile(e, 0, 1);      // page 1 after it
+    moveFile(e, 2, 1);      // past the end: nothing
+    moveFile(e, 0, -1);     // before the start: nothing
+    html = e.nodes.asptPages.innerHTML;
+    const at = n => html.indexOf('blob:page' + n + '.jpg');
+    check('two moves put 3, 1, 2', at(3) < at(1) && at(1) < at(2), true);
+    check('  numbered as they now stand', /<img src="blob:page3.jpg" alt="Page 1">/.test(html), true);
+    e.win.asRunScan();
+    await tick(60);
+    check('Read sends them in the order they were put in', e.posted[0] && e.posted[0].body.urls,
+      ['https://store/p3.jpg', 'https://store/p1.jpg', 'https://store/p2.jpg']);
+  }
+
+  {
+    const e = makeEnv({});
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [file(1)] });
+    check('one file has nothing to put in order', /asMovePage/.test(e.nodes.asptPages.innerHTML), false);
+    check('  and the tray does not mention arrows', /arrows/.test(e.nodes.asptSub.textContent), false);
+  }
+
+  {
+    // Moved before pdf.js has opened it: the count and the picture must land
+    // on the PDF where it now stands, not on the photo in its old place.
+    const e = makeEnv({ pdfPages: 3 });
+    e.win.addSongScan('file', 'chords');
+    e.win.asHandleScanFile({ files: [file(1), pdfFile('hymn.pdf')] });
+    moveFile(e, 1, -1);
+    await tick(40);
+    const html = e.nodes.asptPages.innerHTML;
+    check('a PDF moved while opening is pages 1\u20133', html.indexOf('Pages 1\u20133') >= 0, true);
+    check('  and the photo after it is page 4', /<img src="blob:page1.jpg" alt="Page 4">/.test(html), true);
+    check('  the PDF\u2019s picture is on the PDF', html.indexOf('data:image') < html.indexOf('blob:page1.jpg'), true);
+  }
+
+  // ---- the form, after a long PDF ---------------------------------------
+  //
+  // There is one reading of the words, the file's. The form used to offer
+  // "AI" beside it whatever, and with no AI reading that button emptied the
+  // words. Run, not matched: the switch and the row it draws.
+  console.log('\nthe form offers only the reading there is');
+  {
+    const a = raw.indexOf('var _asmReadings = {');
+    const fnAt = raw.indexOf('function _asmReadingHtml()', a);
+    const b = raw.indexOf('\r\n}\r\n', fnAt);
+    if (a < 0 || fnAt < 0 || b < 0) {
+      check('the readings code is found', false, true);
+    } else {
+      const src = raw.slice(a, b + 4).replace(/\r/g, '');
+      const set = [];
+      const toasts = [];
+      const win = {};
+      const make = new Function('AS_MAX_PDF_PAGES', 'escapeHtml', '_asmSetNewLyrics', 'document', 'showToast', 'window',
+        src + '\nreturn { put: function(r) { _asmReadings = r; }, get: function() { return _asmReadings; }, html: _asmReadingHtml };');
+      const R = make(12, x => String(x), t => set.push(t), { getElementById: () => null },
+        (m) => toasts.push(m), win);
+      R.put({ exact: 'G\nAmazing grace', ai: '', why: '', which: 'exact', score: false, long: true });
+      const html = R.html();
+      check('a long PDF\u2019s words are offered as the file\u2019s', /The file/.test(html), true);
+      check('  with no AI button, as there is no AI reading', />AI</.test(html), false);
+      check('  and says the AI was not given it', /not given to the AI/.test(html), true);
+      win.asmUseReading('ai');
+      check('  a stale press on AI changes nothing', R.get().which, 'exact');
+      check('  and never empties the words', set.length, 0);
+      R.put({ exact: 'E', ai: 'A', why: '', which: 'exact', score: false, long: false });
+      check('two readings still offer both', />AI</.test(R.html()) && !/not given to the AI/.test(R.html()), true);
+      win.asmUseReading('ai');
+      check('  and the switch still goes', set[set.length - 1], 'A');
+    }
+    check('the form is told the PDF was long', /long: !!d\.__scanLong/.test(raw), true);
+    check('files kept as documents are counted as files, not pages',
+      /'all ' \+ _scanUrls\.length \+ \(_photos \? ' pages' : ' files'\)/.test(raw), true);
+    check('sheet music nothing could read says so, not that its title was read',
+      /\(d\.__noRead\s*\?\s*'Nothing was read off /.test(raw), true);
   }
 
   // ---- the route ---------------------------------------------------------
