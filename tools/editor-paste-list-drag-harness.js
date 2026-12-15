@@ -1,6 +1,6 @@
 'use strict';
 // Harness: pasting into the Lyrics & Chords editor on a phone, and the
-// Songbook's Song List dragged (gotchas 174, 175).
+// Songbook's Song List dragged (gotchas 175, 176).
 //
 // WHY THIS EXISTS
 // The operator (2026-12-15): copying and pasting in the editor on a phone was
