@@ -5016,11 +5016,38 @@ let caught = 0, missed = 0, stale = 0;
 // above remembers. A filtered run says so in its last line and is never to
 // be read as a green suite -- `npm run check` always runs the lot.
 const ONLY = (process.argv.slice(2).find(a => a.indexOf('--only=') === 0) || '').slice(7).toLowerCase();
+// LHC_MUTATION_SHARD=<k>/<n> runs every n-th case, starting at the k-th (k
+// counts from 1), so CI can spread the pass over n machines at once
+// (.github/workflows/check.yml). The n shards together are every case,
+// each once. Like --only, a shard is never a green suite on its own: the
+// workflow is green only when every shard is. A spec that does not parse is
+// refused rather than ignored -- a shard that quietly ran every case would
+// be slow, and one that ran none would be a false green.
+const SHARD_SPEC = process.env.LHC_MUTATION_SHARD || '';
+let SHARD = null;
+if (SHARD_SPEC) {
+  const m = SHARD_SPEC.match(/^(\d+)\/(\d+)$/);
+  if (!m || +m[1] < 1 || +m[1] > +m[2]) {
+    console.error('LHC_MUTATION_SHARD=' + SHARD_SPEC + ' is not <k>/<n> with 1 <= k <= n.');
+    process.exit(2);
+  }
+  SHARD = { k: +m[1], n: +m[2] };
+}
 const PICKED = CASES.map((c, i) => i)
-  .filter(i => !ONLY || (CASES[i][0] + ' ' + CASES[i][1]).toLowerCase().indexOf(ONLY) >= 0);
+  .filter(i => !ONLY || (CASES[i][0] + ' ' + CASES[i][1]).toLowerCase().indexOf(ONLY) >= 0)
+  .filter((i, pos) => !SHARD || pos % SHARD.n === SHARD.k - 1);
 
 console.log('mutation test: break it, and see whether the harness notices' + String.fromCharCode(10));
 if (ONLY) console.log('  (only: ' + ONLY + ' -- ' + PICKED.length + ' of ' + CASES.length + ' cases)' + String.fromCharCode(10));
+if (SHARD) console.log('  (shard ' + SHARD.k + ' of ' + SHARD.n + ' -- ' + PICKED.length + ' of ' + CASES.length + ' cases)' + String.fromCharCode(10));
+
+// LHC_CHECK_PROGRESS=1 (set by tools/ci-check.js) prints how far the pass
+// has got while it runs. The verdicts below are printed only at the end, in
+// order, so without this a CI log sits silent for many minutes.
+const PROGRESS = !!process.env.LHC_CHECK_PROGRESS;
+const PROGRESS_EVERY = Math.max(1, Math.round(PICKED.length / 20));
+const T0 = Date.now();
+let done = 0;
 
 // Run the cases concurrently.
 //
@@ -5058,6 +5085,11 @@ function runCase(i) {
     while (next < PICKED.length) {
       const n = next++;
       results[n] = await runCase(PICKED[n]);
+      done++;
+      if (PROGRESS && (done % PROGRESS_EVERY === 0 || done === PICKED.length)) {
+        console.log('  ... ' + done + ' of ' + PICKED.length + ' cases run, ' +
+                    Math.round((Date.now() - T0) / 1000) + 's');
+      }
     }
   }));
 
@@ -5081,6 +5113,7 @@ function runCase(i) {
   console.log(String.fromCharCode(10) + '='.repeat(66));
   console.log(caught + ' caught, ' + missed + ' missed, ' + stale + ' stale');
   if (ONLY) console.log('ONLY ' + PICKED.length + ' of ' + CASES.length + ' cases were run -- this is not a green suite.');
+  else if (SHARD) console.log('SHARD ' + SHARD.k + ' of ' + SHARD.n + ': ' + PICKED.length + ' of ' + CASES.length + ' cases were run -- the other shards run the rest.');
   else if (!missed && !stale) console.log('Every guarded behaviour is actually guarded.');
   process.exit(missed || stale ? 1 : 0);
 })();
