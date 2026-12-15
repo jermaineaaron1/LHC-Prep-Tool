@@ -181,9 +181,13 @@ check('...so the projection has the whole row at every width that used to split 
   !has(/\.lcd-outputs-row > \.lcd-lyrics-panel \{\r?\n\s*flex: 1 1 42%;/));
 check('the roll-up went with the column it was invented for',
   !has(/_lcdApplyEditorRoll/) && !has(/lcd-editor-rolled/) && !has(/@keyframes lcdEditorUnroll/));
+const TOKEN_RULE = (SRC.match(/\n((?:  [^\r\n{]+,\r?\n)*  [^\r\n{]+) \{\r?\n\s*--lcd-ivory:/) || [])[1] || '';
+const TOKEN_SELS = TOKEN_RULE.split(',').map(x => x.trim()).filter(Boolean);
 check('the LCD palette is defined on the window too -- these are SCOPED custom properties',
-  /\.wo-main-content:not\(\.wo-song-order\),\r?\n  \.lcd-editor-pop \{\r?\n\s*--lcd-ivory:/.test(SRC),
-  'without this the panel renders with a transparent header and body');
+  TOKEN_SELS.indexOf('.lcd-editor-pop') >= 0,
+  'without this the panel renders with a transparent header and body; selectors: ' + JSON.stringify(TOKEN_SELS));
+check('...and on the console itself, which is where they started',
+  TOKEN_SELS.indexOf('.wo-main-content:not(.wo-song-order)') >= 0, JSON.stringify(TOKEN_SELS));
 check('...and the window carries a surface of its own, not just the panel\'s',
   has(/\.lcd-editor-pop__win \{[^}]*background: var\(--lcd-ivory, #f7f3ea\);/));
 check('the phone rule that hid the editor stops at the window\'s edge',
