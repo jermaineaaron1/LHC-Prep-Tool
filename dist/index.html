@@ -19147,7 +19147,7 @@ window.lhcVoiceRec = {
         R._drafts[songId].push(row);
         R.paintDrafts(root);
         R._changed(songId);
-        showToast('Take saved \u2014 ' + String(section).replace(/ \(instruments\)$/, ''), 'success');
+        showToast('Take saved \u2014 ' + (R.secName ? R.secName(section) : String(section).replace(/ \(instruments\)$/, '')), 'success');
         return;
       }
       var k = String(lineId);
@@ -27893,6 +27893,450 @@ function lhcChordAscii(text) {
   return String(text == null ? '' : text).replace(/\u266f/g, '#').replace(/\u266d/g, 'b');
 }
 window.lhcChordAscii = lhcChordAscii;
+
+// ==================== CHORD CARDS: HOW A CHORD IS PLAYED (2026-12-15) ====================
+//
+// From the operator (2026-12-15), with a chord sheet marked up -- F-A-C-F
+// drawn beside the F at "say,", G-D-Bb beside a Gm: a way to capture the
+// exact chord a musician means, its voicing and style, to HEAR it, to add
+// chords and fill in their notes, to record yourself playing it, and the
+// sequence of the chords for context. Asked, they chose: a card for one
+// spot on the sheet, with "use for every F in this song"; notes from a
+// piano keyboard AND a guitar fretboard; shared by every service, moving
+// with the key a service sings in; and both a line's chords played in order
+// and sequences of your own, each with its recording.
+//
+// Everything here is pure (the harness runs it). The songbook keeps the
+// cards in songs.display_style.chordBook = { cards: [...], seqs: [...] },
+// and draws, plays and records them (the WO module's _cc* functions).
+//
+// A card: { id, chord, at, all, inst, notes, frets, step, style, memo, by, when }
+//   chord  the chord as the copy's words have it (the sheet before the key
+//          a service sings in), "F"
+//   at     the spot it was made for (spots below), '' for one added from the
+//          chord list; all: true makes it every <chord> in the song
+//   notes  the keyboard's notes (MIDI), frets the guitar's (low E first, -1
+//          a string not played): either, or both. inst says which plays first
+//   step   the key it was entered in, in semitones from the words: what is
+//          shown and played is moved by (the key sung - step)
+//   style  how the app plays it: together, up, down, strum, strum up
+// A sequence: { id, name, steps: [{ c: chord, card: id }], bpm, beats, step, by, when }
+window.lhcChords = (function() {
+  var SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  var FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  var PC = { C: 0, 'B#': 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, Fb: 4, F: 5, 'E#': 5, 'F#': 6, Gb: 6,
+             G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11, Cb: 11 };
+  // Standard tuning, the low E string first.
+  var TUNING = [40, 45, 50, 55, 59, 64];
+  // The keyboard drawn: C2 to C6.
+  var LO = 36, HI = 84;
+  var STYLES = ['block', 'up', 'down', 'strum', 'strumup'];
+  var STYLE_WORDS = { block: 'All together', up: 'Up, one note at a time', down: 'Down, one note at a time', strum: 'Strum down', strumup: 'Strum up' };
+
+  function ascii(s) {
+    var t = String(s == null ? '' : s);
+    return (typeof lhcChordAscii === 'function' ? lhcChordAscii(t) : t.replace(/♯/g, '#').replace(/♭/g, 'b')).trim();
+  }
+  // A chord as it stands on the sheet, its brackets and stops taken off: "(F)" is F.
+  function clean(tok) { return ascii(tok).replace(/^[(\[|]+/, '').replace(/[)\]|:.,]+$/, ''); }
+
+  function parse(name) {
+    var s = clean(name);
+    var m = /^([A-G])([#b]?)(.*)$/.exec(s);
+    if (!m) return null;
+    var root = m[1] + m[2], rest = m[3], bass = null;
+    var sl = /\/([A-G][#b]?)$/.exec(rest);
+    if (sl) { bass = sl[1]; rest = rest.slice(0, sl.index); }
+    if (PC[root] == null || (bass && PC[bass] == null)) return null;
+    return { root: root, rootPc: PC[root], suffix: rest, bass: bass, bassPc: bass ? PC[bass] : null };
+  }
+  // The chord's notes above its root, in semitones, from what follows the
+  // root: "m7" is 0 3 7 10, "sus4" 0 5 7, "6/9" 0 2 4 7 9. null for a name
+  // this cannot read (it is then compared as written, and has no default).
+  function intervals(suffix) {
+    var q = String(suffix || '').replace(/[()\s]/g, '')
+      .replace(/^Δ(?!\d)/, 'maj7').replace(/Δ/g, 'maj').replace(/°/g, 'dim').replace(/ø/g, 'm7b5')
+      .replace(/^o(?=7|$)/, 'dim');
+    var third = 4, fifth = 7, sev = null, ext = [], majPre = false, m;
+    if ((m = /^(maj|ma|M)(?![a-z])/.exec(q)) && !/^m(?!aj)/.test(q)) { q = q.slice(m[0].length); majPre = true; }
+    else if ((m = /^(min|mi|m|-)(?!aj)/.exec(q))) {
+      third = 3; q = q.slice(m[0].length);
+      if ((m = /^(maj|ma|M)/.exec(q))) { majPre = true; q = q.slice(m[0].length); }
+    }
+    else if ((m = /^dim/.exec(q))) { third = 3; fifth = 6; q = q.slice(3); if (/^7/.test(q)) { ext.push(9); q = q.slice(1); } }
+    else if ((m = /^(aug|\+)(?!\d)/.exec(q))) { fifth = 8; q = q.slice(m[0].length); }
+    if ((m = /^(13|11|9|7|6|5|4|2)/.exec(q))) {
+      var n = m[1]; q = q.slice(n.length);
+      if (n === '5') third = null;
+      else if (n === '6') { ext.push(9); if (/^\/?9/.test(q)) { ext.push(2); q = q.replace(/^\/?9/, ''); } }
+      else if (n === '2') ext.push(2);
+      else if (n === '4') third = 5;
+      else {
+        sev = majPre ? 11 : 10;
+        if (n !== '7') ext.push(2);
+        if (n === '11' || n === '13') ext.push(5);
+        if (n === '13') ext.push(9);
+      }
+    }
+    while (q) {
+      if ((m = /^sus2/.exec(q))) third = 2;
+      else if ((m = /^sus4?/.exec(q))) third = 5;
+      else if ((m = /^add(9|2)/.exec(q))) ext.push(2);
+      else if ((m = /^add(11|4)/.exec(q))) ext.push(5);
+      else if ((m = /^add(13|6)/.exec(q))) ext.push(9);
+      else if ((m = /^(b5|-5)/.exec(q))) fifth = 6;
+      else if ((m = /^(#5|\+5)/.exec(q))) fifth = 8;
+      else if ((m = /^(b9|-9)/.exec(q))) ext.push(1);
+      else if ((m = /^(#9|\+9)/.exec(q))) ext.push(3);
+      else if ((m = /^(#11|\+11)/.exec(q))) ext.push(6);
+      else if ((m = /^(b13|-13)/.exec(q))) ext.push(8);
+      else if ((m = /^no3/.exec(q))) third = null;
+      else if ((m = /^no5/.exec(q))) fifth = null;
+      else if ((m = /^(maj7|ma7|M7)/.exec(q))) sev = 11;
+      else if ((m = /^7/.exec(q))) { if (sev == null) sev = 10; }
+      else if ((m = /^(9|2)/.exec(q))) ext.push(2);
+      else if ((m = /^\/?9/.exec(q))) ext.push(2);
+      else return null;
+      q = q.slice(m[0].length);
+    }
+    var set = [0];
+    if (third != null) set.push(third);
+    if (fifth != null) set.push(fifth);
+    if (sev != null) set.push(sev);
+    ext.forEach(function(e) { set.push(e % 12); });
+    var seen = {}, out = [];
+    set.forEach(function(x) { if (!seen[x]) { seen[x] = true; out.push(x); } });
+    return out.sort(function(a, b) { return a - b; });
+  }
+  function tones(name) {
+    var p = parse(name);
+    if (!p) return null;
+    var iv = intervals(p.suffix);
+    if (!iv) return null;
+    p.iv = iv;
+    p.pcs = iv.map(function(i) { return (p.rootPc + i) % 12; });
+    return p;
+  }
+  // Note names in flats where the chord reads in flats: Bb, F, Gm, C7.
+  function flatsFor(name) {
+    var p = tones(name);
+    if (!p) return /^[A-G]b/.test(clean(name));
+    if (/b$/.test(p.root)) return true;
+    if (/#$/.test(p.root)) return false;
+    var minor = p.iv.indexOf(3) > -1 && p.iv.indexOf(4) < 0;
+    return p.root === 'F' || (minor && /^[DGC]$/.test(p.root)) || (p.iv.indexOf(10) > -1 && p.root === 'C');
+  }
+  function noteName(midi, flats) {
+    var n = ((midi % 12) + 12) % 12;
+    return (flats ? FLAT : SHARP)[n] + (Math.floor(midi / 12) - 1);
+  }
+  // Where to start a chord nobody has written down: its bass (the slash
+  // bass, else the root) from E2, and the chord's notes between G3 and F#4
+  // -- a pianist's left hand and right. F: F2 A3 C4 F4.
+  function voicing(name) {
+    var t = tones(name);
+    if (!t) return [];
+    var bassPc = t.bassPc != null ? t.bassPc : t.rootPc;
+    var bass = 40 + ((bassPc - 4 + 12) % 12);
+    // A big chord leaves out what a player leaves out: the fifth, and the
+    // eleventh over a major third. G13 is G2 and A B E F G, not eight notes.
+    var iv = t.iv;
+    if (iv.length > 4) iv = iv.filter(function(x) { return x !== 7 && !(x === 5 && t.iv.indexOf(4) > -1); });
+    var up = [];
+    iv.forEach(function(i) { var pc = (t.rootPc + i) % 12, m = 55 + ((pc - 7 + 12) % 12); if (up.indexOf(m) < 0) up.push(m); });
+    up.sort(function(a, b) { return a - b; });
+    return [bass].concat(up.filter(function(x) { return x !== bass; }));
+  }
+  // The same chord, however it is spelt: root, bass and notes.
+  function same(a, b) {
+    var x = tones(a), y = tones(b);
+    if (!x || !y) return clean(a) === clean(b) && !!clean(a);
+    var xb = x.bassPc == null ? x.rootPc : x.bassPc, yb = y.bassPc == null ? y.rootPc : y.bassPc;
+    return x.rootPc === y.rootPc && xb === yb && x.iv.join() === y.iv.join();
+  }
+
+  // ---- the guitar ----
+  var QUAL = { '0,4,7': '', '0,3,7': 'm', '0,4,7,10': '7', '0,3,7,10': 'm7', '0,4,7,11': 'maj7', '0,2,7': 'sus2',
+               '0,5,7': 'sus4', '0,5,7,10': '7sus4', '0,2,4,7': 'add9', '0,3,6,10': 'm7b5', '0,4,7,9': '6' };
+  // The open shapes worship guitarists play, low E first (-1 not played).
+  var OPEN = {
+    'C': [-1, 3, 2, 0, 1, 0], 'C7': [-1, 3, 2, 3, 1, 0], 'Cmaj7': [-1, 3, 2, 0, 0, 0], 'Cadd9': [-1, 3, 2, 0, 3, 0],
+    'Csus2': [-1, 3, 0, 0, 1, 3], 'Csus4': [-1, 3, 3, 0, 1, 1],
+    'D': [-1, -1, 0, 2, 3, 2], 'Dm': [-1, -1, 0, 2, 3, 1], 'D7': [-1, -1, 0, 2, 1, 2], 'Dmaj7': [-1, -1, 0, 2, 2, 2],
+    'Dm7': [-1, -1, 0, 2, 1, 1], 'Dsus2': [-1, -1, 0, 2, 3, 0], 'Dsus4': [-1, -1, 0, 2, 3, 3],
+    'E': [0, 2, 2, 1, 0, 0], 'Em': [0, 2, 2, 0, 0, 0], 'E7': [0, 2, 0, 1, 0, 0], 'Em7': [0, 2, 0, 0, 0, 0],
+    'Esus4': [0, 2, 2, 2, 0, 0], 'Emaj7': [0, 2, 1, 1, 0, 0],
+    'G': [3, 2, 0, 0, 0, 3], 'G7': [3, 2, 0, 0, 0, 1], 'Gmaj7': [3, 2, 0, 0, 0, 2], 'Gsus4': [3, 3, 0, 0, 1, 3],
+    'A': [-1, 0, 2, 2, 2, 0], 'Am': [-1, 0, 2, 2, 1, 0], 'A7': [-1, 0, 2, 0, 2, 0], 'Am7': [-1, 0, 2, 0, 1, 0],
+    'Amaj7': [-1, 0, 2, 1, 2, 0], 'Asus2': [-1, 0, 2, 2, 0, 0], 'Asus4': [-1, 0, 2, 2, 3, 0],
+    'F': [1, 3, 3, 2, 1, 1], 'Fmaj7': [-1, -1, 3, 2, 1, 0], 'B7': [-1, 2, 1, 2, 0, 2],
+    'C/E': [0, 3, 2, 0, 1, 0], 'C/G': [3, 3, 2, 0, 1, 0], 'D/F#': [2, -1, 0, 2, 3, 2], 'D/A': [-1, 0, 0, 2, 3, 2],
+    'G/B': [-1, 2, 0, 0, 0, 3], 'G/D': [-1, -1, 0, 0, 0, 3], 'Am/G': [3, 0, 2, 2, 1, 0], 'F/C': [-1, 3, 3, 2, 1, 1],
+    'A/C#': [-1, 4, 2, 2, 2, 0]
+  };
+  // Barre shapes from a fret r: the E shape has its root on the low E string,
+  // the A shape on the A string.
+  var E_SHAPE = { '': [0, 2, 2, 1, 0, 0], 'm': [0, 2, 2, 0, 0, 0], '7': [0, 2, 0, 1, 0, 0], 'm7': [0, 2, 0, 0, 0, 0],
+                  'maj7': [0, null, 1, 1, 0, null], 'sus4': [0, 2, 2, 2, 0, 0], '7sus4': [0, 2, 0, 2, 0, 0] };
+  var A_SHAPE = { '': [null, 0, 2, 2, 2, 0], 'm': [null, 0, 2, 2, 1, 0], '7': [null, 0, 2, 0, 2, 0], 'm7': [null, 0, 2, 0, 1, 0],
+                  'maj7': [null, 0, 2, 1, 2, 0], 'sus2': [null, 0, 2, 2, 0, 0], 'sus4': [null, 0, 2, 2, 3, 0],
+                  'm7b5': [null, 0, 1, 0, 1, null], '6': [null, 0, 2, 2, 2, 2] };
+  function at(shape, r) { return shape.map(function(f) { return f == null ? -1 : f + r; }); }
+  // A shape to start from: an open one, else the lower of the two barres.
+  // null for a chord with neither (a slash chord with no open shape): its
+  // frets are then put in by hand.
+  function guitarShape(name) {
+    var t = tones(name);
+    if (!t) return null;
+    var q = QUAL[t.iv.join()];
+    if (q == null) return null;
+    var bassName = (t.bassPc != null && t.bassPc !== t.rootPc) ? SHARP[t.bassPc] : '';
+    var key = SHARP[t.rootPc] + q + (bassName ? '/' + bassName : '');
+    if (OPEN[key]) return OPEN[key].slice();
+    if (bassName) return null;
+    var eR = (t.rootPc - 4 + 12) % 12 || 12, aR = (t.rootPc - 9 + 12) % 12 || 12, best = null, bestR = 99;
+    if (E_SHAPE[q] && eR < bestR) { best = at(E_SHAPE[q], eR); bestR = eR; }
+    if (A_SHAPE[q] && aR < bestR) { best = at(A_SHAPE[q], aR); bestR = aR; }
+    return best;
+  }
+  function okFrets(frets) {
+    return Array.isArray(frets) && frets.length === 6 && frets.every(function(f) { return typeof f === 'number' && f >= -1 && f <= 24 && Math.floor(f) === f; });
+  }
+  function fretNotes(frets) {
+    if (!okFrets(frets)) return [];
+    return frets.map(function(f, i) { return f < 0 ? null : TUNING[i] + f; })
+      .filter(function(x) { return x != null; }).sort(function(a, b) { return a - b; });
+  }
+  // A shape moved by d semitones (the key sung): up the neck, an octave
+  // down when it would run off the top, up when it would go below the nut.
+  function shiftFrets(frets, d) {
+    if (!okFrets(frets)) return null;
+    var on = frets.map(function(f) { return f >= 0; });
+    var out = frets.map(function(f, i) { return on[i] ? f + (d || 0) : -1; });
+    var vals = out.filter(function(f, i) { return on[i]; });
+    if (!vals.length) return out;
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    if (lo < 0) out = out.map(function(f, i) { return on[i] ? f + 12 : -1; });
+    else if (hi > 20 && lo >= 12) out = out.map(function(f, i) { return on[i] ? f - 12 : -1; });
+    return out;
+  }
+  // Notes moved by d, kept on the keyboard (an octave at a time).
+  function shiftNotes(notes, d) {
+    var out = (notes || []).map(function(n) { return n + (d || 0); });
+    if (!out.length) return out;
+    while (Math.min.apply(null, out) < 24) out = out.map(function(n) { return n + 12; });
+    while (Math.max.apply(null, out) > 96) out = out.map(function(n) { return n - 12; });
+    return out;
+  }
+  // What a card sounds like in the key sung: steps is the copy's key here.
+  // which: 'keys' or 'guitar' (else the card's own); one with nothing
+  // written for it falls back on the other.
+  function cardNotes(card, steps, which) {
+    if (!card) return [];
+    var d = (steps || 0) - (card.step || 0), w = which || card.inst;
+    var gt = okFrets(card.frets) ? fretNotes(shiftFrets(card.frets, d)) : [];
+    var ks = (card.notes && card.notes.length) ? shiftNotes(card.notes, d) : [];
+    if (w === 'guitar') return gt.length ? gt : ks;
+    return ks.length ? ks : gt;
+  }
+  function cardFrets(card, steps) {
+    if (!card || !okFrets(card.frets)) return null;
+    return shiftFrets(card.frets, (steps || 0) - (card.step || 0));
+  }
+
+  // ---- where a chord is on the sheet ----
+  var WORD_RE = (function() { try { return new RegExp('[^\\p{L}\\p{N}]+', 'gu'); } catch (e) { return /[^A-Za-z0-9À-￿]+/g; } })();
+  function wordsKey(t) { return String(t == null ? '' : t).toLowerCase().replace(WORD_RE, '').slice(0, 60); }
+  function secKey(t) {
+    return String(t == null ? '' : t).replace(/^\s*\[/, '').replace(/\]\s*$/, '').replace(/[:.]\s*$/, '')
+      .trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+  // Every chord on a sheet, each with the key of its spot. rows: the sheet's
+  // lines in order, { kind: 'section' | 'chord' | 'lyric' | 'empty' | 'other',
+  // text }. A spot is its section (and which time that section comes), the
+  // words under its chord line (and which time those words come there), and
+  // which chord of the line it is:
+  //   "verse 1#1|longtimeagoinbethlehemsotheholybiblesay#1/3"
+  // A chord line with no words under it is the section's 1st, 2nd... such
+  // line ("~1"). So a spot holds while lines are added elsewhere, a key is
+  // changed or the song is copied into another service; it moves on when
+  // its own words or its section change.
+  function spots(rows, isChord) {
+    var isC = isChord || (typeof isChordToken === 'function' ? isChordToken : function(t) { return !!parse(t); });
+    var out = [], sec = '', secName = '', runs = {}, run = 1, seen = {}, bare = 0;
+    (rows || []).forEach(function(r, i) {
+      if (!r) return;
+      if (r.kind === 'section') {
+        sec = secKey(r.text); runs[sec] = (runs[sec] || 0) + 1; run = runs[sec]; seen = {}; bare = 0;
+        secName = String(r.text || '').replace(/^\s*\[/, '').replace(/\]\s*$/, '').replace(/[:.]\s*$/, '').trim();
+        return;
+      }
+      if (r.kind !== 'chord') return;
+      var nx = rows[i + 1], words = (nx && nx.kind === 'lyric') ? String(nx.text || '') : '';
+      var wk = wordsKey(words), lk;
+      if (wk) { seen[wk] = (seen[wk] || 0) + 1; lk = wk + '#' + seen[wk]; }
+      else { bare++; lk = '~' + bare; }
+      var line = sec + '#' + run + '|' + lk, toks = [], re = /\S+/g, m, t = 0, text = String(r.text || '');
+      while ((m = re.exec(text))) {
+        if (!isC(m[0])) continue;
+        toks.push({ t: t, col: m.index, chord: clean(m[0]), spot: line + '/' + t });
+        t++;
+      }
+      out.push({ row: i, line: line, section: sec, secName: secName, run: run, words: words.trim(), tokens: toks });
+    });
+    return out;
+  }
+  // A sheet's lines as rows, read as the song view reads them
+  // (formatLyricsWithHighlights): a section's name, bracketed or bare; a
+  // chord line; words; an empty line.
+  function rowsOf(lines, isLine) {
+    var isL = isLine || (typeof isChordLineGlobal === 'function' ? isChordLineGlobal : null), ls = lines || [];
+    return ls.map(function(line, i) {
+      var raw = String(line == null ? '' : line), t = raw.trim();
+      if (/^\[(.+)\]$/.test(t) || /^(verse|chorus|bridge|pre-?chorus|ending|outro|intro|tag|interlude)(\s*\d*)?$/i.test(t)) return { kind: 'section', text: t };
+      if (isL && isL(raw, ls[i + 1])) return { kind: 'chord', text: raw };
+      return { kind: t ? 'lyric' : 'empty', text: raw };
+    });
+  }
+  // The card for a chord at a spot: the one made for that spot while its
+  // chord is still there, else the newest made for every such chord.
+  function cardFor(cards, spot, chord) {
+    var exact = null, all = null;
+    (cards || []).forEach(function(c) {
+      if (!c || !same(c.chord, chord)) return;
+      if (c.at && c.at === spot) { if (!exact || String(c.when || '') > String(exact.when || '')) exact = c; }
+      else if (c.all) { if (!all || String(c.when || '') > String(all.when || '')) all = c; }
+    });
+    return exact || all;
+  }
+
+  // ---- the stored book ----
+  function normNotes(a) {
+    var seen = {}, out = [];
+    (Array.isArray(a) ? a : []).forEach(function(n) {
+      n = Math.round(Number(n));
+      if (isFinite(n) && n >= 12 && n <= 108 && !seen[n]) { seen[n] = true; out.push(n); }
+    });
+    return out.sort(function(x, y) { return x - y; }).slice(0, 12);
+  }
+  function int(v, lo, hi, dflt) { var n = parseInt(v, 10); return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt; }
+  function normCard(c) {
+    return {
+      id: String(c.id).slice(0, 40), chord: clean(c.chord).slice(0, 24), at: String(c.at || '').slice(0, 240), all: !!c.all,
+      inst: c.inst === 'guitar' ? 'guitar' : 'keys', notes: normNotes(c.notes), frets: okFrets(c.frets) ? c.frets.slice() : null,
+      step: int(c.step, -24, 24, 0), style: STYLES.indexOf(c.style) > -1 ? c.style : 'block',
+      memo: String(c.memo || '').slice(0, 400), by: String(c.by || '').slice(0, 60), when: String(c.when || '').slice(0, 40)
+    };
+  }
+  function normSeq(s) {
+    return {
+      id: String(s.id).slice(0, 40), name: String(s.name || '').slice(0, 60),
+      steps: s.steps.filter(function(x) { return x && clean(x.c); }).slice(0, 48).map(function(x) { return { c: clean(x.c).slice(0, 24), card: String(x.card || '').slice(0, 40) }; }),
+      bpm: int(s.bpm, 30, 240, 80), beats: int(s.beats, 1, 8, 2), step: int(s.step, -24, 24, 0),
+      by: String(s.by || '').slice(0, 60), when: String(s.when || '').slice(0, 40)
+    };
+  }
+  function book(raw) {
+    var b = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    return {
+      cards: (Array.isArray(b.cards) ? b.cards : []).filter(function(c) { return c && typeof c === 'object' && c.id && clean(c.chord); }).map(normCard),
+      seqs: (Array.isArray(b.seqs) ? b.seqs : []).filter(function(s) { return s && typeof s === 'object' && s.id && Array.isArray(s.steps); }).map(normSeq)
+    };
+  }
+  // One card or sequence put in (replacing its id) or taken out, over the
+  // book as stored now: another device's cards are left as they are.
+  function put(raw, kind, item) {
+    var b = book(raw), list = b[kind];
+    if (!list || !item || !item.id) return b;
+    var one = kind === 'cards' ? normCard(item) : normSeq(item);
+    var i = list.findIndex(function(x) { return x.id === one.id; });
+    if (i > -1) list[i] = one; else list.push(one);
+    return b;
+  }
+  function drop(raw, kind, id) {
+    var b = book(raw);
+    if (b[kind]) b[kind] = b[kind].filter(function(x) { return x.id !== String(id); });
+    return b;
+  }
+  function newId(kind) { return (kind === 'seqs' ? 'cs' : 'cc') + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); }
+  // A take of a card or a sequence is a section take under a name of its
+  // own (song_recordings.section, no migration), as the band's moments are.
+  var TAKE_TAIL = ' (voicing)';
+  function takeKey(kind, id) { return (kind === 'seqs' ? 'cs:' : 'cc:') + id + TAKE_TAIL; }
+  function takeOf(sec) {
+    var m = /^(cc|cs):(\S+) \(voicing\)$/.exec(String(sec || ''));
+    return m ? { kind: m[1] === 'cs' ? 'seqs' : 'cards', id: m[2] } : null;
+  }
+
+  // ---- the sound ----
+  // When each note of a chord starts, in seconds, the notes low to high.
+  function pattern(n, style) {
+    var gap = (style === 'up' || style === 'down') ? 0.16 : (style === 'strum' || style === 'strumup') ? 0.03 : 0.006;
+    var rev = style === 'down' || style === 'strumup', out = [];
+    for (var i = 0; i < n; i++) out.push(Math.round((rev ? (n - 1 - i) : i) * gap * 1000) / 1000);
+    return out;
+  }
+  function chordSecs(bpm, beats) { return (int(beats, 1, 8, 2) * 60) / int(bpm, 30, 240, 80); }
+  function hz(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+  function finish(out, sr) {
+    var peak = 0, i;
+    for (i = 0; i < out.length; i++) { var a = Math.abs(out[i]); if (a > peak) peak = a; }
+    var g = peak > 0 ? 0.28 / peak : 0;
+    var fade = Math.min(out.length, Math.floor(sr * 0.04));
+    for (i = 0; i < out.length; i++) {
+      var k = out.length - i;
+      out[i] = out[i] * g * (k <= fade ? (k - 1) / fade : 1);   // the last sample silent: no click
+    }
+    return out;
+  }
+  // A piano note: its partials, a little stretched as a piano's are, each
+  // dying away faster than the one below, struck in 4ms.
+  function piano(midi, sr, secs) {
+    var f0 = hz(midi), n = Math.max(1, Math.floor(sr * (secs || 2.4))), out = new Float32Array(n);
+    var B = 0.00025 * Math.pow(2, (midi - 60) / 24);
+    for (var k = 1; k <= 10; k++) {
+      var fk = k * f0 * Math.sqrt(1 + B * k * k);
+      if (fk > sr * 0.45) break;
+      var amp = Math.pow(k, -1.5) * (k === 2 ? 0.85 : 1);
+      var tau = 1.9 * Math.pow(261.63 / f0, 0.45) / (1 + 0.35 * (k - 1));
+      // A turning phasor rather than Math.sin each sample: thirty times faster.
+      var w = 2 * Math.PI * fk / sr, d = Math.exp(-1 / (tau * sr)), g = amp, cw = Math.cos(w), sw = Math.sin(w), x = 1, y = 0;
+      for (var i = 0; i < n && g > 1e-5; i++) { out[i] += g * y; var nx = x * cw - y * sw; y = x * sw + y * cw; x = nx; g *= d; }
+    }
+    var att = Math.max(1, Math.floor(0.004 * sr));
+    for (var j = 0; j < att && j < n; j++) out[j] *= j / att;
+    return finish(out, sr);
+  }
+  // A plucked string (Karplus-Strong): a burst of noise round a loop the
+  // length of the note, each pass softened. The noise is the same for a
+  // note every time, so a chord sounds the same every time it is played.
+  function guitar(midi, sr, secs) {
+    var f0 = hz(midi), N = Math.max(2, Math.round(sr / f0)), n = Math.max(1, Math.floor(sr * (secs || 2.4)));
+    var out = new Float32Array(n), buf = new Float32Array(N), s = ((midi * 2654435761) >>> 0) || 1, i;
+    var rnd = function() { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s / 4294967296) * 2 - 1; };
+    for (i = 0; i < N; i++) buf[i] = rnd();
+    for (var p = 0; p < 2; p++) for (i = 1; i < N; i++) buf[i] = 0.5 * (buf[i] + buf[i - 1]);
+    var idx = 0, damp = 0.996, prevX = 0, prevY = 0;
+    for (i = 0; i < n; i++) {
+      var cur = buf[idx], nx = buf[(idx + 1) % N];
+      buf[idx] = damp * 0.5 * (cur + nx);
+      idx = (idx + 1) % N;
+      var y = cur - prevX + 0.995 * prevY;   // no DC offset
+      prevX = cur; prevY = y; out[i] = y;
+    }
+    return finish(out, sr);
+  }
+
+  return {
+    SHARP: SHARP, FLAT: FLAT, TUNING: TUNING, LO: LO, HI: HI, STYLES: STYLES, STYLE_WORDS: STYLE_WORDS,
+    clean: clean, parse: parse, intervals: intervals, tones: tones, flatsFor: flatsFor, noteName: noteName,
+    voicing: voicing, same: same, guitarShape: guitarShape, okFrets: okFrets, fretNotes: fretNotes,
+    shiftFrets: shiftFrets, shiftNotes: shiftNotes, cardNotes: cardNotes, cardFrets: cardFrets,
+    wordsKey: wordsKey, secKey: secKey, rowsOf: rowsOf, spots: spots, cardFor: cardFor,
+    book: book, put: put, drop: drop, newId: newId, takeKey: takeKey, takeOf: takeOf,
+    pattern: pattern, chordSecs: chordSecs, piano: piano, guitar: guitar
+  };
+})();
 
 function isChordToken(tok) {
   var t = lhcChordAscii(tok).replace(/[()|\-:.]/g, '');
@@ -61899,6 +62343,7 @@ var WO = (function() {
     root.addEventListener('pointercancel', function() { _sbmTapDown = null; _sbmTap = null; _sbmHoldEnd(false); });
     root.addEventListener('pointerup', function(e) {
       var held = _sbmHoldEnd(true);
+      if (held) _ccHeldAt = Date.now();
       var d = _sbmTapDown; _sbmTapDown = null;
       if (held || e.pointerType !== 'touch' || !d || d.moved || Date.now() - d.at > 400 || _sbmDraw || _sbNp || !_sbmDblCard(e.target)) { _sbmTap = null; return; }
       var now = Date.now(), T = _sbmTap;
@@ -61907,6 +62352,8 @@ var WO = (function() {
     });
     // A held finger's own menu (Android) would come up over the ring.
     root.addEventListener('contextmenu', function(e) { if (_sbmHold && _sbmHold.touch) e.preventDefault(); });
+    // One tap on a chord opens its card (gotcha 170).
+    root.addEventListener('click', function(e) { _ccClick(e); });
   }
   function _sbmTouchUI() {
     try { return !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches); } catch (e) { return false; }
@@ -63303,9 +63750,13 @@ var WO = (function() {
       latest('song_marks', 'created_at'),
       latest('song_recordings', 'created_at'),
       lines,
-      hashOf(sup.from('songs').select('id,title,key,lyrics,voice_layout,choirChords:display_style->choirChords').in('id', ids), _sbmLiveSongsOf),
+      // The chord cards (display_style.chordBook) are read in the same
+      // read and hashed apart: they are taken in quietly, never a banner.
+      sup.from('songs').select('id,title,key,lyrics,voice_layout,choirChords:display_style->choirChords,chordBook:display_style->chordBook').in('id', ids)
+        .then(function(r) { if (r.error) return { songs: 'na', chords: 'na', rows: null }; var d = r.data || []; return { songs: _sbmHash(_sbmLiveSongsOf(d)), chords: _sbmHash(_ccLiveOf(d)), rows: d }; })
+        .catch(function() { return { songs: 'na', chords: 'na', rows: null }; }),
       book
-    ]).then(function(a) { return { marks: a[0], recs: a[1], lines: a[2].lines, parts: a[2].parts, songs: a[3], book: a[4] }; });
+    ]).then(function(a) { return { marks: a[0], recs: a[1], lines: a[2].lines, parts: a[2].parts, songs: a[3].songs, chords: a[3].chords, chordRows: a[3].rows, book: a[4] }; });
   }
   // What a change of fingerprint means. Kept pure for the harness: marks
   // and takes reload quietly; lines, words, settings and the book itself
@@ -63332,6 +63783,10 @@ var WO = (function() {
         _sbmChoirArrived(arrived);
       }
       var d = _sbmLiveDiff(L.seen, fp), song = _sbmSong(), base = song ? _sbBaseSongId(song) : '';
+      if (fp.chords && fp.chords !== 'na' && L.seen.chords && L.seen.chords !== 'na' && fp.chords !== L.seen.chords) {
+        L.seen.chords = fp.chords;
+        if (typeof _ccAdopt === 'function') _ccAdopt(fp.chordRows);
+      }
       if (d.marks) { L.seen.marks = fp.marks; if (song) { delete _sbmMarksAt[base]; _sbmLoadMarks(song, true); } }
       // The other songs of the book are read again when they are next shown:
       // a take recorded on another device for a song not in front used to
@@ -64358,6 +64813,7 @@ var WO = (function() {
     // A take's WhatsApp link opens a songbook, so it is offered only while one is open.
     R.canShare = function() { return _sbmBookOpen(); };
     R.share = function(id) { sbmRecShare(id); };
+    R.secName = function(sec) { return _ccTakeWhere(sec, _ccS ? _ccSongOf(_ccS.sid) : _sbmSong()) || String(sec || '').replace(/ \(instruments\)$/, ''); };
     R.fromLabel = function(rec) {
       var f = _sbRecFromNow(rec);
       if (f && f.kind === 'other' && !_sbRecOrdersAsked[String(rec.order_id)]) {
@@ -65174,7 +65630,7 @@ var WO = (function() {
     bd.addEventListener('click', function(e) { if (e.target === bd) _sbmCloseSheet(); });
     document.body.appendChild(bd);
   }
-  function _sbmCloseSheet() { var el = document.getElementById('sbmSheet'); if (el) el.remove(); if (_sbEvAudio) _sbEvStop(); }
+  function _sbmCloseSheet() { var el = document.getElementById('sbmSheet'); if (el && el.__cc) _ccClosed(); if (el) el.remove(); if (_sbEvAudio) _sbEvStop(); }
   function sbmCloseSheet() { _sbmCloseSheet(); }
 
   function sbmContents() {
@@ -65209,6 +65665,7 @@ var WO = (function() {
       (order ? q('fa-solid fa-inbox', 'Inbox' + (waiting ? '<b class="sbv-quick__n">' + waiting + '</b>' : ''), 'WO.sbmInbox()', '#0891b2') : '') + '</div>';
     var rows = [['fa-list-ol', 'Song List', 'WO.sbmContents()', '#2563eb']];
     if (song) rows.push(['fa-book-open', 'Book Mode — the songbook full screen', 'WO.sbmCloseSheet();WO.sbmBookMode()', '#0f766e']);
+    if (song) rows.push(['fa-guitar', 'Chord cards — how each chord is played: hear it, record it', 'WO.sbmChordBook()', '#04756f']);
     if (song && _sbmMarksOk !== false) rows.push(['fa-pen-nib', 'Drawings — whose show, and who sees yours', 'WO.sbmLayers()', '#7c3aed']);
     if (order) {
       rows.push(['fa-plus', 'Add a song', 'WO.sbmAddSong()', '#16a34a']);
@@ -65233,6 +65690,961 @@ var WO = (function() {
     }).join('');
     if (song) html += '<button class="sbm-btn sbm-btn--danger" style="margin-top:10px;" onclick="WO.sbmCloseSheet();WO.sbRemoveSong(\'' + escapeJsArg(song.id) + '\')"><i class="fa-solid fa-trash"></i>Remove this song from the songbook</button>';
     _sbmSheet('More', html + '</div>');
+  }
+
+  // ==================== CHORD CARDS: HOW A CHORD IS PLAYED (2026-12-15) ====================
+  //
+  // A tap on a chord in the song view opens its card: how it is played --
+  // its notes on a keyboard and its frets on a guitar, how the app plays it,
+  // a word on style -- with the sound of it, the musicians' own recordings
+  // of it, and the chords around it played in order. More > Chord cards
+  // lists every card of the song, plays a section's chords, and holds the
+  // sequences people build. The cards are the song's (display_style.chordBook,
+  // every service), the pure work is window.lhcChords, and a card's take is a
+  // practice take tagged "cc:<id> (voicing)" (gotcha 170).
+  var _ccS = null;
+  var _ccTapT = 0, _ccTapAt = 0, _ccHeldAt = 0, _ccTickT = 0, _ccTickSig = '';
+  var _ccAC = null, _ccOut = null, _ccBufs = {}, _ccVoices = [], _ccTimers = [], _ccNow = '';
+  var _CC_TEMPI = { slow: { bpm: 60, beats: 2, label: 'Slow' }, medium: { bpm: 80, beats: 2, label: 'Medium' }, fast: { bpm: 104, beats: 2, label: 'Fast' } };
+  function _ccL() { return window.lhcChords; }
+  function _ccLib(base) { return (window.STATE && STATE.songs) ? STATE.songs.find(function(x) { return x && x.id === base; }) : null; }
+  function _ccBook(base) {
+    var lib = _ccLib(base), ds = lib && lib.display_style;
+    if (typeof ds === 'string') { try { ds = JSON.parse(ds); } catch (e) { ds = null; } }
+    return _ccL().book(ds && ds.chordBook);
+  }
+  function _ccSongOf(sid) { return _sbmSongs().find(function(x) { return x && x.id === sid; }) || null; }
+  function _ccSteps(song) { return song ? (_sbmStepsOf(song) || 0) : 0; }
+  // A chord in the key sung, and back to the words' own key.
+  function _ccShown(chord, steps) { return steps ? sbTransposeToken(String(chord), steps) : String(chord); }
+  function _ccWordsOf(chord, steps) { return steps ? sbTransposeToken(String(chord), -steps) : String(chord); }
+  function _ccMe() { var me = _sbmMe(); return me ? me.name : ''; }
+  function _ccTempo() {
+    var k = ''; try { k = localStorage.getItem('lhc_cc_tempo') || ''; } catch (e) {}
+    return _CC_TEMPI[k] ? k : 'medium';
+  }
+
+  // ---- where a chord is ----
+  // The sheet's lines as rows, from the copy's words: the song view's blocks
+  // are those lines one for one (gotcha 38), so a block's index is its row.
+  // A song whose words are formatted text that is not one line a block is
+  // read off the card itself, its chords moved back to the words' key.
+  function _ccRows(song, ly) {
+    var lines = _sbmLinesOf(song), blocks = ly ? _sbmXpBlocks(ly) : null;
+    if (lines && (!blocks || blocks.length === lines.length)) return _ccL().rowsOf(lines);
+    if (!blocks) return [];
+    var steps = _ccSteps(song);
+    return blocks.map(function(el) {
+      var cl = el.classList, t = String(el.textContent || '');
+      var kind = cl.contains('wo-lyrics-section-header') ? 'section' : cl.contains('wo-lyrics-chord-line') ? 'chord'
+               : cl.contains('wo-lyrics-lyric-line') ? 'lyric' : cl.contains('wo-lyrics-empty-line') ? 'empty' : 'other';
+      if (kind === 'chord' && steps) t = sbTransposeChordLine(t, -steps);
+      return { kind: kind, text: t };
+    });
+  }
+  // Every chord spot of a song: off the card in front when it is shown, else
+  // off its words.
+  function _ccSpotsOf(song) {
+    var ly = (song && song.id === _sbmSid) ? document.getElementById('sbmLyrics') : null;
+    return _ccL().spots(_ccRows(song, ly));
+  }
+  function _ccFind(spots, spot) {
+    for (var i = 0; i < spots.length; i++) {
+      for (var j = 0; j < spots[i].tokens.length; j++) if (spots[i].tokens[j].spot === spot) return { line: spots[i], tok: spots[i].tokens[j] };
+    }
+    return null;
+  }
+  // "Verse 1 · “…the Holy Bible say,” · 4th chord"
+  function _ccOrd(n) { var s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+  function _ccWhere(f) {
+    if (!f) return '';
+    var L = f.line, bits = [];
+    var sec = L.secName || '';
+    if (sec) bits.push(sec + (L.run > 1 ? ' (' + _ccOrd(L.run) + ' time)' : ''));
+    var w = String(L.words || ''), col = f.tok.col;
+    if (w) {
+      var end = w.indexOf(' ', Math.min(w.length, col + 1)); if (end < 0) end = w.length;
+      var start = Math.max(0, end - 28); if (start > 0) { var sp = w.indexOf(' ', start); if (sp > -1 && sp < end) start = sp + 1; }
+      bits.push('“' + (start > 0 ? '…' : '') + w.slice(start, end).trim() + '”');
+    } else bits.push('chords only');
+    bits.push(_ccOrd(f.tok.t + 1) + ' chord');
+    return bits.join(' · ');
+  }
+
+  // ---- a tap on a chord ----
+  // The chord a tap is on, or null: on a card of words with its chords
+  // shown, a chord line, the chord itself or within reach of it.
+  function _ccHit(e) {
+    var card = _sbmDblCard(e.target); if (!card) return null;
+    var ly = _sbmXpCardLy(card);
+    if (!ly || ly.classList.contains('sbm-lyrics--nochords')) return null;
+    var block = _sbmXpBlockOf(ly, e.target);
+    if (!block || !block.classList.contains('wo-lyrics-chord-line')) return null;
+    var text = String(block.textContent || ''), toks = [], re = /\S+/g, m;
+    while ((m = re.exec(text))) if (isChordToken(m[0])) toks.push({ s: m.index, e: m.index + m[0].length, tok: m[0] });
+    if (!toks.length) return null;
+    var k = -1, sp = e.target.closest ? e.target.closest('.sbv-ch') : null;
+    var atCol = function(c) { for (var i = 0; i < toks.length; i++) if (toks[i].s === c) return i; return -1; };
+    if (sp && block.contains(sp)) k = atCol(parseInt(sp.getAttribute('data-col'), 10));
+    else if (block.querySelector('.sbv-ch')) {
+      var best = 28;
+      Array.prototype.forEach.call(block.querySelectorAll('.sbv-ch'), function(s) {
+        var r = s.getBoundingClientRect();
+        var dx = e.clientX < r.left ? r.left - e.clientX : e.clientX > r.right ? e.clientX - r.right : 0;
+        var j = atCol(parseInt(s.getAttribute('data-col'), 10));
+        if (j > -1 && dx < best) { best = dx; k = j; }
+      });
+    } else {
+      var col = _sbmCaretCol(block, e.clientX, e.clientY), bd = 3;
+      toks.forEach(function(t, j) { var d = col < t.s ? t.s - col : col > t.e ? col - t.e : 0; if (d < bd) { bd = d; k = j; } });
+    }
+    if (k < 0) return null;
+    var song = _sbmCardSong(card); if (!song) return null;
+    var row = _sbmXpBlocks(ly).indexOf(block);
+    var line = _ccL().spots(_ccRows(song, ly)).filter(function(s) { return s.row === row; })[0];
+    var tok = line && line.tokens[k];
+    if (!tok) return null;
+    return { sid: song.id, base: _sbBaseSongId(song), spot: tok.spot, chord: tok.chord };
+  }
+  // One tap opens the card a moment later; a second tap is the double-tap
+  // that edits the words (gotcha 86), and cancels it. A hold, a selection,
+  // drawing and the notepad are not taps.
+  function _ccClick(e) {
+    if (_sbmDraw || _sbNp || _sbmPageView || Date.now() - _ccHeldAt < 600) return;
+    try { var sel = window.getSelection(); if (sel && !sel.isCollapsed && String(sel).trim()) return; } catch (x) {}
+    var now = Date.now();
+    if (_ccTapT && now - _ccTapAt < 420) { clearTimeout(_ccTapT); _ccTapT = 0; return; }
+    var h = _ccHit(e);
+    if (!h) return;
+    _ccTapAt = now;
+    _ccTapT = setTimeout(function() {
+      _ccTapT = 0;
+      if (Date.now() - _sbmDblAt < 700 || _sbmDraw || _sbNp) return;
+      _ccOpenSpot(h);
+    }, 330);
+  }
+  function _ccOpenSpot(h) {
+    _ccS = { view: 'card', sid: h.sid, base: h.base, spot: h.spot, chord: h.chord, cardId: '' };
+    _ccOpenSheet();
+  }
+
+  // ---- the chords marked on the sheet ----
+  // A chord with a card is underlined, dotted. The words are never changed:
+  // a serif card's chord spans take a class; a fixed-width card's marked
+  // chords are wrapped in a span of their own, its text as it was.
+  function _ccDecorate() {
+    var root = document.getElementById('sbmRoot'); if (!root || !_ccL()) return;
+    Array.prototype.forEach.call(root.querySelectorAll('.sbm-card'), function(card) {
+      var ly = _sbmXpCardLy(card); if (!ly || ly.classList.contains('sbm-lyrics--nochords')) return;
+      var song = _sbmCardSong(card); if (!song) return;
+      var cards = _ccBook(_sbBaseSongId(song)).cards, blocks = _sbmXpBlocks(ly);
+      var byRow = {};
+      if (cards.length) _ccL().spots(_ccRows(song, ly)).forEach(function(s) { byRow[s.row] = s; });
+      var serif = ly.classList.contains('sbv-serif');
+      blocks.forEach(function(el, i) {
+        if (!el.classList.contains('wo-lyrics-chord-line')) return;
+        var s = byRow[i], marks = s ? s.tokens.map(function(t) { return !!_ccL().cardFor(cards, t.spot, t.chord); }) : [];
+        var any = marks.some(Boolean);
+        if (serif) {
+          if (!any && !el.querySelector('.sbv-ch.cc-has')) return;
+          _sbvChordSpans(el);
+          var k = 0;
+          Array.prototype.forEach.call(el.querySelectorAll('.sbv-ch'), function(span) {
+            if (!isChordToken(span.textContent)) return;
+            var on = !!marks[k++];
+            if (span.classList.contains('cc-has') !== on) span.classList.toggle('cc-has', on);
+          });
+          return;
+        }
+        var sig = marks.join(',');
+        if (el.__ccSig === sig && (any ? !!el.querySelector('.cc-mk') : !el.querySelector('.cc-mk'))) return;
+        el.__ccSig = sig;
+        if (!any && !el.querySelector('.cc-mk')) return;
+        var text = String(el.textContent || ''), html = '', re = /\S+/g, m, at = 0, n = 0;
+        while ((m = re.exec(text))) {
+          var isC = isChordToken(m[0]);
+          html += escapeHtml(text.slice(at, m.index)) + ((isC && marks[n]) ? '<span class="cc-mk">' + escapeHtml(m[0]) + '</span>' : escapeHtml(m[0]));
+          if (isC) n++;
+          at = m.index + m[0].length;
+        }
+        el.innerHTML = html + escapeHtml(text.slice(at));
+      });
+    });
+  }
+
+  // ---- the sound ----
+  function _ccCtx() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { showToast('This browser cannot play sound', 'error'); return null; }
+    if (!_ccAC) {
+      try {
+        _ccAC = new AC();
+        var comp = _ccAC.createDynamicsCompressor();
+        comp.threshold.value = -12; comp.ratio.value = 6;
+        var g = _ccAC.createGain(); g.gain.value = 0.9;
+        comp.connect(g); g.connect(_ccAC.destination);
+        _ccOut = comp;
+      } catch (e) { _ccAC = null; showToast('Could not start the sound: ' + e.message, 'error'); return null; }
+    }
+    if (_ccAC.state === 'suspended' && _ccAC.resume) { try { _ccAC.resume(); } catch (e) {} }
+    return _ccAC;
+  }
+  // A note's sound, made once and kept: the same note sounds the same.
+  function _ccBuf(kind, midi) {
+    var key = kind + midi;
+    if (_ccBufs[key]) return _ccBufs[key];
+    var sr = _ccAC.sampleRate, L = _ccL();
+    var data = kind === 'guitar' ? L.guitar(midi, sr, 2.8) : L.piano(midi, sr, 2.8);
+    var b = _ccAC.createBuffer(1, data.length, sr);
+    b.getChannelData(0).set(data);
+    _ccBufs[key] = b;
+    return b;
+  }
+  // One chord from t0; hold: let go after that many seconds (the next chord).
+  function _ccSound(notes, kind, style, t0, hold) {
+    var ctx = _ccAC, ns = (notes || []).slice().sort(function(a, b) { return a - b; });
+    if (!ctx || !ns.length) return;
+    var offs = _ccL().pattern(ns.length, style), g = ctx.createGain(), v = Math.min(1, 3 / ns.length);
+    g.gain.setValueAtTime(v, t0);
+    g.connect(_ccOut);
+    ns.forEach(function(m, i) {
+      var s = ctx.createBufferSource();
+      s.buffer = _ccBuf(kind, m);
+      s.connect(g);
+      s.start(t0 + offs[i]);
+      _ccVoices.push(s);
+    });
+    if (hold) { g.gain.setValueAtTime(v, t0 + hold); g.gain.linearRampToValueAtTime(0.0001, t0 + hold + 0.25); }
+  }
+  function _ccStop() {
+    _ccVoices.forEach(function(s) { try { s.stop(); } catch (e) {} });
+    _ccVoices = [];
+    _ccTimers.forEach(clearTimeout); _ccTimers = [];
+    _ccNow = '';
+    _ccMarkNow();
+  }
+  // Chords one after another: items [{ notes, kind, style }], tag names the
+  // row of chips that lights up as each is played ('line', 'sec', 'seq').
+  function _ccRun(items, bpm, beats, tag) {
+    var ctx = _ccCtx(); if (!ctx || !items.length) return;
+    _ccStop();
+    var dur = _ccL().chordSecs(bpm, beats), t0 = ctx.currentTime + 0.06;
+    items.forEach(function(it, i) {
+      _ccSound(it.notes, it.kind, it.style, t0 + i * dur, i < items.length - 1 ? dur : null);
+      _ccTimers.push(setTimeout(function() { _ccNow = tag + ':' + i; _ccMarkNow(); }, Math.round(i * dur * 1000) + 60));
+    });
+    _ccTimers.push(setTimeout(function() { _ccNow = ''; _ccMarkNow(); }, Math.round((items.length * dur + 0.6) * 1000)));
+    _ccNow = tag + ':0'; _ccMarkNow();
+  }
+  function _ccMarkNow() {
+    var root = document.getElementById('ccRoot'); if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-cc-step]'), function(el) { el.classList.toggle('is-now', el.getAttribute('data-cc-step') === _ccNow); });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-cc-run]'), function(el) {
+      var mine = !!_ccNow && _ccNow.split(':')[0] === el.getAttribute('data-cc-run');
+      el.classList.toggle('is-playing', mine);
+      var i = el.querySelector('i'); if (i) i.className = 'fa-solid fa-' + (mine ? 'stop' : 'play');
+    });
+  }
+  // What a chord at a spot sounds like here: its card, else a plain one.
+  function _ccItemFor(cards, tok, steps) {
+    var L = _ccL(), card = L.cardFor(cards, tok.spot, tok.chord), shown = _ccShown(tok.chord, steps);
+    return _ccItemOfCard(card, shown, steps);
+  }
+  function _ccItemOfCard(card, shown, steps) {
+    var L = _ccL(), which = card ? (card.inst === 'guitar' && L.okFrets(card.frets) ? 'guitar' : 'keys') : 'keys';
+    var notes = card ? L.cardNotes(card, steps, which) : [];
+    if (!notes.length) { notes = L.voicing(shown); which = 'keys'; }
+    return { notes: notes, kind: which === 'guitar' ? 'guitar' : 'piano', style: card ? card.style : 'block', label: shown };
+  }
+  function _ccPlayNotes(notes, kind, style) {
+    var ctx = _ccCtx(); if (!ctx) return;
+    _ccStop();
+    _ccSound(notes, kind, style, ctx.currentTime + 0.04, null);
+  }
+
+  // ---- the stored book ----
+  // change(book as stored now) -> book; kept(book read back) -> true when
+  // the write is there. display_style is written whole and read fresh first
+  // (_sbRecDsWrite), so another device's cards stay; then read back.
+  function _ccWrite(base, change, kept) {
+    return _sbRecDsWrite(base, function(ds) {
+      var b = change(ds.chordBook);
+      if (b.cards.length || b.seqs.length) ds.chordBook = b; else delete ds.chordBook;
+    }).then(function() {
+      var sup = window._supabase;
+      if (!sup) throw new Error('not connected');
+      return sup.from('songs').select('cb:display_style->chordBook').eq('id', base).maybeSingle();
+    }).then(function(r) {
+      if (!r || r.error || !r.data) throw new Error(r && r.error ? r.error.message : 'the song did not come back');
+      var stored = _ccL().book(r.data.cb);
+      if (!kept(stored)) throw new Error('the database did not keep it');
+      var lib = _ccLib(base);
+      if (lib) {
+        var ds = Object.assign({}, (lib.display_style && typeof lib.display_style === 'object') ? lib.display_style : {});
+        if (stored.cards.length || stored.seqs.length) ds.chordBook = stored; else delete ds.chordBook;
+        lib.display_style = ds;
+      }
+      setTimeout(_ccDecorate, 0);
+      return stored;
+    });
+  }
+  // Another device's cards, found by the songbook's half-minute check.
+  function _ccAdopt(rows) {
+    (rows || []).forEach(function(r) {
+      var lib = r && _ccLib(r.id); if (!lib) return;
+      var ds = Object.assign({}, (lib.display_style && typeof lib.display_style === 'object') ? lib.display_style : {});
+      var b = _ccL().book(r.chordBook);
+      if (b.cards.length || b.seqs.length) ds.chordBook = b; else delete ds.chordBook;
+      lib.display_style = ds;
+    });
+    _ccDecorate();
+    if (_ccS && !_ccDirty()) _ccPaint();
+  }
+  function _ccLiveOf(rows) {
+    return JSON.stringify((rows || []).map(function(r) { return [r.id || '', JSON.stringify(r.chordBook || null)]; })
+      .sort(function(a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; }));
+  }
+
+  // ---- the sheet ----
+  function _ccTitle() {
+    var S = _ccS, song = S && _ccSongOf(S.sid), steps = _ccSteps(song);
+    if (!S) return 'Chords';
+    if (S.view === 'book') return 'Chord cards · ' + ((song && song.title) || 'this song');
+    if (S.view === 'seq') return 'A sequence of chords';
+    return _ccShown(S.chord, steps) + ' — how it is played';
+  }
+  function _ccOpenSheet() {
+    var was = document.getElementById('sbmSheet');
+    if (!was || !was.__cc) {
+      _sbmSheet(_ccTitle(), '<div class="cc" id="ccRoot"></div>');
+      var bd = document.getElementById('sbmSheet');
+      if (!bd) return;
+      bd.__cc = true;
+      bd.classList.add('cc-sheet');
+      var root = document.getElementById('ccRoot');
+      root.addEventListener('click', _ccOnClick);
+      root.addEventListener('input', _ccOnInput);
+      root.addEventListener('change', _ccOnInput);
+      root.addEventListener('keydown', _ccOnKey);
+      // A tap on the backdrop or the X with notes not saved asks first.
+      var guard = function(e) {
+        if (!_ccDirty()) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        _sbmAskUnsaved({ title: 'Save this chord?', msg: 'You have written notes that are not saved yet.' }).then(function(a) {
+          if (a === 'save') _ccSaveCard();
+          else if (a === 'discard') { _ccS.draft = null; _sbmCloseSheet(); }
+        });
+      };
+      bd.addEventListener('click', function(e) { if (e.target === bd) guard(e); }, true);
+      var x = bd.querySelector('.sbm-sheet__head .sbm-btn');
+      if (x) x.addEventListener('click', guard, true);
+      clearInterval(_ccTickT);
+      _ccTickSig = '';
+      _ccTickT = setInterval(_ccTick, 400);
+    } else {
+      var t = was.querySelector('.sbm-sheet__title'); if (t) t.textContent = _ccTitle();
+    }
+    var R = window.lhcVoiceRec;
+    if (R && _ccS && !R.loaded(_ccS.base)) { var b = _ccS.base; R.load(b).then(function() { if (_ccS && _ccS.base === b) _ccPaintTakes(); }); }
+    _ccPaint();
+  }
+  // Closed by any way: the sound stops and the sheet is forgotten.
+  function _ccClosed() {
+    clearInterval(_ccTickT); _ccTickT = 0;
+    _ccStop();
+    _ccS = null;
+  }
+  function _ccDirty() { return !!(_ccS && _ccS.draft && _ccS.draft.dirty); }
+  function _ccPaint() {
+    var root = document.getElementById('ccRoot'); if (!root || !_ccS) return;
+    var sheet = root.closest('.sbm-sheet'), top = sheet ? sheet.scrollTop : 0;
+    var kb = root.querySelector('.cc-kbwrap'), kbx = kb ? kb.scrollLeft : null;
+    var bd = document.getElementById('sbmSheet'), t = bd && bd.querySelector('.sbm-sheet__title');
+    if (t) t.textContent = _ccTitle();
+    root.innerHTML = _ccS.view === 'book' ? _ccBookHtml() : _ccS.view === 'seq' ? _ccSeqHtml() : _ccS.view === 'edit' ? _ccEditHtml() : _ccCardHtml();
+    var rec = document.getElementById('ccRec');
+    if (rec && window.lhcVoiceRec) { _sbRecHooks(); window.lhcVoiceRec.bind(rec, _ccS.base); }
+    if (sheet) sheet.scrollTop = top;
+    var kb2 = root.querySelector('.cc-kbwrap');
+    if (kb2) {
+      if (kbx != null && !_ccS.kbCenter) kb2.scrollLeft = kbx;
+      else {
+        // Opened on the chord: the middle of its notes in the middle, else middle C.
+        _ccS.kbCenter = false;
+        var lit = kb2.querySelectorAll('.cc-k.is-on'), mid = null;
+        if (lit.length) mid = (lit[0].offsetLeft + lit[lit.length - 1].offsetLeft + lit[lit.length - 1].offsetWidth) / 2;
+        else { var c4 = kb2.querySelector('[data-m="60"]'); if (c4) mid = c4.offsetLeft; }
+        if (mid != null) kb2.scrollLeft = Math.max(0, mid - kb2.clientWidth / 2);
+      }
+    }
+    _ccMarkNow();
+  }
+
+  // ---- drawing a keyboard and a guitar ----
+  function _ccBlack(m) { var n = ((m % 12) + 12) % 12; return n === 1 || n === 3 || n === 6 || n === 8 || n === 10; }
+  // A keyboard from lo to hi, the notes on it lit and named. edit: each
+  // key is a button.
+  function _ccKeysHtml(on, lo, hi, flats, edit) {
+    var L = _ccL(), whites = [], set = {};
+    (on || []).forEach(function(n) { set[n] = true; });
+    for (var m = lo; m <= hi; m++) if (!_ccBlack(m)) whites.push(m);
+    var W = whites.length, tag = edit ? 'button type="button"' : 'span', end = edit ? 'button' : 'span';
+    var html = '<div class="cc-kb' + (edit ? ' is-edit' : '') + '" style="--cc-w:' + W + '">';
+    whites.forEach(function(w, i) {
+      var lit = !!set[w];
+      html += '<' + tag + ' class="cc-k cc-k--w' + (lit ? ' is-on' : '') + '" data-m="' + w + '"' + (edit ? ' data-cc-act="key" aria-pressed="' + lit + '" aria-label="' + L.noteName(w, flats) + '"' : '') +
+        ' style="left:calc(' + i + ' * 100% / ' + W + ')"><span class="cc-k__n">' + (lit ? L.noteName(w, flats) : (w % 12 === 0 ? 'C' + (w / 12 - 1) : '')) + '</span></' + end + '>';
+    });
+    for (var b = lo; b <= hi; b++) {
+      if (!_ccBlack(b)) continue;
+      var below = whites.indexOf(b - 1); if (below < 0) continue;
+      var lit2 = !!set[b];
+      html += '<' + tag + ' class="cc-k cc-k--b' + (lit2 ? ' is-on' : '') + '" data-m="' + b + '"' + (edit ? ' data-cc-act="key" aria-pressed="' + lit2 + '" aria-label="' + L.noteName(b, flats) + '"' : '') +
+        ' style="left:calc(' + (below + 1) + ' * 100% / ' + W + ' - 0.3 * 100% / ' + W + ')"><span class="cc-k__n">' + (lit2 ? L.noteName(b, flats) : '') + '</span></' + end + '>';
+    }
+    return html + '</div>';
+  }
+  // The keyboard a chord is shown on: whole octaves round its notes, two at least.
+  function _ccKeysRange(notes) {
+    if (!notes.length) return [48, 71];
+    var lo = Math.floor(Math.min.apply(null, notes) / 12) * 12, hi = Math.ceil((Math.max.apply(null, notes) + 1) / 12) * 12 - 1;
+    if (hi - lo < 23) hi = lo + 23;
+    return [lo, hi];
+  }
+  // A chord box: the strings from the low E on the left, five frets from
+  // base, x and o over the nut. edit: every place a button.
+  function _ccGuitarHtml(frets, base, edit) {
+    var f = frets || [-1, -1, -1, -1, -1, -1];
+    var html = '<div class="cc-gb' + (edit ? ' is-edit' : '') + '"><div class="cc-gb__top">';
+    f.forEach(function(x, s) {
+      var mark = x < 0 ? '×' : x === 0 ? '○' : '';
+      html += edit ? '<button type="button" class="cc-gb__nut" data-cc-act="nut" data-s="' + s + '" aria-label="String ' + (6 - s) + ': ' + (x < 0 ? 'not played' : x === 0 ? 'open' : 'fret ' + x) + '">' + mark + '</button>'
+                   : '<span class="cc-gb__nut">' + mark + '</span>';
+    });
+    html += '</div><div class="cc-gb__neck' + (base <= 1 ? ' is-nut' : '') + '">';
+    for (var r = 0; r < 5; r++) {
+      html += '<div class="cc-gb__row">' + (r === 0 && base > 1 ? '<span class="cc-gb__fr">' + base + 'fr</span>' : '');
+      for (var s = 0; s < 6; s++) {
+        var fret = base + r, dot = f[s] === fret;
+        html += edit ? '<button type="button" class="cc-gb__cell' + (dot ? ' is-on' : '') + '" data-cc-act="fret" data-s="' + s + '" data-f="' + fret + '" aria-label="String ' + (6 - s) + ', fret ' + fret + '"><i></i></button>'
+                     : '<span class="cc-gb__cell' + (dot ? ' is-on' : '') + '"><i></i></span>';
+      }
+      html += '</div>';
+    }
+    return html + '</div></div>';
+  }
+  function _ccFretBase(frets) {
+    var on = (frets || []).filter(function(x) { return x > 0; });
+    if (!on.length) return 1;
+    var lo = Math.min.apply(null, on), hi = Math.max.apply(null, on);
+    return hi <= 5 ? 1 : lo;
+  }
+  function _ccNotesLine(notes, flats) {
+    var L = _ccL();
+    return notes.length ? '<div class="cc-notes"><span class="cc-notes__l">Low to high</span>' + notes.map(function(n) { return '<b>' + escapeHtml(L.noteName(n, flats)) + '</b>'; }).join('<i aria-hidden="true">·</i>') + '</div>' : '';
+  }
+
+  // ---- the card ----
+  function _ccCardNow() {
+    var S = _ccS, L = _ccL(), book = _ccBook(S.base);
+    var card = S.cardId ? book.cards.filter(function(c) { return c.id === S.cardId; })[0] : null;
+    if (!card && S.spot) card = L.cardFor(book.cards, S.spot, S.chord);
+    if (card) S.cardId = card.id;
+    return { book: book, card: card || null };
+  }
+  function _ccCardHtml() {
+    var S = _ccS, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song);
+    var now = _ccCardNow(), card = now.card, shown = _ccShown(S.chord, steps), flats = L.flatsFor(shown);
+    var spots = song ? _ccSpotsOf(song) : [], here = S.spot ? _ccFind(spots, S.spot) : null;
+    var whereTxt = here ? _ccWhere(here) : '';
+    var html = '<div class="cc-head"><div class="cc-name">' + escapeHtml(shown) + '</div><div class="cc-where">' +
+      (whereTxt ? escapeHtml(whereTxt) : (card && card.all ? 'Every ' + escapeHtml(shown) + ' in this song' : '')) + '</div></div>';
+    var keysN = card ? L.cardNotes(card, steps, 'keys') : [], gtF = card ? L.cardFrets(card, steps) : null;
+    var hasKeys = !!(card && card.notes.length), hasGt = !!(gtF && gtF.some(function(x) { return x >= 0; }));
+    if (card && (hasKeys || hasGt)) {
+      var scope = card.at && card.at === S.spot ? (card.all ? 'Written for this chord, and for every ' + shown + ' in the song' : 'Written for this chord only')
+                : card.all ? 'Written for every ' + shown + ' in the song' : '';
+      html += '<div class="cc-scope"><i class="fa-solid fa-' + (card.all ? 'clone' : 'location-dot') + '"></i>' + escapeHtml(scope) +
+        (card.by ? ' · by ' + escapeHtml(card.by) : '') + '</div>';
+      if (hasKeys) {
+        var r = _ccKeysRange(keysN);
+        html += '<div class="cc-box"><div class="cc-box__h"><span><i class="fa-solid fa-keyboard"></i>Keys</span>' +
+          '<button type="button" class="cc-play" data-cc-act="play" data-which="keys"><i class="fa-solid fa-play"></i>Play</button></div>' +
+          '<div class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(keysN, r[0], r[1], flats, false) + '</div>' + _ccNotesLine(keysN, flats) + '</div>';
+      }
+      if (hasGt) {
+        html += '<div class="cc-box"><div class="cc-box__h"><span><i class="fa-solid fa-guitar"></i>Guitar</span>' +
+          '<button type="button" class="cc-play" data-cc-act="play" data-which="guitar"><i class="fa-solid fa-play"></i>Play</button></div>' +
+          '<div class="cc-gbwrap">' + _ccGuitarHtml(gtF, _ccFretBase(gtF), false) + '</div>' + _ccNotesLine(L.fretNotes(gtF), flats) + '</div>';
+      }
+      html += '<div class="cc-how"><span>Played: ' + escapeHtml(L.STYLE_WORDS[card.style] || '') + '</span>' +
+        '<button type="button" class="cc-mini" data-cc-act="arp"><i class="fa-solid fa-arrow-up-wide-short"></i>One note at a time</button></div>';
+      if (card.memo) html += '<div class="cc-memo"><i class="fa-solid fa-quote-left" aria-hidden="true"></i>' + escapeHtml(card.memo) + '</div>';
+    } else {
+      var plain = L.voicing(shown), pr = _ccKeysRange(plain), sh = L.guitarShape(shown);
+      html += '<p class="cc-none">' + (card ? 'No notes written for this ' : 'Nobody has written down how this ') + escapeHtml(shown) + (card ? ' yet.' : ' is played yet.') + '</p>';
+      if (plain.length) {
+        html += '<div class="cc-box cc-box--plain"><div class="cc-box__h"><span>A plain ' + escapeHtml(shown) + '</span>' +
+          '<span class="cc-box__btns"><button type="button" class="cc-play" data-cc-act="plain" data-which="keys"><i class="fa-solid fa-play"></i>Piano</button>' +
+          (sh ? '<button type="button" class="cc-play" data-cc-act="plain" data-which="guitar"><i class="fa-solid fa-play"></i>Guitar</button>' : '') + '</span></div>' +
+          '<div class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(plain, pr[0], pr[1], flats, false) + '</div></div>';
+      } else {
+        html += '<p class="cc-none">This chord name cannot be read, so there is no plain sound for it. Write its notes below.</p>';
+      }
+    }
+    html += '<button type="button" class="cc-btn cc-btn--primary cc-btn--block" data-cc-act="edit"><i class="fa-solid fa-' + (card ? 'pen' : 'plus') + '"></i>' +
+      (card ? 'Change how it is played' : 'Write how this ' + escapeHtml(shown) + ' is played') + '</button>';
+    html += _ccRecHtml('cards', card ? card.id : '', shown + ' chord');
+    // In context: the line, and the section.
+    if (here) {
+      var cards = now.book.cards, lineToks = here.line.tokens;
+      html += '<div class="cc-sec"><div class="cc-sec__h">In context</div>' +
+        '<div class="cc-ctx"><button type="button" class="cc-run" data-cc-run="line" data-cc-act="line"><i class="fa-solid fa-play"></i>This line</button><div class="cc-chips">' +
+        lineToks.map(function(t, i) {
+          var c = _ccL().cardFor(cards, t.spot, t.chord);
+          return '<span class="cc-chip' + (t.spot === S.spot ? ' is-here' : '') + (c ? ' has-card' : '') + '" data-cc-step="line:' + i + '">' + escapeHtml(_ccShown(t.chord, steps)) + '</span>';
+        }).join('') + '</div></div>' +
+        '<div class="cc-ctx"><button type="button" class="cc-run" data-cc-run="sec" data-cc-act="sec"><i class="fa-solid fa-play"></i>' + escapeHtml(here.line.secName || 'This part') + '</button>' +
+        '<span class="cc-ctx__n">' + _ccSecToks(spots, here.line).length + ' chords in order</span></div>' +
+        _ccTempoHtml() + '</div>';
+    }
+    html += '<div class="cc-foot"><button type="button" class="cc-btn" data-cc-act="book"><i class="fa-solid fa-book-open"></i>All chord cards in this song</button>' +
+      (card ? '<button type="button" class="cc-btn cc-btn--danger" data-cc-act="del"><i class="fa-solid fa-trash"></i>Delete card</button>' : '') + '</div>';
+    return html;
+  }
+  function _ccSecToks(spots, line) {
+    var out = [];
+    spots.forEach(function(s) { if (s.section === line.section && s.run === line.run) out = out.concat(s.tokens); });
+    return out;
+  }
+  function _ccTempoHtml() {
+    var cur = _ccTempo();
+    return '<div class="cc-tempo"><span>Speed</span>' + Object.keys(_CC_TEMPI).map(function(k) {
+      return '<button type="button" class="cc-tchip' + (k === cur ? ' is-on' : '') + '" data-cc-act="tempo" data-v="' + k + '" aria-pressed="' + (k === cur) + '">' + _CC_TEMPI[k].label + '</button>';
+    }).join('') + '</div>';
+  }
+  // A card's or a sequence's takes, and the microphone (lhcVoiceRec: music
+  // mode, waiting offline, rename, share, delete -- gotchas 152, 166).
+  function _ccTakesOf(kind, id) {
+    var R = window.lhcVoiceRec;
+    if (!R || !id || !_ccS) return [];
+    var key = R._secKey(_ccL().takeKey(kind, id));
+    return R._draftsFor(_ccS.base).filter(function(d) { return d.section && R._secKey(d.section) === key; });
+  }
+  function _ccRecHtml(kind, id, label) {
+    var R = window.lhcVoiceRec, key = id ? _ccL().takeKey(kind, id) : '';
+    var live = !!(R && R._rec && R._rec.state !== 'inactive' && key && R._recSec && R._secKey(R._recSec) === R._secKey(key));
+    return '<div class="cc-sec" id="ccRec" data-cc-kind="' + kind + '" data-cc-id="' + escapeHtml(id) + '">' +
+      '<div class="cc-sec__h">Recordings of it</div>' +
+      '<div class="cc-recrow"><button type="button" class="sbm-sec-mic cc-mic' + (live ? ' is-recording' : '') + '" data-section="' + escapeHtml(key || 'cc:new (voicing)') + '" data-cc-act="rec" data-kind="' + kind + '" data-label="' + escapeHtml(label) + '" aria-label="Record yourself playing it">' +
+        '<i class="fa-solid fa-' + (live ? 'stop' : 'microphone') + '"></i></button>' +
+        '<span class="cc-recrow__t">' + (live ? 'Recording… tap to stop' : 'Record yourself playing it') + '</span></div>' +
+      '<div class="cc-takes" data-cc-takes>' + _ccTakesHtml(kind, id) + '</div></div>';
+  }
+  function _ccTakesHtml(kind, id) {
+    var R = window.lhcVoiceRec, list = _ccTakesOf(kind, id).slice().reverse();
+    if (!list.length) return '<p class="cc-takes__none">No recordings yet.</p>';
+    return list.map(function(t) {
+      var on = R && String(R._playing) === String(t.id);
+      return '<div class="cc-take' + (on ? ' is-playing' : '') + '">' +
+        '<button type="button" class="cc-take__play" data-cc-act="tplay" data-id="' + escapeHtml(t.id) + '" data-path="' + escapeHtml(t.storage_path || '') + '" aria-label="' + (on ? 'Stop' : 'Play') + '"><i class="fa-solid fa-' + (on ? 'stop' : 'play') + '"></i></button>' +
+        '<button type="button" class="cc-take__name" data-cc-act="tren" data-id="' + escapeHtml(t.id) + '" title="Tap to rename">' + escapeHtml(t.name || 'Take') + '</button>' +
+        '<span class="cc-take__meta">' + escapeHtml(R ? R._dur(t.duration_sec) : '') + (t.__waiting ? ' · waiting to upload' : '') + '</span>' +
+        (R && R.canShare && R.canShare() && !t.__waiting ? '<button type="button" class="cc-take__ic" data-cc-act="tshare" data-id="' + escapeHtml(t.id) + '" aria-label="Share on WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>' : '') +
+        '<button type="button" class="cc-take__ic cc-take__ic--del" data-cc-act="tdel" data-id="' + escapeHtml(t.id) + '" data-path="' + escapeHtml(t.storage_path || '') + '" aria-label="Delete"><i class="fa-solid fa-trash"></i></button></div>';
+    }).join('');
+  }
+  function _ccPaintTakes() {
+    var box = document.querySelector('#ccRoot [data-cc-takes]'), rec = document.getElementById('ccRec');
+    if (!box || !rec) return;
+    box.innerHTML = _ccTakesHtml(rec.getAttribute('data-cc-kind'), rec.getAttribute('data-cc-id'));
+  }
+  // The takes and the microphone follow the recorder: a take saved, played
+  // to its end, deleted, renamed or waiting to upload.
+  function _ccTick() {
+    if (!_ccS || !document.getElementById('ccRoot')) { clearInterval(_ccTickT); _ccTickT = 0; return; }
+    var rec = document.getElementById('ccRec'), R = window.lhcVoiceRec;
+    if (!rec || !R || R._renaming) return;
+    var kind = rec.getAttribute('data-cc-kind'), id = rec.getAttribute('data-cc-id');
+    var list = _ccTakesOf(kind, id), live = !!(R._rec && R._rec.state !== 'inactive');
+    var sig = [kind, id, String(R._playing), live, R._recSec].concat(list.map(function(t) { return t.id + '=' + t.name + (t.__waiting ? 'w' : ''); })).join('|');
+    if (sig === _ccTickSig) return;
+    _ccTickSig = sig;
+    _ccPaintTakes();
+    var mic = rec.querySelector('.cc-mic'), t = rec.querySelector('.cc-recrow__t');
+    var mine = live && mic && R._recSec && R._secKey(R._recSec) === R._secKey(mic.getAttribute('data-section'));
+    if (mic) { mic.classList.toggle('is-recording', !!mine); mic.innerHTML = '<i class="fa-solid fa-' + (mine ? 'stop' : 'microphone') + '"></i>'; }
+    if (t) t.textContent = mine ? 'Recording… tap to stop' : 'Record yourself playing it';
+  }
+
+  // ---- writing a card ----
+  function _ccEditStart() {
+    var S = _ccS, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song), card = _ccCardNow().card;
+    var shown = _ccShown(S.chord, steps);
+    var notes = card && card.notes.length ? L.cardNotes(card, steps, 'keys') : L.voicing(shown);
+    var frets = card ? L.cardFrets(card, steps) : null;
+    if (!frets) frets = L.guitarShape(shown) || [-1, -1, -1, -1, -1, -1];
+    S.draft = { tab: card ? (card.inst === 'guitar' ? 'guitar' : 'keys') : 'keys', notes: notes, frets: frets, base: _ccFretBase(frets),
+                style: card ? card.style : 'block', memo: card ? card.memo : '', all: card ? card.all : !S.spot,
+                keysOn: !!(card && card.notes.length), gtOn: !!(card && L.okFrets(card.frets) && card.frets.some(function(x) { return x >= 0; })), dirty: false };
+    S.view = 'edit'; S.kbCenter = true;
+    _ccPaint();
+  }
+  function _ccEditHtml() {
+    var S = _ccS, D = S.draft, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song);
+    var shown = _ccShown(S.chord, steps), flats = L.flatsFor(shown);
+    var tab = function(k, icon, label) { return '<button type="button" class="cc-tab' + (D.tab === k ? ' is-on' : '') + '" data-cc-act="tab" data-v="' + k + '" aria-pressed="' + (D.tab === k) + '"><i class="fa-solid ' + icon + '"></i>' + label + '</button>'; };
+    var html = '<div class="cc-tabs" role="group">' + tab('keys', 'fa-keyboard', 'Keyboard') + tab('guitar', 'fa-guitar', 'Guitar') + '</div>';
+    if (D.tab === 'keys') {
+      html += '<p class="cc-hint">Tap the keys it is played with. Scroll sideways for more of the keyboard.</p>' +
+        '<div class="cc-kbwrap">' + _ccKeysHtml(D.notes, _ccL().LO, _ccL().HI, flats, true) + '</div>' + _ccNotesLine(D.notes, flats) +
+        '<div class="cc-row"><button type="button" class="cc-play" data-cc-act="dplay" data-which="keys"><i class="fa-solid fa-play"></i>Hear it</button>' +
+        '<button type="button" class="cc-mini" data-cc-act="kb-plain">Start from a plain ' + escapeHtml(shown) + '</button>' +
+        '<button type="button" class="cc-mini" data-cc-act="kb-clear">Clear</button></div>';
+    } else {
+      var hasShape = !!L.guitarShape(shown);
+      html += '<p class="cc-hint">Tap where each string is fretted. Over the nut: ○ open, × not played.</p>' +
+        '<div class="cc-gbedit"><div class="cc-gbwrap">' + _ccGuitarHtml(D.frets, D.base, true) + '</div>' +
+        '<div class="cc-base"><button type="button" class="cc-mini" data-cc-act="base" data-d="-1" aria-label="Lower frets"><i class="fa-solid fa-chevron-up"></i></button>' +
+        '<span>Fret ' + D.base + '</span><button type="button" class="cc-mini" data-cc-act="base" data-d="1" aria-label="Higher frets"><i class="fa-solid fa-chevron-down"></i></button></div></div>' +
+        _ccNotesLine(L.fretNotes(D.frets), flats) +
+        '<div class="cc-row"><button type="button" class="cc-play" data-cc-act="dplay" data-which="guitar"><i class="fa-solid fa-play"></i>Hear it</button>' +
+        (hasShape ? '<button type="button" class="cc-mini" data-cc-act="gt-plain">Start from a ' + escapeHtml(shown) + ' shape</button>' : '') +
+        '<button type="button" class="cc-mini" data-cc-act="gt-clear">Clear</button></div>';
+    }
+    html += '<div class="cc-field"><span class="cc-field__l">How the app plays it</span><div class="cc-styles">' + L.STYLES.map(function(s) {
+      return '<button type="button" class="cc-tchip' + (D.style === s ? ' is-on' : '') + '" data-cc-act="style" data-v="' + s + '" aria-pressed="' + (D.style === s) + '">' + escapeHtml(L.STYLE_WORDS[s]) + '</button>';
+    }).join('') + '</div></div>';
+    html += '<label class="cc-field"><span class="cc-field__l">How to play it (optional)</span>' +
+      '<textarea class="cc-memo-in" data-cc-in="memo" rows="2" maxlength="400" placeholder="Let the top note ring · soft, on the off-beat · capo 2">' + escapeHtml(D.memo || '') + '</textarea></label>';
+    if (S.spot) {
+      html += '<div class="cc-field"><span class="cc-field__l">Where it is played like this</span><div class="cc-styles">' +
+        '<button type="button" class="cc-tchip' + (!D.all ? ' is-on' : '') + '" data-cc-act="scope" data-v="spot">Only this ' + escapeHtml(shown) + '</button>' +
+        '<button type="button" class="cc-tchip' + (D.all ? ' is-on' : '') + '" data-cc-act="scope" data-v="all">Every ' + escapeHtml(shown) + ' in this song</button></div></div>';
+    }
+    var kN = _ccKeep(D, 'keys'), gN = _ccKeep(D, 'guitar');
+    html += '<p class="cc-hint">Saved: ' + (kN && gN ? 'the keyboard and the guitar' : kN ? 'the keyboard' : gN ? 'the guitar' : 'nothing yet — tap some notes') +
+      '. Everyone who sings this song sees it, in the key their service sings.</p>' +
+      '<div class="cc-foot"><button type="button" class="cc-btn" data-cc-act="cancel">Cancel</button>' +
+      '<button type="button" class="cc-btn cc-btn--primary" data-cc-act="save"' + (kN || gN ? '' : ' disabled') + '><i class="fa-solid fa-check"></i>Save</button></div>';
+    return html;
+  }
+  // Which of the draft's two is kept: one with notes in it that was touched,
+  // was on the card before, or is the one showing when it is saved.
+  function _ccKeep(D, which) {
+    if (which === 'keys') return !!(D.notes.length && (D.keysOn || D.tab === 'keys'));
+    return !!(D.frets.some(function(x) { return x >= 0; }) && (D.gtOn || D.tab === 'guitar'));
+  }
+  // The draft as a card: what each tab holds, in the key it was written in.
+  function _ccCardFromDraft() {
+    var S = _ccS, D = S.draft, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song), was = _ccCardNow().card;
+    var kN = _ccKeep(D, 'keys'), gN = _ccKeep(D, 'guitar');
+    return {
+      id: was ? was.id : L.newId('cards'), chord: was ? was.chord : S.chord, at: S.spot || (was ? was.at : ''), all: S.spot ? !!D.all : true,
+      inst: (D.tab === 'guitar' && gN) || !kN ? 'guitar' : 'keys', notes: kN ? D.notes.slice() : [], frets: gN ? D.frets.slice() : null,
+      step: steps, style: D.style, memo: String(D.memo || '').trim(), by: _ccMe() || (was ? was.by : ''), when: new Date().toISOString()
+    };
+  }
+  function _ccSaveCard() {
+    var S = _ccS; if (!S || !S.draft) return Promise.resolve(false);
+    var card = _ccCardFromDraft(), base = S.base;
+    return _ccWrite(base, function(b) { return _ccL().put(b, 'cards', card); }, function(b) { return b.cards.some(function(c) { return c.id === card.id && c.when === card.when; }); })
+      .then(function() {
+        if (_ccS === S) { S.draft = null; S.cardId = card.id; S.view = 'card'; _ccPaint(); }
+        showToast('Saved — everyone singing this song sees it', 'success');
+        return card.id;
+      }, function(err) { showToast('Could not save the chord: ' + err.message, 'error'); return false; });
+  }
+  // A card made so a take has something to belong to.
+  function _ccCardEnsure() {
+    var S = _ccS, now = _ccCardNow();
+    if (now.card) return Promise.resolve(now.card.id);
+    var song = _ccSongOf(S.sid), card = { id: _ccL().newId('cards'), chord: S.chord, at: S.spot || '', all: !S.spot, inst: 'keys', notes: [],
+      frets: null, step: _ccSteps(song), style: 'block', memo: '', by: _ccMe(), when: new Date().toISOString() };
+    return _ccWrite(S.base, function(b) { return _ccL().put(b, 'cards', card); }, function(b) { return b.cards.some(function(c) { return c.id === card.id; }); })
+      .then(function() { if (_ccS === S) S.cardId = card.id; return card.id; });
+  }
+  function _ccDeleteCard() {
+    var S = _ccS, card = _ccCardNow().card; if (!card) return;
+    var song = _ccSongOf(S.sid), shown = _ccShown(card.chord, _ccSteps(song)), n = _ccTakesOf('cards', card.id).length;
+    var ask = typeof window.lhcAskDelete === 'function'
+      ? window.lhcAskDelete({ title: 'Delete this ' + shown + ' card?', detail: card.all ? 'Every ' + shown + ' in this song' : 'This one chord',
+          message: 'How it is played goes for everyone who sings this song.' + (n ? ' Its ' + n + ' recording' + (n === 1 ? '' : 's') + ' stay in Practice Tracks.' : ''), okLabel: 'Delete card' })
+      : Promise.resolve(true);
+    ask.then(function(ok) {
+      if (!ok) return;
+      _ccWrite(S.base, function(b) { return _ccL().drop(b, 'cards', card.id); }, function(b) { return !b.cards.some(function(c) { return c.id === card.id; }); })
+        .then(function() { if (_ccS === S) { S.cardId = ''; S.view = S.spot ? 'card' : 'book'; _ccPaint(); } showToast('Card deleted', 'success'); },
+              function(err) { showToast('Could not delete it: ' + err.message, 'error'); });
+    });
+  }
+
+  // ---- all the cards of a song ----
+  function sbmChordBook() {
+    var song = _sbmSong(); if (!song) return;
+    _ccS = { view: 'book', sid: song.id, base: _sbBaseSongId(song), spot: '', chord: '', cardId: '' };
+    var was = document.getElementById('sbmSheet'); if (was && !was.__cc) _sbmCloseSheet();
+    _ccOpenSheet();
+  }
+  function _ccBookHtml() {
+    var S = _ccS, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song), book = _ccBook(S.base);
+    var spots = song ? _ccSpotsOf(song) : [];
+    var html = '<p class="cc-intro">Write down how a chord is played, hear it, and record yourself playing it. Tap any chord on the sheet to start.</p>';
+    html += '<div class="cc-sec"><div class="cc-sec__h">Chord cards (' + book.cards.length + ')</div>';
+    if (!book.cards.length) html += '<p class="cc-takes__none">None yet.</p>';
+    html += book.cards.slice().sort(function(a, b) { return String(b.when).localeCompare(String(a.when)); }).map(function(c) {
+      var shown = _ccShown(c.chord, steps), f = c.at ? _ccFind(spots, c.at) : null, it = _ccItemOfCard(c, shown, steps);
+      var where = f ? _ccWhere(f) : c.all ? 'Every ' + shown + ' in this song' : 'Its place on the sheet has changed';
+      if (f && c.all) where += ' · and every ' + shown;
+      var takes = _ccTakesOf('cards', c.id).length;
+      return '<div class="cc-li"><button type="button" class="cc-li__main" data-cc-act="open-card" data-id="' + escapeHtml(c.id) + '">' +
+        '<span class="cc-li__name">' + escapeHtml(shown) + '</span><span class="cc-li__txt"><span>' + escapeHtml(where) + '</span>' +
+        '<small>' + escapeHtml(it.notes.map(function(n) { return L.noteName(n, L.flatsFor(shown)); }).join(' ')) + (takes ? ' · ' + takes + ' recording' + (takes === 1 ? '' : 's') : '') + '</small></span></button>' +
+        '<button type="button" class="cc-play cc-play--ic" data-cc-act="play-card" data-id="' + escapeHtml(c.id) + '" aria-label="Play ' + escapeHtml(shown) + '"><i class="fa-solid fa-play"></i></button></div>';
+    }).join('');
+    html += '<button type="button" class="cc-btn cc-btn--block" data-cc-act="add-chord"><i class="fa-solid fa-plus"></i>Add a chord</button></div>';
+    // The song's sections, each played in order.
+    var secs = [], seen = {};
+    spots.forEach(function(s) {
+      var k = s.section + '#' + s.run;
+      if (!seen[k]) { seen[k] = { name: s.secName || 'Before the first section', run: s.run, toks: [] }; secs.push(seen[k]); }
+      seen[k].toks = seen[k].toks.concat(s.tokens);
+    });
+    html += '<div class="cc-sec"><div class="cc-sec__h">Play the song’s chords</div>';
+    if (!secs.length) html += '<p class="cc-takes__none">No chords on this sheet.</p>';
+    html += secs.map(function(s, i) {
+      var label = s.name + (s.run > 1 ? ' (' + _ccOrd(s.run) + ' time)' : '');
+      return '<div class="cc-ctx"><button type="button" class="cc-run" data-cc-run="bsec' + i + '" data-cc-act="bsec" data-i="' + i + '"><i class="fa-solid fa-play"></i>' + escapeHtml(label) + '</button>' +
+        '<div class="cc-chips">' + s.toks.slice(0, 40).map(function(t, j) {
+          return '<span class="cc-chip' + (L.cardFor(book.cards, t.spot, t.chord) ? ' has-card' : '') + '" data-cc-step="bsec' + i + ':' + j + '">' + escapeHtml(_ccShown(t.chord, steps)) + '</span>';
+        }).join('') + '</div></div>';
+    }).join('');
+    html += _ccTempoHtml() + '</div>';
+    // Sequences.
+    html += '<div class="cc-sec"><div class="cc-sec__h">Sequences (' + book.seqs.length + ')</div>' +
+      '<p class="cc-hint">A run of chords to hear and record together: a turnaround, an intro, the way into the bridge.</p>';
+    html += book.seqs.map(function(q) {
+      var takes = _ccTakesOf('seqs', q.id).length;
+      return '<div class="cc-li"><button type="button" class="cc-li__main" data-cc-act="seq-open" data-id="' + escapeHtml(q.id) + '">' +
+        '<span class="cc-li__name cc-li__name--seq"><i class="fa-solid fa-forward"></i></span><span class="cc-li__txt"><span>' + escapeHtml(q.name || 'A sequence') + '</span>' +
+        '<small>' + escapeHtml(q.steps.map(function(x) { return _ccShown(x.c, steps); }).join(' → ')) + (takes ? ' · ' + takes + ' recording' + (takes === 1 ? '' : 's') : '') + '</small></span></button>' +
+        '<button type="button" class="cc-play cc-play--ic" data-cc-run="seq-' + escapeHtml(q.id) + '" data-cc-act="seq-play-id" data-id="' + escapeHtml(q.id) + '" aria-label="Play it"><i class="fa-solid fa-play"></i></button></div>';
+    }).join('');
+    html += '<button type="button" class="cc-btn cc-btn--block" data-cc-act="seq-new"><i class="fa-solid fa-plus"></i>New sequence</button></div>';
+    return html;
+  }
+  function _ccBookSecs() {
+    var song = _ccSongOf(_ccS.sid), spots = song ? _ccSpotsOf(song) : [], secs = [], seen = {};
+    spots.forEach(function(s) { var k = s.section + '#' + s.run; if (!seen[k]) { seen[k] = []; secs.push(seen[k]); } Array.prototype.push.apply(seen[k], s.tokens); });
+    return secs;
+  }
+
+  // ---- a sequence ----
+  function _ccSeqStart(id) {
+    var S = _ccS, book = _ccBook(S.base), q = id ? book.seqs.filter(function(x) { return x.id === id; })[0] : null;
+    S.view = 'seq';
+    S.seq = q ? JSON.parse(JSON.stringify(q)) : { id: _ccL().newId('seqs'), name: '', steps: [], bpm: 80, beats: 2, step: 0, by: _ccMe(), when: '' };
+    S.seqNew = !q;
+    S.draft = { dirty: false };
+    _ccPaint();
+  }
+  function _ccSeqHtml() {
+    var S = _ccS, q = S.seq, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song), book = _ccBook(S.base);
+    var html = '<label class="cc-field"><span class="cc-field__l">Name</span><input class="cc-in" data-cc-in="name" maxlength="60" value="' + escapeHtml(q.name) + '" placeholder="Intro turnaround · into the bridge"></label>';
+    html += '<div class="cc-field"><span class="cc-field__l">The chords, in order</span><div class="cc-steps">';
+    if (!q.steps.length) html += '<p class="cc-takes__none">Add chords below.</p>';
+    html += q.steps.map(function(x, i) {
+      var c = x.card ? book.cards.filter(function(k) { return k.id === x.card; })[0] : null;
+      return '<div class="cc-step" data-cc-step="seq:' + i + '"><span class="cc-step__n">' + (i + 1) + '</span><b>' + escapeHtml(_ccShown(x.c, steps)) + '</b>' +
+        (c ? '<span class="cc-step__card" title="Played as its chord card"><i class="fa-solid fa-id-card"></i></span>' : '') +
+        '<button type="button" class="cc-mini" data-cc-act="seq-mv" data-i="' + i + '" data-d="-1" aria-label="Earlier"' + (i ? '' : ' disabled') + '><i class="fa-solid fa-arrow-up"></i></button>' +
+        '<button type="button" class="cc-mini" data-cc-act="seq-mv" data-i="' + i + '" data-d="1" aria-label="Later"' + (i < q.steps.length - 1 ? '' : ' disabled') + '><i class="fa-solid fa-arrow-down"></i></button>' +
+        '<button type="button" class="cc-mini" data-cc-act="seq-x" data-i="' + i + '" aria-label="Take it out"><i class="fa-solid fa-xmark"></i></button></div>';
+    }).join('') + '</div></div>';
+    // What can be added: the chord cards, then every chord on the sheet.
+    var picks = [], have = {};
+    book.cards.forEach(function(c) { var s = _ccShown(c.chord, steps); picks.push({ c: c.chord, card: c.id, label: s, isCard: true }); });
+    (song ? _ccSpotsOf(song) : []).forEach(function(s) { s.tokens.forEach(function(t) { var k = _ccShown(t.chord, steps); if (!have[k] && !picks.some(function(p) { return !p.isCard && L.same(p.c, t.chord); })) { have[k] = true; picks.push({ c: t.chord, card: '', label: k }); } }); });
+    html += '<div class="cc-field"><span class="cc-field__l">Add a chord</span><div class="cc-picks">' + picks.map(function(p, i) {
+      return '<button type="button" class="cc-chip cc-chip--btn' + (p.isCard ? ' has-card' : '') + '" data-cc-act="seq-add" data-i="' + i + '">' + (p.isCard ? '<i class="fa-solid fa-id-card"></i>' : '') + escapeHtml(p.label) + '</button>';
+    }).join('') + '</div><div class="cc-row"><input class="cc-in cc-in--chord" data-cc-in="typed" maxlength="24" placeholder="Or type one: Bbmaj9" aria-label="Type a chord">' +
+      '<button type="button" class="cc-mini" data-cc-act="seq-typed">Add</button></div></div>';
+    S.picks = picks;
+    html += '<div class="cc-field"><span class="cc-field__l">Speed</span><div class="cc-row">' +
+      '<input class="cc-in cc-in--num" type="number" min="30" max="240" data-cc-in="bpm" value="' + q.bpm + '" aria-label="Beats a minute"><span>beats a minute,</span>' +
+      '<select class="cc-in cc-in--num" data-cc-in="beats" aria-label="Beats a chord">' + [1, 2, 3, 4, 6, 8].map(function(n) { return '<option value="' + n + '"' + (n === q.beats ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select><span>beats each chord</span></div></div>';
+    html += '<div class="cc-row"><button type="button" class="cc-run cc-run--big" data-cc-run="seq" data-cc-act="seq-play"' + (q.steps.length ? '' : ' disabled') + '><i class="fa-solid fa-play"></i>Play it</button></div>';
+    html += S.seqNew ? '<p class="cc-hint">Save it to record yourself playing it.</p>' : _ccRecHtml('seqs', q.id, q.name || 'Sequence');
+    html += '<div class="cc-foot"><button type="button" class="cc-btn" data-cc-act="back"><i class="fa-solid fa-arrow-left"></i>All chord cards</button>' +
+      (!S.seqNew ? '<button type="button" class="cc-btn cc-btn--danger" data-cc-act="seq-del"><i class="fa-solid fa-trash"></i>Delete</button>' : '') +
+      '<button type="button" class="cc-btn cc-btn--primary" data-cc-act="seq-save"' + (q.steps.length ? '' : ' disabled') + '><i class="fa-solid fa-check"></i>Save</button></div>';
+    return html;
+  }
+  function _ccSeqItems(q) {
+    var song = _ccSongOf(_ccS.sid), steps = _ccSteps(song), book = _ccBook(_ccS.base);
+    return q.steps.map(function(x) {
+      var c = x.card ? book.cards.filter(function(k) { return k.id === x.card; })[0] : null;
+      return _ccItemOfCard(c || null, _ccShown(x.c, steps), steps);
+    });
+  }
+  function _ccSeqSave() {
+    var S = _ccS, q = S.seq;
+    if (!q.steps.length) { showToast('Add a chord first', ''); return Promise.resolve(false); }
+    q.name = String(q.name || '').trim() || q.steps.map(function(x) { return x.c; }).slice(0, 4).join(' ');
+    q.when = new Date().toISOString(); q.by = q.by || _ccMe();
+    var one = JSON.parse(JSON.stringify(q));
+    return _ccWrite(S.base, function(b) { return _ccL().put(b, 'seqs', one); }, function(b) { return b.seqs.some(function(x) { return x.id === one.id && x.when === one.when; }); })
+      .then(function() { if (_ccS === S) { S.seqNew = false; S.draft = { dirty: false }; _ccPaint(); } showToast('Sequence saved', 'success'); return one.id; },
+            function(err) { showToast('Could not save it: ' + err.message, 'error'); return false; });
+  }
+
+  // ---- what the sheet's buttons do ----
+  function _ccOnClick(e) {
+    var b = e.target.closest ? e.target.closest('[data-cc-act]') : null;
+    var root = document.getElementById('ccRoot');
+    if (!b || !root || !root.contains(b) || b.disabled || !_ccS) return;
+    var S = _ccS, act = b.getAttribute('data-cc-act'), L = _ccL(), D = S.draft;
+    var song = _ccSongOf(S.sid), steps = _ccSteps(song), R = window.lhcVoiceRec;
+    var dirty = function() { if (S.draft) S.draft.dirty = true; };
+    if (act === 'play' || act === 'arp') {
+      var card = _ccCardNow().card, shown = _ccShown(S.chord, steps); if (!card) return;
+      var which = act === 'arp' ? (card.inst === 'guitar' && L.okFrets(card.frets) ? 'guitar' : 'keys') : b.getAttribute('data-which');
+      var notes = L.cardNotes(card, steps, which);
+      _ccPlayNotes(notes.length ? notes : L.voicing(shown), which === 'guitar' ? 'guitar' : 'piano', act === 'arp' ? 'up' : card.style);
+    } else if (act === 'plain') {
+      var sh = _ccShown(S.chord, steps);
+      if (b.getAttribute('data-which') === 'guitar') _ccPlayNotes(L.fretNotes(L.guitarShape(sh)), 'guitar', 'strum');
+      else _ccPlayNotes(L.voicing(sh), 'piano', 'block');
+    } else if (act === 'play-card') {
+      var c = _ccBook(S.base).cards.filter(function(x) { return x.id === b.getAttribute('data-id'); })[0];
+      if (c) { var it = _ccItemOfCard(c, _ccShown(c.chord, steps), steps); _ccPlayNotes(it.notes, it.kind, it.style); }
+    } else if (act === 'dplay') {
+      var w = b.getAttribute('data-which');
+      _ccPlayNotes(w === 'guitar' ? L.fretNotes(D.frets) : D.notes, w === 'guitar' ? 'guitar' : 'piano', D.style);
+    } else if (act === 'edit') _ccEditStart();
+    else if (act === 'tab') { D.tab = b.getAttribute('data-v'); S.kbCenter = true; _ccPaint(); }
+    else if (act === 'key') {
+      var m = parseInt(b.getAttribute('data-m'), 10), at = D.notes.indexOf(m);
+      if (at > -1) D.notes.splice(at, 1); else { D.notes.push(m); D.notes.sort(function(x, y) { return x - y; }); var ctx = _ccCtx(); if (ctx) _ccSound([m], 'piano', 'block', ctx.currentTime + 0.01, 0.9); }
+      D.keysOn = true; dirty(); _ccPaint();
+    } else if (act === 'kb-plain') { D.notes = L.voicing(_ccShown(S.chord, steps)); D.keysOn = true; S.kbCenter = true; dirty(); _ccPaint(); }
+    else if (act === 'kb-clear') { D.notes = []; dirty(); _ccPaint(); }
+    else if (act === 'fret' || act === 'nut') {
+      var s = parseInt(b.getAttribute('data-s'), 10);
+      if (act === 'nut') D.frets[s] = D.frets[s] === 0 ? -1 : 0;
+      else { var f = parseInt(b.getAttribute('data-f'), 10); D.frets[s] = D.frets[s] === f ? -1 : f; }
+      if (D.frets[s] >= 0) { var cx = _ccCtx(); if (cx) _ccSound([L.TUNING[s] + D.frets[s]], 'guitar', 'block', cx.currentTime + 0.01, 1.2); }
+      D.gtOn = true; dirty(); _ccPaint();
+    } else if (act === 'base') { D.base = Math.max(1, Math.min(15, D.base + parseInt(b.getAttribute('data-d'), 10))); _ccPaint(); }
+    else if (act === 'gt-plain') { var g = L.guitarShape(_ccShown(S.chord, steps)); if (g) { D.frets = g; D.base = _ccFretBase(g); D.gtOn = true; dirty(); _ccPaint(); } }
+    else if (act === 'gt-clear') { D.frets = [-1, -1, -1, -1, -1, -1]; dirty(); _ccPaint(); }
+    else if (act === 'style') { D.style = b.getAttribute('data-v'); dirty(); _ccPaint(); }
+    else if (act === 'scope') { D.all = b.getAttribute('data-v') === 'all'; dirty(); _ccPaint(); }
+    else if (act === 'save') _ccSaveCard();
+    else if (act === 'cancel') { S.draft = null; S.view = 'card'; _ccPaint(); }
+    else if (act === 'del') _ccDeleteCard();
+    else if (act === 'book') { if (_ccNow) _ccStop(); S.view = 'book'; S.from = { spot: S.spot, chord: S.chord, cardId: S.cardId }; _ccPaint(); }
+    else if (act === 'back') { if (_ccNow) _ccStop(); S.draft = null; S.view = 'book'; _ccPaint(); }
+    else if (act === 'open-card') {
+      var oc = _ccBook(S.base).cards.filter(function(x) { return x.id === b.getAttribute('data-id'); })[0];
+      if (oc) { S.view = 'card'; S.cardId = oc.id; S.chord = oc.chord; S.spot = oc.at && _ccFind(song ? _ccSpotsOf(song) : [], oc.at) ? oc.at : ''; _ccPaint(); }
+    } else if (act === 'add-chord') {
+      window.customPrompt('Add a chord', 'The chord’s name, as it is sung here: Bbmaj9, D/F#, Esus4', '').then(function(v) {
+        v = L.clean(v || ''); if (!v || !_ccS) return;
+        if (!/^[A-G]/.test(v)) { showToast('A chord starts with its letter, A to G', 'error'); return; }
+        _ccS.view = 'card'; _ccS.spot = ''; _ccS.cardId = ''; _ccS.chord = _ccWordsOf(v, steps);
+        _ccEditStart();
+      });
+    } else if (act === 'line' || act === 'sec' || act === 'bsec') {
+      if (_ccNow && _ccNow.split(':')[0] === b.getAttribute('data-cc-run')) { _ccStop(); return; }
+      var cards = _ccBook(S.base).cards, toks;
+      if (act === 'bsec') toks = _ccBookSecs()[parseInt(b.getAttribute('data-i'), 10)] || [];
+      else { var spots = song ? _ccSpotsOf(song) : [], here = _ccFind(spots, S.spot); if (!here) return; toks = act === 'line' ? here.line.tokens : _ccSecToks(spots, here.line); }
+      var tp = _CC_TEMPI[_ccTempo()];
+      _ccRun(toks.map(function(t) { return _ccItemFor(cards, t, steps); }), tp.bpm, tp.beats, b.getAttribute('data-cc-run'));
+    } else if (act === 'tempo') { try { localStorage.setItem('lhc_cc_tempo', b.getAttribute('data-v')); } catch (x) {} _ccPaint(); }
+    else if (act === 'seq-new') _ccSeqStart('');
+    else if (act === 'seq-open') _ccSeqStart(b.getAttribute('data-id'));
+    else if (act === 'seq-play-id') {
+      if (_ccNow && _ccNow.split(':')[0] === b.getAttribute('data-cc-run')) { _ccStop(); return; }
+      var q0 = _ccBook(S.base).seqs.filter(function(x) { return x.id === b.getAttribute('data-id'); })[0];
+      if (q0) _ccRun(_ccSeqItems(q0), q0.bpm, q0.beats, b.getAttribute('data-cc-run'));
+    } else if (act === 'seq-play') {
+      if (_ccNow && _ccNow.split(':')[0] === 'seq') { _ccStop(); return; }
+      _ccRun(_ccSeqItems(S.seq), S.seq.bpm, S.seq.beats, 'seq');
+    } else if (act === 'seq-add') {
+      var p = (S.picks || [])[parseInt(b.getAttribute('data-i'), 10)];
+      if (p && S.seq.steps.length < 48) { S.seq.steps.push({ c: p.c, card: p.card || '' }); dirty(); _ccPaint(); var ip = _ccItemOfCard(p.card ? _ccBook(S.base).cards.filter(function(x) { return x.id === p.card; })[0] : null, _ccShown(p.c, steps), steps); _ccPlayNotes(ip.notes, ip.kind, ip.style); }
+    } else if (act === 'seq-typed') _ccSeqTyped();
+    else if (act === 'seq-mv') {
+      var i = parseInt(b.getAttribute('data-i'), 10), j = i + parseInt(b.getAttribute('data-d'), 10), st = S.seq.steps;
+      if (j >= 0 && j < st.length) { var t0 = st[i]; st[i] = st[j]; st[j] = t0; dirty(); _ccPaint(); }
+    } else if (act === 'seq-x') { S.seq.steps.splice(parseInt(b.getAttribute('data-i'), 10), 1); dirty(); _ccPaint(); }
+    else if (act === 'seq-save') _ccSeqSave();
+    else if (act === 'seq-del') {
+      var q1 = S.seq;
+      (typeof window.lhcAskDelete === 'function' ? window.lhcAskDelete({ title: 'Delete “' + (q1.name || 'this sequence') + '”?', message: 'It goes for everyone who sings this song. Its recordings stay in Practice Tracks.', okLabel: 'Delete' }) : Promise.resolve(true))
+        .then(function(ok) {
+          if (!ok) return;
+          _ccWrite(S.base, function(bk) { return _ccL().drop(bk, 'seqs', q1.id); }, function(bk) { return !bk.seqs.some(function(x) { return x.id === q1.id; }); })
+            .then(function() { if (_ccS === S) { S.draft = null; S.view = 'book'; _ccPaint(); } showToast('Sequence deleted', 'success'); },
+                  function(err) { showToast('Could not delete it: ' + err.message, 'error'); });
+        });
+    } else if (act === 'rec') _ccRecord(b);
+    else if (act === 'tplay') { var rr = document.getElementById('ccRec'); if (R && rr) R.play(rr, b.getAttribute('data-id'), b.getAttribute('data-path')); _ccTickSig = ''; }
+    else if (act === 'tdel') { var rd = document.getElementById('ccRec'); if (R && rd) R.del(rd, b.getAttribute('data-id'), b.getAttribute('data-path')); }
+    else if (act === 'tren') { if (R) R.renameStart(b, b.getAttribute('data-id')); }
+    else if (act === 'tshare') { if (R && R.share) R.share(b.getAttribute('data-id')); }
+  }
+  function _ccSeqTyped() {
+    var S = _ccS, inp = document.querySelector('#ccRoot [data-cc-in="typed"]'), L = _ccL();
+    var v = L.clean(inp ? inp.value : '');
+    if (!v) return;
+    if (!/^[A-G]/.test(v)) { showToast('A chord starts with its letter, A to G', 'error'); return; }
+    var song = _ccSongOf(S.sid), steps = _ccSteps(song), words = _ccWordsOf(v, steps);
+    var card = _ccBook(S.base).cards.filter(function(c) { return c.all && L.same(c.chord, words); })[0];
+    S.seq.steps.push({ c: words, card: card ? card.id : '' });
+    S.draft.dirty = true;
+    _ccPaint();
+    var again = document.querySelector('#ccRoot [data-cc-in="typed"]'); if (again) again.focus();
+  }
+  function _ccOnInput(e) {
+    var t = e.target, k = t && t.getAttribute && t.getAttribute('data-cc-in');
+    if (!k || !_ccS) return;
+    if (k === 'memo' && _ccS.draft) { _ccS.draft.memo = t.value; _ccS.draft.dirty = true; }
+    else if (k === 'name' && _ccS.seq) { _ccS.seq.name = t.value; _ccS.draft.dirty = true; }
+    else if (k === 'bpm' && _ccS.seq) { var n = parseInt(t.value, 10); if (n >= 30 && n <= 240) { _ccS.seq.bpm = n; _ccS.draft.dirty = true; } }
+    else if (k === 'beats' && _ccS.seq) { _ccS.seq.beats = parseInt(t.value, 10) || 2; _ccS.draft.dirty = true; }
+  }
+  function _ccOnKey(e) {
+    var t = e.target;
+    if (e.key === 'Enter' && t && t.getAttribute && t.getAttribute('data-cc-in') === 'typed') { e.preventDefault(); _ccSeqTyped(); }
+  }
+  // Recording a card or a sequence: a section take under its own tag, made
+  // by the line and section recorder (music mode, waiting offline).
+  function _ccRecord(btn) {
+    var R = window.lhcVoiceRec, S = _ccS; if (!R || !S) return;
+    if (R._rec && R._rec.state !== 'inactive') { R.stop(); return; }
+    var kind = btn.getAttribute('data-kind'), label = btn.getAttribute('data-label') || 'Chord';
+    var ensure = kind === 'seqs' ? Promise.resolve(S.seqNew ? null : S.seq.id) : _ccCardEnsure();
+    ensure.then(function(id) {
+      if (!id || _ccS !== S) return;
+      var rec = document.getElementById('ccRec');
+      if (rec && rec.getAttribute('data-cc-id') !== id) { _ccPaint(); rec = document.getElementById('ccRec'); }
+      if (!rec) return;
+      _sbRecHooks();
+      R.bind(rec, S.base);
+      R.toggleSection(rec, _ccL().takeKey(kind, id), 'instrumental', label);
+      _ccTickSig = '';
+    }, function(err) { showToast('Could not start: ' + err.message, 'error'); });
+  }
+  // Practice Tracks and the save's own word name a chord's take by its card.
+  function _ccTakeWhere(sec, song) {
+    var o = _ccL().takeOf(sec); if (!o) return '';
+    var base = song ? _sbBaseSongId(song) : '', book = base ? _ccBook(base) : { cards: [], seqs: [] }, steps = _ccSteps(song);
+    var it = book[o.kind].filter(function(x) { return x.id === o.id; })[0];
+    if (o.kind === 'seqs') return 'Sequence' + (it ? ': ' + (it.name || it.steps.map(function(x) { return _ccShown(x.c, steps); }).join(' ')) : '');
+    return 'Chord card' + (it ? ': ' + _ccShown(it.chord, steps) : '');
   }
 
   // How a link can be shown INSIDE the app:
@@ -67174,6 +68586,7 @@ var WO = (function() {
       return row.section ? row.section + ', ' + line : line;
     }
     if (rec.line_id != null) return 'one line';
+    if (rec.section && _ccL().takeOf(rec.section)) return _ccTakeWhere(rec.section, song);
     if (rec.section) return _sbmIsInstKey(rec.section) ? _sbmInstLabel(rec.section) : String(rec.section) + ' (whole section)';
     return '';
   }
@@ -69115,6 +70528,7 @@ var WO = (function() {
         '<div class="sbm-wide' + (_sbmSideClosed() ? ' is-side-closed' : '') + '"><aside class="sbm-side">' + _sbmSideHtml(list, song) + '</aside>' +
         '<main class="sbm-main">' + head + html + '</main></div>'
       : head + html;
+    setTimeout(_ccDecorate, 30);
 
     var ly = document.getElementById('sbmLyrics');
     if (ly && typeof sbApplySectionBadges === 'function') sbApplySectionBadges(ly);
@@ -118823,7 +120237,7 @@ var WO = (function() {
     sbmKeyPick: sbmKeyPick, sbmViewPick: sbmViewPick, sbmChords: sbmChords, sbmJam: sbmJam, sbvResAdd: sbvResAdd, sbvResMenu: sbvResMenu,
     sbVerPeek: sbVerPeek, sbvPeekClose: sbvPeekClose,
     sbmView: sbmView, sbmPart: sbmPart, sbmRecord: sbmRecord, sbmEdit: sbmEdit, sbmPageView: sbmPageView,
-    sbmReset: sbmReset, sbmContents: sbmContents, sbmMore: sbmMore, sbmResources: sbmResources, sbmVideos: sbmVideos,
+    sbmReset: sbmReset, sbmContents: sbmContents, sbmMore: sbmMore, sbmChordBook: sbmChordBook, sbmResources: sbmResources, sbmVideos: sbmVideos,
     sbmOpenResource: sbmOpenResource, sbmOpenExternal: sbmOpenExternal, sbmCloseSheet: sbmCloseSheet,
     sbmShowEveryone: sbmShowEveryone, sbmLinkOpenCur: sbmLinkOpenCur,
     sbmShareAttach: sbmShareAttach,
@@ -170029,6 +171443,153 @@ body.sbm-drawing #sbmRoot .sbv-book { display: none; }
 @media (max-width: 350px) {
   .sbv-switch__b i { display: none; }
   .sbv-tile { font-size: 8.5px; }
+}
+</style>
+<style id="cc-css">
+/* ==================== CHORD CARDS (2026-12-15, gotcha 170) ==================== */
+/* On the sheet: a chord with a card is underlined, dotted; every chord takes a tap. */
+#sbmRoot .wo-lyrics-chord-line .sbv-ch.cc-has,
+#sbmRoot .wo-lyrics-chord-line .cc-mk { text-decoration: underline dotted #b8862f; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+#sbmRoot .sbm-lyrics:not(.sbm-lyrics--nochords) .wo-lyrics-chord-line { cursor: pointer; }
+#sbmRoot .sbv-serif .wo-lyrics-chord-line .sbv-ch::before { content: ''; position: absolute; inset: -4px -6px; }
+
+/* The sheet */
+.cc-sheet .sbm-sheet { max-width: 640px; margin: 0 auto; }
+.cc { display: flex; flex-direction: column; gap: 12px; padding: 2px 0 8px; font-size: 15px; line-height: 1.4; color: #1c1a16; }
+.cc button { font-family: inherit; }
+.cc-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.cc-name { font: 700 34px/1 Georgia, 'Source Serif 4', serif; color: #04756f; }
+.cc-where { color: #5b564b; font-size: 14px; min-width: 0; }
+.cc-scope { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #6b5d3a; background: #faf3e0; border-radius: 10px; padding: 6px 10px; }
+.cc-box { border: 1.5px solid #e3ddcf; border-radius: 14px; padding: 10px; background: #fff; }
+.cc-box--plain { background: #fbfaf6; }
+.cc-box__h { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 700; color: #3d3a33; }
+.cc-box__h > span > i { margin-right: 6px; color: #04756f; }
+.cc-box__btns { display: inline-flex; gap: 6px; }
+.cc-play { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 0; background: #04756f; color: #fff; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.cc-play--ic { width: 42px; height: 42px; padding: 0; justify-content: center; flex: 0 0 auto; }
+.cc-mini { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px; border-radius: 10px; border: 1px solid #d8d2c2; background: #fff; color: #3d3a33; font-size: 13px; cursor: pointer; touch-action: manipulation; }
+.cc-mini:disabled { opacity: .35; cursor: default; }
+.cc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid #d8d2c2; background: #fff; color: #1c1a16; font-weight: 600; cursor: pointer; }
+.cc-btn--primary { background: #1f4d3a; border-color: #1f4d3a; color: #fff; }
+.cc-btn--danger { color: #b42318; border-color: #f1c4bf; }
+.cc-btn--block { width: 100%; }
+.cc-btn:disabled { opacity: .45; cursor: default; }
+
+/* The keyboard */
+.cc-kbwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; padding-bottom: 2px; }
+.cc-kb { position: relative; height: 128px; min-width: calc(var(--cc-w) * 32px); }
+.cc-kbwrap--read .cc-kb { height: 84px; min-width: 0; }
+.cc-k { position: absolute; top: 0; box-sizing: border-box; padding: 0; margin: 0; font: inherit; -webkit-appearance: none; appearance: none; }
+.cc-k--w { width: calc(100% / var(--cc-w)); height: 100%; background: #fff; border: 1px solid #b9b2a2; border-radius: 0 0 6px 6px; z-index: 1; }
+.cc-k--b { width: calc(0.6 * 100% / var(--cc-w)); height: 60%; background: #23211c; border: 0; border-radius: 0 0 4px 4px; z-index: 2; }
+.cc-k--w.is-on { background: #8fd8cd; border-color: #04756f; }
+.cc-k--b.is-on { background: #04756f; }
+.cc-k__n { position: absolute; left: 0; right: 0; bottom: 5px; text-align: center; font-size: 10px; font-weight: 700; color: #a39b88; pointer-events: none; }
+.cc-k.is-on .cc-k__n { color: #063c37; }
+.cc-k--b .cc-k__n { color: #fff; font-size: 9px; bottom: 4px; }
+button.cc-k { cursor: pointer; touch-action: manipulation; }
+
+/* The guitar */
+.cc-gbwrap { display: flex; justify-content: center; }
+.cc-gb { --cc-gw: 34px; --cc-gh: 34px; display: inline-flex; flex-direction: column; padding-left: 30px; }
+.cc-gb.is-edit { --cc-gw: 44px; --cc-gh: 44px; }
+.cc-gb__top { display: grid; grid-template-columns: repeat(6, var(--cc-gw)); height: 28px; }
+.cc-gb__nut { display: flex; align-items: center; justify-content: center; font-size: 16px; color: #3d3a33; border: 0; background: none; padding: 0; cursor: default; }
+button.cc-gb__nut { cursor: pointer; font-size: 18px; }
+.cc-gb__neck { position: relative; }
+.cc-gb__neck::before { content: ''; position: absolute; left: calc(var(--cc-gw) / 2 - 1px); right: calc(var(--cc-gw) / 2 - 1px); top: 0; height: 2px; background: #8a8270; z-index: 1; }
+.cc-gb__neck.is-nut::before { height: 6px; background: #3d3a33; }
+.cc-gb__row { position: relative; display: grid; grid-template-columns: repeat(6, var(--cc-gw)); height: var(--cc-gh); }
+.cc-gb__row::after { content: ''; position: absolute; left: calc(var(--cc-gw) / 2 - 1px); right: calc(var(--cc-gw) / 2 - 1px); bottom: 0; height: 2px; background: #c9c2b1; }
+.cc-gb__cell { position: relative; border: 0; background: none; padding: 0; margin: 0; -webkit-appearance: none; appearance: none; }
+.cc-gb__cell::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #8a8270; }
+.cc-gb__cell i { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; }
+.cc-gb__cell.is-on i { background: #04756f; box-shadow: 0 0 0 2px #fff; }
+button.cc-gb__cell { cursor: pointer; touch-action: manipulation; }
+button.cc-gb__cell:hover i { background: rgba(4, 117, 111, .18); }
+button.cc-gb__cell.is-on:hover i { background: #04756f; }
+.cc-gb__fr { position: absolute; left: -30px; top: calc(var(--cc-gh) / 2 - 8px); font-size: 12px; color: #5b564b; }
+.cc-gbedit { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
+.cc-base { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; color: #3d3a33; }
+
+.cc-notes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 14px; color: #3d3a33; margin-top: 8px; }
+.cc-notes__l { font-size: 12px; color: #8a8270; margin-right: 2px; }
+.cc-notes i { color: #b9b2a2; font-style: normal; }
+.cc-how { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #5b564b; flex-wrap: wrap; }
+.cc-memo { background: #fffaf0; border-left: 3px solid #b8862f; padding: 8px 12px; border-radius: 0 10px 10px 0; font-size: 14px; white-space: pre-wrap; }
+.cc-memo i { color: #b8862f; margin-right: 6px; }
+.cc-none, .cc-hint, .cc-intro { margin: 0; font-size: 13px; color: #5b564b; }
+.cc-none { font-size: 14px; }
+
+/* Context, tempo, styles */
+.cc-sec { border-top: 1px solid #ebe5d6; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.cc-sec__h { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8a6d1f; }
+.cc-ctx { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cc-ctx__n { font-size: 13px; color: #8a8270; }
+.cc-run { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #04756f; background: #fff; color: #04756f; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.cc-run.is-playing { background: #04756f; color: #fff; }
+.cc-run--big { min-height: 44px; padding: 0 20px; }
+.cc-run:disabled { opacity: .45; cursor: default; }
+.cc-chips, .cc-picks, .cc-styles { display: flex; flex-wrap: wrap; gap: 6px; }
+.cc-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 10px; border-radius: 8px; background: #f3efe4; color: #04756f; font-weight: 700; font-size: 14px; border: 1.5px solid transparent; transition: background .12s, color .12s, transform .12s; }
+.cc-chip.has-card { text-decoration: underline dotted #b8862f; text-underline-offset: 3px; }
+.cc-chip.is-here { border-color: #b8862f; }
+.cc-chip.is-now { background: #04756f; color: #fff; transform: scale(1.08); }
+.cc-chip--btn { cursor: pointer; border-color: #d8d2c2; background: #fff; touch-action: manipulation; }
+.cc-chip--btn i { font-size: 11px; color: #b8862f; }
+.cc-tempo { display: flex; gap: 6px; align-items: center; font-size: 13px; color: #5b564b; flex-wrap: wrap; }
+.cc-tchip { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid #d8d2c2; background: #fff; color: #3d3a33; font-size: 13px; cursor: pointer; touch-action: manipulation; }
+.cc-tchip.is-on { background: #1f4d3a; border-color: #1f4d3a; color: #fff; }
+.cc-tabs { display: flex; gap: 6px; }
+.cc-tab { flex: 1; display: inline-flex; gap: 8px; align-items: center; justify-content: center; min-height: 44px; border-radius: 12px; border: 1.5px solid #d8d2c2; background: #fff; font-weight: 700; color: #3d3a33; cursor: pointer; }
+.cc-tab.is-on { border-color: #04756f; background: #e6f4f1; color: #04756f; }
+.cc-field { display: flex; flex-direction: column; gap: 6px; }
+.cc-field__l { font-size: 13px; font-weight: 700; color: #3d3a33; }
+.cc-memo-in, .cc-in { font: inherit; font-size: 16px; border: 1.5px solid #d8d2c2; border-radius: 10px; padding: 8px 10px; background: #fff; color: #1c1a16; box-sizing: border-box; }
+.cc-memo-in { width: 100%; resize: vertical; }
+.cc-in--num { width: 84px; }
+.cc-in--chord { flex: 1 1 140px; min-width: 0; }
+.cc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: #5b564b; }
+
+/* Recordings */
+.cc-recrow { display: flex; align-items: center; gap: 10px; }
+.cc-recrow__t { font-size: 14px; color: #3d3a33; }
+.cc .cc-mic { width: 46px; height: 46px; border-radius: 50%; border: 0; background: #b42318; color: #fff; font-size: 17px; cursor: pointer; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; }
+.cc .cc-mic.is-recording { animation: ccPulse 1s ease-in-out infinite; }
+@keyframes ccPulse { 50% { box-shadow: 0 0 0 9px rgba(180, 35, 24, .2); } }
+.cc-takes { display: flex; flex-direction: column; gap: 6px; }
+.cc-takes__none { margin: 0; font-size: 13px; color: #8a8270; }
+.cc-take { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: #f7f4ec; }
+.cc-take.is-playing { background: #e6f4f1; }
+.cc-take__play { width: 36px; height: 36px; border-radius: 50%; border: 0; background: #04756f; color: #fff; flex: 0 0 auto; cursor: pointer; }
+.cc-take__name { flex: 1 1 auto; min-width: 0; text-align: left; border: 0; background: none; font-weight: 600; color: #1c1a16; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; padding: 4px 0; }
+.cc-take__meta { font-size: 12px; color: #8a8270; white-space: nowrap; }
+.cc-take__ic { width: 34px; height: 34px; border-radius: 8px; border: 1px solid #e3ddcf; background: #fff; color: #16a34a; cursor: pointer; flex: 0 0 auto; }
+.cc-take__ic--del { color: #b42318; }
+
+/* Lists and sequences */
+.cc-foot { display: flex; gap: 8px; flex-wrap: wrap; }
+.cc-foot .cc-btn { flex: 1 1 auto; }
+.cc-li { display: flex; align-items: center; gap: 8px; }
+.cc-li__main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; border: 1px solid #e3ddcf; background: #fff; border-radius: 12px; padding: 8px 10px; cursor: pointer; }
+.cc-li__name { flex: 0 0 auto; min-width: 44px; font: 700 20px/1 Georgia, serif; color: #04756f; }
+.cc-li__name--seq { font-size: 16px; color: #b8862f; text-align: center; }
+.cc-li__txt { display: flex; flex-direction: column; min-width: 0; }
+.cc-li__txt span, .cc-li__txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-li__txt span { font-size: 14px; color: #1c1a16; }
+.cc-li__txt small { font-size: 12px; color: #8a8270; }
+.cc-steps { display: flex; flex-direction: column; gap: 6px; }
+.cc-step { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: #f7f4ec; transition: background .12s; }
+.cc-step b { flex: 1 1 auto; font: 700 18px/1 Georgia, serif; color: #04756f; }
+.cc-step.is-now { background: #04756f; }
+.cc-step.is-now b, .cc-step.is-now .cc-step__card { color: #fff; }
+.cc-step__n { width: 22px; height: 22px; border-radius: 50%; background: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; color: #5b564b; flex: 0 0 auto; }
+.cc-step__card { color: #b8862f; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) {
+  .cc .cc-mic.is-recording { animation: none; }
+  .cc-chip, .cc-step { transition: none; }
+  .cc-chip.is-now { transform: none; }
 }
 </style>
 
