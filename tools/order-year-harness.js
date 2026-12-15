@@ -27,7 +27,7 @@
 //      offline warm, run for a 2026 order in 2027 -- and still run for the
 //      service that IS next.
 //   4. One rule: _woOrderIso and the Memories page's _mvOrderIso agree.
-//   5. One of each: the functions are defined once (gotcha 42, the second).
+//   5. One of each: the functions are defined once (gotcha 171).
 //
 // Each function is sliced out of Index.html and run under a fake clock.
 //

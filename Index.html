@@ -66925,7 +66925,7 @@ var WO = (function() {
   //
   // Going looking, saving what you find, and seeing what everyone else
   // saved, in one place. The search buttons open a real tab: no search
-  // engine or tab site lets itself be framed (gotcha 43), so pretending
+  // engine or tab site lets itself be framed (gotcha 172), so pretending
   // otherwise would just be a blank panel. The paste box is waiting
   // underneath for when you come back.
   // One search, not four. The three site buttons that were here were a
@@ -128328,7 +128328,7 @@ var LiturgyModule = (function() {
     }, 0);
   }
   // A phone's one Add (layout A): a liturgy uploaded, a Google Doc, a year.
-  // (Not spAddMenu: that name is the old Add Item menu's -- gotcha 42.)
+  // (Not spAddMenu: that name is the old Add Item menu's -- gotcha 171.)
   function spAddDocs(btn) {
     if (document.getElementById('spAddDocsMenu')) { _spFloatClose('spAddDocsMenu'); return; }
     var item = function(act, icon, label) { return '<button type="button" role="menuitem" data-act="' + act + '" onclick="LiturgyModule.spAddDocsAct(this)"><i class="' + icon + '" aria-hidden="true"></i>' + label + '</button>'; };
