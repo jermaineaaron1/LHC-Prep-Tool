@@ -62352,7 +62352,7 @@ var WO = (function() {
     });
     // A held finger's own menu (Android) would come up over the ring.
     root.addEventListener('contextmenu', function(e) { if (_sbmHold && _sbmHold.touch) e.preventDefault(); });
-    // One tap on a chord opens its card (gotcha 170).
+    // One tap on a chord opens its card (gotcha 174).
     root.addEventListener('click', function(e) { _ccClick(e); });
   }
   function _sbmTouchUI() {
@@ -65701,7 +65701,7 @@ var WO = (function() {
   // lists every card of the song, plays a section's chords, and holds the
   // sequences people build. The cards are the song's (display_style.chordBook,
   // every service), the pure work is window.lhcChords, and a card's take is a
-  // practice take tagged "cc:<id> (voicing)" (gotcha 170).
+  // practice take tagged "cc:<id> (voicing)" (gotcha 174).
   var _ccS = null;
   var _ccTapT = 0, _ccTapAt = 0, _ccHeldAt = 0, _ccTickT = 0, _ccTickSig = '';
   var _ccAC = null, _ccOut = null, _ccBufs = {}, _ccVoices = [], _ccTimers = [], _ccNow = '';
@@ -68337,7 +68337,7 @@ var WO = (function() {
   //
   // Going looking, saving what you find, and seeing what everyone else
   // saved, in one place. The search buttons open a real tab: no search
-  // engine or tab site lets itself be framed (gotcha 43), so pretending
+  // engine or tab site lets itself be framed (gotcha 172), so pretending
   // otherwise would just be a blank panel. The paste box is waiting
   // underneath for when you come back.
   // One search, not four. The three site buttons that were here were a
@@ -129742,7 +129742,7 @@ var LiturgyModule = (function() {
     }, 0);
   }
   // A phone's one Add (layout A): a liturgy uploaded, a Google Doc, a year.
-  // (Not spAddMenu: that name is the old Add Item menu's -- gotcha 42.)
+  // (Not spAddMenu: that name is the old Add Item menu's -- gotcha 171.)
   function spAddDocs(btn) {
     if (document.getElementById('spAddDocsMenu')) { _spFloatClose('spAddDocsMenu'); return; }
     var item = function(act, icon, label) { return '<button type="button" role="menuitem" data-act="' + act + '" onclick="LiturgyModule.spAddDocsAct(this)"><i class="' + icon + '" aria-hidden="true"></i>' + label + '</button>'; };
@@ -171446,7 +171446,7 @@ body.sbm-drawing #sbmRoot .sbv-book { display: none; }
 }
 </style>
 <style id="cc-css">
-/* ==================== CHORD CARDS (2026-12-15, gotcha 170) ==================== */
+/* ==================== CHORD CARDS (2026-12-15, gotcha 174) ==================== */
 /* On the sheet: a chord with a card is underlined, dotted; every chord takes a tap. */
 #sbmRoot .wo-lyrics-chord-line .sbv-ch.cc-has,
 #sbmRoot .wo-lyrics-chord-line .cc-mk { text-decoration: underline dotted #b8862f; text-decoration-thickness: 2px; text-underline-offset: 3px; }

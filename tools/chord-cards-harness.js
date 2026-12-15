@@ -1,6 +1,6 @@
 'use strict';
 // Regression harness: chord cards -- how a chord is played, heard and
-// recorded (gotcha 170).
+// recorded (gotcha 174).
 //
 // WHY THIS EXISTS
 // The operator (2026-12-15), on a chord sheet marked up with F-A-C-F drawn
