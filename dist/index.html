@@ -17020,14 +17020,21 @@ window.lhcRecAudio = {
     }, function() { A._wakeAsking = false; });
   },
 
-  // The chunks as one file -- a WebM given the length it ran -- and that
-  // length in seconds: the file's own where it can be read, else the clock's.
+  // The chunks as one file -- a WebM given the length it ran, an MP4 made
+  // whole (defragMp4: Safari's is fragmented, and Apple's own player will
+  // not play that) -- and that length in seconds: the file's own where it
+  // can be read, else the clock's.
   finish: function(chunks, mime, secs) {
     var A = window.lhcRecAudio;
     var type = String(mime || (chunks && chunks[0] && chunks[0].type) || 'audio/webm');
     var blob = new Blob(chunks || [], { type: type });
-    if (type.toLowerCase().indexOf('webm') === -1 || !blob.size) return Promise.resolve({ blob: blob, secs: secs });
+    var low = type.toLowerCase(), mp4 = low.indexOf('mp4') > -1;
+    if ((low.indexOf('webm') === -1 && !mp4) || !blob.size) return Promise.resolve({ blob: blob, secs: secs });
     return A._bytes(blob).then(function(u8) {
+      if (mp4) {
+        var whole = A.defragMp4(u8);
+        return whole ? { blob: new Blob([whole.bytes], { type: type }), secs: Math.round(whole.secs * 100) / 100 } : { blob: blob, secs: secs };
+      }
       var end = A.webmEndMs(u8);
       var ms = end > 0 ? end : (secs > 0 ? secs * 1000 : 0);
       var fixed = ms > 0 ? A.fixWebmDuration(u8, ms) : null;
@@ -17042,6 +17049,247 @@ window.lhcRecAudio = {
       fr.onerror = rej;
       fr.readAsArrayBuffer(blob);
     });
+  },
+
+  // ---- MP4, as Safari's MediaRecorder writes it (2026-12-15) ----
+  // "Some users using ipad and iphone have trouble playing back the
+  // recording ... my android device as well as PC have no problems." An
+  // Apple device records AAC in MP4 (#590), and Safari writes it FRAGMENTED:
+  // a header giving every length as 0 -- the movie, the track, the media and
+  // the edit -- with no sample tables, then a fragment a second (moof +
+  // mdat). Chrome, Android and ffmpeg find the audio by walking the
+  // fragments; Apple's own player goes by the header, finds a take 0 seconds
+  // long and will not play it. The audio itself is whole. defragMp4 writes
+  // the same samples out as a plain M4A, the form Voice Memos writes: one
+  // header with every length and table, then the audio, chunk by chunk as
+  // the fragments had it. A take is made so before it is uploaded (finish),
+  // and an Apple device makes a stored one so before it plays it (source).
+  // Pure, over bytes.
+  _u32: function(b, p) { return b[p] * 16777216 + (b[p + 1] << 16) + (b[p + 2] << 8) + b[p + 3]; },
+  // One box: its type, where it starts, its size and header's. `cut` when it
+  // runs past the end.
+  _mp4Box: function(b, off, end) {
+    var A = window.lhcRecAudio;
+    if (off + 8 > end) return null;
+    var size = A._u32(b, off), hdr = 8;
+    var type = String.fromCharCode(b[off + 4], b[off + 5], b[off + 6], b[off + 7]);
+    if (size === 1) { if (off + 16 > end) return null; size = A._u32(b, off + 8) * 4294967296 + A._u32(b, off + 12); hdr = 16; }
+    else if (size === 0) size = end - off;
+    if (size < hdr || off + size > end) return { type: type, off: off, size: end - off, hdr: hdr, cut: true };
+    return { type: type, off: off, size: size, hdr: hdr };
+  },
+  _mp4Kids: function(b, start, end) {
+    var A = window.lhcRecAudio, out = [], p = start;
+    while (p + 8 <= end) { var x = A._mp4Box(b, p, end); if (!x) break; out.push(x); p += x.size; if (x.cut) break; }
+    return out;
+  },
+  _mp4Find: function(list, type) { for (var i = 0; i < list.length; i++) if (list[i].type === type) return list[i]; return null; },
+  // A fragmented MP4: a header, and fragments after it.
+  mp4Fragmented: function(b) {
+    var A = window.lhcRecAudio, top = (b && b.length) ? A._mp4Kids(b, 0, b.length) : [];
+    return !!(A._mp4Find(top, 'moov') && A._mp4Find(top, 'moof'));
+  },
+  // The take as a plain M4A, and its length in seconds (the encoder's
+  // priming left out, as its edit list says); null to leave the file as it
+  // is: not a fragmented MP4, more than one track, samples played out of
+  // order (not audio as it was recorded), or nothing whole in it. A take cut
+  // short keeps what is whole.
+  defragMp4: function(b) {
+    var A = window.lhcRecAudio, u32r = A._u32;
+    if (!b || !b.length) return null;
+    var top = A._mp4Kids(b, 0, b.length), F = A._mp4Find;
+    var moov = F(top, 'moov');
+    if (!moov || moov.cut || !F(top, 'moof')) return null;
+    var full = function(x) { return x.off + x.hdr; };
+    var ver = function(x) { return b[full(x)]; };
+    var kids = function(x) { return A._mp4Kids(b, full(x), x.off + x.size); };
+    var mk = kids(moov);
+    var mvhd = F(mk, 'mvhd'), mvex = F(mk, 'mvex');
+    var traks = mk.filter(function(x) { return x.type === 'trak'; });
+    if (!mvhd || traks.length !== 1) return null;
+    var mts = u32r(b, full(mvhd) + (ver(mvhd) ? 20 : 12));
+    var tk = kids(traks[0]);
+    var tkhd = F(tk, 'tkhd'), mdia = F(tk, 'mdia'), edts = F(tk, 'edts');
+    if (!tkhd || !mdia || !mts) return null;
+    var trackId = u32r(b, full(tkhd) + (ver(tkhd) ? 20 : 12));
+    var md = kids(mdia);
+    var mdhd = F(md, 'mdhd'), hdlr = F(md, 'hdlr'), minf = F(md, 'minf');
+    if (!mdhd || !hdlr || !minf) return null;
+    var ts = u32r(b, full(mdhd) + (ver(mdhd) ? 20 : 12));
+    var langAt = full(mdhd) + (ver(mdhd) ? 32 : 20), lang = [b[langAt], b[langAt + 1]];
+    var mi = kids(minf), stbl = F(mi, 'stbl');
+    var stsd = stbl ? F(kids(stbl), 'stsd') : null;
+    if (!stsd || !ts) return null;
+    // Where the audio starts: the edit list's media time, the encoder's priming.
+    var skip = 0, elst = edts ? F(kids(edts), 'elst') : null;
+    if (elst && u32r(b, full(elst) + 4) >= 1) {
+      var e0 = full(elst) + 8;
+      skip = ver(elst) ? u32r(b, e0 + 12) : u32r(b, e0 + 4);
+      if (skip >= 2147483648) skip = 0;                         // -1: an empty edit
+    }
+    var dDur = 0, dSize = 0;
+    if (mvex) kids(mvex).forEach(function(x) {
+      if (x.type === 'trex' && u32r(b, full(x) + 4) === trackId) { dDur = u32r(b, full(x) + 12); dSize = u32r(b, full(x) + 16); }
+    });
+    // Every sample, in order: its size and length, and where its bytes are.
+    // A run of samples (one trun) stays one chunk.
+    var sizes = [], durs = [], chunks = [];
+    for (var i = 0; i < top.length; i++) {
+      var mf = top[i]; if (mf.type !== 'moof') continue;
+      var trafs = kids(mf).filter(function(x) { return x.type === 'traf'; });
+      for (var t = 0; t < trafs.length; t++) {
+        var tr = kids(trafs[t]), tfhd = F(tr, 'tfhd');
+        if (!tfhd) return null;
+        var fl = u32r(b, full(tfhd)) & 0xffffff, q = full(tfhd) + 4;
+        if (u32r(b, q) !== trackId) continue;
+        q += 4;
+        var base = mf.off;                                       // default-base-is-moof, or no base given
+        if (fl & 0x01) { base = u32r(b, q) * 4294967296 + u32r(b, q + 4); q += 8; }
+        if (fl & 0x02) q += 4;
+        var fDur = dDur, fSize = dSize;
+        if (fl & 0x08) { fDur = u32r(b, q); q += 4; }
+        if (fl & 0x10) { fSize = u32r(b, q); q += 4; }
+        var pos = base;
+        var runs = tr.filter(function(x) { return x.type === 'trun'; });
+        for (var r = 0; r < runs.length && pos <= b.length; r++) {
+          var rf = u32r(b, full(runs[r])) & 0xffffff, n = u32r(b, full(runs[r]) + 4), p = full(runs[r]) + 8;
+          if (rf & 0x01) { var off = u32r(b, p); if (off >= 2147483648) off -= 4294967296; pos = base + off; p += 4; }
+          if (rf & 0x04) p += 4;
+          var start = pos, count = 0;
+          for (var s = 0; s < n; s++) {
+            var du = fDur, sz = fSize;
+            if (rf & 0x100) { du = u32r(b, p); p += 4; }
+            if (rf & 0x200) { sz = u32r(b, p); p += 4; }
+            if (rf & 0x400) p += 4;
+            if (rf & 0x800) { if (u32r(b, p) !== 0) return null; p += 4; }
+            if (pos < 0 || pos + sz > b.length) { pos = b.length + 1; break; }
+            sizes.push(sz); durs.push(du); pos += sz; count++;
+          }
+          if (count) chunks.push([start, 0, count]);              // its length is counted below
+        }
+      }
+    }
+    if (!sizes.length) return null;
+    // The chunk lengths again, from what was kept (a cut-short run ends early).
+    var k = 0;
+    chunks.forEach(function(c) { var len = 0; for (var j = 0; j < c[2]; j++) len += sizes[k + j]; c[1] = len; k += c[2]; });
+    // ---- written out ----
+    var total = 0; durs.forEach(function(d) { total += d; });
+    if (skip >= total) skip = 0;
+    var shown = total - skip, movieDur = Math.round(shown * mts / ts);
+    if (total > 4294967295 || movieDur > 4294967295) return null;
+    var put = function(arr, v) { arr.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); return arr; };
+    var u32 = function(v) { return put([], v); };
+    var tag = function(s) { return [s.charCodeAt(0), s.charCodeAt(1), s.charCodeAt(2), s.charCodeAt(3)]; };
+    var raw = function(x) { return x ? Array.prototype.slice.call(b.subarray(x.off, x.off + x.size)) : []; };
+    var box = function(type, body) { return u32(8 + body.length).concat(tag(type), body); };
+    var fbox = function(type, flags, body) { return box(type, [0, (flags >>> 16) & 255, (flags >>> 8) & 255, flags & 255].concat(body)); };
+    var matrix = [].concat(u32(0x00010000), u32(0), u32(0), u32(0), u32(0x00010000), u32(0), u32(0), u32(0), u32(0x40000000));
+    // stts: the lengths, run by run; stsc: samples a chunk, run by run.
+    var stts = [], last = -1, run = 0;
+    durs.forEach(function(d) { if (d === last) run++; else { if (run) stts.push([run, last]); last = d; run = 1; } });
+    if (run) stts.push([run, last]);
+    var sttsBody = u32(stts.length); stts.forEach(function(e) { put(sttsBody, e[0]); put(sttsBody, e[1]); });
+    var stsc = []; chunks.forEach(function(c, i2) { if (!stsc.length || stsc[stsc.length - 1][1] !== c[2]) stsc.push([i2 + 1, c[2]]); });
+    var stscBody = u32(stsc.length); stsc.forEach(function(e) { put(stscBody, e[0]); put(stscBody, e[1]); put(stscBody, 1); });
+    var same = sizes.every(function(z) { return z === sizes[0]; });
+    var stszBody = put(u32(same ? sizes[0] : 0), sizes.length);
+    if (!same) sizes.forEach(function(z) { put(stszBody, z); });
+    var moovOf = function(stcoBody) {
+      var stblB = box('stbl', [].concat(raw(stsd), fbox('stts', 0, sttsBody), fbox('stsc', 0, stscBody), fbox('stsz', 0, stszBody), fbox('stco', 0, stcoBody)));
+      var minfB = box('minf', [].concat(raw(F(mi, 'smhd')), raw(F(mi, 'dinf')), stblB));
+      var mdhdB = fbox('mdhd', 0, [].concat(u32(0), u32(0), u32(ts), u32(total), lang, [0, 0]));
+      var mdiaB = box('mdia', [].concat(mdhdB, raw(hdlr), minfB));
+      var tkhdB = fbox('tkhd', 7, [].concat(u32(0), u32(0), u32(trackId), u32(0), u32(movieDur), u32(0), u32(0), [0, 0, 0, 0, 1, 0, 0, 0], matrix, u32(0), u32(0)));
+      var edtsB = skip ? box('edts', fbox('elst', 0, [].concat(u32(1), u32(movieDur), u32(skip), u32(0x00010000)))) : [];
+      var mvhdB = fbox('mvhd', 0, [].concat(u32(0), u32(0), u32(mts), u32(movieDur), u32(0x00010000), [1, 0, 0, 0], u32(0), u32(0), matrix, u32(0), u32(0), u32(0), u32(0), u32(0), u32(0), u32(trackId + 1)));
+      return box('moov', [].concat(mvhdB, box('trak', [].concat(tkhdB, edtsB, mdiaB))));
+    };
+    var ftyp = box('ftyp', [].concat(tag('M4A '), u32(0), tag('M4A '), tag('mp42'), tag('isom')));
+    var zeros = u32(chunks.length); chunks.forEach(function() { put(zeros, 0); });
+    var data = 0; chunks.forEach(function(c) { data += c[1]; });
+    var at = ftyp.length + moovOf(zeros).length + 8;
+    if (at + data > 4294967295) return null;
+    var stcoBody = u32(chunks.length);
+    chunks.forEach(function(c) { put(stcoBody, at); at += c[1]; });
+    var head = ftyp.concat(moovOf(stcoBody), u32(8 + data), tag('mdat'));
+    var out = new Uint8Array(head.length + data);
+    out.set(head, 0);
+    var w = head.length;
+    chunks.forEach(function(c) { out.set(b.subarray(c[0], c[0] + c[1]), w); w += c[1]; });
+    return { bytes: out, secs: shown / ts };
+  },
+
+  // ---- an Apple take, played on an Apple device ----
+  // Only an Apple device needs it, and only for an MP4: anything else plays
+  // from its own address, as it always did.
+  wantsWhole: function(path) {
+    return window.lhcRecAudio._apple() && /\.(m4a|mp4|m4b)$/i.test(String(path || '').split('?')[0]);
+  },
+  // The stored bytes made whole (pure); the same bytes when they already are.
+  wholeBytes: function(u8) {
+    var A = window.lhcRecAudio, w = A.mp4Fragmented(u8) ? A.defragMp4(u8) : null;
+    return w ? w.bytes : u8;
+  },
+  // A local address for a stored take made whole, kept for the last few;
+  // null when it needs none (it is whole already) or could not be read, and
+  // its own address is played. A take read whole once is not read again.
+  _local: {}, _localOrder: [],
+  _localFor: function(url, path) {
+    var A = window.lhcRecAudio, hit = A._local[path];
+    if (hit) return hit.p;
+    hit = A._local[path] = { url: null, plain: false, p: null };
+    hit.p = fetch(url).then(function(r) {
+      if (!r.ok) throw new Error('could not read the recording (' + r.status + ')');
+      return r.arrayBuffer();
+    }).then(function(buf) {
+      var u8 = new Uint8Array(buf);
+      var w = A.mp4Fragmented(u8) ? A.defragMp4(u8) : null;
+      if (!w) { hit.plain = true; return null; }
+      hit.url = URL.createObjectURL(new Blob([w.bytes], { type: 'audio/mp4' }));
+      A._localOrder.push(path);
+      while (A._localOrder.length > 4) {
+        var old = A._localOrder.shift(), o = A._local[old];
+        if (o && o.url) { try { URL.revokeObjectURL(o.url); } catch (e) {} }
+        delete A._local[old];
+      }
+      return hit.url;
+    }).catch(function(err) {
+      try { console.warn('[lhcRecAudio] played from its own address:', err && err.message); } catch (e) {}
+      delete A._local[path];
+      return null;
+    });
+    return hit.p;
+  },
+  // Give an <audio> its take. On an Apple device an MP4 is read whole first
+  // -- about a second -- and the element is given its source then; a play()
+  // called meanwhile, in the tap, waits on the element for a source, and is
+  // asked again once it comes, an element played from a tap being one Safari
+  // lets play. o.live(): the element is still the one in use; o.play(): it
+  // is wanted playing. True while the source is still to come
+  // (audio.__lhcWhole), when a refused play() is no failure.
+  source: function(audio, url, path, o) {
+    var A = window.lhcRecAudio;
+    o = o || {};
+    if (!audio) return false;
+    if (!A.wantsWhole(path)) { audio.src = url; return false; }
+    var hit = A._local[path];
+    if (hit && (hit.url || hit.plain)) { audio.src = hit.url || url; return false; }
+    audio.__lhcWhole = true;
+    A._localFor(url, path).then(function(local) {
+      audio.__lhcWhole = false;
+      if (o.live && !o.live()) return;                          // stopped, or another take, meanwhile
+      audio.src = local || url;
+      if (o.play && o.play()) {
+        var r = null;
+        try { r = audio.play(); } catch (e) { r = null; }
+        if (r && r.catch) r.catch(function(err) {
+          if (err && err.name === 'AbortError') return;
+          try { audio.dispatchEvent(new Event('error')); } catch (e) {}
+        });
+      }
+    });
+    return true;
   },
 
   // ---- WebM (Matroska's EBML), read just far enough. Pure, over bytes. ----
@@ -18043,8 +18291,11 @@ window.lhcVoiceRec = {
     if (was === id || !sb) return;
     R._playing = id;
     var url = sb.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(path).data.publicUrl;
-    R._audio = new Audio(url);
+    R._audio = new Audio();
     var au = R._audio, start = Number(from) || 0;
+    // An Apple take on an Apple device is played from a copy made whole there.
+    var RA = window.lhcRecAudio, live = function() { return R._audio === au; };
+    if (RA && RA.source) RA.source(au, url, path, { live: live, play: live }); else au.src = url;
     if (start > 0) {
       try { au.currentTime = start; } catch (e) {}
       au.addEventListener('loadedmetadata', function() { try { if (au.currentTime < start - 0.3) au.currentTime = start; } catch (e) {} }, { once: true });
@@ -18060,6 +18311,7 @@ window.lhcVoiceRec = {
     var started = R._audio.play();
     if (started && started.catch) started.catch(function() {
       if (R._playing !== id) return;          // onerror got there first
+      if (au.__lhcWhole) return;              // asked again once the take is whole
       R._playing = null; R._audio = null;
       R.paintAll(root);
       showToast('That take would not play', 'error');
@@ -63003,8 +63255,20 @@ var WO = (function() {
       if (p.asked) showToast('That recording would not play', 'error');
       _sbmStopPlayer(); _sbmPaintPlayer();
     });
-    audio.src = url;
+    // An Apple device plays an Apple take from a copy made whole on the
+    // device (lhcRecAudio.source): read when it is to be played, not when it
+    // is only put in the player behind the page.
+    p.url = url; p.path = rec.storage_path;
+    var RA = window.lhcRecAudio;
+    if (RA && RA.wantsWhole && RA.wantsWhole(rec.storage_path) && preload !== 'auto') p.later = true;
+    else _sbmSource(p);
     return p;
+  }
+  function _sbmSource(p) {
+    p.later = false;
+    var RA = window.lhcRecAudio;
+    if (!RA || !RA.source) { p.audio.src = p.url; return; }
+    RA.source(p.audio, p.url, p.path, { live: function() { return _sbmPlayer === p; }, play: function() { return !!p.want; } });
   }
   // Put a take in the player without starting it: name, part and length
   // show, and the big button plays it. eager: read it whole now.
@@ -63014,16 +63278,19 @@ var WO = (function() {
     _sbmPlayer = p;
   }
   function _sbmStartAudio(p) {
-    p.asked = true;
+    p.asked = true; p.want = true;
     if (p.audio.preload !== 'auto') p.audio.preload = 'auto';
+    if (p.later) _sbmSource(p);
     // The desktop panel's player and the per-line recorder must not play over this.
     if (typeof _sbPlayingAudio !== 'undefined' && _sbPlayingAudio) { try { _sbPlayingAudio.pause(); } catch (e) {} }
     if (window.lhcVoiceRec && window.lhcVoiceRec.stopPlayback && window.lhcVoiceRec._audio) window.lhcVoiceRec.stopPlayback(null);
     var r = null;
     try { r = p.audio.play(); } catch (e) { r = null; }
     if (r && r.catch) r.catch(function(err) {
-      // A pause or another take before it began is no failure.
-      if (_sbmPlayer !== p || (err && err.name === 'AbortError')) return;
+      // A pause or another take before it began is no failure, nor a play()
+      // refused while an Apple take is still being made whole (it is asked
+      // again once it is).
+      if (_sbmPlayer !== p || (err && err.name === 'AbortError') || p.audio.__lhcWhole) return;
       p.waiting = false;
       showToast('That recording would not play', 'error');
       _sbmPaintPlayer();
@@ -63033,7 +63300,7 @@ var WO = (function() {
     var song = _sbmSong(); if (!song) return;
     if (_sbmPlayer && String(_sbmPlayer.rec.id) === String(recId)) {
       var a = _sbmPlayer.audio;
-      if (a.paused) _sbmStartAudio(_sbmPlayer); else a.pause();
+      if (a.paused) _sbmStartAudio(_sbmPlayer); else { _sbmPlayer.want = false; a.pause(); }
       _sbmPaintPlayer(); return;
     }
     var recs = _sbmRecs[_sbBaseSongId(song)] || [];
@@ -63110,7 +63377,7 @@ var WO = (function() {
       var a = p.audio;
       // Pressed, and still waiting for the file: it says so, rather than
       // showing Pause over silence.
-      var busy = !a.paused && p.waiting;
+      var busy = !a.paused && (p.waiting || !!a.__lhcWhole);
       if (btn) {
         btn.disabled = false;
         btn.innerHTML = a.paused ? '<i class="fa-solid fa-play"></i>' : busy ? '<i class="fa-solid fa-circle-notch fa-spin"></i>' : '<i class="fa-solid fa-pause"></i>';
@@ -65018,12 +65285,16 @@ var WO = (function() {
     _sbEvStop();
     if (typeof _sbmStopPlayer === 'function') _sbmStopPlayer();
     if (window.lhcVoiceRec && window.lhcVoiceRec.stopPlayback) window.lhcVoiceRec.stopPlayback(null);
-    var a = new Audio(sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(path).data.publicUrl);
+    var a = new Audio();
     _sbEvAudio = a; _sbEvPlaying = id;
     var rest = function() { if (_sbEvAudio === a) { _sbEvPlaying = ''; } _sbEvPaint(); };
     a.addEventListener('play', _sbEvPaint); a.addEventListener('pause', _sbEvPaint);
     a.addEventListener('ended', rest); a.addEventListener('error', rest);
-    var p = a.play(); if (p && p.catch) p.catch(rest);
+    // An Apple take on an Apple device is played from a copy made whole there.
+    var RA = window.lhcRecAudio, url = sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(path).data.publicUrl;
+    var live = function() { return _sbEvAudio === a && _sbEvPlaying === id; };
+    if (RA && RA.source) RA.source(a, url, path, { live: live, play: live }); else a.src = url;
+    var p = a.play(); if (p && p.catch) p.catch(function() { if (!a.__lhcWhole) rest(); });
     _sbEvPaint();
   }
   function _sbEvStop() {
@@ -68541,13 +68812,18 @@ var WO = (function() {
     document.body.appendChild(host);
     var sup = window._supabase;
     var url = sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(h.rec.storage_path).data.publicUrl;
-    var audio = new Audio(url); audio.preload = 'auto';
+    var audio = new Audio(); audio.preload = 'auto';
     _sbmCut = { host: host, rec: h.rec, song: h.song, base: h.base, audio: audio, buffer: null, peaks: null, start: 0, end: 0, drag: null, raf: 0, playSel: false, wide: wide, ctx: null, resize: null,
                 rows: rows, groups: groups, order: order, nums: V ? V.lineNumbers(rows).byId : {} };
     // The picker starts on the part chosen on the page, and on the lines.
     var partSel = host.querySelector('#sbmCutPart'), curPart = lanes.length ? _sbChoirPartFor(h.song, lanes) : '';
     if (partSel) partSel.value = (curPart && V) ? _sbmRecSlug(V.partKey(curPart)) : '';
     _sbmCutFillLines();
+    // An Apple take on an Apple device is played, and drawn, from a copy made
+    // whole there: Apple's player reads nothing in Safari's fragmented MP4.
+    var RA = window.lhcRecAudio;
+    if (RA && RA.source) RA.source(audio, url, h.rec.storage_path, { live: function() { return !!_sbmCut && _sbmCut.audio === audio; } });
+    else audio.src = url;
     audio.addEventListener('ended', function() { _sbmCutPaint(); });
     audio.addEventListener('pause', function() { _sbmCutPaint(); });
     audio.addEventListener('play', function() { _sbmCutPaint(); });
@@ -68568,6 +68844,8 @@ var WO = (function() {
         // was never closed.
         var cut = _sbmCut;
         if (!cut || cut.host !== host) throw new Error('closed');
+        var RA = window.lhcRecAudio;
+        if (RA && RA.wantsWhole && RA.wantsWhole(cut.rec.storage_path)) ab = RA.wholeBytes(new Uint8Array(ab)).buffer;
         cut.ctx = new C();
         return new Promise(function(res, rej) { cut.ctx.decodeAudioData(ab, res, rej); });
       })
@@ -74038,12 +74316,15 @@ var WO = (function() {
       if (msg) sbShowRecStatus(msg, 'error');
     }
     var pub = sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(storagePath);
-    _sbPlayingAudio = new Audio(pub.data.publicUrl);
+    var au = _sbPlayingAudio = new Audio();
     _sbPlayingAudio.onended = function() { _sbRecRest(''); };
     _sbPlayingAudio.onerror = function() { _sbRecRest('That recording would not play'); };
+    // An Apple take on an Apple device is played from a copy made whole there.
+    var RA = window.lhcRecAudio, live = function() { return _sbPlayingAudio === au; };
+    if (RA && RA.source) RA.source(au, pub.data.publicUrl, storagePath, { live: live, play: live }); else au.src = pub.data.publicUrl;
     var started = _sbPlayingAudio.play();
     if (started && started.catch) started.catch(function() {
-      if (_sbPlayingId === id) _sbRecRest('That recording would not play');
+      if (_sbPlayingId === id && !au.__lhcWhole) _sbRecRest('That recording would not play');
     });
   }
   function sbDeleteRecording(id, storagePath) {
