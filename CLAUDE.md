@@ -10336,6 +10336,50 @@ the anon key -- verify as `postgres`, not as the app.
     source before), running the tray, the run and the form's readings
     against stand-ins (the wait is 60ms there), with 23 new mutation cases.
 
+168. **A read of an order's items that failed is an error, never an empty
+    order -- and only the operator can empty one.** 2026-12-15: every item of
+    the 25 Dec service (8 songs, 25 liturgy parts, 3 readings) was deleted
+    between 05:01 and about 06:50 UTC by a save that left no change-log
+    entry; the change log's 05:01 copy held all 36. Read in the code (the
+    Supabase API log would name the device; the prune's DELETE carries
+    `id=in.(...)`, `deleteOrder`'s does not), three links made it possible:
+    - **`SBQ.loadOrder` never looked at the items read's error.** It reads the
+      order row and its items side by side; when only the items read failed
+      it returned the order with `items: []` and no error. On a slow connection
+      that is the read that fails: the item list carries every slide's words,
+      and the offline worker gives a database read six seconds before it falls
+      back to a copy, or to a network error when it has none (gotcha 88). It
+      now rejects (`itemsUnread`); every caller already has a catch, and the
+      live sync's frees itself to try again.
+    - **The live sync took every item off the screen.** `_orderSyncTick`
+      trusts a difference seen on two readings in a row, and a connection that
+      stays slow fails both. A reading with no items for an order whose
+      screen holds some (`_orderSyncAllGone`, pure) is now not trusted at all:
+      the baseline stays, so the next good reading is no change. A genuine
+      "everything deleted" on another device shows on the next reload.
+    - **The save took the empty screen for an empty order.** With LCD
+      Projection in the page, nothing collected, nothing on screen and nothing
+      in the snapshot was `allowEmptyItems`, which lets `SBQ.saveOrder` prune
+      every stored row this device had seen -- and it had seen all 36 when the
+      order first opened. `_woMayClaimEmpty` (pure) now also asks that the
+      operator took something out this session (`_woUserClearedTypes`, which
+      every remove button notes, gotcha 122): an operator emptying an order
+      still can; a screen emptied by anything else cannot.
+    - **Restore could not bring back an EMPTY order** -- the one case it is
+      most needed for. Restore keeps the liturgy as it is now in the log
+      before it puts a version back, and refuses when it cannot; but an order
+      with nothing in it notes no version when it saves (`_ologAfterSave`), so
+      there was nothing to keep, and 25 Dec could not be restored ("Could not
+      keep the liturgy as it is now in the log"). `_ologRestore` now keeps the
+      empty version itself (`_ologNowData`) as a file of its own: the sitting
+      is let go first, so it is never written over this device's own file,
+      which may hold the last good copy.
+    Restoring is the change log's Restore (gotcha 143), from the newest file
+    with the parts in it. `tools/order-read-failure-harness.js` runs
+    `loadOrder` against failed reads, `_orderSyncAllGone`,
+    `_woMayClaimEmpty` and `_ologRestore` on an empty order, with 8 mutation
+    cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
