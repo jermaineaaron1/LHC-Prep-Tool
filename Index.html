@@ -67695,16 +67695,17 @@ var WO = (function() {
     // Choosing another songbook's way of singing it is the opting in, so its
     // drawings come too -- copied into this songbook, so neither changes the
     // other after (gotcha 177). Undo takes the copies away.
-    var brought = (r.kind === 'earlier' && r.orderId) ? _sbArrBringMarks(song, r) : Promise.resolve([]);
-    brought.then(function(ids) {
+    var say = function(ids) {
       showToast('Using the arrangement from ' + r.title + (r.here || !r.sub ? '' : ' (' + r.sub + ')') +
         (ids.length ? ', with its ' + ids.length + ' drawing' + (ids.length === 1 ? '' : 's') : ''), 'success', { action: 'Undo', duration: 6000, onAction: function() {
         if (_sbmSong() !== song) sbmSelectSong(song.id);
         _sbArrRestore(song, before);
-        _sbArrDropMarks(song, ids);
         _sbVerSaved();
+        _sbArrDropMarks(song, ids);
       } });
-    });
+    };
+    if (r.kind === 'earlier' && r.orderId && typeof _sbArrBringMarks === 'function') _sbArrBringMarks(song, r).then(say);
+    else say([]);
   }
 
   // An earlier service's drawings on the standard version, copied into the
@@ -73671,7 +73672,8 @@ var WO = (function() {
   // drawings are every songbook's that sings it, as before.
   function _sbVerMarks(marks, versionId, book) {
     var v = versionId || '';
-    var by = (_sbmBookOk === true && !v) ? (book === undefined ? _sbmBookNow() : book) : null;
+    var on = typeof _sbmBookOk !== 'undefined' && _sbmBookOk === true;
+    var by = (on && !v) ? (book === undefined ? (typeof _sbmBookNow === 'function' ? _sbmBookNow() : '') : book) : null;
     return (marks || []).filter(function(m) {
       if (!m || (m.version_id || '') !== v) return false;
       return by === null || !m.book || m.book === by;
