@@ -472,6 +472,7 @@ function rest6c() {
   const pl = SRC.slice(SRC.indexOf('function buildEmbed(item)'), SRC.indexOf('function _createYtPlayer'));
   fixPresent('the playlist player gives a practice take its file through lhcRecAudio.source', /\(item\.recPath \? '' : '<source src="'/.test(pl) && /window\.lhcRecAudio\.source\(me, item\.url, item\.recPath,/.test(pl));
   fixPresent('...a video plays in the page on an iPhone', /<video controls autoplay playsinline/.test(pl));
+  fixPresent('...and a take refused a moment after the tap is ready, not passed over', /refused: function\(\) \{ if \(_idx === at\) \{ _plHint\(true\); showToast\('The track is ready: press play'\); \} \}/.test(pl));
   fixPresent('...and shares a practice playlist by its short link', /if \(_meta\.shareUrl\) \{[^]*'Play them all: ' \+ _meta\.shareUrl/.test(SRC));
   rest7();
 }

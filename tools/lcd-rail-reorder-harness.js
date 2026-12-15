@@ -253,10 +253,10 @@ if (P) {
 // ---------------------------------------------------------------------------
 section('4. The rail offers the handles');
 
-check('a part badge is draggable and says which item and run it is',
-  has(/<div class="lcd-rail-part" draggable="true"/) &&
+check('a part badge is a handle and says which item and run it is',
+  has(/row\.classList\.add\('lcd-rail-movable'\);/) &&
   has(/data-run-item="/) && has(/data-run-size="/) && has(/data-run-sec="/));
-check('an item heading is draggable, with its kind, id and section',
+check('an item heading carries its kind, id and section',
   has(/data-item-kind="/) && has(/data-item-id="/) && has(/data-item-sec="/));
 // Fact 4: a reading's place is its template slot, so it must NOT get a handle.
 check('only a song or a liturgy gets one -- a reading does not (fact 4)',
@@ -380,18 +380,20 @@ check('both sections\' backgrounds are re-pinned, with one write',
   /_lcdRestoreSectionBgs\(from\.sec, bgsFrom, \{ noSave: true \}\)/.test(litTo) &&
   /_lcdRestoreSectionBgs\(toSec, bgsTo\)/.test(litTo));
 
-check('a section heading takes an item dropped on it',
-  /if \(_lcdDragItem\) \{[^]{0,400}_lcdItemToSection\(moving, targetSectionId\)/.test(SRC));
+check('a section heading takes an item dropped on it, at the top of it',
+  /if \(_lcdDragItem\) \{[^]{0,400}_lcdItemToSection\(moving, targetSectionId, _lcdItemFirstIn\(targetSectionId\)\)/.test(SRC));
 check('...and shows a marker while it is hovered',
   /if \(_lcdDragItem\) \{[^]{0,400}hdr\.classList\.add\('lcd-rail-drop-below'\)/.test(SRC));
 
 // ---------------------------------------------------------------------------
 section('8. The handles look like handles');
 
-const cursorAt = SRC.indexOf('.lcd-rail-item-group[draggable="true"] { cursor: grab; }');
+// The cursor hangs on the class the wiring adds, not on a draggable
+// attribute: there is no draggable attribute on these rows any more.
+const cursorAt = SRC.indexOf('.lcd-rail-item-group.lcd-rail-movable { cursor: grab; }');
 check('the item heading shows a grab cursor', cursorAt > 0);
 check('the part badge does too',
-  has(/\.lcd-rail-part\[draggable="true"\] \{ cursor: grab; \}/));
+  has(/\.lcd-rail-part\.lcd-rail-movable \{ cursor: grab; \}/));
 if (cursorAt > 0) {
   // A rule that lands inside an @media block styles nothing on a desk, and
   // the assert that found "exactly one match" would still have passed.
@@ -477,10 +479,9 @@ section('10. Latching on, keeping your place, and adding a section');
 // to it, and which SIDE is read from the subsection's whole block, so the
 // answer does not change as the pointer crosses a row boundary.
 check('the drop side is delegated to the rail, not bound per heading',
-  has(/rail\.addEventListener\('dragover', _lcdItemRailOver\)/) &&
-  has(/rail\.addEventListener\('drop', _lcdItemRailDrop\)/));
-check('...and bound once, since the rail outlives a render',
-  has(/if \(rail\.__lcdItemDrop\) return;/));
+  /_lcdItemAtEl\(t\)/.test(fn('_lcdPtrDrop')) || /_lcdItemRailDrop\(ev\)/.test(fn('_lcdPtrDrop')));
+check('...and the pointer layer is bound once, since the rail outlives a render',
+  /if \(rail\.__lcdPtrBound\) return;/.test(fn('_lcdWirePointerDrag')));
 const atEl = fn('_lcdItemAtEl');
 check('a heading, a part badge or ANY slide row resolves to its subsection',
   /closest\('\.lcd-rail-item-group\[data-item-id\]'\)/.test(atEl) &&

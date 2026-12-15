@@ -3540,7 +3540,8 @@ the anon key -- verify as `postgres`, not as the app.
       with a 3s fallback; the cache is only reached when the network does not
       answer. Measured: changing the served bytes and reloading gave the new
       bytes AND refreshed the cache. Immutables (versioned CDN files, Storage
-      objects whose paths carry a timestamp) are cache-first.
+      objects whose paths carry a timestamp) are cache-first -- but never a
+      practice take, and never a byte range (gotcha 165).
     - **The routing decision is one pure function**, `_swRoute(url, method,
       isNavigate, origin)`, lifted out of `sw.js` and RUN by the harness --
       a wrong answer here is silent and only shows on a Sunday. Every
@@ -9946,7 +9947,9 @@ the anon key -- verify as `postgres`, not as the app.
       takes and the cutter (which also decodes the whole bytes) all go
       through it.
     - Not proved here: an iPhone playing it. The take on a real iPad is the
-      test.
+      test. **It was not enough on its own**: the iPhone and iPad still could
+      not play it once this was live, because the offline worker had kept two
+      bytes of the take on each of them (gotcha 165).
     `tools/apple-playback-harness.js` checks it (52 checks, over a real iPad
     take's header, `tools/fixtures/safari-fmp4-header.json`, and fragments
     made in the harness), with 20 mutation cases.
@@ -10066,6 +10069,165 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/phone-background-harness.js` checks it (31 checks: the door and its
     refusal, the line, and the shared-index merge run over rows as another
     device leaves them), with 8 mutation cases.
+164. **The rail is dragged by pointer events, because the browser's own drag
+    and drop is mouse only.** From the operator (2026-12-15): "I want to be
+    able to drag both sections and subsections and even sub-subsections. Make
+    the dragging and dropping experience good and landing is accurate"; and
+    "When clicking and holding, I want the particular item to be highlighted
+    and darken the background ... show a ghost preview ... when dropped ...
+    prompt the user on whether they confirm the change".
+    - **All four levels DID drag already**, with `draggable="true"` and
+      dragstart/dragover/drop. A touch screen fires no dragstart at all, so
+      on the phone and the tablet a service is run from, nothing in the rail
+      could be moved -- which from the operator's side is indistinguishable
+      from a change that did not carry over. The order itself has travelled
+      both ways since gotcha 154 (the rail writes `sectionLayout[].parts`,
+      `_lbdSeqOf` reads it, `_lcdApplyMixAll` applies it), and
+      `tools/section-part-order-harness.js` already covers that; what was
+      missing was the GESTURE.
+    - **One drag system, not two.** The native wiring is off the rows
+      (`_lcdWireRailDrag` and the other three only add
+      `.lcd-rail-movable`, which is what the grab cursor now hangs on) and
+      the `draggable` attribute is gone from the part badge's markup. The
+      decision and apply functions -- `lcdRailDrop`, `_lcdRunDrop`,
+      `_lcdItemRailDrop`, `lcdSectionDrop`, `_lcdItemDropOk`, `_lcdRunDest`
+      -- all stay, and `_lcdPtrDrop` calls them, so everything
+      `tools/lcd-rail-reorder-harness.js` proved is still the thing running.
+      Two systems racing for one gesture would each fire a drop.
+    - **`_lcdPtrArm` starts the matching native-shaped drag** (`lcdRailDragStart`
+      and friends with a stand-in event), so `_lcdRailDragging()` answers
+      true and the MEDIA drop zone stands down (gotcha 117's guard). That
+      zone is on `#woWorshipOrder`'s own listeners and still uses the
+      browser's drag and drop, for tiles dragged out of the tray; taking the
+      rail's own native listeners off must not change it.
+    - **What lifts with what** (`_lcdPtrBlock`): a slide alone; a part with
+      the slides it owns, to the next part or heading; a subsection to the
+      next heading (`_lcdItemBlockRows`, which walks `nextElementSibling` --
+      the rail is a flat list of siblings); a section to the next section
+      heading. A subsection's heading carries the part badge that was carried
+      down onto it (gotcha 73), so moving one row of a block leaves the
+      heading on somebody else's verse.
+    - **The question is asked on a move between SECTIONS only**
+      (`_lcdPtrAsk`). The operator's sentence framed it around "hover ... on
+      to a different section", and confirming every slide reorder would make
+      putting four slides in order four questions, mid-service. A plain
+      reorder applies at once with an Undo on its toast.
+    - **Where it lands is where it was let go**, not last in the section:
+      `_lcdItemToSection(from, toSec, before)` takes the subsection it goes
+      before (`_lcdItemNextIn` when the pointer was past the middle of the
+      target), and a drop on a section HEADING lands at the top of it
+      (`_lcdItemFirstIn`). The reorder that places it is passed `quiet`, so
+      one move is one undo step rather than two.
+    - **The skin**: the held row is `.lcd-rail-lift` and the rows it owns
+      `.lcd-rail-lift-kin`; `#lcdRailScrim` darkens everything else, and
+      `body.lcd-rail-dragging #woWorshipOrder` is raised ABOVE it, so what is
+      being moved stays lit. A chip follows the pointer saying what is in
+      hand -- beside it, never under it, or `elementFromPoint` answers the
+      chip on every move and the drag has no target at all -- and its name
+      goes through `escapeHtml`, a section being named by a person
+      (gotcha 47).
+    - **Two of the four set `draggable` in MARKUP, not with `setAttribute`**
+      (the part badge and the subsection heading), so a check that looks only
+      for `setAttribute` passes while the attribute is still there -- which is
+      how 24 item headings kept the browser's drag through the first pass.
+      Measured in the browser, not read off the source.
+    - **The chip is drawn as the drag ARMS, not on the first move.** A finger
+      arms by holding STILL, so on a phone nothing said what had been picked
+      up until it began to move. And its name is the row's own name span:
+      a row's `textContent` carries its count badge and its buttons' text, so
+      the chip read "Invocation liturgy1".
+    - **One action says one word.** The placing half of a cross-section drop
+      is passed `quiet`, which now suppresses its toast as well as its undo
+      step: it used to say "Liturgy moved" after "Liturgy moved to
+      Confession".
+    - **The blocking `touchmove` is bound per row, before the touch.**
+      Chrome decides at `touchstart` whether a touch may be cancelled, so a
+      listener added when the drag arms is too late and the page scrolls out
+      from under the finger. Exactly what gotcha 85 learnt in the Builder.
+    - **The click a drag ends in is swallowed** (`_lcdPtrEatClick`, a capture
+      listener on the rail): a tap on a rail row PROJECTS that slide, so
+      without it every drag would put something on the wall.
+    - **Where a change was made goes in the log** (`_ologWhere`, asked at
+      save time like `_lbdMarkTyping` -- it is a reading of what is on
+      screen, so it needs no state to keep in step): "Edits by Ada in LCD
+      Projection". `_ologPlan` starts a NEW file when the surface changes, or
+      the whole sitting would be filed under whichever surface happened to be
+      open for its first save. The order matters: LCD Projection's schedule
+      is in the page while the Builder is merely open behind it, and the
+      Liturgy Book opens OVER the Builder.
+    - Known limit, stated rather than discovered: a per-slide BACKGROUND does
+      not travel with a moved part. `sectionBackgrounds` is keyed by a
+      slide's place in its section (gotchas 94, 117, 141), so it stays with
+      the position. Most songs take a section-level background, where this
+      does not show.
+    `tools/rail-drag-harness.js` checks it, running `_lcdPtrLevel`,
+    `_lcdPtrBlock`, `_lcdPtrAsk`, `_lcdPtrDrop` and the landing neighbours
+    over a rail built as the real one is, with 18 mutation cases; the log's
+    provenance is `tools/liturgy-book-log-harness.js`, with 2 more.
+
+165. **The offline worker never keeps a piece of a file, and leaves a take
+    alone.** From the operator (2026-12-15), once #603 was live: the iPhone
+    and iPad STILL could not play the recording. `public/sw.js` answered
+    every Storage file cache-first, takes included:
+    - Safari's media loader asks first for bytes 0-1, as a no-cors request.
+      Supabase answers a 206 of two bytes (measured: `Content-Range: bytes
+      0-1/7141532`), which reaches the worker OPAQUE.
+    - WebKit's `DOMCache::put` refuses a 206 by `response->status()`, and
+      `FetchResponse::status()` is the FILTERED response's: for an opaque one,
+      a fresh `ResourceResponse`, status 0 (WebKit main, `FetchResponse.h`
+      line 86, `ResourceResponseBase::filter`). So the two bytes were kept,
+      under the take's address -- Chromium keeps an opaque 206 the same way
+      (measured in Edge on the real worker).
+    - Cache-first never asks again. Every later request for the take on that
+      device -- the real range, the next play, #603's whole read -- got those
+      two bytes, and #603's read, handed an opaque answer it cannot read,
+      failed ("Failed to fetch", measured) and fell back to the same address.
+      Chrome asks for `bytes=0-`, the whole file, so a PC and an Android phone
+      kept a copy that worked. That is why only Apple devices failed, and why
+      #603 alone could not mend a device that had tried the take before.
+    It was not the tap: WebKit's `HTMLMediaElement::play()` removes
+    `RequireUserGestureForAudioRateChange` and `RequireUserGestureForLoad`
+    whenever it runs in a tap, source or none (`removeBehaviorRestrictions-
+    AfterFirstUserGesture`), so #603's later `play()` is allowed. Nor the
+    rewritten file: all 20,131 samples and 834 chunks inside its `mdat`, no
+    gaps, mvhd / tkhd / edit 429.42 s, media after the priming 429.42 s.
+    Nor the two newest WebM takes: Chrome wrote them, not an Apple device
+    (iOS plays Opus in an `<audio>` from 18.4, by caniuse).
+    - **`_swRoute` leaves a practice take alone** (`/practice-recordings/`):
+      nothing offline needs one (gotcha 88), and an `<audio>` asks for it a
+      range at a time.
+    - **A request with a Range header goes to the network** (`_rangeAnswer`),
+      never cache-first and never kept. Only with no network is it cut from a
+      copy kept whole and readable -- as Download for Sunday keeps a video --
+      into a real 206 with `Content-Range`, or a 416 (`_rangeSpan`, pure;
+      `_rangeFromCopy`). An opaque copy cannot be cut and is answered as is.
+    - **A readable request is never handed an opaque copy** (`_cacheFirst`):
+      a cors `fetch()` asks the network and keeps what it says; the opaque
+      copy is the answer only offline.
+    - **The new worker deletes what the old one kept wrongly**
+      (`_purgeMedia`, on activate): every practice take, and every audio or
+      video kept opaque or partial (`AV_EXT`). A copy kept whole and readable
+      stays, and so does every picture.
+    - **The page asks for a new worker when it comes back into view**
+      (`_askForNewWorker`, at most every ten minutes): a browser looks for one
+      only when a page is opened, and an iPhone keeps the app open for days.
+    - **Chrome on an iPad failed where Safari played the same take** (the
+      operator, the same day). On iOS they are two apps with two stores, each
+      its own worker and cache: Chrome had tried the take before #603 and kept
+      the two bytes, Safari had not. Chrome there is a WKWebView, whose
+      `navigator.vendor` is Apple's, so `_apple()` holds in it too. The tap's
+      unlock is WebCore's in both, but a WKWebView was not measured, so a late
+      `play()` refused with NotAllowedError now hands the take back as ready
+      (`source`'s `o.refused`: "The take is ready: press play again") rather
+      than as a take that will not play -- in Practice Tracks, a line's takes,
+      the Record sheet and the Versions sheet.
+    `tools/sw-media-range-harness.js` runs the real worker in a sandbox
+    against a network that answers ranges as Supabase does and a cache that
+    keeps by WebKit's rule (48 checks; master fails the 27 about the fix);
+    `tools/sw-media-mutations.js` breaks the worker 14 ways, and
+    `tools/mutation-test.js` the page 4, and the refusal 5
+    (`tools/apple-playback-harness.js`).
+
 166. **A practice take may be a video, and a playlist of takes goes to
     WhatsApp as short links it draws a picture of.** From the operator
     (2026-12-15), over Practice Tracks: Record video beside Record a take and
@@ -10178,7 +10340,6 @@ the anon key -- verify as `postgres`, not as the app.
     fixtures, the save, the sheet and message, the link opened, the worker
     and the routes and picture RUN), with 21 mutation cases in
     `tools/mutation-test.js` and 16 in `tools/track-link-mutations.js`.
-
 
 ## Quick Commands for Claude Code
 
