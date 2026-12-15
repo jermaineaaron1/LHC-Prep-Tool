@@ -91777,7 +91777,7 @@ var WO = (function() {
     var host = $('woLiturgyBuilder');
     if (!host || !_lbdIsActive() || !currentOrderData) return;
     // A section or a part being dragged: the drop redraws (gotchas 85, 121).
-    if ((_lbdPD && _lbdPD.on) || (_lbdED && _lbdED.on) || _lbdOvD) return;
+    if ((_lbdPD && _lbdPD.on) || (_lbdED && _lbdED.on) || (_lbdOvP && _lbdOvP.on) || _lbdOvD) return;
     // ...nor an object (gotcha 150).
     if (_ldocFlD && _ldocFlD.g) return;
     if (!_lbdPrefsRead) { _lbdPrefsRead = true; _lbdPrefs(); }
@@ -92197,12 +92197,15 @@ var WO = (function() {
 
   // The overview, as the export's first page has it (gotcha 145): every
   // section numbered, what is in it beside it, from the export's own model,
-  // so the two say the same. A row goes to its section; it folds away.
+  // so the two say the same. Its number and name go to the section. Each
+  // part is a line of its own: a double-tap opens it in a window of its own,
+  // its grip moves it within its section or into another, and a + adds to
+  // the section (the operator, 2026-12-16; gotcha 174).
   function _lbdOvRowsHtml() {
     var m, list = _woSectionList();
     try { m = _lbdExportModel(); } catch (e) { return ''; }
     return m.sections.map(function(sec, i) {
-      var id = list[i] ? list[i].id : '', parts = sec.parts.map(_lbdOvLabel).filter(Boolean), nm = _lbdEsc(sec.title), sid = _lbdEsc(id);
+      var id = list[i] ? list[i].id : '', nm = _lbdEsc(sec.title), sid = _lbdEsc(id);
       // Its grip and bin in the page's margin, a + on the line under it
       // (and over the first): gotcha 149.
       var ins = function(at, top, where) {
@@ -92210,14 +92213,55 @@ var WO = (function() {
       };
       return '<li class="lbw-ov-li"' + (id ? ' data-ov-li="' + sid + '"' : '') + '>' +
         (id ? '<span class="lbw-ov-grip" data-grip="ov" title="Drag to move this section" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>' : '') +
-        '<button type="button" class="lbw-ov-row" data-act="ov-go" data-ov-sec="' + sid + '" title="Go to ' + nm + '">' +
-        '<span class="lbw-ov-n">' + sec.num + '.</span><span class="lbw-ov-name">' + nm + '</span>' +
-        '<span class="lbw-ov-parts">' + parts.map(function(p) { return '<span>' + _lbdEsc(p) + '</span>'; }).join('') + '</span>' +
-      '</button>' +
+        '<div class="lbw-ov-row">' +
+          '<button type="button" class="lbw-ov-go" data-act="ov-go" data-ov-sec="' + sid + '" title="Go to ' + nm + '">' +
+            '<span class="lbw-ov-n">' + sec.num + '.</span><span class="lbw-ov-name">' + nm + '</span></button>' +
+          '<span class="lbw-ov-parts"' + (id ? ' data-ov-parts="' + sid + '"' : '') + '>' +
+            sec.parts.map(function(p) { return _lbdOvPartHtml(p, !!id); }).join('') +
+            (id ? '<button type="button" class="lbw-ov-add" data-act="ov-add" data-ov-sec="' + sid + '" aria-haspopup="menu" title="Add a song, liturgy, reading or anything else to ' + nm + '" aria-label="Add to ' + nm + '"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Add</span></button>' : '') +
+          '</span>' +
+        '</div>' +
         (id ? '<button type="button" class="lbw-ov-del" data-act="ov-del" data-ov-sec="' + sid + '" title="Remove this section" aria-label="Remove ' + nm + '"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>' : '') +
         (i ? '' : ins(0, true, 'before')) + ins(i + 1, false, 'after') +
       '</li>';
     }).join('');
+  }
+  // One part of a section in the overview: 'song:<id>' / 'item:<id>' on it,
+  // which a double-tap opens (lbdEditPart) and its grip moves. A reading in
+  // its template slot keeps the slot's place, so it has no grip (gotcha 121).
+  function _lbdOvPartHtml(p, inSec) {
+    var lab = _lbdOvLabel(p);
+    if (!lab) return '';
+    var key = p && p.id ? (p.type === 'song' ? 'song:' : 'item:') + p.id : '';
+    if (!key) return '<span class="lbw-ovp"><span class="lbw-ovp-t">' + _lbdEsc(lab) + '</span></span>';
+    var song = p.type === 'song', grip = inSec && !p.slot;
+    return '<span class="lbw-ovp' + (song ? ' lbw-ovp--song' : '') + '" data-ov-part="' + _lbdEsc(key) + '" tabindex="0" role="button" title="Double-tap to edit' + (grip ? ', drag its grip to move it' : '') + '">' +
+      (grip ? '<span class="lbw-ovp-grip" data-grip="ovp" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>' : '') +
+      (song ? '<i class="fa-solid fa-music lbw-ovp-i" aria-hidden="true"></i>' : '') +
+      '<span class="lbw-ovp-t">' + _lbdEsc(lab) + '</span></span>';
+  }
+  // A part tapped in the overview: twice within 400ms and 32px opens it in
+  // its window (lbdEditPart); once marks it, and the first time on a device
+  // a part is tapped only once, says what a part can do.
+  var _lbdOvTap = null;
+  function _lbdOvPartTap(e, el) {
+    var k = el.getAttribute('data-ov-part'), now = Date.now(), t = _lbdOvTap;
+    if (t && t.k === k && now - t.at < 400 && Math.abs(e.clientX - t.x) < 32 && Math.abs(e.clientY - t.y) < 32) {
+      _lbdOvTap = null;
+      lbdEditPart(k);
+      return true;
+    }
+    var me = _lbdOvTap = { k: k, at: now, x: e.clientX, y: e.clientY };
+    var ol = el.closest && el.closest('.lbw-ov-rows');
+    if (ol) Array.prototype.forEach.call(ol.querySelectorAll('.lbw-ovp.is-picked'), function(x) { if (x !== el) x.classList.remove('is-picked'); });
+    el.classList.add('is-picked');
+    setTimeout(function() {
+      if (_lbdOvTap !== me) return;
+      var seen = true;
+      try { seen = !!localStorage.getItem('lhc_lbd_ovp_hint_v1'); if (!seen) localStorage.setItem('lhc_lbd_ovp_hint_v1', '1'); } catch (err) {}
+      if (!seen) showToast('Double-tap a part to edit it in a window of its own. Drag its grip to move it.', 'info', { duration: 5000 });
+    }, 450);
+    return false;
   }
   function _lbdOverviewHtml(list) {
     if (!list || !list.length) return '';
@@ -92288,12 +92332,124 @@ var WO = (function() {
     }
     if (!moved) lbdRender();
   }
+  // A part of a section moved by its grip in the overview (the operator,
+  // 2026-12-16, on the overview: "Drag to reorder"; gotcha 174). The line
+  // follows the pointer among the parts of the row it is over -- its own
+  // section's, or another's -- and the drop is the page's own move: within
+  // the section its one order (_lbdElMoveMixed, gotcha 154), into another
+  // the Songbook's Move to section for a song or the builder's rules for any
+  // other part (_lbdElSongAcross / _lbdElItemAcross), each one Undo. Nothing
+  // redraws the page while one is held (lbdRender).
+  var _lbdOvP = null;
+  function _lbdOvpShown(box) {
+    return Array.prototype.map.call(box.querySelectorAll('[data-ov-part]'), function(x) { return x.getAttribute('data-ov-part'); });
+  }
+  // A section's parts in its one order with the ones the overview showed put
+  // in the order it shows them (pure but for the section's order): the
+  // overview leaves out a text part with no words, which keeps its place.
+  function _lbdOvpRefs(secId, shown) {
+    var full = _lbdSeqOf(secId).map(_lbdRefKey);
+    return _lbdOvpMerge(full, shown);
+  }
+  function _lbdOvpMerge(full, shown) {
+    var vis = {}, out = [], k = 0;
+    (shown || []).forEach(function(x) { vis[x] = true; });
+    (full || []).forEach(function(x) {
+      if (!vis[x]) { out.push(x); return; }
+      if (k < shown.length) out.push(shown[k++]);
+    });
+    while (k < shown.length) out.push(shown[k++]);
+    return out;
+  }
+  function _lbdOvpDown(e, grip) {
+    var el = grip.closest('[data-ov-part]'), box = el && el.closest('[data-ov-parts]');
+    if (!el || !box) return;
+    e.preventDefault();
+    _lbdOvP = { el: el, box: box, key: el.getAttribute('data-ov-part'), from: box.getAttribute('data-ov-parts'), refs0: _lbdOvpShown(box),
+                x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false, lit: null, ol: el.closest('.lbw-ov-rows') };
+    document.addEventListener('pointermove', _lbdOvpMove, true);
+    document.addEventListener('pointerup', _lbdOvpUp, true);
+    document.addEventListener('pointercancel', _lbdOvpCancel, true);
+  }
+  function _lbdOvpMove(e) {
+    var d = _lbdOvP;
+    if (!d) return;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    if (!d.on) {
+      if (Math.abs(d.y - d.y0) < 6 && Math.abs(d.x - d.x0) < 6) return;
+      d.on = true;
+      _lbdCloseMenu();
+      d.el.classList.add('is-lifted');
+      if (d.ol) d.ol.classList.add('is-psorting');
+      document.documentElement.classList.add('lbw-ovp-drag');
+      d.timer = setInterval(_lbdOvpEdge, 30);
+    }
+    e.preventDefault();
+    _lbdOvpPlace();
+  }
+  // The line goes among the parts of the row under the pointer, before the
+  // first whose middle is below it; a row with none takes it last.
+  function _lbdOvpPlace() {
+    var d = _lbdOvP;
+    if (!d || !d.on) return;
+    var under = document.elementFromPoint(d.x, d.y);
+    var li = under && under.closest && under.closest('li[data-ov-li]');
+    var box = li && d.ol && li.parentNode === d.ol ? li.querySelector('[data-ov-parts]') : null;
+    if (!box) return;
+    if (d.lit !== li) {
+      if (d.lit) d.lit.classList.remove('is-pdrop');
+      d.lit = li.getAttribute('data-ov-li') !== d.from ? li : null;
+      if (d.lit) d.lit.classList.add('is-pdrop');
+    }
+    var others = Array.prototype.filter.call(box.querySelectorAll('[data-ov-part]'), function(x) { return x !== d.el; });
+    var c = _lbdDropSlot(others.map(function(x) { var b = x.getBoundingClientRect(); return b.top + b.height / 2; }), d.y);
+    var ref = others[c] || box.querySelector('.lbw-ov-add') || null;
+    if (d.el.parentNode === box && d.el.nextSibling === ref) return;
+    box.insertBefore(d.el, ref);
+    d.box = box;
+  }
+  function _lbdOvpEdge() {
+    var d = _lbdOvP, h = window.innerHeight || 0;
+    if (!d || !d.on || !h) return;
+    var v = d.y < 64 ? -14 : d.y > h - 64 ? 14 : 0;
+    if (v) { window.scrollBy(0, v); _lbdOvpPlace(); }
+  }
+  function _lbdOvpUp() { _lbdOvpEnd(true); }
+  function _lbdOvpCancel() { _lbdOvpEnd(false); }
+  function _lbdOvpEnd(drop) {
+    var d = _lbdOvP;
+    _lbdOvP = null;
+    document.removeEventListener('pointermove', _lbdOvpMove, true);
+    document.removeEventListener('pointerup', _lbdOvpUp, true);
+    document.removeEventListener('pointercancel', _lbdOvpCancel, true);
+    if (!d || !d.on) return;
+    clearInterval(d.timer);
+    _lbdSuppressClick = Date.now();
+    d.el.classList.remove('is-lifted');
+    if (d.ol) d.ol.classList.remove('is-psorting');
+    if (d.lit) d.lit.classList.remove('is-pdrop');
+    document.documentElement.classList.remove('lbw-ovp-drag');
+    var moved = drop ? _lbdOvpDrop(d.key, d.from, d.box.getAttribute('data-ov-parts'), d.refs0, _lbdOvpShown(d.box)) : false;
+    // Nothing changed: the overview as it was.
+    if (!moved) lbdRender();
+  }
+  // Where a part let go in the overview goes. key: 'song:<id>' / 'item:<id>';
+  // from, to: section ids; shown0 / shown1: the keys of the row it was let go
+  // in, before and after. True when anything moved.
+  function _lbdOvpDrop(key, from, to, shown0, shown1) {
+    if (!key || !from || !to) return false;
+    var id = key.slice(key.indexOf(':') + 1);
+    if (to === from) return _lbdElMoveMixed(from, _lbdOvpRefs(from, shown0), _lbdOvpRefs(from, shown1), key);
+    var there = _lbdOvpRefs(to, shown1);
+    return !!(key.indexOf('song:') === 0 ? _lbdElSongAcross(id, from, to, there) : _lbdElItemAcross(id, to, there));
+  }
   // A part renamed: the overview again, a moment after the typing stops.
   function _lbdOvSoon() {
     clearTimeout(_lbdOvTimer);
     _lbdOvTimer = setTimeout(function() {
       var host = $('woLiturgyBuilder'), ol = host && host.querySelector('.lbw-ov-rows');
-      if (ol && _lbdOvOn && _lbdIsActive()) ol.innerHTML = _lbdOvRowsHtml();
+      if (ol && _lbdOvOn && _lbdIsActive() && !_lbdOvP) ol.innerHTML = _lbdOvRowsHtml();
     }, 400);
   }
 
@@ -97396,6 +97552,645 @@ var WO = (function() {
     _lbdCloseSheet();
   }
 
+  // ── A part in a window of its own (the operator, 2026-12-16) ───────────
+  // "Double tapping on any of the individual sections will open the editor
+  // for that section and the user can start editing it in a more focused
+  // window that appears right in front of the user. Then when done editing,
+  // user can just hit save or cancel", and for a song: "copy and paste from
+  // online the chords, lyrics or chords and lyrics. They can even edit the
+  // arrangement from there". A double-tap on a part, in the overview or on
+  // the page, opens it here (lbdEditPart). Nothing changes until Save, which
+  // is one Builder Undo; Cancel, Escape or a tap outside with changes asks
+  // first. Gotcha 174.
+  //   A liturgy, prayer, reading or text part: its name and its slides, each
+  //   a box of its own -- Shift+Enter (or Split here) starts a new slide at
+  //   the cursor, Backspace at a slide's start joins it to the one before.
+  //   The words are put on the part by All Slides' own rule (_lbdAsPut): a
+  //   slide left as it was keeps its formatting and background, a changed
+  //   one is plain words with the background of its place. A reading's
+  //   reference changed is looked up and put on the Roster first, as the
+  //   Liturgy Book's rename does (lbdSetReading, gotcha 143).
+  //   A song: this service's copy (never the library song), in the key it is
+  //   sung, as the Songbook's editor shows it. A paste of more than a line is
+  //   tidied as the Add Song form tidies one (lhcPasteSong, gotcha 156) and
+  //   goes in place of everything when the box is empty or all of it is
+  //   chosen, else at the cursor; Paste exactly as copied takes the tidying
+  //   back. The arrangement is the song's sections in the order they are
+  //   sung, moved, repeated and taken out whole, chords and all (the LCD
+  //   rail's own reading of the words, _lcdLyricBlocks, gotcha 170). The save
+  //   is the Songbook editor's: held against other devices (_sbEditClaim),
+  //   refused when the words changed elsewhere since the window opened, the
+  //   words put back into the copy's own key (_woLibSongBack) and written by
+  //   _sbSetCopyWords -- its LCD slides split again when the projected words
+  //   changed -- inside one _lbdChange.
+  var _lbf = null;
+  function _lbfHost() {
+    var el = $('lbdFocus');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'lbdFocus';
+    el.className = 'lbf-backdrop';
+    document.body.appendChild(el);
+    el.addEventListener('click', _lbfClick);
+    el.addEventListener('input', _lbfInput);
+    el.addEventListener('keydown', _lbfKey);
+    el.addEventListener('paste', _lbfPaste);
+    el.addEventListener('pointerdown', _lbfDown);
+    return el;
+  }
+  // A part's key ('song:<id>' / 'item:<id>') opened in its window.
+  function lbdEditPart(key) {
+    if (!currentOrderData || !key || _lbf) return false;
+    var cut = String(key).indexOf(':');
+    if (cut < 0) return false;
+    var kind = key.slice(0, cut), id = key.slice(cut + 1);
+    _lbdFlushTyping();
+    _lbdCloseMenu();
+    if (typeof _ldocFlSel !== 'undefined' && _ldocFlSel && typeof _ldocFlSelect === 'function') _ldocFlSelect('');
+    if (kind === 'song') return _lbfSongOpen(id);
+    var it = _lbdItem(id);
+    if (!it) return false;
+    if (['liturgy', 'scripture', 'content'].indexOf(it.itemType) < 0) {
+      showToast('“' + (it.title || 'This part') + '” is set up in LCD Projection', 'info');
+      return false;
+    }
+    return _lbfPartOpen(it);
+  }
+  function _lbfSecLabel(secId) {
+    var list = _woSectionList();
+    for (var i = 0; i < list.length; i++) { if (list[i].id === secId) return (i + 1) + '. ' + list[i].title; }
+    return '';
+  }
+  function _lbfHeadHtml(icon, label, secId, song) {
+    var where = _lbfSecLabel(secId);
+    return '<div class="lbf-head"><span class="lbf-kind' + (song ? ' lbf-kind--song' : '') + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + _lbdEsc(label) + '</span>' +
+      '<span class="lbf-where">' + (where ? 'in <b>' + _lbdEsc(where) + '</b>' : '') + '</span>' +
+      '<button type="button" class="lbf-x" data-fact="cancel" title="Close (Esc)" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>';
+  }
+  function _lbfShow(el) {
+    el.classList.add('show');
+    document.documentElement.classList.add('lbf-open');
+    document.addEventListener('keydown', _lbfDocKey, true);
+  }
+  function _lbfDirty() {
+    if (!_lbf) return false;
+    if (_lbf.kind === 'song') return _lbfSongText() !== _lbf.orig;
+    var v = _lbfReadPart();
+    return JSON.stringify({ t: v.t.trim(), s: v.s.map(_lbdAsNorm) }) !== _lbf.orig;
+  }
+  // Closed: with changes not saved, asked first (force: without asking).
+  function _lbfClose(force, then) {
+    if (!_lbf) return;
+    if (!force && _lbfDirty()) {
+      window.lhcAskToast({ title: 'Close without saving?', message: 'What you changed here will be lost.', okLabel: 'Discard', okIcon: 'fa-xmark', cancelLabel: 'Keep editing', icon: 'fa-triangle-exclamation' })
+        .then(function(ok) { if (ok) _lbfClose(true, then); });
+      return;
+    }
+    var st = _lbf, el = $('lbdFocus');
+    _lbf = null;
+    clearTimeout(st.histT);
+    clearTimeout(st.prevT);
+    if (el) { el.classList.remove('show'); el.innerHTML = ''; }
+    document.documentElement.classList.remove('lbf-open');
+    document.removeEventListener('keydown', _lbfDocKey, true);
+    if (st.kind === 'song' && st.base) _sbEditRelease(st.base);
+    if (then) then();
+  }
+  function _lbfDocKey(e) {
+    if (!_lbf || e.isComposing) return;
+    if (document.getElementById('lhcAskToast')) return;
+    var lend = $('lyricsEditorModal');
+    if (lend && lend.classList.contains('show')) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); _lbfClose(false); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); e.stopPropagation(); _lbfSave(); }
+  }
+  function _lbfSave() { if (_lbf) { if (_lbf.kind === 'song') _lbfSongSave(); else _lbfPartSave(); } }
+  function _lbfGrow(ta) {
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = Math.max(ta.scrollHeight + 2, 64) + 'px';
+  }
+
+  // ---- a liturgy, prayer, reading or text part ----
+  function _lbfPartOpen(it) {
+    var text = it.itemType === 'content', reading = it.itemType === 'scripture';
+    var slides = text ? [_lbdAsNorm(it.content && it.content.text)]
+      : (Array.isArray(it.slides) && it.slides.length ? it.slides : [{ content: '' }]).map(function(x) { return _lbdAsNorm(x && x.content); });
+    var title = text ? '' : String(it.title || '').trim();
+    _lbf = { kind: 'part', id: it.id, sec: it.sectionId, text: text, reading: reading, title: title,
+             label: reading ? ((it.content && it.content.subLabel) || 'Reading') : text ? 'Text slide' : _lbdKindOf(it, ''),
+             rich: (Array.isArray(it.slides) ? it.slides : []).some(function(x) { return x && x.richHtml; }) };
+    _lbf.orig = JSON.stringify({ t: title, s: slides });
+    var el = _lbfHost();
+    el.innerHTML = _lbfPartHtml(_lbf, slides);
+    _lbfShow(el);
+    _lbfGrowAll();
+    // A touch screen waits for a tap: the keyboard would cover the window.
+    if (!_lbdTouchKeys()) setTimeout(function() {
+      var ta = el.querySelector('textarea[data-ffield="slide"]');
+      if (ta) { ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0; }
+    }, 40);
+    return true;
+  }
+  function _lbfPartHtml(st, slides) {
+    var icon = st.reading ? 'fa-book-bible' : st.text ? 'fa-font' : 'fa-scroll';
+    return '<div class="lbf" role="dialog" aria-modal="true" aria-labelledby="lbfName">' +
+      _lbfHeadHtml(icon, st.label, st.sec, false) +
+      (st.text ? '<h2 class="lbf-name lbf-name--fixed" id="lbfName">Text slide</h2>'
+        : '<label class="lbf-namebox"><span class="lbf-cap">' + (st.reading ? 'Reading' : 'Name') + '</span>' +
+          '<input id="lbfName" class="lbf-name" data-ffield="title" value="' + _lbdEsc(st.title) + '" placeholder="' + (st.reading ? 'e.g. John 3:16-21' : 'The name of this part') + '" autocomplete="off" spellcheck="' + (st.reading ? 'false' : 'true') + '"></label>') +
+      (st.reading ? '<p class="lbf-note" id="lbfRefNote" hidden></p>' : '') +
+      '<div class="lbf-body" id="lbfSlides">' + _lbfSlidesHtml(slides) + '</div>' +
+      '<div class="lbf-foot"><span class="lbf-tip">' + (st.rich ? 'Bold and colours stay on a slide you leave as it is. ' : '') + '<b>Shift+Enter</b> starts a new slide at the cursor.</span>' +
+        '<span class="lbf-grow"></span>' +
+        '<button type="button" class="lbf-btn" data-fact="cancel">Cancel</button>' +
+        '<button type="button" class="lbf-btn lbf-btn--save" data-fact="save"><i class="fa-solid fa-check" aria-hidden="true"></i> Save</button></div>' +
+    '</div>';
+  }
+  function _lbfSlidesHtml(slides) {
+    var many = slides.length > 1;
+    return slides.map(function(s, i) {
+      return '<div class="lbf-sl" data-fsl="' + i + '">' +
+        '<div class="lbf-sl-h"><span class="lbf-sl-n">Slide ' + (i + 1) + '</span>' +
+          '<button type="button" class="lbf-mini" data-fact="split" data-i="' + i + '" title="Start a new slide at the cursor (Shift+Enter)"><i class="fa-solid fa-scissors" aria-hidden="true"></i><span>Split here</span></button>' +
+          (many ? '<button type="button" class="lbf-mini lbf-mini--del" data-fact="del" data-i="' + i + '" title="Take this slide out" aria-label="Take slide ' + (i + 1) + ' out"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>' : '') +
+        '</div>' +
+        '<textarea class="lbf-ta" data-ffield="slide" data-i="' + i + '" rows="3" spellcheck="true" aria-label="Slide ' + (i + 1) + '">' + _lbdEsc(s) + '</textarea>' +
+      '</div>' +
+      '<button type="button" class="lbf-add" data-fact="add" data-i="' + (i + 1) + '" title="A new slide here"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Slide</span></button>';
+    }).join('');
+  }
+  function _lbfGrowAll() {
+    var el = $('lbdFocus');
+    if (el) Array.prototype.forEach.call(el.querySelectorAll('textarea[data-ffield="slide"]'), _lbfGrow);
+  }
+  function _lbfReadPart() {
+    var el = $('lbdFocus'), name = el && el.querySelector('[data-ffield="title"]');
+    return { t: name ? name.value : (_lbf ? _lbf.title : ''),
+             s: el ? Array.prototype.map.call(el.querySelectorAll('textarea[data-ffield="slide"]'), function(t) { return t.value; }) : [] };
+  }
+  // A slide cut in two at pos (pure): what is before stays, what is after is
+  // a new slide straight after it.
+  function _lbfSplitAt(slides, i, pos) {
+    var s = String(slides[i] == null ? '' : slides[i]), p = Math.max(0, Math.min(pos == null ? s.length : pos, s.length));
+    var out = slides.slice();
+    out.splice(i, 1, s.slice(0, p).replace(/\s+$/, ''), s.slice(p).replace(/^\s+/, ''));
+    return { slides: out, focus: i + 1, caret: 0 };
+  }
+  // A slide joined to the one before it (pure), the cursor where they meet.
+  function _lbfJoinAt(slides, i) {
+    if (i <= 0 || i >= slides.length) return null;
+    var a = String(slides[i - 1] || '').replace(/\s+$/, ''), b = String(slides[i] || '').replace(/^\s+/, '');
+    var out = slides.slice(), sep = a && b ? '\n' : '';
+    out.splice(i - 1, 2, a + sep + b);
+    return { slides: out, focus: i - 1, caret: a.length + sep.length };
+  }
+  function _lbfRedrawSlides(slides, focus, caret) {
+    var box = $('lbfSlides');
+    if (!box) return;
+    box.innerHTML = _lbfSlidesHtml(slides);
+    _lbfGrowAll();
+    var ta = box.querySelector('textarea[data-i="' + focus + '"]');
+    if (ta) { ta.focus(); ta.setSelectionRange(caret || 0, caret || 0); try { ta.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+  }
+  function _lbfPartAct(act, i) {
+    var v = _lbfReadPart(), r = null, el = $('lbdFocus');
+    if (act === 'split') {
+      var ta = el && el.querySelector('textarea[data-i="' + i + '"]');
+      r = _lbfSplitAt(v.s, i, ta ? ta.selectionStart : null);
+    } else if (act === 'add') {
+      var s = v.s.slice(); s.splice(i, 0, '');
+      r = { slides: s, focus: i, caret: 0 };
+    } else if (act === 'del' && v.s.length > 1) {
+      var d = v.s.slice(); d.splice(i, 1);
+      r = { slides: d, focus: Math.max(0, i - 1), caret: 0 };
+    }
+    if (r) _lbfRedrawSlides(r.slides, r.focus, r.caret);
+  }
+  function _lbfRefNote() {
+    var n = $('lbfRefNote'), it = _lbf && _lbdItem(_lbf.id);
+    if (!n || !it) return;
+    var v = _lbfReadPart().t.trim(), changed = !!v && _woRefKey(_woRefTidy(v)) !== _woRefKey(_woReadingRef(it));
+    n.hidden = !changed;
+    n.textContent = changed ? 'Saving looks up ' + _woRefTidy(v) + ' and puts its verses in place of these words' + (_woOrderIsUpcoming(currentOrderData) ? ', and on the Roster.' : '.') : '';
+  }
+  function _lbfPartSave() {
+    var st = _lbf, it = st && _lbdItem(st.id);
+    if (!st) return;
+    if (!it) { _lbfClose(true); showToast('That part is no longer in the order', 'info'); return; }
+    if (_woLcdInPage()) { showToast('Close LCD Projection first: it is what a save writes while it is open', 'warning'); return; }
+    var v = _lbfReadPart(), title = v.t.trim();
+    var slides = v.s.map(_lbdAsNorm).filter(function(s, i, a) { return s || a.length === 1; });
+    if (!slides.length) slides = [''];
+    if (st.reading && title && _woRefKey(_woRefTidy(title)) !== _woRefKey(_woReadingRef(it))) {
+      // Another passage: its verses come from the lookup, so the words here go.
+      _lbfClose(true);
+      lbdSetReading(it.id, title);
+      return;
+    }
+    var head = st.label + ': ' + (st.reading ? String(it.title || '') : title);
+    var changed = false;
+    _lbdChange(function() { changed = _lbdAsPut(it, { head: head, slides: slides }); return changed ? undefined : false; });
+    _lbfClose(true);
+    if (changed) showToast('Saved “' + (it.title || st.label) + '”', 'success', { action: 'Undo', duration: 6000, onAction: lbdUndo });
+    else showToast('Nothing changed', 'info');
+  }
+
+  // ---- a song ----
+  function _lbfSongOpen(id) {
+    var s = _lbdSong(id);
+    if (!s) return false;
+    var w = _woLibSongWords(s);
+    if (!w) return false;
+    if (!_sbEditClaim(s)) return false;
+    var lib = _lbdLibSong(s.songId);
+    var secs = _woSongSectionIds(s);
+    _lbf = { kind: 'song', id: s.id, sec: (_lbdCurSec && secs.indexOf(_lbdCurSec) !== -1) ? _lbdCurSec : (secs[0] || ''), base: _sbBaseSongId(s), w: w,
+             orig: w.shown, title: s.title || (lib && lib.title) || 'Song', artist: s.artist || (lib && lib.artist) || '',
+             tab: 'words', hist: [w.shown], hi: 0, paste: null };
+    var el = _lbfHost();
+    el.innerHTML = _lbfSongHtml(_lbf);
+    var ta = el.querySelector('textarea[data-ffield="lyrics"]');
+    if (ta) { ta.value = w.shown; try { ta.style.fontFamily = _sbmFontGrid(); } catch (e) {} }
+    _lbfShow(el);
+    _lbfSongRefresh();
+    if (!_lbdTouchKeys()) setTimeout(function() { if (ta) { ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0; } }, 40);
+    return true;
+  }
+  function _lbfSongHtml(st) {
+    var meta = [st.w.key ? 'Key ' + st.w.key + ' as sung here' : '', st.artist].filter(Boolean).map(_lbdEsc).join(' · ');
+    return '<div class="lbf lbf--song" role="dialog" aria-modal="true" aria-labelledby="lbfName">' +
+      _lbfHeadHtml('fa-music', 'Song', st.sec, true) +
+      '<h2 class="lbf-name lbf-name--fixed" id="lbfName">' + _lbdEsc(st.title) + '</h2>' +
+      '<div class="lbf-songm">' + (meta ? meta + ' · ' : '') + '<span>Changes are for this service only</span></div>' +
+      '<div class="lbf-tabs" role="tablist">' +
+        '<button type="button" role="tab" class="lbf-tab is-on" data-fact="tab" data-tab="words" aria-selected="true"><i class="fa-solid fa-guitar" aria-hidden="true"></i> Words &amp; chords</button>' +
+        '<button type="button" role="tab" class="lbf-tab" data-fact="tab" data-tab="arr" aria-selected="false"><i class="fa-solid fa-list-ol" aria-hidden="true"></i> Arrangement</button>' +
+      '</div>' +
+      '<div class="lbf-body lbf-body--song">' +
+        '<div class="lbf-pane" data-pane="words">' +
+          '<div class="lbf-paste"><div class="lbf-paste-t"><b>Copy a song from any website and paste it here.</b> Lyrics, chords, or both: chords stay over their words, and the site’s buttons and copyright lines are tidied away.</div>' +
+            '<button type="button" class="lbf-btn lbf-btn--paste" data-fact="paste-all"><i class="fa-solid fa-paste" aria-hidden="true"></i> Paste a song</button></div>' +
+          '<div class="lbf-pnote" id="lbfPasteNote" hidden></div>' +
+          '<div class="lbf-song">' +
+            '<div class="lbf-col"><div class="lbf-cap">Words and chords</div><textarea class="lbf-lyr" data-ffield="lyrics" spellcheck="false" wrap="off" aria-label="Words and chords"></textarea></div>' +
+            '<div class="lbf-col lbf-col--prev"><div class="lbf-cap">How it reads</div><div class="lbf-prev" id="lbfPrev"></div></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="lbf-pane" data-pane="arr" hidden>' +
+          '<p class="lbf-sung" id="lbfSung"></p>' +
+          '<ol class="lbf-arr" id="lbfArr"></ol>' +
+          '<p class="lbf-tip">Drag a section by its grip, or use the arrows. <b>Repeat</b> sings it again straight after; the bin takes it out. Chords go with their words.</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="lbf-foot">' +
+        '<button type="button" class="lbf-btn" data-fact="undo" id="lbfUndo" disabled><i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Undo</span></button>' +
+        '<button type="button" class="lbf-btn" data-fact="full" title="The full Lyrics &amp; Chords editor"><i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true"></i><span>Full editor</span></button>' +
+        '<button type="button" class="lbf-btn" data-fact="songbook" title="Open this song in the Songbook"><i class="fa-solid fa-book-open" aria-hidden="true"></i><span>Songbook</span></button>' +
+        '<span class="lbf-grow"></span>' +
+        '<button type="button" class="lbf-btn" data-fact="cancel">Cancel</button>' +
+        '<button type="button" class="lbf-btn lbf-btn--save" data-fact="save"><i class="fa-solid fa-check" aria-hidden="true"></i> Save</button>' +
+      '</div>' +
+    '</div>';
+  }
+  function _lbfSongTa() { var el = $('lbdFocus'); return el ? el.querySelector('textarea[data-ffield="lyrics"]') : null; }
+  function _lbfSongText() { var ta = _lbfSongTa(); return ta ? String(ta.value).replace(/\r\n?/g, '\n') : (_lbf ? _lbf.orig : ''); }
+  // Its preview, its arrangement and its Undo, drawn from the words.
+  function _lbfSongRefresh() {
+    if (!_lbf || _lbf.kind !== 'song') return;
+    var text = _lbfSongText(), pv = $('lbfPrev');
+    if (pv) pv.innerHTML = text.trim() ? formatLyricsWithHighlights(text) : '<p class="lbf-empty">Nothing here yet. Paste a song, or type its words.</p>';
+    if (_lbf.tab === 'arr') _lbfArrDraw();
+    var u = $('lbfUndo');
+    if (u) u.disabled = !(_lbf.hi > 0 || text !== _lbf.hist[_lbf.hi]);
+  }
+  // Every change a step of the window's own Undo: typing, once it stops;
+  // a paste and a change of the arrangement, at once.
+  function _lbfHistPush() {
+    var st = _lbf, t = _lbfSongText();
+    if (!st || st.hist[st.hi] === t) return;
+    st.hist = st.hist.slice(0, st.hi + 1);
+    st.hist.push(t);
+    if (st.hist.length > 80) st.hist.shift();
+    st.hi = st.hist.length - 1;
+  }
+  function _lbfSongSet(text, caret) {
+    var ta = _lbfSongTa();
+    if (!ta || !_lbf) return;
+    _lbfHistPush();
+    ta.value = text;
+    if (caret != null) { try { ta.setSelectionRange(caret, caret); } catch (e) {} }
+    _lbfHistPush();
+    _lbfSongRefresh();
+  }
+  function _lbfSongUndo() {
+    var st = _lbf, ta = _lbfSongTa();
+    if (!st || !ta) return;
+    clearTimeout(st.histT);
+    _lbfHistPush();
+    if (st.hi <= 0) return;
+    st.hi--;
+    ta.value = st.hist[st.hi];
+    st.paste = null;
+    var n = $('lbfPasteNote');
+    if (n) n.hidden = true;
+    _lbfSongRefresh();
+  }
+  // A paste, tidied (pure but for lhcPasteSong): in place of everything when
+  // the box is empty or all of it is chosen, else at the cursor.
+  function _lbfPastePlan(value, a, b, raw, title) {
+    var v = String(value == null ? '' : value).replace(/\r\n?/g, '\n');
+    var P = typeof window.lhcPasteSong === 'function' ? window.lhcPasteSong(raw, { title: title || '' })
+      : { lyrics: String(raw || '').replace(/\r\n?/g, '\n'), sections: 0, chordLines: 0, dropped: { ui: 0, copyright: 0 }, key: '' };
+    var text = P.lyrics || '', all = !v.trim() || (a === 0 && b >= v.length);
+    a = all ? 0 : Math.max(0, Math.min(a, v.length));
+    b = all ? v.length : Math.max(a, Math.min(b, v.length));
+    return { text: v.slice(0, a) + text + v.slice(b), caret: all ? 0 : a + text.length, all: all, info: P, before: v, a: a, b: b, raw: String(raw || '').replace(/\r\n?/g, '\n') };
+  }
+  function _lbfPasteNoteText(P, key) {
+    var bits = [];
+    if (P.sections) bits.push(P.sections + ' section' + (P.sections === 1 ? '' : 's'));
+    if (P.chordLines) bits.push(P.chordLines + ' line' + (P.chordLines === 1 ? '' : 's') + ' of chords');
+    var out = [], d = P.dropped || {};
+    if (d.copyright) out.push(d.copyright + ' copyright line' + (d.copyright === 1 ? '' : 's'));
+    if (d.ui) out.push(d.ui + ' of the site’s button' + (d.ui === 1 ? '' : 's'));
+    var say = 'Pasted and tidied' + (bits.length ? ': ' + bits.join(', ') : '') + '.' + (out.length ? ' Left out ' + out.join(' and ') + '.' : '');
+    if (P.key && key && _lbfKeySteps(P.key, key)) say += ' The page says key ' + P.key + '; this service sings it in ' + key + '.';
+    return say;
+  }
+  // How far apart two keys are, in semitones, the short way (pure): 0 when
+  // either cannot be read or they are the same note.
+  function _lbfKeySteps(from, to) {
+    var pc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    var of = function(k) {
+      var m = /^\s*([A-Ga-g])\s*([#\u266fb\u266d]?)/.exec(String(k || ''));
+      if (!m) return null;
+      var n = pc[m[1].toUpperCase()] + (m[2] === '#' || m[2] === '\u266f' ? 1 : m[2] ? -1 : 0);
+      return (n + 12) % 12;
+    };
+    var a = of(from), b = of(to);
+    if (a == null || b == null) return 0;
+    var d = (b - a + 12) % 12;
+    return d > 6 ? d - 12 : d;
+  }
+  // The chords just pasted moved into the key this service sings: the page
+  // said another key, and what is in this window is the key sung.
+  function _lbfPasteToKey() {
+    var st = _lbf, p = st && st.paste, steps = p ? _lbfKeySteps(p.info.key, st.w.key) : 0;
+    if (!steps) return;
+    var lines = String(p.info.lyrics || '').split('\n'), moved = _sbLyrShown(lines, steps).join('\n');
+    var now = _lbfSongText(), at = p.before.slice(0, p.a);
+    if (now.slice(0, at.length) !== at || now.slice(at.length, at.length + p.info.lyrics.length) !== p.info.lyrics) { showToast('The words have changed since the paste: use Undo, then paste again', 'info'); return; }
+    _lbfSongSet(now.slice(0, at.length) + moved + now.slice(at.length + p.info.lyrics.length), at.length);
+    st.paste = null;
+    var n = $('lbfPasteNote');
+    if (n) n.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i><span>' + _lbdEsc('Chords moved from ' + p.info.key + ' to ' + st.w.key + '.') + '</span>';
+  }
+  function _lbfSongPaste(raw, a, b) {
+    var st = _lbf;
+    if (!st) return;
+    var plan = _lbfPastePlan(_lbfSongText(), a, b, raw, st.title);
+    _lbfSongSet(plan.text, plan.caret);
+    st.paste = plan;
+    var n = $('lbfPasteNote');
+    if (n) {
+      n.hidden = false;
+      var ks = plan.info.key && st.w.key ? _lbfKeySteps(plan.info.key, st.w.key) : 0;
+      n.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>' + _lbdEsc(_lbfPasteNoteText(plan.info, st.w.key)) + '</span>' +
+        (ks ? '<button type="button" class="lbf-mini lbf-mini--key" data-fact="paste-key">Move the chords to ' + _lbdEsc(st.w.key) + '</button>' : '') +
+        '<button type="button" class="lbf-mini" data-fact="paste-raw">Paste exactly as copied</button>';
+    }
+    var ta = _lbfSongTa();
+    if (ta) { ta.focus(); if (plan.all) ta.scrollTop = 0; }
+  }
+  function _lbfPaste(e) {
+    var ta = e.target;
+    if (!_lbf || _lbf.kind !== 'song' || !ta || !ta.getAttribute || ta.getAttribute('data-ffield') !== 'lyrics') return;
+    var raw = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+    // A word or a line: the browser's own paste.
+    if (raw.replace(/\r/g, '').replace(/\n+$/, '').indexOf('\n') < 0) return;
+    e.preventDefault();
+    _lbfSongPaste(raw, ta.selectionStart, ta.selectionEnd);
+  }
+  // Paste a song: from the clipboard where the browser lets the page read it
+  // (it may ask), else everything chosen, ready for Ctrl+V or a long press.
+  function _lbfPasteAll() {
+    var ta = _lbfSongTa();
+    if (!ta) return;
+    var fallback = function() {
+      ta.focus();
+      ta.setSelectionRange(0, ta.value.length);
+      showToast('Now paste: Ctrl+V, or hold the box and choose Paste. It takes the place of everything here.', 'info', { duration: 6000 });
+    };
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') { fallback(); return; }
+    navigator.clipboard.readText().then(function(t) {
+      if (!_lbf || _lbf.kind !== 'song') return;
+      if (!String(t || '').trim()) { fallback(); return; }
+      _lbfSongPaste(t, 0, _lbfSongText().length);
+    }, fallback);
+  }
+  function _lbfPasteRaw() {
+    var st = _lbf, p = st && st.paste;
+    if (!p) return;
+    st.paste = null;
+    _lbfSongSet(p.before.slice(0, p.a) + p.raw + p.before.slice(p.b), p.a + p.raw.length);
+    var n = $('lbfPasteNote');
+    if (n) n.hidden = true;
+  }
+
+  // The song's sections, as the LCD rail reads them (gotcha 170): the k-th
+  // LABELLED block moved, sung again straight after itself, or taken out
+  // (pure). null when there is nothing to do.
+  function _lbfArrIdx(blocks, k) {
+    for (var i = 0, n = 0; i < blocks.length; i++) { if (blocks[i] && blocks[i].label) { if (n === k) return i; n++; } }
+    return -1;
+  }
+  function _lbfArrMove(text, from, to) {
+    var b = _lcdMoveBlock(_lcdLyricBlocks(text), from, to);
+    return b ? _lcdBlocksText(b) : null;
+  }
+  function _lbfArrRepeat(text, k) {
+    var bl = _lcdLyricBlocks(text), at = _lbfArrIdx(bl, k);
+    if (at < 0) return null;
+    bl.splice(at + 1, 0, { label: bl[at].label, lines: bl[at].lines.slice() });
+    return _lcdBlocksText(bl);
+  }
+  function _lbfArrDrop(text, k) {
+    var bl = _lcdLyricBlocks(text), at = _lbfArrIdx(bl, k);
+    if (at < 0) return null;
+    bl.splice(at, 1);
+    return _lcdBlocksText(bl);
+  }
+  // Each labelled section's name and first line of words.
+  function _lbfArrList(text) {
+    return _lcdLyricBlocks(text).filter(function(b) { return !!b.label; }).map(function(b) {
+      var ls = b.lines.slice(1), first = '';
+      for (var j = 0; j < ls.length && !first; j++) {
+        if (ls[j].trim() && !isChordLineGlobal(ls[j], ls[j + 1] || '')) first = ls[j].trim();
+      }
+      return { label: b.label, first: first };
+    });
+  }
+  function _lbfArrDraw() {
+    var ol = $('lbfArr'), sung = $('lbfSung');
+    if (!ol) return;
+    var list = _lbfArrList(_lbfSongText()), last = list.length - 1;
+    if (sung) sung.innerHTML = list.length ? '<span class="lbf-cap">Sung as</span> ' + list.map(function(x) { return '<b>' + _lbdEsc(x.label) + '</b>'; }).join(' <i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ') : '';
+    ol.innerHTML = list.length ? list.map(function(x, k) {
+      return '<li class="lbf-blk" data-blk="' + k + '">' +
+        '<span class="lbf-blk-grip" data-grip="blk" title="Drag to move" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>' +
+        '<span class="lbf-blk-n">' + (k + 1) + '</span>' +
+        '<span class="lbf-blk-m"><span class="lbf-blk-l">' + _lbdEsc(x.label) + '</span><span class="lbf-blk-f">' + _lbdEsc(x.first) + '</span></span>' +
+        '<button type="button" class="lbf-ic" data-fact="blk-up" data-k="' + k + '"' + (k ? '' : ' disabled') + ' title="Earlier" aria-label="Move ' + _lbdEsc(x.label) + ' earlier"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>' +
+        '<button type="button" class="lbf-ic" data-fact="blk-down" data-k="' + k + '"' + (k < last ? '' : ' disabled') + ' title="Later" aria-label="Move ' + _lbdEsc(x.label) + ' later"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>' +
+        '<button type="button" class="lbf-mini" data-fact="blk-rep" data-k="' + k + '" title="Sing it again straight after"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span>Repeat</span></button>' +
+        '<button type="button" class="lbf-ic lbf-ic--del" data-fact="blk-del" data-k="' + k + '" title="Take it out" aria-label="Take ' + _lbdEsc(x.label) + ' out"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>' +
+      '</li>';
+    }).join('') : '<li class="lbf-arr-none">No sections yet. Put a section’s name on a line of its own above its words -- [Verse 1], [Chorus] -- and they can be put in order here.</li>';
+  }
+  function _lbfArrAct(act, k) {
+    var t = _lbfSongText(), r = null;
+    if (act === 'blk-up') r = _lbfArrMove(t, k, k - 1);
+    else if (act === 'blk-down') r = _lbfArrMove(t, k, k + 1);
+    else if (act === 'blk-rep') r = _lbfArrRepeat(t, k);
+    else if (act === 'blk-del') r = _lbfArrDrop(t, k);
+    if (r != null && r !== t) _lbfSongSet(r);
+  }
+  // A section of the arrangement dragged by its grip.
+  var _lbfDrag = null, _lbfBdDown = false;
+  function _lbfDown(e) {
+    // A tap outside closes only when it began outside: a drag selecting words
+    // that ends on the backdrop is not one (gotcha 105's rule).
+    _lbfBdDown = e.target === e.currentTarget;
+    var g = e.target && e.target.closest && e.target.closest('[data-grip="blk"]');
+    if (!g || !_lbf || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    var li = g.closest('[data-blk]');
+    if (!li) return;
+    e.preventDefault();
+    _lbfDrag = { li: li, from: parseInt(li.getAttribute('data-blk'), 10), y: e.clientY };
+    li.classList.add('is-lifted');
+    document.addEventListener('pointermove', _lbfDragMove, true);
+    document.addEventListener('pointerup', _lbfDragUp, true);
+    document.addEventListener('pointercancel', _lbfDragUp, true);
+  }
+  function _lbfDragMove(e) {
+    var d = _lbfDrag;
+    if (!d) return;
+    e.preventDefault();
+    var ol = d.li.parentNode, items = Array.prototype.filter.call(ol.children, function(x) { return x !== d.li && x.hasAttribute('data-blk'); });
+    var c = _lbdDropSlot(items.map(function(x) { var b = x.getBoundingClientRect(); return b.top + b.height / 2; }), e.clientY);
+    var ref = items[c] || null;
+    if (d.li.nextSibling !== ref) ol.insertBefore(d.li, ref);
+  }
+  function _lbfDragUp() {
+    var d = _lbfDrag;
+    _lbfDrag = null;
+    document.removeEventListener('pointermove', _lbfDragMove, true);
+    document.removeEventListener('pointerup', _lbfDragUp, true);
+    document.removeEventListener('pointercancel', _lbfDragUp, true);
+    if (!d) return;
+    d.li.classList.remove('is-lifted');
+    var to = Array.prototype.filter.call(d.li.parentNode.children, function(x) { return x.hasAttribute('data-blk'); }).indexOf(d.li);
+    var t = _lbfSongText(), r = to >= 0 && to !== d.from ? _lbfArrMove(t, d.from, to) : null;
+    if (r != null && r !== t) _lbfSongSet(r); else _lbfArrDraw();
+  }
+  function _lbfTab(tab) {
+    var el = $('lbdFocus');
+    if (!_lbf || !el) return;
+    _lbf.tab = tab === 'arr' ? 'arr' : 'words';
+    Array.prototype.forEach.call(el.querySelectorAll('.lbf-tab'), function(b) {
+      var on = b.getAttribute('data-tab') === _lbf.tab;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(el.querySelectorAll('.lbf-pane'), function(p) { p.hidden = p.getAttribute('data-pane') !== _lbf.tab; });
+    _lbfSongRefresh();
+  }
+  // The full Lyrics & Chords editor, lent: what it saves comes back here.
+  function _lbfFullEditor() {
+    var st = _lbf;
+    if (!st || typeof window.lhcLyricsLend !== 'function') return;
+    var font = '';
+    try { font = _sbmFontGrid(); } catch (e) {}
+    window.lhcLyricsLend({ title: st.title + ' (key sung here)', words: _lbfSongText(), font: font,
+      save: function(t) { if (_lbf === st) _lbfSongSet(String(t == null ? '' : t).replace(/\r\n?/g, '\n')); return true; },
+      closed: function() { var ta = _lbfSongTa(); if (ta && _lbf === st) ta.focus(); } });
+  }
+  function _lbfSongSave() {
+    var st = _lbf;
+    if (!st) return;
+    var sg = _lbdSong(st.id);
+    if (!sg) { _lbfClose(true); showToast('That song is no longer in the order', 'info'); return; }
+    if (_woLcdInPage()) { showToast('Close LCD Projection first: it is what a save writes while it is open', 'warning'); return; }
+    var typed = _lbfSongText();
+    if (typeof window.lhcNormaliseSectionTags === 'function') typed = window.lhcNormaliseSectionTags(typed);
+    if (_sbNormWords(typed) === _sbNormWords(st.w.shown)) { _lbfClose(true); showToast('Nothing changed', 'info'); return; }
+    if (_sbNormWords(_woLibSongWords(sg).stored) !== _sbNormWords(st.w.stored)) {
+      showToast('The words of “' + st.title + '” were changed somewhere else since you opened them, so yours were not saved. Your text is still here: copy what you need, then close and open it again.', 'warning', { duration: 9000 });
+      return;
+    }
+    if (!_sbEditMayWrite(sg)) return;
+    var words = _woLibSongBack({ words: typed, shown: st.w.shown, stored: st.w.stored, steps: st.w.steps });
+    _lbdChange(function() { _sbSetCopyWords(sg, words); });
+    _lbfClose(true);
+    showToast('Saved the words of “' + st.title + '” for this service', 'success', { action: 'Undo', duration: 6000, onAction: lbdUndo });
+  }
+
+  // ---- the window's events ----
+  function _lbfClick(e) {
+    var el = e.currentTarget;
+    if (e.target === el) { if (_lbfBdDown) _lbfClose(false); _lbfBdDown = false; return; }
+    var b = e.target.closest && e.target.closest('[data-fact]');
+    if (!b || b.disabled || !_lbf) return;
+    var act = b.getAttribute('data-fact'), i = parseInt(b.getAttribute('data-i'), 10), k = parseInt(b.getAttribute('data-k'), 10);
+    if (act === 'cancel') _lbfClose(false);
+    else if (act === 'save') _lbfSave();
+    else if (act === 'split' || act === 'add' || act === 'del') _lbfPartAct(act, i);
+    else if (act === 'tab') _lbfTab(b.getAttribute('data-tab'));
+    else if (act === 'paste-all') _lbfPasteAll();
+    else if (act === 'paste-raw') _lbfPasteRaw();
+    else if (act === 'paste-key') _lbfPasteToKey();
+    else if (act === 'undo') _lbfSongUndo();
+    else if (act === 'full') _lbfFullEditor();
+    else if (act === 'songbook') { var sid = _lbf.id; _lbfClose(false, function() { soOpenInSongbook(sid); }); }
+    else if (/^blk-/.test(act)) _lbfArrAct(act, k);
+  }
+  function _lbfInput(e) {
+    var t = e.target, f = t && t.getAttribute && t.getAttribute('data-ffield'), st = _lbf;
+    if (!st) return;
+    if (f === 'slide') _lbfGrow(t);
+    else if (f === 'title' && st.reading) _lbfRefNote();
+    else if (f === 'lyrics') {
+      clearTimeout(st.prevT);
+      clearTimeout(st.histT);
+      st.prevT = setTimeout(_lbfSongRefresh, 150);
+      st.histT = setTimeout(function() { if (_lbf === st) { _lbfHistPush(); _lbfSongRefresh(); } }, 700);
+    }
+  }
+  function _lbfKey(e) {
+    var t = e.target, f = t && t.getAttribute && t.getAttribute('data-ffield');
+    if (!_lbf || e.isComposing) return;
+    if (f === 'title' && e.key === 'Enter') {
+      e.preventDefault();
+      var first = $('lbdFocus').querySelector('textarea[data-ffield="slide"]');
+      if (first) first.focus();
+      return;
+    }
+    if (f !== 'slide') return;
+    var i = parseInt(t.getAttribute('data-i'), 10);
+    if (e.key === 'Enter' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      var r = _lbfSplitAt(_lbfReadPart().s, i, t.selectionStart);
+      _lbfRedrawSlides(r.slides, r.focus, r.caret);
+      return;
+    }
+    if (e.key === 'Backspace' && i > 0 && t.selectionStart === 0 && t.selectionEnd === 0) {
+      e.preventDefault();
+      var j = _lbfJoinAt(_lbfReadPart().s, i);
+      if (j) _lbfRedrawSlides(j.slides, j.focus, j.caret);
+    }
+  }
+
   // ── Events ──────────────────────────────────────────────────────────────
   function _lbdBind(host) {
     if (_lbdBound) return;
@@ -97426,8 +98221,8 @@ var WO = (function() {
   }
 
   // Double-tap (or double-click) a part to open it (the operator,
-  // 2026-11-20): a song in the Songbook, at that song; a liturgy, reading or
-  // text part in its own All Slides. Two clicks within 400ms and 32px on the
+  // 2026-11-20): since 2026-12-16 in a window of its own, a song's or a
+  // part's (lbdEditPart, gotcha 174), with the Songbook a press away. Two clicks within 400ms and 32px on the
   // same part -- a touch screen's taps are clicks too, and the part is
   // touch-action: manipulation, so the second tap is not a zoom. Never on
   // the words being typed, a button, a field or a note: a double-click there
@@ -97441,8 +98236,8 @@ var WO = (function() {
     var now = Date.now();
     if (_lbdTap && _lbdTap.k === k && now - _lbdTap.at < 400 && Math.abs(e.clientX - _lbdTap.x) < 32 && Math.abs(e.clientY - _lbdTap.y) < 32) {
       _lbdTap = null;
-      if (k.indexOf('song:') === 0) soOpenInSongbook(k.slice(5));
-      else lbdAllSlides(k.slice(5));
+      // Its own window, a song's or a part's (gotcha 174).
+      lbdEditPart(k);
       return true;
     }
     _lbdTap = { k: k, at: now, x: e.clientX, y: e.clientY };
@@ -97497,6 +98292,7 @@ var WO = (function() {
     if (!t.closest) return;
     // The click that ends a drag is not a click.
     if (Date.now() - _lbdSuppressClick < 450 && t.closest('.lbw-nav, .lbw-h, .lbw-sec-body')) { e.preventDefault(); return; }
+    if (Date.now() - _lbdSuppressClick < 450 && t.closest('.lbw-ov')) { e.preventDefault(); return; }
     // A picture in the words: the Liturgy Book's own tools (gotcha 150).
     var lfig = t.closest('.lbw-page .ldoc-pic');
     if (lfig || t.closest('.lbw-page [data-ldoc]')) {
@@ -97509,6 +98305,9 @@ var WO = (function() {
     }
     var c = _lbdCtx(t);
     if (c.sec && !t.closest('.lbw-nav')) { _lbdSetCur(c.sec, _lbdElKey(t, c)); _lbdTapY = window.scrollY || 0; }
+    // A part in the overview: a double-tap opens it (gotcha 174).
+    var ovp = t.closest('.lbw-ov [data-ov-part]');
+    if (ovp && !t.closest('[data-grip]')) { _lbdOvPartTap(e, ovp); return; }
     if (_lbdDoubleTap(e, t) || _lbdHeadDoubleTap(e, t)) return;
     var btn = t.closest('[data-act]');
     if (!btn || btn.disabled) return;
@@ -97528,6 +98327,14 @@ var WO = (function() {
       case 'fold-all': _lbdFoldAll(); break;
       case 'ov-go': _lbdGoTo(btn.getAttribute('data-ov-sec')); break;
       case 'ov-del': lbdRemoveSection(btn.getAttribute('data-ov-sec')); break;
+      // The overview's + on a row: what is added goes last in that section.
+      case 'ov-add':
+        var oas = btn.getAttribute('data-ov-sec');
+        _lbdSetCur(oas, '');
+        delete _lbdFolded[oas];
+        if (_lbdPhone()) _lbdOpenInsertSheet(oas);
+        else _lbdOpenMenu(btn, 'Add to ' + _lbdSecTitle(oas), _lbdInsertItems(oas));
+        break;
       case 'ov-fold':
         _lbdOvOn = !_lbdOvOn;
         _lbdPrefs(true);
@@ -97774,6 +98581,9 @@ var WO = (function() {
 
   function _lbdOnKeyDown(e) {
     var el = e.target;
+    // A part of the overview, reached by Tab: Enter opens its window.
+    var ovk = el && el.closest && el.closest('.lbw-ov [data-ov-part]');
+    if (ovk && el === ovk && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); lbdEditPart(ovk.getAttribute('data-ov-part')); return; }
     var f = el.getAttribute && el.getAttribute('data-field');
     if (!f || e.isComposing) return;
     if (f === 'lib-q' || f === 'nav-q') {
@@ -97978,6 +98788,9 @@ var WO = (function() {
     if (e.pointerType !== 'mouse' && t.closest('.lbw-fb, .lbw-kb-b, .lbw-rb, .lbw-seg-b, .lbw-mb, .lbw-add')) e.preventDefault();
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (_lbdPD || _lbdED || _lbdOvD) return;    // a second finger
+    if (_lbdOvP) return;
+    var opg = t.closest('.lbw-ov [data-grip="ovp"]');
+    if (opg) { _lbdOvpDown(e, opg); return; }
     var og = t.closest('.lbw-ov [data-grip="ov"]');
     if (og) { _lbdOvDown(e, og); return; }
     var eg = t.closest('.lbw-page [data-grip="el"]');
@@ -98571,7 +99384,7 @@ var WO = (function() {
   function _lbdModalOpen() {
     var sb = $('songbookLiveModal'), lb = $('liturgyBookModal');
     return !!((sb && sb.style.display && sb.style.display !== 'none') ||
-              (lb && lb.style.display && lb.style.display !== 'none') || _lbdSheetState || _lbdMenu);
+              (lb && lb.style.display && lb.style.display !== 'none') || _lbdSheetState || _lbdMenu || _lbf);
   }
 
   // Ctrl+Z / Ctrl+Y anywhere in the builder that is not a field being typed
@@ -98580,8 +99393,9 @@ var WO = (function() {
   function _lbdOnDocKey(e) {
     if (e.key === 'Escape' && _lbdPD && _lbdPD.on) { e.preventDefault(); _lbdDragEnd(false); return; }
     if (e.key === 'Escape' && _lbdED && _lbdED.on) { e.preventDefault(); _lbdElEnd(false); return; }
+    if (e.key === 'Escape' && _lbdOvP && _lbdOvP.on) { e.preventDefault(); _lbdOvpEnd(false); return; }
     // Escape closes a pane slid over the page (a menu or dialog closes first).
-    if (e.key === 'Escape' && _lbdDrawer && _lbdIsActive() && !_lbdMenu && !_lbdSheetState) { _lbdCloseDrawer(); return; }
+    if (e.key === 'Escape' && _lbdDrawer && _lbdIsActive() && !_lbdMenu && !_lbdSheetState && !_lbf) { _lbdCloseDrawer(); return; }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || !_lbdIsActive()) return;
     var k = e.key;
     if (k !== 'z' && k !== 'Z' && k !== 'y' && k !== 'Y') return;
@@ -149345,12 +150159,12 @@ body.wo-lbd-on #worshipOrderView .wo-order-btn.active .wo-step-num { background:
 .lbw-nav-item .lbw-grip { position: absolute; left: -2px; top: 50%; transform: translateY(-50%); opacity: 0; transition: opacity .12s; }
 .lbw-nav-item:hover .lbw-grip, .lbw-nav-item.is-current .lbw-grip { opacity: 1; }
 .lbw-nav-b {
-  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 5px 8px 5px 18px;
-  border: 0; border-radius: 8px; background: none; color: #24322a; font-size: 14px; text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 31px; padding: 2px 8px 2px 18px;
+  border: 0; border-radius: 8px; background: none; color: #24322a; font-size: 12px; text-align: left; cursor: pointer;
 }
 .lbw-nav-b:hover { background: var(--lbw-hover); }
 .lbw-nav-item.is-current .lbw-nav-b { background: #e4efe5; color: var(--lbw-green-d); font-weight: 700; }
-.lbw-nav-b .n { flex: 0 0 20px; color: #84948a; font-size: 13px; text-align: right; }
+.lbw-nav-b .n { flex: 0 0 20px; color: #84948a; font-size: 11px; text-align: right; }
 .lbw-nav-ico { flex: 0 0 16px; text-align: center; color: var(--lbw-green); font-size: 13px; }
 .lbw-nav-b .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lbw-nav-b .c { flex: 0 0 auto; min-width: 22px; padding: 1px 7px; border-radius: 10px; background: #e3ede4; color: #2f6b45; font-size: 11.5px; font-weight: 700; text-align: center; }
@@ -150283,6 +151097,9 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .lcd-rail-section-note i { font-size: 0.62rem; margin-right: 3px; }
 </style>
 <style id="lbw-doc-look-css">
+/* Every font and space here is 3px smaller than the export's own (the
+   operator, 2026-12-16: "make all the spaces and fonts smaller by 3px so
+   that more content can be seen"; gotcha 174). */
 /* The Liturgy Builder's page laid out as the exported document (the
    operator, 2026-12-11: "resembles the format, spacing, padding, structure,
    layout of the exported PDF/Word output ... editable and yet look the
@@ -150299,48 +151116,48 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
   box-shadow: 0 1px 2px rgba(30,30,20,0.06), 0 10px 28px rgba(30,30,20,0.07);
   font-family: var(--lbw-doc); color: var(--lbw-d-ink);
 }
-.lbw--xl .lbw-page, .lbw--lg .lbw-page { padding: 64px 85px 56px; }
-.lbw--md .lbw-page { padding: 48px 60px 44px; }
+.lbw--xl .lbw-page, .lbw--lg .lbw-page { padding: 61px 82px 53px; }
+.lbw--md .lbw-page { padding: 45px 57px 41px; }
 
 /* The head: ORDER OF WORSHIP, the service, its day, a gold rule. */
-.lbw-doc-kicker { font: 700 14px/1.2 var(--lbw-doc-ui); letter-spacing: 0.16em; text-transform: uppercase; color: var(--lbw-d-gold); }
-.lbw-page .lbw-dochead { margin-bottom: 18px; }
-.lbw-page .lbw-doc-title { margin: 12px 0 0; font: 700 34.7px/1.19 var(--lbw-doc); color: var(--lbw-d-ink); letter-spacing: 0; overflow-wrap: anywhere; }
-.lbw-page .lbw-doc-sub { display: block; margin-top: 4px; font: italic 18.7px/1.3 var(--lbw-doc); color: var(--lbw-d-grey); }
+.lbw-doc-kicker { font: 700 11px/1.2 var(--lbw-doc-ui); letter-spacing: 0.16em; text-transform: uppercase; color: var(--lbw-d-gold); }
+.lbw-page .lbw-dochead { margin-bottom: 15px; }
+.lbw-page .lbw-doc-title { margin: 9px 0 0; font: 700 31.7px/1.19 var(--lbw-doc); color: var(--lbw-d-ink); letter-spacing: 0; overflow-wrap: anywhere; }
+.lbw-page .lbw-doc-sub { display: block; margin-top: 1px; font: italic 15.7px/1.3 var(--lbw-doc); color: var(--lbw-d-grey); }
 .lbw-page .lbw-doc-sub > span { display: inline; }
 .lbw-page .lbw-doc-sub > span + span::before { content: none; }
-.lbw-page .lbw-doc-rule { display: block; height: 0; margin: 11px 0 4px; border-top: 1.4px solid var(--lbw-d-gold); }
+.lbw-page .lbw-doc-rule { display: block; height: 0; margin: 8px 0 1px; border-top: 1.4px solid var(--lbw-d-gold); }
 .lbw-page .lbw-doc-rule::before, .lbw-page .lbw-doc-rule::after { content: none; }
-.lbw--sm .lbw-doc-kicker { font-size: 12.5px; }
-.lbw--sm .lbw-page .lbw-doc-title { font-size: 27px; }
-.lbw--sm .lbw-page .lbw-doc-sub { font-size: 16.5px; }
+.lbw--sm .lbw-doc-kicker { font-size: 9.5px; }
+.lbw--sm .lbw-page .lbw-doc-title { font-size: 24px; }
+.lbw--sm .lbw-page .lbw-doc-sub { font-size: 13.5px; }
 
 /* The overview: numbered sections, what is in each beside it. */
-.lbw-ov { margin: 0 0 30px; }
+.lbw-ov { margin: 0 0 27px; }
 .lbw .lbw-ov-t {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 0 3px; border: 0; border-bottom: 1px solid var(--lbw-d-gold);
-  background: none; text-align: left; font: 700 22.7px/28px var(--lbw-doc); color: var(--lbw-d-green); cursor: pointer;
+  background: none; text-align: left; font: 700 19.7px/25px var(--lbw-doc); color: var(--lbw-d-green); cursor: pointer;
 }
 .lbw-ov-t i { font-size: 14px; color: #9aa79e; transition: transform .15s; }
 .lbw-ov-t:hover i { color: var(--lbw-d-green); }
 .lbw-ov.is-folded .lbw-ov-t i { transform: rotate(-90deg); }
-.lbw-ov.is-folded { margin-bottom: 18px; }
-.lbw-ov-rows { list-style: none; margin: 9px 0 0; padding: 0; }
+.lbw-ov.is-folded { margin-bottom: 15px; }
+.lbw-ov-rows { list-style: none; margin: 6px 0 0; padding: 0; }
 .lbw-ov.is-folded .lbw-ov-rows { display: none; }
 .lbw-ov-rows > li { margin: 0; padding: 0; }
-.lbw-ov-rows > li + li { margin-top: 4px; }
+.lbw-ov-rows > li + li { margin-top: 1px; }
 .lbw .lbw-ov-row {
-  display: grid; grid-template-columns: 2.1em minmax(0, 1fr) 52%; align-items: start; width: 100%; margin: 0; padding: 2px 4px 6px 0;
-  border: 0; border-bottom: 1px solid #968c76; background: none; text-align: left; font: 18px/25.3px var(--lbw-doc); color: var(--lbw-d-ink); cursor: pointer;
+  display: grid; grid-template-columns: minmax(0, 1fr) 52%; align-items: start; width: 100%; margin: 0; padding: 2px 4px 3px 0;
+  border: 0; border-bottom: 1px solid #968c76; background: none; text-align: left; font: 15px/22.3px var(--lbw-doc); color: var(--lbw-d-ink);
 }
-.lbw-ov-row:hover, .lbw-ov-row:focus-visible { background: #faf6ea; }
 .lbw-ov-n { font-weight: 700; color: var(--lbw-d-green); }
-.lbw-ov-name { padding-right: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.lbw-ov-name { padding-right: 13px; font-weight: 700; overflow-wrap: anywhere; }
 .lbw-ov-parts { color: var(--lbw-d-note); overflow-wrap: anywhere; }
 .lbw-ov-parts > span { display: block; }
-.lbw--sm .lbw-ov-t { min-height: 44px; font-size: 20px; }
-.lbw--sm .lbw-ov-row { grid-template-columns: 1.8em minmax(0, 1fr); font-size: 16.5px; line-height: 23px; }
-.lbw--sm .lbw-ov-parts { grid-column: 2; font-size: 15px; line-height: 21px; }
+.lbw--sm .lbw-ov-t { min-height: 44px; font-size: 17px; }
+.lbw--sm .lbw-ov-row { grid-template-columns: minmax(0, 1fr); font-size: 13.5px; line-height: 20px; }
+.lbw--sm .lbw .lbw-ov-go, .lbw--sm .lbw-ov-go { grid-template-columns: 1.8em minmax(0, 1fr); }
+.lbw--sm .lbw-ov-parts { padding-left: 1.8em; font-size: 12px; line-height: 18px; }
 /* The overview's rows moved, removed and added to here (the operator,
    2026-12-11; gotcha 149): a grip and a bin in the page's left margin, a +
    on the line between two rows; on a phone, the grip and the bin inside. */
@@ -150375,23 +151192,23 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .lbw-ov-li.is-lifted > .lbw-ov-grip { opacity: 1; cursor: grabbing; color: var(--lbw-green); }
 /* A big double rule between the overview and the liturgy, in the design's
    gold: the book, its pages and Word have it too (gotcha 149). */
-.lbw .lbw-ov-end { height: 0; margin: 16px 0 0; border-top: 9px double var(--ld-gold, var(--lbw-d-gold)); }
-.lbw-ov.is-folded .lbw-ov-end { margin-top: 12px; }
+.lbw .lbw-ov-end { height: 0; margin: 13px 0 0; border-top: 9px double var(--ld-gold, var(--lbw-d-gold)); }
+.lbw-ov.is-folded .lbw-ov-end { margin-top: 9px; }
 
 /* A section: its number and name in green, a gold rule under them. */
-.lbw-page .lbw-sec { margin: 16px 0 8px; border-radius: 0; }
+.lbw-page .lbw-sec { margin: 13px 0 5px; border-radius: 0; }
 .lbw-page .lbw-h {
   position: relative; min-height: 0; gap: 0; padding: 0 0 3px; background: none;
   border: 0; border-bottom: 1px solid var(--lbw-d-gold); border-radius: 0;
 }
 .lbw-page .lbw-sec.is-current > .lbw-h { box-shadow: none; border-color: var(--lbw-d-green); }
-.lbw-page .lbw-h-num { min-width: 1.5em; padding-right: 0.2em; font: 700 22.7px/28px var(--lbw-doc); color: var(--lbw-d-green); }
+.lbw-page .lbw-h-num { min-width: 1.5em; padding-right: 0.2em; font: 700 19.7px/25px var(--lbw-doc); color: var(--lbw-d-green); }
 .lbw-page--n10 .lbw-h-num { min-width: 2em; }
-.lbw-page .lbw-h-title { margin-left: -3px; padding: 0 3px; border-radius: 3px; font: 700 22.7px/28px var(--lbw-doc); color: var(--lbw-d-green); }
+.lbw-page .lbw-h-title { margin-left: -3px; padding: 0 3px; border-radius: 3px; font: 700 19.7px/25px var(--lbw-doc); color: var(--lbw-d-green); }
 .lbw-page .lbw-h-title:hover { background: #f6f3ea; }
 .lbw-page .lbw-h-title:focus { background: #fff; box-shadow: inset 0 -2px 0 var(--lbw-d-green); }
-.lbw-page .lbw-h-sum, .lbw-page .lbw-h-empty { font-family: var(--lbw-doc); font-size: 15px; font-style: italic; }
-.lbw--sm .lbw-page .lbw-h-num, .lbw--sm .lbw-page .lbw-h-title { font-size: 20px; line-height: 26px; }
+.lbw-page .lbw-h-sum, .lbw-page .lbw-h-empty { font-family: var(--lbw-doc); font-size: 12px; font-style: italic; }
+.lbw--sm .lbw-page .lbw-h-num, .lbw--sm .lbw-page .lbw-h-title { font-size: 17px; line-height: 23px; }
 .lbw--sm .lbw-page .lbw-h-num { min-width: 1.4em; }
 /* Where the page has room, a section's grip and fold sit in the margin, so
    its number starts where the words do, as on paper. */
@@ -150410,8 +151227,8 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .lbw--sm .lbw-page .lbw-sec.is-current > .lbw-h .lbw-tools, .lbw--sm .lbw-page .lbw-el.is-current > .lbw-tools { opacity: 1; visibility: visible; }
 
 /* A part: its kind small and grey, its name in bold, then its words. */
-.lbw-page .lbw-sec-body { padding: 12px 0 0; }
-.lbw-page .lbw-el { margin: 0 -10px 5px; padding: 1px 10px 3px; border-radius: 4px; align-items: flex-start; }
+.lbw-page .lbw-sec-body { padding: 9px 0 0; }
+.lbw-page .lbw-el { margin: 0 -10px 2px; padding: 1px 10px 3px; border-radius: 4px; align-items: flex-start; }
 .lbw-page .lbw-el:hover { border-color: #efebe0; }
 .lbw-page .lbw-el.is-current { border-color: #e4dfcf; background: #fdfcf8; }
 .lbw:not(.lbw--sm) .lbw-page .lbw-el > .lbw-grip--el { position: absolute; left: -30px; top: 1px; margin: 0; opacity: 0; }
@@ -150421,34 +151238,34 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
   position: absolute; top: 0; right: 4px; z-index: 2; padding: 1px; border-radius: 7px;
   background: rgba(255,255,255,0.94); box-shadow: 0 1px 4px rgba(0,0,0,0.08);
 }
-.lbw-page .lbw-el-line { align-items: baseline; gap: 0; min-height: 26.7px; flex-wrap: wrap; font: 18px/26.7px var(--lbw-doc); }
+.lbw-page .lbw-el-line { align-items: baseline; gap: 0; min-height: 23.7px; flex-wrap: wrap; font: 15px/23.7px var(--lbw-doc); }
 .lbw-page .lbw-kind {
   flex: 0 0 auto; margin-right: 0.75em; padding: 0; border-radius: 0; background: none; color: var(--lbw-d-grey);
-  font: 700 12.7px/26.7px var(--lbw-doc-ui); letter-spacing: 0.05em;
+  font: 700 9.7px/23.7px var(--lbw-doc-ui); letter-spacing: 0.05em;
 }
-.lbw-page .lbw-el-title { font: 700 19.3px/26.7px var(--lbw-doc); color: var(--lbw-d-ink); white-space: normal; overflow: visible; overflow-wrap: anywhere; }
-.lbw-page .lbw-el-meta { margin-left: 0.75em; font: italic 16px/26.7px var(--lbw-doc); color: var(--lbw-d-grey); white-space: normal; }
-.lbw-page .lbw-peek { margin-left: 0.75em; font: 16px/26.7px var(--lbw-doc); color: #8a8f98; }
+.lbw-page .lbw-el-title { font: 700 16.3px/23.7px var(--lbw-doc); color: var(--lbw-d-ink); white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.lbw-page .lbw-el-meta { margin-left: 0.75em; font: italic 13px/23.7px var(--lbw-doc); color: var(--lbw-d-grey); white-space: normal; }
+.lbw-page .lbw-peek { margin-left: 0.75em; font: 13px/23.7px var(--lbw-doc); color: #8a8f98; }
 .lbw-page .lbw-md { align-self: center; margin-right: 0.6em; }
-.lbw--sm .lbw-page .lbw-el-title { font-size: 18px; }
+.lbw--sm .lbw-page .lbw-el-title { font-size: 15px; }
 
 /* The words: Times, who speaks in a column of their own, the people's
    lines bold, a blank line the narrow gap between paragraphs. */
 .lbw-page .lbw-slides { margin-top: 1px; }
-.lbw-page .lbw-text { margin: 0 -6px; padding: 0 6px; border-radius: 3px; color: var(--lbw-d-ink); font: 18px/25.3px var(--lbw-doc); }
+.lbw-page .lbw-text { margin: 0 -6px; padding: 0 6px; border-radius: 3px; color: var(--lbw-d-ink); font: 15px/22.3px var(--lbw-doc); }
 .lbw-page .lbw-text:hover { background: #fbf9f3; }
 .lbw-page .lbw-text:focus { background: #f7fbf7; box-shadow: inset 2px 0 0 #9ccfaa; }
-.lbw--sm .lbw-page .lbw-text { font-size: 17.5px; line-height: 24.5px; }
+.lbw--sm .lbw-page .lbw-text { font-size: 14.5px; line-height: 21.5px; }
 .lbw--sm .lbw-page { --lbw-colmax: 20%; }
 .lbw-ln.is-col { padding-left: var(--lbw-col, 45px); }
 .lbw-ln.is-spk { text-indent: calc(-1 * var(--lbw-col, 45px)); }
 .lbw-spk { display: inline-block; min-width: var(--lbw-col, 45px); text-indent: 0; white-space: pre; font-weight: 700; color: var(--lbw-d-green); }
 .lbw-ln.is-ppl { font-weight: 700; }
-.lbw-ln.is-gap { line-height: 8px; }
+.lbw-ln.is-gap { line-height: 5px; }
 .lbw-vn { font-size: 0.62em; line-height: 0; vertical-align: 0.55em; color: var(--lbw-d-grey); }
 
 /* Where one slide ends: a faint dotted line, named on hover (a phone always). */
-.lbw-page .lbw-brk { position: relative; height: 11px; margin: 0; gap: 0; }
+.lbw-page .lbw-brk { position: relative; height: 8px; margin: 0; gap: 0; }
 .lbw-page .lbw-brk::after { border-top: 1px dotted #d3ccba; }
 .lbw-page .lbw-brk > span {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 0 8px; border: 0; border-radius: 0;
@@ -150464,27 +151281,27 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .lbw--sm .lbw-page .lbw-brk > span, .lbw--sm .lbw-page .lbw-brk .lbw-x { opacity: 1; }
 
 /* A song's words in Full text, as the export prints them; read only. */
-.lbw-sw { margin-top: 1px; font: 18px/25.3px var(--lbw-doc); color: var(--lbw-d-ink); cursor: default; -webkit-user-select: none; user-select: none; }
-.lbw-sw-label { margin-top: 2px; font: italic 16px/21.3px var(--lbw-doc); color: var(--lbw-d-grey); }
-.lbw-sw-p { margin-bottom: 8px; }
+.lbw-sw { margin-top: 1px; font: 15px/22.3px var(--lbw-doc); color: var(--lbw-d-ink); cursor: default; -webkit-user-select: none; user-select: none; }
+.lbw-sw-label { margin-top: 2px; font: italic 13px/18.3px var(--lbw-doc); color: var(--lbw-d-grey); }
+.lbw-sw-p { margin-bottom: 5px; }
 .lbw-sw-p:last-child { margin-bottom: 0; }
-.lbw--sm .lbw-sw { font-size: 17.5px; line-height: 24.5px; }
+.lbw--sm .lbw-sw { font-size: 14.5px; line-height: 21.5px; }
 .lbw-page.is-el-sorting .lbw-sw { display: none; }
 
 /* Notes: as the export prints them, in italics beside a gold bar, under
    their heading -- never in a margin, never projected. */
-.lbw-page .lbw-margin { padding: 6px 0 0; gap: 4px; }
+.lbw-page .lbw-margin { padding: 3px 0 0; gap: 1px; }
 .lbw-page .lbw-note {
   position: relative; padding: 0 4px 0 16px; background: none; border: 0; border-radius: 0; box-shadow: none;
-  font: italic 16.7px/22.7px var(--lbw-doc); color: var(--lbw-d-note);
+  font: italic 13.7px/19.7px var(--lbw-doc); color: var(--lbw-d-note);
 }
 .lbw-page .lbw-note::before { content: ''; position: absolute; left: 4px; top: 3px; bottom: 3px; width: 2.7px; border-radius: 2px; background: var(--lbw-d-gold); }
-.lbw-page .lbw-note-head { gap: 4px; font: italic 700 15px/20px var(--lbw-doc); letter-spacing: 0; text-transform: none; color: var(--lbw-d-note); }
+.lbw-page .lbw-note-head { gap: 1px; font: italic 700 12px/17px var(--lbw-doc); letter-spacing: 0; text-transform: none; color: var(--lbw-d-note); }
 .lbw-page .lbw-note-head > i { display: none; }
 .lbw-page .lbw-note-head .lbw-x { opacity: 0; }
 .lbw-page .lbw-note:hover .lbw-note-head .lbw-x, .lbw-page .lbw-note:focus-within .lbw-note-head .lbw-x { opacity: 1; }
 @media (hover: none) { .lbw-page .lbw-note-head .lbw-x { opacity: 1; } }
-.lbw-page .lbw-note-text { margin-top: 0; line-height: 22.7px; color: var(--lbw-d-note); }
+.lbw-page .lbw-note-text { margin-top: 0; line-height: 19.7px; color: var(--lbw-d-note); }
 .lbw-page .lbw-note-text:focus { background: #fffbec; }
 .lbw-page .lbw-note-add { font-family: var(--lbw-doc); font-style: italic; }
 @container lbwpage (min-width: 820px) {
@@ -150493,6 +151310,204 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
   .lbw-page--notes .lbw-sec { grid-template-areas: "h" "m" "b"; grid-template-rows: auto; }
   .lbw-page--notes .lbw-margin, .lbw-page--notes .lbw-dochead > .lbw-margin { padding: 6px 0 0; }
 }
+</style>
+<style id="lbw-front-css">
+/* The builder's front page made easier (the operator, 2026-12-16; gotcha
+   174): each part of the overview a line of its own -- a double-tap opens it
+   in a window of its own (.lbf), its grip moves it within its section or
+   into another -- and a + on each row adds to that section. */
+.lbw .lbw-ov-go {
+  display: grid; grid-template-columns: 2.1em minmax(0, 1fr); align-items: start; width: 100%; margin: 0; padding: 0;
+  border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer;
+}
+.lbw-ov-row:hover, .lbw-ov-row:focus-within { background: #faf6ea; }
+.lbw .lbw-ov-go:focus-visible { outline: 2px solid var(--lbw-d-green); outline-offset: 1px; border-radius: 3px; }
+.lbw-ov-parts > .lbw-ovp { position: relative; display: block; margin: 0 -4px; padding: 0 4px 0 18px; border-radius: 4px; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.lbw-ovp:hover { background: #f3ecd9; color: var(--lbw-d-ink); }
+.lbw-ovp:focus-visible { outline: 2px solid var(--lbw-d-green); outline-offset: 0; }
+.lbw-ovp.is-picked { background: #e9f5ee; color: var(--lbw-d-ink); box-shadow: inset 2px 0 0 var(--lbw-d-green); }
+.lbw-ovp-grip {
+  position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; width: 16px;
+  color: #b9b2a0; font-size: 10px; cursor: grab; touch-action: none; opacity: 0; transition: opacity .12s;
+}
+.lbw-ov-li:hover .lbw-ovp-grip, .lbw-ovp.is-picked .lbw-ovp-grip { opacity: 1; }
+.lbw-ovp-grip:hover { color: var(--lbw-d-green); }
+.lbw-ovp-i { margin-right: 5px; font-size: 0.72em; color: var(--lbw-d-gold); vertical-align: 0.08em; }
+.lbw-ovp.is-lifted { z-index: 4; background: #fff; box-shadow: 0 6px 16px rgba(20, 40, 28, 0.2); pointer-events: none; }
+.lbw-ovp.is-lifted .lbw-ovp-grip { opacity: 1; color: var(--lbw-d-green); }
+.lbw-ov-rows.is-psorting .lbw-ov-ins, .lbw-ov-rows.is-psorting .lbw-ov-del, .lbw-ov-rows.is-psorting .lbw-ov-add { visibility: hidden; }
+.lbw-ov-li.is-pdrop > .lbw-ov-row { background: #e9f5ee; box-shadow: inset 0 0 0 2px #9cc7ab; border-radius: 4px; }
+html.lbw-ovp-drag, html.lbw-ovp-drag * { cursor: grabbing !important; }
+/* The + that adds to a section: in the page's right margin, as the grip and
+   the bin are in its left; on a phone under the row's bin. */
+.lbw .lbw-ov-add {
+  position: absolute; right: -40px; top: 1px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 28px; height: 26px; margin: 0; padding: 0;
+  border: 1.5px solid #9cc7ab; border-radius: 999px; background: #fff; color: var(--lbw-green, #1c6b43); font: 700 11px/1 var(--lbw-doc-ui); cursor: pointer;
+  opacity: .45; transition: opacity .12s, background .12s;
+}
+.lbw .lbw-ov-add > span { display: none; }
+.lbw-ov-li:hover .lbw-ov-add, .lbw .lbw-ov-add:focus-visible { opacity: 1; }
+.lbw .lbw-ov-add:hover { background: #e9f5ee; }
+@media (hover: none) {
+  .lbw-ovp-grip { opacity: .8; }
+  .lbw .lbw-ov-add { opacity: 1; }
+}
+.lbw--md .lbw-ov-add { right: -36px; }
+.lbw--sm .lbw .lbw-ov-del, .lbw--sm .lbw-ov-del { top: 0; width: 24px; height: 24px; }
+.lbw--sm .lbw .lbw-ov-add, .lbw--sm .lbw-ov-add { right: 0; top: 25px; width: 24px; height: 24px; opacity: 1; }
+.lbw--sm .lbw-ov-row { min-height: 50px; }
+.lbw--sm .lbw-ovp-grip { opacity: .8; }
+
+/* The window a part is edited in, in front of everything in the builder. */
+.lbf-backdrop {
+  position: fixed; inset: 0; z-index: 3550; display: none; align-items: center; justify-content: center; padding: 20px;
+  background: rgba(8, 30, 17, 0.5); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+}
+.lbf-backdrop.show { display: flex; }
+.lbf {
+  display: flex; flex-direction: column; width: min(760px, 100%); max-height: 92vh; max-height: min(92dvh, 980px); overflow: hidden;
+  background: #fff; border-radius: 16px; box-shadow: 0 28px 70px rgba(0, 0, 0, 0.35); font-family: 'Poppins', sans-serif; color: #1f2933;
+}
+.lbf--song { width: min(1180px, 100%); height: 92vh; height: min(92dvh, 980px); }
+.lbf-head { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 12px 12px 0 18px; }
+.lbf-kind {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  background: #e9f5ee; color: #14532d; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.lbf-kind--song { background: #fbf3df; color: #7f5d20; }
+.lbf-where { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #6b7280; }
+.lbf-where b { color: #14532d; font-weight: 600; }
+.lbf-x { flex: 0 0 auto; width: 38px; height: 38px; border: 0; border-radius: 10px; background: none; color: #4b5563; font-size: 18px; cursor: pointer; }
+.lbf-x:hover { background: #f1f5f2; color: #111; }
+.lbf-namebox { flex: 0 0 auto; display: block; margin: 10px 18px 0; }
+.lbf-cap { display: block; margin-bottom: 3px; font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: #8a8f98; }
+.lbf-name {
+  display: block; width: 100%; margin: 0; padding: 8px 12px; border: 2px solid #d7e3da; border-radius: 10px; background: #fff;
+  font: 700 22px/1.25 'Times New Roman', Times, serif; color: #14532d; outline: none;
+}
+.lbf-name:focus { border-color: #1c6b43; box-shadow: 0 0 0 3px rgba(28, 107, 67, 0.14); }
+.lbf-name--fixed { margin: 8px 18px 0; padding: 0; border: 0; font: 700 24px/1.25 'Times New Roman', Times, serif; color: #14532d; }
+.lbf-note { margin: 8px 18px 0; padding: 8px 12px; border-radius: 9px; background: #fff7e6; color: #7c5a12; font-size: 13px; }
+.lbf-songm { margin: 2px 18px 0; font-size: 13px; color: #6b7280; }
+.lbf-songm span { color: #9a7b2b; }
+.lbf-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 18px 16px; }
+.lbf-sl { border: 2px solid #e3e0d6; border-radius: 12px; background: #fff; transition: border-color .12s, box-shadow .12s; }
+.lbf-sl:focus-within { border-color: #1c6b43; box-shadow: 0 0 0 3px rgba(28, 107, 67, 0.12); }
+.lbf-sl-h { display: flex; align-items: center; gap: 6px; padding: 6px 8px 0 12px; }
+.lbf-sl-n { flex: 1 1 auto; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #9a9384; }
+.lbf-ta {
+  display: block; width: 100%; min-height: 64px; margin: 0; padding: 6px 12px 10px; border: 0; border-radius: 0 0 12px 12px; background: none; resize: none; outline: none;
+  font: 17px/1.5 'Times New Roman', Times, serif; color: #1f2933; overflow: hidden;
+}
+.lbf-add {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 26px; margin: 2px 0; padding: 0;
+  border: 0; background: none; color: #9cb5a4; font-size: 12px; font-weight: 600; cursor: pointer; opacity: .55; transition: opacity .12s, color .12s;
+}
+.lbf-add:hover, .lbf-add:focus-visible { opacity: 1; color: #1c6b43; }
+.lbf-mini {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid #d7e3da; border-radius: 999px;
+  background: #fff; color: #335a42; font: 600 12px/1 'Poppins', sans-serif; cursor: pointer; white-space: nowrap;
+}
+.lbf-mini:hover { background: #f0f8f2; border-color: #9cc7ab; }
+.lbf-mini--key { border-color: #1f9d55; background: #1f9d55; color: #fff; }
+.lbf-mini--key:hover { background: #178046; border-color: #178046; }
+.lbf-mini--del { width: 28px; padding: 0; justify-content: center; color: #9b3b30; }
+.lbf-mini--del:hover { background: #fdecea; border-color: #f2b8b1; }
+.lbf-foot { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 18px 14px; border-top: 1px solid #eef3ef; background: #fbfcfb; }
+.lbf-tip { margin: 0; font-size: 12px; color: #6b7280; }
+.lbf-tip b { color: #374151; }
+.lbf-grow { flex: 1 1 auto; }
+.lbf-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 16px; border: 1px solid #cfd8d2; border-radius: 11px;
+  background: #fff; color: #1f2933; font: 600 14px/1 'Poppins', sans-serif; cursor: pointer;
+}
+.lbf-btn:hover:not(:disabled) { background: #f3f6f4; }
+.lbf-btn:disabled { opacity: .45; cursor: default; }
+.lbf-btn--save { min-width: 108px; border-color: #1f9d55; background: #1f9d55; color: #fff; }
+.lbf-btn--save:hover:not(:disabled) { background: #178046; border-color: #178046; }
+.lbf-btn--paste { border-color: #b88e2f; background: #b88e2f; color: #fff; }
+.lbf-btn--paste:hover:not(:disabled) { background: #9c7724; }
+/* The song: tabs, the paste, the words beside how they read. */
+.lbf-tabs { flex: 0 0 auto; display: flex; gap: 6px; margin: 12px 18px 0; border-bottom: 1px solid #e5e7eb; }
+.lbf-tab {
+  display: inline-flex; align-items: center; gap: 7px; margin: 0 0 -1px; padding: 9px 14px; border: 0; border-bottom: 3px solid transparent;
+  background: none; color: #6b7280; font: 600 14px/1 'Poppins', sans-serif; cursor: pointer;
+}
+.lbf-tab.is-on { border-bottom-color: #1c6b43; color: #14532d; }
+.lbf-paste { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1.5px dashed #d8c38f; border-radius: 12px; background: #fffaf0; }
+.lbf-paste-t { flex: 1 1 auto; font-size: 13px; line-height: 1.45; color: #5b4a22; }
+.lbf-paste-t b { color: #3f3214; }
+.lbf-pnote { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: #e9f5ee; color: #14532d; font-size: 13px; }
+.lbf-pnote > span { flex: 1 1 240px; }
+.lbf-pnote[hidden], .lbf-note[hidden] { display: none; }
+/* On a desk the words and how they read fill the window; nothing above
+   them scrolls away. */
+.lbf-body--song { display: flex; flex-direction: column; overflow: hidden; }
+.lbf-pane[hidden] { display: none !important; }
+.lbf-body--song > .lbf-pane[data-pane="words"] { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.lbf-body--song > .lbf-pane[data-pane="arr"] { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.lbf-song { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 14px; margin-top: 12px; }
+.lbf-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.lbf-lyr {
+  flex: 1 1 auto; width: 100%; min-height: 240px; margin: 0; padding: 12px 14px; border: 2px solid #e3e0d6; border-radius: 12px; outline: none; resize: none;
+  font: 15px/1.55 'Roboto Mono', ui-monospace, Menlo, Consolas, monospace; color: #111; white-space: pre; overflow: auto; tab-size: 4;
+}
+.lbf-lyr:focus { border-color: #1c6b43; box-shadow: 0 0 0 3px rgba(28, 107, 67, 0.12); }
+.lbf-prev { flex: 1 1 auto; min-height: 240px; overflow: auto; padding: 12px 14px; border: 1px solid #ece8dc; border-radius: 12px; background: #fdfcf8; }
+.lbf-prev .wo-lyrics-section-header {
+  display: inline-block; margin: 10px 0 4px; padding: 2px 9px; border: 1.5px solid #d4a853; border-radius: 6px; background: #fff;
+  color: #7f5d20; font: 700 12px/1.4 Georgia, serif; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.lbf-prev .wo-lyrics-section-header:first-child { margin-top: 0; }
+.lbf-prev .wo-lyrics-chord-line, .lbf-prev .wo-lyrics-lyric-line { font: 15px/1.45 'Roboto Mono', ui-monospace, Menlo, Consolas, monospace; white-space: pre; }
+.lbf-prev .wo-lyrics-chord-line { color: #04756f; font-weight: 700; }
+.lbf-prev .wo-lyrics-lyric-line { color: #111; }
+.lbf-prev .wo-lyrics-empty-line { height: 0.75em; }
+.lbf-empty { margin: 0; color: #9ca3af; font-style: italic; }
+.lbf-sung { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; font-size: 13px; color: #4b5563; }
+.lbf-sung .lbf-cap { display: inline; margin: 0 4px 0 0; }
+.lbf-sung b { padding: 2px 8px; border-radius: 6px; background: #fbf3df; color: #7f5d20; font-weight: 700; }
+.lbf-sung i { font-size: 10px; color: #c6b27f; }
+.lbf-arr { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lbf-blk {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 6px; border: 2px solid #e3e0d6; border-radius: 12px; background: #fff;
+}
+.lbf-blk.is-lifted { border-color: #1c6b43; box-shadow: 0 8px 22px rgba(20, 40, 28, 0.2); }
+.lbf-blk-grip { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 26px; height: 34px; color: #a7b5ab; cursor: grab; touch-action: none; }
+.lbf-blk-n { flex: 0 0 auto; width: 22px; font-weight: 700; color: #9a9384; text-align: center; }
+.lbf-blk-m { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.lbf-blk-l { font-weight: 700; color: #7f5d20; }
+.lbf-blk-f { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: italic 14px/1.4 'Times New Roman', Times, serif; color: #6b7280; }
+.lbf-ic { flex: 0 0 auto; width: 32px; height: 32px; border: 1px solid #e1e7e3; border-radius: 9px; background: #fff; color: #335a42; cursor: pointer; }
+.lbf-ic:hover:not(:disabled) { background: #f0f8f2; }
+.lbf-ic:disabled { opacity: .35; cursor: default; }
+.lbf-ic--del { color: #9b3b30; }
+.lbf-ic--del:hover:not(:disabled) { background: #fdecea; }
+.lbf-arr-none { padding: 14px; border: 1.5px dashed #d7e3da; border-radius: 12px; color: #6b7280; font-size: 13px; }
+@media (max-width: 900px) {
+  .lbf-body--song { display: block; overflow-y: auto; }
+  .lbf-song { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .lbf-lyr { min-height: 0; height: 46vh; flex: 0 0 auto; }
+  .lbf-prev { min-height: 0; max-height: 34vh; }
+}
+@media (max-width: 640px) {
+  .lbf-backdrop { padding: 0; align-items: stretch; }
+  .lbf, .lbf--song { width: 100%; max-height: none; height: 100vh; height: 100dvh; border-radius: 0; }
+  .lbf-paste { flex-direction: column; align-items: stretch; }
+  .lbf-foot { flex-wrap: nowrap; gap: 6px; padding: 10px 12px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .lbf-foot .lbf-btn > span { display: none; }
+  .lbf-foot .lbf-btn { padding: 0 11px; }
+  .lbf-foot .lbf-btn--save { min-width: 0; }
+  .lbf-body { padding: 10px 12px 14px; }
+  .lbf-head { padding: 10px 8px 0 12px; }
+  .lbf-namebox, .lbf-note, .lbf-songm { margin-left: 12px; margin-right: 12px; }
+  .lbf-name--fixed { margin: 6px 12px 0; }
+  .lbf-tabs { margin: 8px 12px 0; }
+  .lbf-tip { display: none; }
+  .lbf-name--fixed { font-size: 21px; }
+  .lbf-blk .lbf-mini > span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .lbf-sl, .lbf-add { transition: none; } }
 </style>
 <style id="ldoc-css">
 /* The designed document (the operator, 2026-12-11; gotcha 146): the
@@ -150802,19 +151817,20 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .lbw-logo--top .lbw-dochead-t { align-self: stretch; }
 .lbw-doc-logo { display: block; flex: 0 0 auto; width: auto; max-width: 45%; object-fit: contain; }
 /* The design's sizes on the builder's page (the operator: "font, size,
-   colour"): the words' lines as far apart as the design sets them. */
-.lbw-page[data-ld] .lbw-doc-kicker { font-size: var(--ld-kicker-s); }
-.lbw-page[data-ld] .lbw-doc-title { font-size: var(--ld-title-s); line-height: 1.2; }
-.lbw-page[data-ld] .lbw-doc-sub { font-size: var(--ld-sub-s); }
-.lbw-page[data-ld] .lbw-h-num, .lbw-page[data-ld] .lbw-h-title { font-size: var(--ld-head-s); line-height: 1.3; }
-.lbw-page[data-ld] .lbw-el-title { font-size: var(--ld-part-s); line-height: 1.38; }
-.lbw-page[data-ld] .lbw-el-meta { font-size: var(--ld-meta-s); }
-.lbw-page[data-ld] .lbw-kind { font-size: var(--ld-kind-s); }
-.lbw-page[data-ld] .lbw-text, .lbw-page[data-ld] .lbw-slides, .lbw-page[data-ld] .lbw-sw { font-size: var(--ld-words-s); line-height: calc(var(--ld-line, 1.4) * 1.06); }
-.lbw-page[data-ld] .lbw-sw-label { font-size: var(--ld-label-s); }
-.lbw-page[data-ld] .lbw-note { font-size: var(--ld-note-s); }
-.lbw-page[data-ld] .lbw-ov-t { font-size: var(--ld-ovh-s); }
-.lbw .lbw-page[data-ld] .lbw-ov-row { font-size: var(--ld-ov-s); }
+   colour"): the words' lines as far apart as the design sets them -- each
+   3px smaller than the design's, as the page is (gotcha 174). */
+.lbw-page[data-ld] .lbw-doc-kicker { font-size: calc(var(--ld-kicker-s) - 3px); }
+.lbw-page[data-ld] .lbw-doc-title { font-size: calc(var(--ld-title-s) - 3px); line-height: 1.2; }
+.lbw-page[data-ld] .lbw-doc-sub { font-size: calc(var(--ld-sub-s) - 3px); }
+.lbw-page[data-ld] .lbw-h-num, .lbw-page[data-ld] .lbw-h-title { font-size: calc(var(--ld-head-s) - 3px); line-height: 1.3; }
+.lbw-page[data-ld] .lbw-el-title { font-size: calc(var(--ld-part-s) - 3px); line-height: 1.38; }
+.lbw-page[data-ld] .lbw-el-meta { font-size: calc(var(--ld-meta-s) - 3px); }
+.lbw-page[data-ld] .lbw-kind { font-size: calc(var(--ld-kind-s) - 3px); }
+.lbw-page[data-ld] .lbw-text, .lbw-page[data-ld] .lbw-slides, .lbw-page[data-ld] .lbw-sw { font-size: calc(var(--ld-words-s) - 3px); line-height: calc(var(--ld-line, 1.4) * 1.06); }
+.lbw-page[data-ld] .lbw-sw-label { font-size: calc(var(--ld-label-s) - 3px); }
+.lbw-page[data-ld] .lbw-note { font-size: calc(var(--ld-note-s) - 3px); }
+.lbw-page[data-ld] .lbw-ov-t { font-size: calc(var(--ld-ovh-s) - 3px); }
+.lbw .lbw-page[data-ld] .lbw-ov-row { font-size: calc(var(--ld-ov-s) - 3px); }
 /* The Design panel over the builder. */
 .ldp.ldp--page { position: fixed; z-index: 3300; }
 @media (min-width: 1280px) { body.lbw-design-on #woLiturgyBuilder .lbw-body { padding-right: 372px; } }

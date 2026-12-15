@@ -101,8 +101,7 @@ const opened = [];
 let dt = null;
 try {
   dt = new Function('opened', 'var Date = { now: function() { return opened.clock; } };' +
-    'function soOpenInSongbook(id) { opened.push("songbook " + id); }' +
-    'function lbdAllSlides(id) { opened.push("allslides " + id); }' +
+    'function lbdEditPart(k) { opened.push("edit " + k); }' +
     'var _lbdTap = null;\n' + fn('_lbdDoubleTap') + '\nreturn _lbdDoubleTap;')(opened);
 } catch (e) { dt = null; }
 function part(attrs) { return { getAttribute: k => (k in attrs ? attrs[k] : null) }; }
@@ -113,9 +112,9 @@ function tap(el, at, x, excluded) { opened.clock = at; return dt({ clientX: x ||
 if (dt) {
   const song = part({ 'data-song': 's1' }), lit = part({ 'data-item': 'i7' });
   tap(song, 1000); const r1 = tap(song, 1250);
-  check('a song tapped twice within 400ms opens in the Songbook, at that song', r1 === true && opened[0] === 'songbook s1', JSON.stringify(opened));
+  check('a song tapped twice within 400ms opens in its own window (gotcha 174)', r1 === true && opened[0] === 'edit song:s1', JSON.stringify(opened));
   tap(lit, 5000); tap(lit, 5300);
-  check('a liturgy part opens in its own All Slides', opened[1] === 'allslides i7', JSON.stringify(opened));
+  check('a liturgy part opens in its own window too', opened[1] === 'edit item:i7', JSON.stringify(opened));
   opened.length = 0;
   tap(song, 9000); tap(song, 9500);
   tap(song, 12000); tap(lit, 12100);
