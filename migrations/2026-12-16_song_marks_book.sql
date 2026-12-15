@@ -1,4 +1,4 @@
--- Drawings belong to the songbook they were drawn in (gotcha 176).
+-- Drawings belong to the songbook they were drawn in (gotcha 177).
 --
 -- The operator, 2026-12-15: a "2x" and a crossed-out verse 3 drawn for the
 -- 25 Dec service showed in the 24 Dec songbook too, because a drawing was

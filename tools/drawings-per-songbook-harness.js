@@ -1,6 +1,6 @@
 'use strict';
 // Harness: a drawing on a song's standard version belongs to the songbook it
-// was drawn in (gotcha 176).
+// was drawn in (gotcha 177).
 //
 // WHY THIS EXISTS
 // The operator (2026-12-15), on the 24 Dec songbook showing a "2x" and a
