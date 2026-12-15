@@ -335,7 +335,7 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
       'var _OLOG_GAP = 30 * 60 * 1000, _OLOG_WAIT = 20000; var _OLOG_TPL = ["sectionLayout"];' +
       'var _ologOk = null, _ologBase = {}, _ologLast = {}, _ologTimer = {}, _ologNextName = {}, _ologQ = {}, _ologUI = null;' +
       'function _ologRedraw() {}' +
-      ['_ologData', '_ologPlan', '_ologSits', '_ologSitSet', '_ologDev', '_ologWho', '_ologAutoName', '_ologSb', '_ologMissing', '_ologProbe',
+      ['_ologData', '_ologPlan', '_ologSits', '_ologSitSet', '_ologDev', '_ologWho', '_ologWhere', '_ologAutoName', '_ologSb', '_ologMissing', '_ologProbe',
         '_ologNoteLoaded', '_ologWrite', '_ologWriteNow', '_ologInsert', '_ologNew', '_ologList'].map(fn).join('\n') +
       '\nreturn { base: _ologNoteLoaded, last: function(id, d) { _ologLast[id] = d; }, write: _ologWrite, list: _ologList, next: function(id, n) { _ologNextName[id] = n; }, sitClear: function(id) { _ologSitSet(id, null); } };'
     ).apply(null, names.map(n => env[n]));
@@ -522,7 +522,26 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
     /idx_order_logs_order on public\.order_logs \(order_id, saved_at desc\)/.test(mig) &&
     /elsif new\.data is distinct from old\.data then\s*new\.saved_at := now\(\);/.test(mig) &&
     /before insert or update on public\.order_logs/.test(mig) && /enable row level security/.test(mig) && /for all\s*using \(true\)\s*with check \(true\)/.test(mig));
-  check('WO hands the log and the readings out', /lbdLog: lbdLog, lbdLogClose: lbdLogClose, lbdSetReading: lbdSetReading, lbdAddReading: lbdAddReading,/.test(SRC));
+  // A file says WHERE its edits were made, so a reorder done on the LCD rail
+// can be told from one done in the Builder (the operator, 2026-12-15: "The
+// liturgy builder will be able to pickup where the change came from in the
+// log"). Asked at save time, like _lbdMarkTyping: it is a reading of what is
+// on screen, so it needs no state to keep in step.
+check('a file is named for the surface its edits were made on',
+  /return where \? \(name \+ ' in ' \+ where\) : name;/.test(fn('_ologAutoName')) &&
+  /_ologAutoName\(who, where\)/.test(fn('_ologNew')));
+check('...which is read off the screen, LCD Projection before the Builder behind it',
+  /_woLcdInPage\(\)\) return 'LCD Projection';/.test(fn('_ologWhere')) &&
+  fn('_ologWhere').indexOf("_lb2Open") < fn('_ologWhere').indexOf("_lbdIsActive"));
+check('...and the write asks for it',
+  /var where = _ologWhere\(\);/.test(fn('_ologWriteNow')));
+check('a change of surface starts a new file, rather than filing the sitting under the first',
+  /if \(where !== undefined && \(sit\.where \|\| ''\) !== \(where \|\| ''\)\) return 'new';/.test(fn('_ologPlan')) &&
+  /_ologPlan\(sit, latest, Date\.now\(\), _OLOG_GAP, where\)/.test(fn('_ologWriteNow')));
+check('...and the sitting remembers it',
+  /_ologSitSet\(id, \{ id: fid, at: Date\.now\(\), where: where \}\)/.test(fn('_ologNew')));
+
+check('WO hands the log and the readings out', /lbdLog: lbdLog, lbdLogClose: lbdLogClose, lbdSetReading: lbdSetReading, lbdAddReading: lbdAddReading,/.test(SRC));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   if (EXPECT_BROKEN) process.exit(fail > 0 ? 0 : 1);
