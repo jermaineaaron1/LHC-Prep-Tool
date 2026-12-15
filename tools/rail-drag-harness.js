@@ -378,6 +378,12 @@ check('...and off the rail itself', !has(/rail\.addEventListener\('dragover', _l
 check('but the handlers they used to call are still there, because the pointer layer calls them',
   !!fn('lcdRailDrop') && !!fn('_lcdRunDrop') && !!fn('_lcdItemRailDrop') && !!fn('lcdSectionDrop') &&
   !!fn('lcdRailDragOver') && !!fn('_lcdItemRailOver'));
+// Per FUNCTION, not over the whole source: four wire functions add the same
+// class, so a global match stays true when one of them stops adding it.
+['_lcdWireRailDrag', '_lcdWirePartDrag', '_lcdWireItemDrag', '_lcdWireSectionDrag'].forEach(function(name) {
+  check(name + ' marks its own rows as handles',
+    /classList\.add\('lcd-rail-movable'\)/.test(fn(name)), fn(name) ? 'no mark' : 'function not found');
+});
 check('the grab cursor hangs on the class now, not the attribute',
   has(/\.lcd-rail-section-header\.lcd-rail-movable \{ cursor: grab; \}/) &&
   !has(/\.lcd-rail-slide-row\[draggable="true"\]/));

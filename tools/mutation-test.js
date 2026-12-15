@@ -2351,9 +2351,9 @@ const CASES = [
     s => s.replace("    if (all.some(function(x) { return x && x !== it && x.itemType === 'liturgy' && x.sourceId === it.sourceId && x.sectionId === toSec; })) {",
                    "    if (false) {")],
   ['lcd-rail-reorder-harness.js', 'a section heading stops taking an item dropped on it',
-    s => s.replace("      if (targetSectionId && targetSectionId !== moving.sec) _lcdItemToSection(moving, targetSectionId);", "")],
-  ['lcd-rail-reorder-harness.js', 'the part badges stop being draggable at all',
-    s => s.replace('<div class="lcd-rail-part" draggable="true" data-part="', '<div class="lcd-rail-part" data-part="')],
+    s => s.replace("        _lcdItemToSection(moving, targetSectionId, _lcdItemFirstIn(targetSectionId));", "")],
+  ['rail-drag-harness.js', 'the part badges stop being handles at all',
+    s => s.replace("      row.classList.add('lcd-rail-movable');\r\n      row.addEventListener('dragend', _lcdRunDragEnd);", "")],
   // ---- Found by npm run audit (2026-11-27) ----------------------------
   ['lcd-rail-reorder-harness.js', 'a part moved from the end runs straight into the next one',
     s => s.replace("      if (i < list.length - 1) {\r\n        if (!lines.length || String(lines[lines.length - 1]).trim()) lines.push('');\r\n      } else {",
@@ -2386,9 +2386,9 @@ const CASES = [
   // should remain [where] I dragged and dropped"; adding a section should
   // reach the Liturgy Builder and look like it does there.
   ['lcd-rail-reorder-harness.js', 'only the subsection heading takes a drop again',
-    s => s.replace("    rail.addEventListener('dragover', _lcdItemRailOver);\r\n    rail.addEventListener('drop', _lcdItemRailDrop);", "")],
-  ['lcd-rail-reorder-harness.js', 'the rail binds the drop afresh on every render',
-    s => s.replace("    if (rail.__lcdItemDrop) return;   // the rail outlives a render; bind once\r\n    rail.__lcdItemDrop = true;", "")],
+    s => s.replace("    if (p.kind === 'item' && c('#lcdCompactRail')) _lcdItemRailDrop(ev);", "")],
+  ['lcd-rail-reorder-harness.js', 'the rail binds the drag afresh on every render',
+    s => s.replace("    if (rail.__lcdPtrBound) return;\r\n    rail.__lcdPtrBound = true;", "")],
   ['lcd-rail-reorder-harness.js', 'a slide row no longer latches on to its subsection',
     s => s.replace("    var row = el.closest('.lcd-rail-slide-row');\r\n    if (row) return _lcdItemForBox(_lcdRailRowMap[row.id]);", "")],
   ['lcd-rail-reorder-harness.js', 'a reading becomes a drop target its template slot will undo',
