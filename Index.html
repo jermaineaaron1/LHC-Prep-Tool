@@ -38141,6 +38141,17 @@ var SBQ = {
       if (or.error) throw new Error(or.error.message);
       if (!or.data) throw new Error('Order not found: ' + id);
       SBQ._noteSeenEdit(id, or.data.last_edited);
+      // A read of the items that FAILED is not an order with no items
+      // (gotcha 168). Answered as one, the live sync took every item off the
+      // screen, and the next save -- seeing nothing on screen and nothing in
+      // its snapshot -- deleted all 36 rows of 25 Dec. On a slow connection
+      // the item list (every slide's words) is the read that times out, while
+      // the small read of the order row does not.
+      if (ir.error || !Array.isArray(ir.data)) {
+        var _unread = new Error('Could not read the items of this order' + (ir.error && ir.error.message ? ': ' + ir.error.message : ''));
+        _unread.itemsUnread = true;
+        throw _unread;
+      }
       var order = SBQ._orderFromRow(or.data);
       // Straight from the database, so these fingerprints are the truth about
       // what is stored right now. Taken from the raw rows, before they are
@@ -43421,6 +43432,8 @@ var WO = (function() {
     _orderSyncClearBanner();
   }
 
+  // A reading with no items, for an order whose screen holds some (pure).
+  function _orderSyncAllGone(seenCount, liveCount) { return seenCount > 0 && liveCount === 0; }
   function _orderSyncTick() {
     if (_orderSyncBusy) return;
     // A hidden tab does not poll -- unless something is on the wall. The
@@ -43467,6 +43480,10 @@ var WO = (function() {
       // Take this reading as the baseline rather than reporting every stored
       // row as something another device just added.
       if (!seen) { _orderSyncSeen[oid] = live; return; }
+      // Every item gone at once is what a failed read looks like, not what
+      // another device does (gotcha 168): never taken off this screen. The
+      // baseline stays, so the next reading that has the items is no change.
+      if (_orderSyncAllGone(Object.keys(seen).length, Object.keys(live).length)) { _orderSyncPending = null; return; }
 
       var added   = Object.keys(live).filter(function(k) { return !seen[k]; }).sort();
       var removed = Object.keys(seen).filter(function(k) { return !live[k]; }).sort();
@@ -43808,6 +43825,13 @@ var WO = (function() {
   // asked for that; losing every item of a type any other way is a collection
   // failure, not an edit. Reset once the save that carries it succeeds.
   var _woUserClearedTypes = {};
+  // Whether a save may say the order really is empty (pure, gotcha 168):
+  // nothing collected, sections on screen with nothing in them, nothing in
+  // the snapshot, and the operator having removed something this session.
+  function _woMayClaimEmpty(itemCount, sectionsVisible, domCount, snapCount, userCleared) {
+    return itemCount === 0 && !!sectionsVisible && domCount === 0 && snapCount === 0 &&
+      !!userCleared && Object.keys(userCleared).some(function(k) { return userCleared[k]; });
+  }
 
   // The one way that flag is ever set. Nothing about a payload tells a
   // deliberate removal apart from a collection that came back short, so
@@ -45003,8 +45027,12 @@ var WO = (function() {
     // Genuinely empty means empty everywhere we can look: nothing collected,
     // nothing on screen, and nothing in the last snapshot. A transient DOM
     // state alone must never be enough to authorise clearing the stored items.
-    var _allowEmptyItems = (items.length === 0 && _serviceSectionsVisible &&
-                            _domContentCount === 0 && _snapshotItemCount === 0);
+    // ...and only when the operator took something out this session
+    // (_woUserClearedTypes, set by every remove button, gotcha 122). An empty
+    // screen the operator did not empty -- a read that failed, a sync that
+    // trusted it -- is never permission to delete the stored copy (gotcha 168).
+    var _allowEmptyItems = _woMayClaimEmpty(items.length, _serviceSectionsVisible,
+                            _domContentCount, _snapshotItemCount, _woUserClearedTypes);
 
     // The same question asked per kind of item, because collection can lose a
     // whole category while still returning something. An order that kept its
@@ -99429,6 +99457,12 @@ var WO = (function() {
       lbdLogClose();
       showToast('Keeping the liturgy as it is now in the log…', 'info');
       return _ologSavedNow().then(function() {
+        // An order with nothing in it notes no version when it saves
+        // (_ologAfterSave), so Restore had nothing to keep and refused -- the
+        // one case it is most needed for: 25 Dec, emptied (gotcha 168). The
+        // liturgy as it is now is kept anyway, as a file of its own, never
+        // over this device's sitting, which may hold the last good copy.
+        if (!_ologLast[o.id]) { _ologLast[o.id] = _ologNowData(); _ologSitSet(o.id, null); }
         return _ologWrite(o.id);
       }).then(function(kept) {
         if (currentOrderData !== o) return;

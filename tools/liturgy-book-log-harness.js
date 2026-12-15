@@ -484,7 +484,7 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
   } catch (e) { check('the restore could be run', false, e.stack); }
   const rs = fn('_ologRestore');
   check('a restore asks first, saves, keeps the liturgy as it is now in the log, and only then puts the version back',
-    /window\.lhcAskToast\(\{ title: 'Restore “' \+ name/.test(rs) && /return _ologSavedNow\(\)\.then\(function\(\) \{\s*return _ologWrite\(o\.id\);/.test(rs) &&
+    /window\.lhcAskToast\(\{ title: 'Restore “' \+ name/.test(rs) && /return _ologSavedNow\(\)\.then\(function\(\) \{(?:\s*\/\/[^\n]*)*\s*(?:if \(!_ologLast\[o\.id\]\) \{[^\n]*\}\s*)?return _ologWrite\(o\.id\);/.test(rs) &&
     /if \(!kept\) throw _woSayErr\('Could not keep the liturgy as it is now in the log, so nothing was restored\.'\);/.test(rs) &&
     /_ologSitSet\(o\.id, null\);\s*_ologNextName\[o\.id\] = 'Restored “' \+ name \+ '”';/.test(rs) &&
     /_ologRosterBack\(o, data\)\.then/.test(rs) && /onAction: lbdUndo/.test(rs));
