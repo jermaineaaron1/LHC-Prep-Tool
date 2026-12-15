@@ -59668,10 +59668,12 @@ var WO = (function() {
     var kp = _sbmKeyParts(key).ends[0], base = _sbmMarkBaseEl(card, kp.base), sub = kp.sub;
     if (!base) return null;
     var m = /^(c|w|t|r):(.*)$/.exec(sub);
-    if (!m) return rel(base.getBoundingClientRect(), base, 'box');
+    // A chord line the Lyrics view hides, or a chord Choir with the chords
+    // off hides, stands in at the letter it sits over (_sbmChordStandIn).
+    if (!m) return rel(base.getBoundingClientRect(), base, 'box') || _sbmChordStandIn(card, base, '', key);
     if (m[1] === 'c') {
       var cs = _sbmChordTokens(base), ck = parseInt(m[2], 10);
-      if (cs[ck]) return rel(cs[ck].rect, cs[ck].el, 'token');
+      if (cs[ck]) return rel(cs[ck].rect, cs[ck].el, 'token') || _sbmChordStandIn(card, base, sub, key);
       var lead = base.querySelector('.vl-ln .vl-words') || base; return rel(lead.getBoundingClientRect(), lead, 'box');
     }
     if (m[1] === 'w') {
@@ -59679,11 +59681,109 @@ var WO = (function() {
       var container = base;
       if (wm[1] != null) { var row = _sbmMarkRow(base, wm[1]); if (!row) return null; container = row.querySelector('.vl-words') || row; }
       var ws = _sbmTokenRects(container, '.vl-w__c'), wk = parseInt(wm[2], 10);
-      return ws[wk] ? rel(ws[wk].rect, ws[wk].el, 'token') : rel(container.getBoundingClientRect(), container, 'box');
+      return ws[wk] ? (rel(ws[wk].rect, ws[wk].el, 'token') || (wm[1] == null ? _sbmChordStandIn(card, base, sub, key) : null)) : rel(container.getBoundingClientRect(), container, 'box');
     }
     var row2 = _sbmMarkRow(base, m[2]); if (!row2) return null;
     var el2 = (m[1] === 't' && row2.querySelector('.vl-words')) || row2;
     return rel(el2.getBoundingClientRect(), el2, 'box');
+  }
+  // ---- a chord that is not shown (2026-12-15) ----
+  //
+  // The operator: drawings made in Chords + Lyrics were gone in Lyrics.
+  // Lyrics keeps every chord line in the card and hides it, and Choir with
+  // the chords off hides the chord row and the chords riding on the words,
+  // so the lines, moments and tokens count the same in every view (gotcha
+  // 31) -- and a stroke kept against a chord, which is what a stroke drawn
+  // in the chords' row usually is, had no box there and was not drawn. A
+  // chord not shown stands in at the letter it sits over: as wide and its
+  // em as large as the chord is drawn where it shows, so the drawing keeps
+  // its size; as tall as that letter, so its centre is on the letter's row.
+  // One set of drawings: nothing stored changes. Null when the words under
+  // it are not shown either (a part filtered out) -- the stroke goes, as
+  // its words did.
+  //
+  // A chord's tokens and the column each starts at (pure).
+  function _sbmChordCols(t) {
+    var out = [], re = /\S+/g, m; t = String(t == null ? '' : t);
+    while ((m = re.exec(t))) out.push({ c: m.index, t: m[0] });
+    return out;
+  }
+  // Where a line's i-th character is on the screen, with its height; null
+  // past the end or when the line is not laid out.
+  function _sbmCharRect(el, i) {
+    var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n, at = 0;
+    while ((n = w.nextNode())) {
+      var len = n.nodeValue.length;
+      if (i < at + len) {
+        var r = document.createRange(); r.setStart(n, i - at); r.setEnd(n, i - at + 1);
+        var b = (r.getClientRects && r.getClientRects()[0]) || r.getBoundingClientRect();
+        return (b && b.height > 0) ? { left: b.left, right: b.left + b.width, top: b.top, height: b.height } : null;
+      }
+      at += len;
+    }
+    return null;
+  }
+  function _sbmChordStandIn(card, base, sub, key) {
+    if (!card || !base || !base.classList) return null;
+    var host = null, col = 0, text = '', font = null, dx = 0, sc = _sbmCardScale(card), k, tk, toks;
+    if (base.classList.contains('wo-lyrics-chord-line')) {
+      // The words under a chord line: the very next line, when it is words
+      // (the pair _sbvFitPlace places a chord line over).
+      host = base.nextElementSibling;
+      if (!host || !host.classList.contains('wo-lyrics-lyric-line')) return null;
+      if (sub === '') return _sbmStandInRel(card, host.getBoundingClientRect(), host, 'box', key);
+      var wm = /^w:(\d+)$/.exec(sub || ''); if (!wm) return null;
+      tk = _sbmChordCols(base.textContent)[parseInt(wm[1], 10)]; if (!tk) return null;
+      col = tk.c; text = tk.t;
+      // the chord as Chords + Lyrics draws it: in the serif, its span
+      // (_sbvFitPlace gives a hidden chord line its spans too); in a
+      // fixed-width font, the grid the words share
+      font = base.querySelector('.sbv-ch') || ((base.closest && base.closest('.sbv-serif')) ? base : host);
+    } else {
+      var cm = /^c:(\d+)$/.exec(sub || ''); if (!cm) return null;
+      k = parseInt(cm[1], 10);
+      var row = base.querySelector('.vl-chord-text');
+      if (row) {
+        // a desk's chord row, over the line after it, by column
+        tk = _sbmChordCols(row.textContent)[k]; if (!tk) return null;
+        var line = row.closest ? row.closest('.vl-chords') : null;
+        do { line = line ? line.nextElementSibling : null; } while (line && !line.classList.contains('vl-ln'));
+        host = line ? (line.querySelector('.vl-words') || line) : null;
+        col = tk.c; text = tk.t; font = row;
+      } else {
+        // a phone's chords ride on their words: the word a chip rides on
+        var chips = base.querySelectorAll('.vl-w__c'), n = 0;
+        for (var i = 0; i < chips.length && !host; i++) {
+          toks = _sbmChordCols(chips[i].textContent);
+          if (k < n + toks.length) {
+            tk = toks[k - n]; host = chips[i].parentNode; text = tk.t; font = chips[i];
+            col = String(chips[i].textContent || '').length;   // the word's first letter, after the chip
+            dx = tk.c ? _sbmTextPx(chips[i], String(chips[i].textContent).slice(0, tk.c), 1) * sc : 0;
+          }
+          n += toks.length;
+        }
+      }
+    }
+    if (!host || !font) return null;
+    var all = String(host.textContent || ''), at = col, brk = host.__sbvOffs || [];
+    // over the spaces before a broken line's next row: that row's first word (as _sbvPlace)
+    for (var b = 0; b < brk.length; b++) { if (col < brk[b] && !/\S/.test(all.slice(col, brk[b]))) { at = brk[b]; break; } }
+    var unit = (_sbmTextPx(host, 'abcdefghijklmnopqrstuvwxyz ', 1) / 27 || 9) * sc, r = null, x = 0;
+    if (at < all.length) { r = _sbmCharRect(host, at); if (r) x = r.left; }
+    else if (all.length) {
+      // past the words' end: it keeps its distance in letters (as _sbvLayout)
+      r = _sbmCharRect(host, all.length - 1); if (r) x = r.right + (col - all.length) * unit;
+    }
+    if (!r) return null;
+    var w = _sbmTextPx(font, text, 1) * sc; if (!(w > 0)) w = text.length * unit;
+    var em = (parseFloat(getComputedStyle(font).fontSize) || 16) * sc, cr = card.getBoundingClientRect();
+    return { key: key, x: x + dx - cr.left, y: r.top - cr.top, w: w, h: r.height, em: em > 0 ? em : 16 * sc, kind: 'token' };
+  }
+  // A box of the card, as _sbmMarkBox's own makes one.
+  function _sbmStandInRel(card, r, el, kind, key) {
+    if (!r || !(r.height > 0)) return null;
+    var cr = card.getBoundingClientRect(), sc = _sbmCardScale(card), em = el ? parseFloat(getComputedStyle(el).fontSize) * sc : 0;
+    return { key: key, x: r.left - cr.left, y: r.top - cr.top, w: r.width, h: r.height, em: em > 0 ? em : 16 * sc, kind: kind };
   }
   // The frame a stroke is drawn in on this screen: the box of its anchor,
   // or for a stroke kept between two (keyA>keyB) the line from the one to
@@ -66335,7 +66435,9 @@ var WO = (function() {
     var chordsOn = !ly.classList.contains('sbm-lyrics--nochords');
     Array.prototype.forEach.call(ly.querySelectorAll('.wo-lyrics-chord-line, .wo-lyrics-lyric-line'), function(el) {
       if (el.classList.contains('wo-lyrics-chord-line')) {
-        if (!chordsOn) return;
+        // Hidden in Lyrics, a chord line still gets its spans: a drawing on
+        // a chord is drawn at its size over the letter (_sbmChordStandIn).
+        if (!chordsOn) { _sbvChordSpans(el); return; }
         _sbvChordSpans(el);
         var lyr = el.nextElementSibling;
         if (!lyr || !lyr.classList.contains('wo-lyrics-lyric-line')) { _sbvPlace(el, null); return; }

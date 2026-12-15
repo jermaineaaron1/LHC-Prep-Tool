@@ -4651,6 +4651,36 @@ const CASES = [
     s => s.replace("        name = _sbmAutoTakeName(rec.name, rec, h.song) ? label + ' take ' + n : rec.name;", "        name = _sbmAutoTakeName(rec.name) ? label + ' take ' + n : rec.name;")],
   ["take-name-harness.js", "a section's chips ignore the name a person gave",
     s => s.replace("escapeHtml(_sbmAutoTakeName(r.name, r, song) ? who + ' take ' + _sbmTakeNumber(r, recs) : String(r.name).replace(/\\s+/g, ' ').trim())", "escapeHtml(who + ' take ' + _sbmTakeNumber(r, recs))")],
+  // Drawings in both words views (2026-12-15, gotcha 160): a chord the
+  // Lyrics view (or Choir with the chords off) hides stands in at its letter.
+  ["songbook-marks-views-harness.js", "a chord in the choir that measures nothing is dropped again",
+    s => s.replace("if (cs[ck]) return rel(cs[ck].rect, cs[ck].el, 'token') || _sbmChordStandIn(card, base, sub, key);", "if (cs[ck]) return rel(cs[ck].rect, cs[ck].el, 'token');")],
+  ["songbook-marks-views-harness.js", "a hidden chord line's chords are dropped again: Lyrics loses every drawing on a chord",
+    s => s.replace("(rel(ws[wk].rect, ws[wk].el, 'token') || (wm[1] == null ? _sbmChordStandIn(card, base, sub, key) : null))", "rel(ws[wk].rect, ws[wk].el, 'token')")],
+  ["songbook-marks-views-harness.js", "a hidden chord line's own box is dropped",
+    s => s.replace("return rel(base.getBoundingClientRect(), base, 'box') || _sbmChordStandIn(card, base, '', key);", "return rel(base.getBoundingClientRect(), base, 'box');")],
+  ["songbook-marks-views-harness.js", "the stand-in is measured in the words' font, so the drawing changes size",
+    s => s.replace("font = base.querySelector('.sbv-ch') || ((base.closest && base.closest('.sbv-serif')) ? base : host);", "font = host;")],
+  ["songbook-marks-views-harness.js", "Lyrics gives a hidden chord line no spans, so the chord is measured in the wrong font",
+    s => s.replace("if (!chordsOn) { _sbvChordSpans(el); return; }", "if (!chordsOn) return;")],
+  ["songbook-marks-views-harness.js", "a chord over the spaces before a break stays on the row above",
+    s => s.replace("{ at = brk[b]; break; }", "{ break; }")],
+  ["songbook-marks-views-harness.js", "a chord past the words' end is drawn at their end",
+    s => s.replace("if (r) x = r.right + (col - all.length) * unit;", "if (r) x = r.right;")],
+  ["songbook-marks-views-harness.js", "a phone's second chord in a chip stands in over the first",
+    s => s.replace("dx = tk.c ? _sbmTextPx(chips[i], String(chips[i].textContent).slice(0, tk.c), 1) * sc : 0;", "dx = 0;")],
+  ["songbook-marks-views-harness.js", "a chord over no words stands in on whatever comes next",
+    s => s.replace("if (!host || !host.classList.contains('wo-lyrics-lyric-line')) return null;", "if (!host) return null;")],
+  ["songbook-marks-views-harness.js", "the stand-in is put at the top of the card, not on its letter's row",
+    s => s.replace("return { key: key, x: x + dx - cr.left, y: r.top - cr.top, w: w, h: r.height,", "return { key: key, x: x + dx - cr.left, y: 0, w: w, h: r.height,")],
+  ["songbook-marks-views-harness.js", "a letter not shown still answers a box, so a filtered part's strokes stay",
+    s => s.replace("return (b && b.height > 0) ? { left: b.left, right: b.left + b.width, top: b.top, height: b.height } : null;", "return b ? { left: b.left, right: b.left + b.width, top: b.top, height: b.height } : null;")],
+  ["songbook-marks-views-harness.js", "the stand-in forgets Book Mode's zoom",
+    s => s.replace("var w = _sbmTextPx(font, text, 1) * sc; if (!(w > 0)) w = text.length * unit;", "var w = _sbmTextPx(font, text, 1); if (!(w > 0)) w = text.length * unit;")],
+  ["songbook-marks-views-harness.js", "the stand-in's em is the words', so a stroke kept in ems changes size",
+    s => s.replace("var em = (parseFloat(getComputedStyle(font).fontSize) || 16) * sc, cr = card.getBoundingClientRect();", "var em = (parseFloat(getComputedStyle(host).fontSize) || 16) * sc, cr = card.getBoundingClientRect();")],
+  ["songbook-marks-views-harness.js", "a desk's chord row stands in over itself, not the line under it",
+    s => s.replace("        do { line = line ? line.nextElementSibling : null; } while (line && !line.classList.contains('vl-ln'));\r\n", "")]
 ];
 
 let caught = 0, missed = 0, stale = 0;
