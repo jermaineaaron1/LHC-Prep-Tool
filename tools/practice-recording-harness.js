@@ -702,7 +702,8 @@ section('16. A line\'s takes list: the name renames, WhatsApp beside Delete');
 // ============================================================ 17. the player
 section('17. The player: read whole before it plays, loading shown, every way back to rest');
 {
-  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay')];
+  // _sbmSource (2026-12-15) gives the element its source; null before it existed, which join() leaves out.
+  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmSource'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay')];
   const audios = [];
   function Audio() { const h = {}; this.paused = true; this.preload = ''; this.h = h; audios.push(this);
     this.addEventListener = (t, f) => { (h[t] = h[t] || []).push(f); };
@@ -751,7 +752,7 @@ section('17. The player: read whole before it plays, loading shown, every way ba
     await settle(5);
     check('...but a play cut short by a pause is no failure (kept from before)', d.log.indexOf('toast error') === -1, true);
   }
-  fixPresent('the big button shows loading while it waits', /var busy = !a\.paused && p\.waiting;/.test(fnSrc('_sbmPaintPlayer') || '') && /fa-circle-notch fa-spin/.test(fnSrc('_sbmPaintPlayer') || ''));
+  fixPresent('the big button shows loading while it waits', /var busy = !a\.paused && \(p\.waiting( \|\| !!a\.__lhcWhole)?\);|var busy = !a\.paused && p\.waiting;/.test(fnSrc('_sbmPaintPlayer') || '') && /fa-circle-notch fa-spin/.test(fnSrc('_sbmPaintPlayer') || ''));
   fixPresent('a take loaded while Practice Tracks is open is read whole', /_sbmLoad\(_sbmRecs\[base\]\[0\], song, !!document\.getElementById\('sbmPrac'\)\)/.test(fnSrc('_sbmLoadRecs') || ''));
 }
 
