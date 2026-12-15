@@ -6,7 +6,7 @@
 //                 service, its date and day, and the numbered overview
 //   songbookCard  navy and gold, the songs in sung order each with its key,
 //                 under a chord sheet's chords
-//   tracksCard    practice tracks (gotcha 166): a big play button and the
+//   tracksCard    practice tracks (gotcha 167): a big play button and the
 //                 tracks, numbered, each with its song, take and length
 //   appCard       the app's own card, for every other link and for an order
 //                 that could not be read
@@ -299,7 +299,7 @@ export function appCard(W: number, H: number, opts: { rose?: string; target?: Ta
 }
 
 // ---------------------------------------------------------------- practice tracks
-// A practice track's link, or a playlist of them (gotcha 166): the operator
+// A practice track's link, or a playlist of them (gotcha 167): the operator
 // asked that WhatsApp's picture show "the playback tracks". The Songbook's
 // green, a big play button as Practice Tracks has, and the tracks under it on
 // a white card, numbered, each its song, its take and its length, a video

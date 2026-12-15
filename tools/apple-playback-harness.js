@@ -371,7 +371,7 @@ console.log('Index: ' + INDEX);
   // ====================================================== 4. the players
   section('4. Practice Tracks\' player, a line\'s takes and the other players use it');
   // _sbmSource is new: pre-fix source runs without it.
-  // _sbmIsVideo (practice videos, gotcha 166) is newer still.
+  // _sbmIsVideo (practice videos, gotcha 167) is newer still.
   const pieces = ['_sbmIsVideo', '_sbmAudioFor', '_sbmSource', '_sbmStartAudio', '_sbmLoad'].map(fnSrc).filter(Boolean);
   async function practice(apple, file, eager, url, pth) {
     url = url || URLT; pth = pth || PATH;

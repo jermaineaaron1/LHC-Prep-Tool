@@ -1,6 +1,6 @@
 'use strict';
 // Regression harness: practice videos, and a playlist of practice tracks
-// shared on WhatsApp (gotcha 166).
+// shared on WhatsApp (gotcha 167).
 //
 // WHY THIS EXISTS
 // The operator, 2026-12-15, on Practice Tracks: "I want to be able to record

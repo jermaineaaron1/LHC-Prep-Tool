@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
   const bypass = q.get('x-vercel-protection-bypass') || '';
   const cfg = supabaseConfig(process.env);
 
-  // A practice track's link (?tr=, gotcha 166) draws its tracks.
+  // A practice track's link (?tr=, gotcha 167) draws its tracks.
   const tr = parseTr(q.get('tr'));
   const [loaded, tracks, roseSrc, fonts] = await Promise.all([
     tr ? Promise.resolve(null) : loadTarget(supabaseRest(cfg.url, cfg.key, 6000), target),

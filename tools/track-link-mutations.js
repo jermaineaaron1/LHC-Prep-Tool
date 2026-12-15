@@ -1,6 +1,6 @@
 'use strict';
 // Proves tools/practice-video-playlist-harness.js can fail on the SERVER's
-// half of practice-track links (gotcha 166).
+// half of practice-track links (gotcha 167).
 //
 // tools/mutation-test.js mutates Index.html and nothing else; the short
 // links' routes, their picture and the service worker live outside it. So,

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { trackRoute } from '../../api/_lib/trackLinks';
 
-// A practice track's short link (gotcha 166): /t/<book>~<take...>. A person
+// A practice track's short link (gotcha 167): /t/<book>~<take...>. A person
 // is sent on to the songbook; WhatsApp and the like get a picture of the
 // track. See app/api/_lib/trackLinks.ts.
 export const runtime = 'nodejs';

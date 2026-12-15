@@ -133,7 +133,9 @@ function fakeSup(tables, log) {
     }
   }
   check('the line and section recorder notes the service, asking the songbook',
-    /var forOrder = R\.orderId \? R\.orderId\(\) : null;\r?\n\s*if \(forOrder\) ins\.order_id = forOrder;\r?\n\s*return sb\.from\('song_recordings'\)\.insert\(ins\)\.select\(\);/.test(SRC) &&
+    // Read at Stop (it also goes with a take kept to upload later, gotcha 165), written with the row.
+    /var forOrder = R\.orderId \? R\.orderId\(\) : null;/.test(fn('_save') || SRC) &&
+    /if \(forOrder\) ins\.order_id = forOrder;\r?\n\s*return sb\.from\('song_recordings'\)\.insert\(ins\)\.select\(\);/.test(SRC) &&
     /R\.orderId = _sbRecOrderNow;/.test(fn('_sbRecHooks')));
   check('a cut keeps the service of the recording it was cut from, else the one in front',
     /var forOrder = \(C\.rec && C\.rec\.order_id\) \? String\(C\.rec\.order_id\) : _sbRecOrderNow\(\);\r?\n\s*if \(forOrder\) ins\.order_id = forOrder;/.test(fn('sbmCutSave')));

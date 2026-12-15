@@ -474,7 +474,7 @@ function readLink(url) {
 
 section('11. A take opened from its link: Practice Tracks, its part, ready to play');
 const TAKES = ['_sbmTakeHit', '_sbTakeShareText', 'sbmRecShare', '_sbmOpenTake', 'sbmRecRenameStart', '_sbmRecRenameSave', '_sbmRecRowHtml'].map(n => [n, fnSrc(n)]);
-// What the takes call since practice videos and short links (gotcha 166),
+// What the takes call since practice videos and short links (gotcha 167),
 // run as they are; missing from source before them.
 const TAKES_SINCE = ['_sbmIsVideo', '_sbmTakesByCode', '_sbmPickCode', '_sbmBookBases', '_sbTakeShortUrl', '_sbTrackOrigin', '_sbTrackBookKey'].map(n => fnSrc(n)).filter(Boolean);
 function takesEnv(stubs) {
@@ -709,8 +709,8 @@ section('16. A line\'s takes list: the name renames, WhatsApp beside Delete');
 section('17. The player: read whole before it plays, loading shown, every way back to rest');
 {
   // _sbmSource (2026-12-15) gives the element its source; null before it existed, which join() leaves out.
-  // _sbmIsVideo: practice videos (gotcha 166); absent before them.
-  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmIsVideo') || '', fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmSource'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay')];
+  // _sbmRecsWith lists the takes waiting to upload too (gotcha 166); _sbmIsVideo is practice videos (gotcha 167). Pre-fix source runs without them.
+  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmIsVideo'), fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmSource'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay'), fnSrc('_sbmRecsWith')].filter(Boolean);
   const audios = [];
   function Audio() { const h = {}; this.paused = true; this.preload = ''; this.h = h; audios.push(this);
     this.addEventListener = (t, f) => { (h[t] = h[t] || []).push(f); };
