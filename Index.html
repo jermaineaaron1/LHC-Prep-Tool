@@ -15596,8 +15596,10 @@ function _lpSyncChoirEditBtn(song) {
   var btn = document.getElementById('lyricsPreviewChoirEditBtn');
   var lab = document.getElementById('lpChoirEditLabel');
   if (!btn || !lab) return;
-  if (!song) { btn.style.display = 'none'; return; }
-  btn.style.display = '';
+  // Choir parts are set up in a songbook, never on the library's song
+  // (gotcha 177): the library offers neither Add nor Remove.
+  btn.style.display = 'none';
+  if (!song) return;
   var has = song.voiceLayout === 'two-part';
   lab.textContent = has ? 'Remove choir parts' : 'Add choir parts';
   btn.title = has
@@ -21437,15 +21439,8 @@ window.setLyricsPreviewSong = function(song) {
   // and re-render when they land -- the guard on the id is because a reader
   // clicking quickly through the library can have a second song open before
   // the first one's rows arrive.
-  if (song && song.voiceLayout === 'two-part' && window.SBQ_VOICE_LINES &&
-      _lpVoiceLineCache[song.id] === undefined) {
-    window.SBQ_VOICE_LINES.forSong(song.id).then(function(rows) {
-      _lpVoiceLineCache[song.id] = rows || [];
-      if (currentLyricsPreviewSong && currentLyricsPreviewSong.id === song.id) {
-        renderLyricsPreviewContent();
-      }
-    });
-  }
+  // Choir parts are made in a songbook and are that songbook's (gotcha 177):
+  // the library's song is its chords and lyrics, so its lines are not read.
   
   document.getElementById('lyricsPreviewTitle').textContent = song.title || '';
   // The fullscreen copy, set from the same value at the same moment so it can
@@ -21476,7 +21471,7 @@ window.setLyricsPreviewSong = function(song) {
   // other song opens exactly as it always has.
   var _choirBtn2 = document.getElementById('lyricsPreviewChoirBtn');
   if (_choirBtn2) {
-    _choirBtn2.style.display = (song.voiceLayout === 'two-part') ? '' : 'none';
+    _choirBtn2.style.display = 'none';   // the library has no Choir tab (gotcha 177)
     _choirBtn2.classList.remove('lhc-pill-button-active');
   }
   // A conversion belongs to the song it was started on. Opening another one
@@ -40881,6 +40876,75 @@ window.SBQ_SB_ENTRIES = SBQ_SB_ENTRIES;
 var SBQ_VOICE_LINES = {
   _sb: function() { return (typeof SBQ_SONGS !== 'undefined' && SBQ_SONGS._sb) ? SBQ_SONGS._sb() : null; },
 
+  // Choir parts are a SONGBOOK's (gotcha 177): song_voice_lines.book names
+  // the songbook a line belongs to -- a service's order id, or a standalone
+  // songbook's pseudo-order -- and no book is an arrangement kept with the
+  // song, offered as a starting point. The operator (2026-12-15): "for the
+  // choir parts, that is specific to a songbook, it's not to be added into
+  // the main song ... show the Words view first unless any of the user
+  // creates a choir part from the songbook". The column is probed once;
+  // until it exists every song's lines are its own, as before.
+  _bookOk: null, _bookProbe: null,
+  bookSupport: function() {
+    if (SBQ_VOICE_LINES._bookOk !== null) return Promise.resolve(SBQ_VOICE_LINES._bookOk);
+    if (SBQ_VOICE_LINES._bookProbe) return SBQ_VOICE_LINES._bookProbe;
+    var sb = SBQ_VOICE_LINES._sb();
+    if (!sb) return Promise.resolve(false);
+    SBQ_VOICE_LINES._bookProbe = sb.from('song_voice_lines').select('book').limit(1).then(function(r) {
+      SBQ_VOICE_LINES._bookOk = !r.error;
+      return SBQ_VOICE_LINES._bookOk;
+    }, function() { SBQ_VOICE_LINES._bookOk = false; return false; });
+    return SBQ_VOICE_LINES._bookProbe;
+  },
+  // The songbook in front ('' outside one), as the Songbook says it.
+  bookNow: function() { return (typeof window.lhcChoirBook === 'function' && window.lhcChoirBook()) || ''; },
+  // A query kept to one songbook's lines -- none: the song's own.
+  _scope: function(q, book) {
+    if (SBQ_VOICE_LINES._bookOk !== true) return q;
+    return book ? q.eq('book', book) : q.is('book', null);
+  },
+  // The songs that have choir parts in one songbook (ids).
+  songsIn: function(book) {
+    var sb = SBQ_VOICE_LINES._sb();
+    if (!sb) return Promise.resolve([]);
+    return SBQ_VOICE_LINES.bookSupport().then(function(ok) {
+      if (!ok) return null;
+      var seen = {}, out = [];
+      var page = function(from) {
+        return SBQ_VOICE_LINES._scope(sb.from('song_voice_lines').select('song_id'), book)
+          .order('song_id').range(from, from + 999).then(function(r) {
+            if (r.error) throw new Error(r.error.message);
+            (r.data || []).forEach(function(x) { if (x && x.song_id && !seen[x.song_id]) { seen[x.song_id] = true; out.push(x.song_id); } });
+            return (r.data || []).length < 1000 ? out : page(from + 1000);
+          });
+      };
+      return page(0);
+    });
+  },
+  // A song's choir parts kept anywhere but `book`: other songbooks', and the
+  // song's own from before -- starting points for setting up parts here.
+  // [{ book, rows }] (book null: kept with the song).
+  startsFor: function(songId, book) {
+    var sb = SBQ_VOICE_LINES._sb();
+    if (!sb || !songId) return Promise.resolve([]);
+    return SBQ_VOICE_LINES.bookSupport().then(function(ok) {
+      if (!ok) return [];
+      return sb.from('song_voice_lines').select('*').eq('song_id', songId)
+        .order('sort_order', { ascending: true }).order('id', { ascending: true }).range(0, 4999)
+        .then(function(r) {
+          if (r.error) return [];
+          var by = {}, order = [];
+          (r.data || []).forEach(function(x) {
+            var k = x.book || '';
+            if (book && k === book) return;
+            if (!by[k]) { by[k] = []; order.push(k); }
+            by[k].push(SBQ_VOICE_LINES._fromRow(x));
+          });
+          return order.map(function(k) { return { book: k || null, rows: by[k] }; });
+        });
+    });
+  },
+
   _fromRow: function(r) {
     return {
       id: r.id,
@@ -40898,9 +40962,10 @@ var SBQ_VOICE_LINES = {
   // Scoped to one song, so the 1000-row cap is not in play for any plausible
   // arrangement -- paged anyway, because the failure if it ever were would be
   // the last verse of a carol silently missing.
-  forSong: function(songId) {
+  forSong: function(songId, book) {
     var sb = SBQ_VOICE_LINES._sb();
     if (!sb || !songId) return Promise.resolve([]);
+    if (book === undefined) book = SBQ_VOICE_LINES.bookNow();
     var out = [];
     var page = function(from) {
       // sort_order, then id -- NOT part.
@@ -40912,7 +40977,7 @@ var SBQ_VOICE_LINES = {
       // tune underneath its harmonies. id is insertion order, which is
       // the order the parts were written in, which is the order they
       // were meant to be read in.
-      return sb.from('song_voice_lines').select('*').eq('song_id', songId)
+      return SBQ_VOICE_LINES._scope(sb.from('song_voice_lines').select('*').eq('song_id', songId), book)
         .order('sort_order', { ascending: true })
         .order('id', { ascending: true })
         .range(from, from + 999)
@@ -40926,7 +40991,7 @@ var SBQ_VOICE_LINES = {
           return rows.length < 1000 ? out : page(from + 1000);
         });
     };
-    return page(0).catch(function() { return []; });
+    return SBQ_VOICE_LINES.bookSupport().then(function() { return page(0); }).catch(function() { return []; });
   },
 
   // Replace every line of a song in one go.
@@ -40937,11 +41002,18 @@ var SBQ_VOICE_LINES = {
   // recording is cleared by the ON DELETE SET NULL, which is the honest
   // outcome -- after a retype nobody can say which new line the old take was
   // for.
-  replaceAll: function(songId, lines) {
+  replaceAll: function(songId, lines, book) {
     var sb = SBQ_VOICE_LINES._sb();
     if (!sb || !songId) return Promise.reject(new Error('Supabase not ready'));
+    if (book === undefined) book = SBQ_VOICE_LINES.bookNow();
+    return SBQ_VOICE_LINES.bookSupport().then(function() { return SBQ_VOICE_LINES._replaceIn(sb, songId, lines, book || null); });
+  },
+  // ...in one songbook: only its own lines are read, deleted and written,
+  // and only their takes followed (gotcha 177).
+  _replaceIn: function(sb, songId, lines, book) {
+    var scoped = SBQ_VOICE_LINES._bookOk === true;
     var rows = (lines || []).map(function(ln, i) {
-      return {
+      var row = {
         song_id: songId,
         part: ln.part,
         text: ln.text || '',
@@ -40951,19 +41023,24 @@ var SBQ_VOICE_LINES = {
         sort_order: (ln.sortOrder == null) ? i : parseInt(ln.sortOrder, 10),
         sustained: !!ln.sustained
       };
+      if (scoped) row.book = book;
+      return row;
     });
     // What is there now, and which takes hang off it. Read BEFORE the
     // delete: the foreign key nulls line_id on the way out, so afterwards
     // there is nothing left to say where a take belonged.
     var oldRows = [], oldTakes = [];
-    return sb.from('song_voice_lines').select('id,part,sort_order,text,section').eq('song_id', songId)
+    return SBQ_VOICE_LINES._scope(sb.from('song_voice_lines').select('id,part,sort_order,text,section').eq('song_id', songId), book)
       .then(function(r) {
         if (!r.error) oldRows = r.data || [];
         return sb.from('song_recordings').select('id,line_id').eq('song_id', songId);
       })
       .then(function(r) {
-        if (!r.error) oldTakes = (r.data || []).filter(function(t) { return t.line_id != null; });
-        return sb.from('song_voice_lines').delete().eq('song_id', songId);
+        // Only the takes of THIS songbook's lines: another's are not touched.
+        var mine = {};
+        oldRows.forEach(function(x) { mine[x.id] = true; });
+        if (!r.error) oldTakes = (r.data || []).filter(function(t) { return t.line_id != null && (!scoped || mine[t.line_id]); });
+        return SBQ_VOICE_LINES._scope(sb.from('song_voice_lines').delete().eq('song_id', songId), book);
       })
       .then(function(r) {
         if (r.error) throw new Error(r.error.message);
@@ -40990,10 +41067,14 @@ var SBQ_VOICE_LINES = {
         // Only the flag moves. songs.lyrics belongs to the song, not to the
         // arrangement: a choir part is a layer over an ordinary song, and
         // rewriting the song's words every time somebody fixes the alto
-        // line would be the layer eating its host.
-        return SBQ_SONGS.updateFields(songId, {
-          voice_layout: rows.length ? 'two-part' : null
-        }).then(function() {
+        // line would be the layer eating its host. The flag says the song has
+        // parts SOMEWHERE (gotcha 177): parts taken out of one songbook leave
+        // it while another still has some.
+        var anyLeft = rows.length ? Promise.resolve(true) : (!scoped ? Promise.resolve(false) :
+          sb.from('song_voice_lines').select('id').eq('song_id', songId).limit(1).then(function(q) { return !q.error && (q.data || []).length > 0; }, function() { return false; }));
+        return anyLeft.then(function(any) { return SBQ_SONGS.updateFields(songId, {
+          voice_layout: any ? 'two-part' : null
+        }); }).then(function() {
           try { window.dispatchEvent(new CustomEvent('lhc:lines-changed', { detail: { songId: songId } })); } catch (e) {}
           return { success: true, count: rows.length };
         });
@@ -41052,10 +41133,11 @@ var SBQ_VOICE_LINES = {
   // row for it. It must not go through replaceAll either -- that would
   // renumber every id in the song to add one line. So: one insert, at the
   // sortOrder of the moment being filled.
-  addLine: function(songId, row) {
+  addLine: function(songId, row, book) {
     var sb = SBQ_VOICE_LINES._sb();
     if (!sb || !songId) return Promise.reject(new Error('Supabase not ready'));
     if (!row || !row.part) return Promise.reject(new Error('addLine needs a part'));
+    if (book === undefined) book = SBQ_VOICE_LINES.bookNow();
     var ins = {
       song_id: songId,
       part: String(row.part),
@@ -41066,7 +41148,11 @@ var SBQ_VOICE_LINES = {
       sort_order: (row.sortOrder == null) ? 0 : parseInt(row.sortOrder, 10),
       sustained: !!row.sustained
     };
-    return sb.from('song_voice_lines').insert(ins).select().then(function(r) {
+    // Its songbook's (gotcha 177), once the column is known to be there.
+    return SBQ_VOICE_LINES.bookSupport().then(function(ok) {
+      if (ok) ins.book = book || null;
+      return sb.from('song_voice_lines').insert(ins).select();
+    }).then(function(r) {
       if (r.error) throw new Error(r.error.message);
       // Assert on the row that came back. An insert the anon key cannot
       // read back reports success and leaves nothing behind.
@@ -63292,7 +63378,7 @@ var WO = (function() {
       ? hashOf(sup.from('songbooks').select('song_ids,items').eq('id', _sbStandaloneId), function(d) { return _sbmLiveBookOf(d[0] || {}); })
       : Promise.resolve('');
     // The lines read once, for their hash and for which songs have parts.
-    var lines = sup.from('song_voice_lines').select('song_id,sort_order,part,section,text,sustained').in('song_id', ids).order('song_id').order('sort_order')
+    var lines = SBQ_VOICE_LINES._scope(sup.from('song_voice_lines').select('song_id,sort_order,part,section,text,sustained').in('song_id', ids), _sbChoirBook()).order('song_id').order('sort_order')
       .then(function(r) {
         if (r.error) return { lines: 'na', parts: 'na' };
         var d = r.data || [], has = {};
@@ -70317,8 +70403,7 @@ var WO = (function() {
   // everyone singing the words. A song that has parts and reads as none is
   // a read that failed (forSong answers [] on an error), and is refused.
   function _sbLinesReady(base) {
-    var lib = (window.STATE && STATE.songs) ? STATE.songs.find(function(x) { return x && x.id === base; }) : null;
-    var hasParts = !!(lib && lib.voiceLayout === 'two-part');
+    var hasParts = _sbSongHasChoir({ songId: base });
     var have = _sbVoiceLines[base];
     if (have && (have.length || !hasParts)) return Promise.resolve(have);
     if (!window.SBQ_VOICE_LINES) return Promise.reject(new Error('unread'));
@@ -71562,6 +71647,7 @@ var WO = (function() {
       return window.SBQ_VOICE_LINES.forSong(base);
     }).then(function(fresh) {
       _sbVoiceLines[base] = fresh || [];
+      if ((fresh || []).length && typeof _sbChoirMark === 'function') _sbChoirMark(base);
       var lib = (window.STATE && window.STATE.songs) ? window.STATE.songs.find(function(x) { return x && x.id === base; }) : null;
       if (lib) lib.voiceLayout = 'two-part';
       var item = songOrderSections.find(function(x) { return x && x.id === sid; });
@@ -71649,14 +71735,18 @@ var WO = (function() {
   }
   // One song's parts written; true once it has parts (written here, or
   // found set up elsewhere meanwhile), false when it could not be.
-  function _sbmChoirSetUp(c) {
+  function _sbmChoirSetUp(c, from) {
     var V = window.lhcVoiceLines, base = _sbBaseSongId(c);
-    var rows = V.fromLyrics(c.customLyrics || c.lyrics || '');
+    // From another songbook's parts, copied (gotcha 177), or from the words.
+    var rows = (from && from.length) ? from.map(function(x) {
+      return { part: x.part, text: x.text, section: x.section, sortOrder: x.sortOrder, sustained: x.sustained, barStart: x.barStart, barEnd: x.barEnd };
+    }) : V.fromLyrics(c.customLyrics || c.lyrics || '');
     if (!rows.length || !_sbEditClaim(c)) return Promise.resolve(false);
     return _sbVoiceWrite(base, c.id, rows, { onlyIfEmpty: true }).then(function() { return true; }, function(err) {
       if (err && err.code === 'has-parts') {
         // Set up somewhere else meanwhile: those are shown, nothing written.
         _sbVoiceLines[base] = err.rows || [];
+        if (typeof _sbChoirMark === 'function') _sbChoirMark(base);
         var lib = (window.STATE && STATE.songs) ? STATE.songs.find(function(x) { return x && x.id === base; }) : null;
         // Its flag said none, or Set up would not have been offered: put right.
         if (lib && lib.voiceLayout !== 'two-part' && window.SBQ_SONGS && SBQ_SONGS.updateFields) SBQ_SONGS.updateFields(base, { voice_layout: 'two-part' }).catch(function() {});
@@ -71674,14 +71764,70 @@ var WO = (function() {
     copies.forEach(function(x) { x.voiceLayout = 'two-part'; x.sbmLyricsMode = ''; x.choirView = 'choir'; });
     return copies;
   }
+  // Set up choir parts in THIS songbook (gotcha 177). Parts another
+  // songbook has for the song, or kept with the song from before, are offered
+  // first as a start; copied, they are this songbook's from then on.
+  var _sbmChoirStarts = null;
   function sbmChoirStart() {
     var song = _sbmSong(), V = window.lhcVoiceLines;
     if (!song || !V || !window.SBQ_VOICE_LINES || _sbSongHasChoir(song)) return;
-    if (!V.fromLyrics(song.customLyrics || song.lyrics || '').length) { showToast('This song has no words yet to make parts from', 'info'); return; }
+    var base = _sbBaseSongId(song), book = typeof _sbChoirBook === 'function' ? _sbChoirBook() : '';
+    var asked = (book && SBQ_VOICE_LINES.startsFor && SBQ_VOICE_LINES._bookOk === true) ? SBQ_VOICE_LINES.startsFor(base, book) : Promise.resolve([]);
+    asked.then(function(starts) {
+      starts = (starts || []).filter(function(x) { return x.rows && x.rows.length; });
+      if (!starts.length) { _sbmChoirStartGo(song, null); return; }
+      return _sbChoirBookNames(starts.map(function(x) { return x.book; })).then(function(names) {
+        _sbmChoirStarts = { song: song, starts: starts };
+        var parts = function(rows) {
+          var p = {}; rows.forEach(function(r) { p[String(r.part || '').toLowerCase()] = true; });
+          return Object.keys(p).length;
+        };
+        _sbmSheet('Set up choir parts', '<p class="sbm-sheet__lead">Choir parts are this songbook\'s own. Start from:</p>' +
+          '<div class="sbm-choir-starts">' +
+          starts.map(function(x, i) {
+            return '<button type="button" class="sbm-choir-start" onclick="WO.sbmChoirStartFrom(' + i + ')"><i class="fa-solid fa-people-group" aria-hidden="true"></i>' +
+              '<span><b>' + escapeHtml(names[x.book || ''] || 'Another songbook') + '</b><small>' + x.rows.length + ' line' + (x.rows.length === 1 ? '' : 's') + ', ' +
+              parts(x.rows) + ' part' + (parts(x.rows) === 1 ? '' : 's') + ' \u00b7 copied here, then this songbook\'s own</small></span></button>';
+          }).join('') +
+          '<button type="button" class="sbm-choir-start sbm-choir-start--words" onclick="WO.sbmChoirStartFrom(-1)"><i class="fa-solid fa-align-left" aria-hidden="true"></i>' +
+            '<span><b>The words</b><small>Every line sung by All, to write who sings what</small></span></button></div>');
+      });
+    }).catch(function() { _sbmChoirStartGo(song, null); });
+  }
+  function sbmChoirStartFrom(i) {
+    var p = _sbmChoirStarts;
+    _sbmChoirStarts = null;
+    _sbmCloseSheet();
+    if (!p || _sbmSong() !== p.song) return;
+    var pick = i >= 0 ? p.starts[i] : null;
+    _sbmChoirStartGo(p.song, pick ? pick.rows : null);
+  }
+  // The names of songbooks a start comes from: a service by its title, a
+  // standalone songbook by its name, none: kept with the song.
+  function _sbChoirBookNames(keys) {
+    var sup = window._supabase, names = { '': 'Kept with the song (from before)' };
+    var orders = [], books = [];
+    (keys || []).forEach(function(k) {
+      if (!k) return;
+      if (/^standalone_/.test(k)) books.push(k.slice(11)); else orders.push(k);
+    });
+    if (!sup) return Promise.resolve(names);
+    return Promise.all([
+      orders.length ? sup.from('orders').select('id,title').in('id', orders) : Promise.resolve({ data: [] }),
+      books.length ? sup.from('songbooks').select('id,name').in('id', books) : Promise.resolve({ data: [] })
+    ]).then(function(rs) {
+      (rs[0].data || []).forEach(function(o) { names[o.id] = o.title || 'A service'; });
+      (rs[1].data || []).forEach(function(b) { names['standalone_' + b.id] = b.name || 'A songbook'; });
+      return names;
+    }, function() { return names; });
+  }
+  function _sbmChoirStartGo(song, from) {
+    var V = window.lhcVoiceLines;
+    if (!from && !V.fromLyrics(song.customLyrics || song.lyrics || '').length) { showToast('This song has no words yet to make parts from', 'info'); return; }
     var targets = _sbmChoirStartTargets(song), done = [], missed = [];
     if (typeof showLoader === 'function') showLoader(true);
     targets.reduce(function(p, c) {
-      return p.then(function() { return _sbmChoirSetUp(c); }).then(function(ok) { (ok ? done : missed).push(c); });
+      return p.then(function() { return _sbmChoirSetUp(c, c === song ? from : null); }).then(function(ok) { (ok ? done : missed).push(c); });
     }, Promise.resolve()).then(function() {
       if (!done.length) { showToast('Could not set up the choir parts', 'error'); return; }
       var bases = done.map(_sbBaseSongId);
@@ -71722,6 +71868,7 @@ var WO = (function() {
     bases.forEach(function(b) {
       var lib = (window.STATE && STATE.songs) ? STATE.songs.find(function(x) { return x && x.id === b; }) : null;
       if (lib) lib.voiceLayout = 'two-part';
+      if (typeof _sbChoirMark === 'function') _sbChoirMark(b);
       delete _sbVoiceWanted[b]; delete _sbVoiceRetryAt[b];
       _sbmTakesStale(b);
     });
@@ -87352,11 +87499,58 @@ var WO = (function() {
     return String(song.id || '').split('--')[0];
   }
 
-  // The songbook's own item objects do not carry voice_layout -- they are
-  // built from the order, not from the library row -- so the flag is read
-  // off the library copy.
+  // The songbook in front, as song_voice_lines.book names it: a service's
+  // order id, or a standalone songbook's pseudo-order (gotcha 177).
+  function _sbChoirBook() {
+    return (currentOrderData && currentOrderData.id) ? String(currentOrderData.id) : (_sbStandaloneId ? 'standalone_' + _sbStandaloneId : '');
+  }
+  window.lhcChoirBook = _sbChoirBook;
+  // The songs with choir parts in the songbook in front: { base: true },
+  // read once a songbook (null while it is read), and the lines held for
+  // another songbook let go when this one is opened -- they were keyed by song
+  // alone.
+  var _sbChoirMap = { book: null, at: null, asking: false };
+  function _sbChoirHere() {
+    var book = _sbChoirBook();
+    if (_sbChoirMap.book !== book) {
+      _sbChoirMap = { book: book, at: null, asking: false };
+      _sbVoiceLines = {}; _sbVoiceWanted = {}; _sbVoiceRetryAt = {};
+    }
+    if (!_sbChoirMap.at && !_sbChoirMap.asking && window.SBQ_VOICE_LINES && SBQ_VOICE_LINES.songsIn) {
+      var m = _sbChoirMap;
+      m.asking = true;
+      SBQ_VOICE_LINES.songsIn(book).then(function(ids) {
+        m.asking = false;
+        if (m !== _sbChoirMap || ids === null) return;
+        var at = {};
+        (ids || []).forEach(function(id) { at[id] = true; });
+        m.at = at;
+        _sbChoirMapChanged();
+      }, function() { m.asking = false; });
+    }
+    return _sbChoirMap.at;
+  }
+  function _sbChoirMapChanged() {
+    if (typeof _sbmBookOpen === 'function' && _sbmBookOpen()) renderSongbookLive();
+    if (typeof _lb2Rerender === 'function') _lb2Rerender();
+  }
+  // This songbook has them now (set up here, or on another device).
+  function _sbChoirMark(base) {
+    _sbChoirHere();
+    if (_sbChoirMap.at) _sbChoirMap.at[base] = true;
+  }
+
+  // Whether a song has choir parts in the songbook in front (gotcha 177).
+  // Until song_voice_lines.book exists, the song's flag, read off the library
+  // copy -- the songbook's own item objects do not carry voice_layout, being
+  // built from the order.
   function _sbSongHasChoir(song) {
     if (!song) return false;
+    if (window.SBQ_VOICE_LINES && SBQ_VOICE_LINES._bookOk === null) SBQ_VOICE_LINES.bookSupport().then(function(ok) { if (ok) _sbChoirMapChanged(); });
+    if (window.SBQ_VOICE_LINES && SBQ_VOICE_LINES._bookOk === true) {
+      var here = _sbChoirHere();
+      return !!(here && here[_sbBaseSongId(song)]);
+    }
     if (song.voiceLayout === 'two-part') return true;
     var base = _sbBaseSongId(song);
     var lib = (window.LHC_STATE && LHC_STATE.songs) || [];
@@ -118845,7 +119039,7 @@ var WO = (function() {
     mdEdMove: mdEdMove, mdEdDrop: mdEdDrop, mdEdAdd: mdEdAdd, mdEdClose: mdEdClose,
     mdEdSave: mdEdSave, mdsMore: mdsMore, mdsFind: mdsFind, mdsUse: mdsUse, mdsKeys: mdsKeys, mdsDelete: mdsDelete, mdEdBreak: mdEdBreak,
     // Versions of a song, and sharing one song
-    sbmVersions: sbmVersions, sbmChoirStart: sbmChoirStart, sbmXpSel: sbmXpSel, sbmXpSelUndo: sbmXpSelUndo, sbmXpSelClose: sbmXpSelClose, sbmArrangements: sbmArrangements, sbArrCopy: sbArrCopy, sbEvOpen: sbEvOpen, sbEvOpenMember: sbEvOpenMember, sbEvBack: sbEvBack, sbEvUseMedley: sbEvUseMedley, sbEvPlay: sbEvPlay, sbEvTab: sbEvTab, sbmReplayTips: sbmReplayTips, sbVerSaveAsk: sbVerSaveAsk, sbVerRenameAsk: sbVerRenameAsk, sbVerSaveMedley: sbVerSaveMedley, sbmOwnVersion: sbmOwnVersion, sbVerUse: sbVerUse, sbVerCreate: sbVerCreate, sbVerUpdate: sbVerUpdate, sbVerMakeMain: sbVerMakeMain, sbVerRestoreMain: sbVerRestoreMain, sbVerKept: sbVerKept,
+    sbmVersions: sbmVersions, sbmChoirStart: sbmChoirStart, sbmChoirStartFrom: sbmChoirStartFrom, sbmXpSel: sbmXpSel, sbmXpSelUndo: sbmXpSelUndo, sbmXpSelClose: sbmXpSelClose, sbmArrangements: sbmArrangements, sbArrCopy: sbArrCopy, sbEvOpen: sbEvOpen, sbEvOpenMember: sbEvOpenMember, sbEvBack: sbEvBack, sbEvUseMedley: sbEvUseMedley, sbEvPlay: sbEvPlay, sbEvTab: sbEvTab, sbmReplayTips: sbmReplayTips, sbVerSaveAsk: sbVerSaveAsk, sbVerRenameAsk: sbVerRenameAsk, sbVerSaveMedley: sbVerSaveMedley, sbmOwnVersion: sbmOwnVersion, sbVerUse: sbVerUse, sbVerCreate: sbVerCreate, sbVerUpdate: sbVerUpdate, sbVerMakeMain: sbVerMakeMain, sbVerRestoreMain: sbVerRestoreMain, sbVerKept: sbVerKept,
     sbVerRename: sbVerRename, sbVerDelete: sbVerDelete,
     sbShareSongWhatsApp: sbShareSongWhatsApp, sbCopySongLink: sbCopySongLink,
     sbmPractice: sbmPractice, sbmPracClose: sbmPracClose, sbmIndex: sbmIndex, sbmIndexReorder: sbmIndexReorder, sbmMoveSong: sbmMoveSong,
@@ -152028,6 +152222,14 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbm-side__hint { margin-left: auto; font: 500 10px/1 var(--sbm-font-ui); letter-spacing: 0.02em; text-transform: none; color: var(--sbm-muted); }
 .sbm-side__item { cursor: grab; }
 .sbm-side__item.is-over { box-shadow: inset 0 3px 0 var(--sbm-teal); }
+/* Set up choir parts: where to start from (gotcha 177). */
+.sbm-choir-starts { display: grid; gap: 8px; margin-top: 10px; }
+.sbm-choir-start { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--sbm-line, #e5e7eb); border-radius: 12px; background: #fff; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.sbm-choir-start:hover { border-color: var(--sbm-teal, #04756f); background: rgba(4, 117, 111, .05); }
+.sbm-choir-start > i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(109, 40, 217, .1); color: #6d28d9; flex: none; }
+.sbm-choir-start--words > i { background: rgba(4, 117, 111, .1); color: #04756f; }
+.sbm-choir-start span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sbm-choir-start small { color: #6b7280; font-size: 12.5px; }
 
 /* ---- A desk is denser than a thumb ------------------------------------- */
 #sbmRoot.sbm--wide {
@@ -165679,7 +165881,7 @@ window.LHC_Offline = (function () {
       var ids = Object.keys(songIds);
       step(ids.length + (ids.length === 1 ? ' song' : ' songs') + ' in this service');
       ids.forEach(function (sid) {
-        jobs.push(SBQ_VOICE_LINES.forSong(sid).then(collect, function () {}));
+        jobs.push(SBQ_VOICE_LINES.forSong(sid, orderId).then(collect, function () {}));
         if (!sup) return;
         /* Exactly the query _sbmLoadMarks makes, so the cached response is
            the one the reading view will ask for. */

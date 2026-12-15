@@ -67,8 +67,8 @@ if (vStart >= 0 && vEnd > vStart) {
 check('Set up writes that arrangement the way the parts editor saves one, and shows it in Choir',
   // Since 2026-11-11 (gotcha 89) each song of a medley goes through
   // _sbmChoirSetUp, and the view is saved for all of them at once.
-  has(/function _sbmChoirSetUp\(c\) \{[^]*?if \(!rows\.length \|\| !_sbEditClaim\(c\)\) return Promise\.resolve\(false\);[^]*?_sbVoiceWrite\(base, c\.id, rows, \{ onlyIfEmpty: true \}\)[^]*?_sbEditRelease\(base\);/) &&
-  has(/function sbmChoirStart\(\) \{[^]*?_sbmChoirShow\(bases\);\s*sbAutoSave\(\);[^]*?_sbPersistChoirViews\(bases, 'choir'\);/) &&
+  has(/function _sbmChoirSetUp\(c, from\) \{[^]*?if \(!rows\.length \|\| !_sbEditClaim\(c\)\) return Promise\.resolve\(false\);[^]*?_sbVoiceWrite\(base, c\.id, rows, \{ onlyIfEmpty: true \}\)[^]*?_sbEditRelease\(base\);/) &&
+  has(/function _sbmChoirStartGo\(song, from\) \{[^]*?_sbmChoirShow\(bases\);\s*sbAutoSave\(\);[^]*?_sbPersistChoirViews\(bases, 'choir'\);/) &&
   has(/_sbVoiceWrite\(ed\.base, ed\.sid, parsed, \{ openSig: ed\.openSig \}\)\.then\(function\(\) \{/));
 check('...and in Choir, Edit edits the parts of any song',
   has(/if \(_sbSongHasChoir\(song\) \? _sbChoirView\(song\) === 'choir' : song\.sbmLyricsMode === 'choir'\) \{ sbmEditParts\(\); return; \}/) &&

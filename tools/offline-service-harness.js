@@ -373,7 +373,7 @@ check('it goes through SBQ.loadOrder, not a hand-built REST url',
 check('it warms the projection versions, settings and pictures',
   dlHas(/SBQ_PROJECTION\.load\(orderId\)/) && dlHas(/SBQ_PROJECTION\.loadMedia\(orderId\)/));
 check('...the song library and each song\'s choir parts',
-  dlHas(/SBQ_SONGS\.getAll\(\)\.then\(collect/) && dlHas(/SBQ_VOICE_LINES\.forSong\(sid\)/));
+  dlHas(/SBQ_SONGS\.getAll\(\)\.then\(collect/) && dlHas(/SBQ_VOICE_LINES\.forSong\(sid, orderId\)/));
 check('...and song_marks / song_recordings query for query, so the keys match',
   dlHas(/from\('song_marks'\)\.select\('\*'\)\.eq\('song_id', sid\)\s*\r?\n?\s*\.order\('created_at'\)/) &&
   dlHas(/from\('song_recordings'\)\.select\('\*'\)\.eq\('song_id', sid\)/));

@@ -67,7 +67,7 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the fixes 
   c = mk(); arrive = arrivedEnv()(c); c.fail = true;
   await arrive(['A']); c.fail = false; await arrive(['A']);
   check('a read that failed can be tried again by the next check', c.toasts.length === 1 && c.reads.length === 2, J(c));
-  check('the device that set them up takes its own news as known', /var bases = done\.map\(_sbBaseSongId\);\n\s*bases\.forEach\(function\(b\) \{ _sbmChoirGotAt\[b\] = Date\.now\(\); \}\);/.test(fn('sbmChoirStart')));
+  check('the device that set them up takes its own news as known', /var bases = done\.map\(_sbBaseSongId\);\n\s*bases\.forEach\(function\(b\) \{ _sbmChoirGotAt\[b\] = Date\.now\(\); \}\);/.test(fn('_sbmChoirStartGo')));
 
   // ---------------------------------------------------------------------
   console.log('\n2. The era is kept');
