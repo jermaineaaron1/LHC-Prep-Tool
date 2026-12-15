@@ -934,6 +934,14 @@ Run `links` when it matters rather than routinely: before Advent, before a big
 service, after somebody tidies the shared Drive folder. `npm run links -- docs`
 or `-- videos` narrows it.
 
+`npm run check` ends in `tools/mutation-test.js`, which breaks one guarded
+behaviour at a time in a COPY of `Index.html` and requires the named harness
+to notice. It is over 1,600 cases and each writes a ~9MB file and spawns a
+node process, so the whole pass is minutes: while iterating on one change,
+run `node tools/mutation-test.js --only=<text>` (matched against the harness
+name and the description). A filtered run says so in its last line and is
+never a green suite -- `npm run check` always runs the lot.
+
 Harnesses in `tools/` slice the real function out of `Index.html` and run it
 against `tools/minidom.js`. Each takes `--expect-broken` as a negative control,
 so a new harness can be proved to fail on pre-fix source before it is trusted.
@@ -9894,7 +9902,6 @@ the anon key -- verify as `postgres`, not as the app.
     the anchor code over a DOM that lays out text -- both views built from that
     service's lines, the stored strokes drawn in each, a ring drawn in Lyrics,
     Choir on a desk and a phone -- with 14 mutation cases.
-
 161. **A take an iPhone or iPad recorded is made whole, or an Apple device
     will not play it.** From the operator (2026-12-15): "Some users using
     ipad and iphone have trouble playing back the recording ... my android
@@ -9943,6 +9950,122 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/apple-playback-harness.js` checks it (52 checks, over a real iPad
     take's header, `tools/fixtures/safari-fmp4-header.json`, and fragments
     made in the harness), with 20 mutation cases.
+
+162. **Two Enters start a slide wherever the cursor is; a size has a way
+    back; and the All Slides editor is the Slide Editor's window.** From the
+    operator (2026-12-15), on marked-up screenshots of both editors: "make
+    new slide spaces by hitting enter twice not just on empty lines but also
+    when the user places the cursor at the end of the sentence. And if the
+    user does it mid sentence, the entire lines after that will be push down
+    into the next slide"; "allow for custom size font and also to restore to
+    default in the all slides editor and also the individual slide editor";
+    "make the design of the All Slide editor to conform to the window style
+    of the individual slide".
+    - **Two of the three Enter cases already worked, and measuring said
+      which.** On the 24 Dec order, before anything was changed: an empty
+      line broke the slide on ONE press (it always has), and that is also
+      what makes END OF A LINE work -- the first Enter leaves an empty block
+      and the second lands on it. MID-SENTENCE did not: the first Enter split
+      the line and the second landed on a block with words in it, so the
+      browser just made another paragraph. Only that case is new.
+    - **`_aslEnterPlan(blockText, sinceLastEnter)`** (pure, module level) is
+      the whole rule: `'break'` for an empty block (first, so a second Enter
+      on an empty line still breaks rather than splitting nothing),
+      `'split'` within `ASL_DBL_MS` (1500) of the last Enter, `'line'`
+      otherwise. `sinceLastEnter` is negative when the last key was not an
+      Enter, so a typed letter or a click between two Enters ends the run.
+    - **The split only has to carry the rest of THIS block.** The blocks that
+      follow are siblings, so an `<hr class="asl-slide-break">` straight
+      after the block already leaves every one of them on the new slide's
+      side of it. A cursor with nothing before it in the block puts the break
+      in FRONT of the block instead (`_aslSplitAtCaret`'s `head` range):
+      emptying the block and writing the line out again left a blank line at
+      the foot of the slide before -- stripped on save, but visible while
+      typing.
+    - **`window.lhcFontSizeCmd(editor, px)`** is the one rewrite, shared by
+      both editors (the Slide Editor's own copy is gone). `px` sets, `''`
+      clears. execCommand knows only sizes 1-7, so both go through the
+      sentinel: ask for size 7, then rewrite the `<font size="7">` wrappers.
+      **styleWithCSS is forced OFF first and put back after** -- with it ON
+      the command writes `<span style="font-size:xxx-large">` and the
+      sentinel is never found, and the flag is per DOCUMENT and sticky, so
+      Bold (which turns it on) left the next size pick doing nothing at all.
+    - **Clearing LIFTS the wrapper out of any sized ancestor first**
+      (`window.lhcFontSizeLift`, splitting it), then strips every inline size
+      inside and unwraps. Without the lift, "Default" on part of a sized run
+      unwraps the marker INSIDE the span and the words go on inheriting its
+      size -- a button that visibly does nothing. Measured in the browser:
+      `<span 40px>LUTHER HOUSE CHAPEL</span>` with HOUSE selected comes out
+      `<span 40px>LUTHER </span>HOUSE<span 40px> CHAPEL</span>`.
+    - Both re-select what they rewrote: `replaceChild()` destroys the nodes
+      the live selection pointed at, and without the re-select the next press
+      restores a range into removed nodes and lands nowhere (gotcha: that is
+      what killed the Slide Editor's size dropdown after two or three uses).
+    - The Slide Editor's Size dropdown gained **Custom size** (a
+      `customPrompt`, 6-200; `_lcdSavedRange` was taken on the dropdown's own
+      mousedown so it survives the dialog -- measured) and **Default size**.
+      The All Slides editor's px box goes through the same helper and gained
+      a **Default** button.
+    - **The All Slides window is `#woAllSlidesModal`-scoped CSS**, because
+      every rule has a class-only twin earlier in the same stylesheet and
+      source order would otherwise decide it. It is named beside
+      `.lcd-editor-pop` on the LCD token selector, for gotcha 105's reason:
+      those are SCOPED custom properties, and outside that subtree every
+      colour in it resolves to nothing. The trigger-anchored popup maths and
+      the phone's own full-screen branch both went: one centred placement
+      cannot disagree with itself, and `min(880px, 94vw)` is already right on
+      a phone.
+    `tools/slide-editors-harness.js` checks it (69 checks: `_aslEnterPlan`
+    over its cases, and `lhcFontSizeCmd` / `lhcFontSizeLift` run over a small
+    DOM with a stand-in execCommand that nests the sentinel the way Chrome
+    does), with 17 mutation cases.
+
+163. **A phone can set a slide's background, because the Media Tray is not
+    there.** From the operator (2026-12-15): "For the phone version of the
+    LCD projection, I don't see the pictures that we're added by another user
+    from another device ... I should be able to [make] the background changes
+    through my phone too."
+    - **Two of the three things this could have been were not broken, and
+      measuring at 375px on the 24 Dec order said so.** The Background window
+      itself DOES hold every shared picture -- 50 of them -- because
+      `loadBackgrounds()` re-reads `lhc_backgrounds` on every open; and a
+      background another device set DOES draw in Program/Live (`#lcdProgramBg`
+      carried the img at 231x130). What is missing on a phone is a DOOR:
+      `.lcd-lower-row`, the Media Tray and the only browsable library on a
+      desk, is `display: none !important` below 768px (gotcha 105), and the
+      only `.wo-bg-btn` in the page lives inside the Slide Editor window,
+      reachable only by a double-tap on a rail slide. (The three other
+      elements that match `.wo-bg-btn` on a phone are `#lcdProjVerBtn`,
+      `#lcdUndoBtn` and `#lcdRedoBtn`, which wear the class for its styling
+      -- so a count of background buttons is not one.)
+    - **`lcdSlideBackground()`** is that door: a **Background** button on the
+      slide row under the projection, beside All Slides and Add Slide, which
+      are the same kind of action and were put there for the same reason. It
+      needs a slide: a background is keyed by a slide's PLACE in its section
+      (gotcha 141), so opening the window with nothing chosen would quietly
+      write onto whatever was selected last. A `selectedSlideBox` whose node
+      has been drawn again (`!isConnected`) is refused for the same reason.
+    - **The button is shown only below 769px**, where the tray is not. That
+      row is in the band gotcha 105 calls zero-sum, and a fifth button wraps
+      it to two lines: measured, 36px at 1024, 40px at 1280 and 48px at 1440,
+      straight out of the projection (one row again at 1920, but the
+      operator's own console is nearer 1158). On a desk the tray and the
+      Slide Editor are both already there.
+    - **`.lcd-slide-nav` is `flex: 0 0 auto` in a column**, so it was sized by
+      its contents and `flex-wrap: wrap` had nothing to wrap against: measured
+      at 375px, 322px of buttons in a 339px panel, and one more button took
+      the row to 457px -- off the side of the screen. `max-width: 100%` is
+      what makes the wrap real.
+    - The window says which slide it is about (`_bgSayWhichSlide`, "For
+      Absolution liturgy \u00b7 slide 1"). On a desk the Slide Editor is open
+      beside it and says so; on a phone the window is all there is.
+    - Not done, and said rather than left to be found: the Media Tray itself
+      is still not on a phone. The Background window shows the same library,
+      and giving the tray a phone layout is a bigger change than the operator
+      asked for.
+    `tools/phone-background-harness.js` checks it (31 checks: the door and its
+    refusal, the line, and the shared-index merge run over rows as another
+    device leaves them), with 8 mutation cases.
 
 ## Quick Commands for Claude Code
 

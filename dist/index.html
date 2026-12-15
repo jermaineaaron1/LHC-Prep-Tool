@@ -8213,6 +8213,18 @@
                            action. -->
                       <button class="lcd-slide-nav-btn lcd-allslides-btn" id="lcdAllSlidesToolBtn" onclick="WO.lcdOpenSectionAllSlides()" title="Open every slide in this section as one editable text block"><i class="fa-solid fa-align-left"></i> All Slides</button>
                       <button class="lcd-slide-nav-btn wide" onclick="WO.lcdAddSlideAfterCurrent()" title="Add a slide to this song or liturgy item"><i class="fa-solid fa-plus"></i> Add Slide</button>
+                      <!-- The Media Tray is the lower row, and that row is
+                           display:none below 768px (gotcha 105), so on a phone
+                           there is no media library to look at and the only BG
+                           button in the page is the one inside the Slide
+                           Editor, behind a double-tap. Measured at 375px: the
+                           Background window itself DOES hold every shared
+                           picture (loadBackgrounds reads lhc_backgrounds on
+                           each open) and a background another device set DOES
+                           draw in Program/Live -- what was missing was a door
+                           to it. This is that door, beside All Slides and Add
+                           Slide, which are the same kind of action. -->
+                      <button class="lcd-slide-nav-btn" id="lcdSlideBgBtn" onclick="WO.lcdSlideBackground()" title="Set the background of the slide you have chosen"><i class="fa-solid fa-image"></i> Background</button>
                     </div>
                     <div class="lcd-program-status" id="lcdProjectorStatus"><i class="fa-solid fa-display"></i> <span id="lcdProjectorStatusText">No projector window</span></div>
                   </div>
@@ -8357,6 +8369,11 @@
                           <option value="36px">36</option>
                           <option value="48px">48</option>
                           <option value="60px">60</option>
+                          <!-- Any size, and the way back: "restore to default"
+                               strips the override rather than writing another px,
+                               so the words follow the pad own size again. -->
+                          <option value="__custom">Custom size…</option>
+                          <option value="__default">Default size</option>
                         </select>
                         <input type="color" class="lcd-fmt-color" title="Colour of selected text" value="#ffffff" onmousedown="WO._lcdSaveSel()" onchange="WO.lcdFmtColor(this)">
                         <button class="wo-text-btn" onclick="WO.openTextSettingsModal()" title="Text settings"><i class="fa-solid fa-font mr-1"></i> Text</button>
@@ -8842,7 +8859,10 @@
         <div class="wo-bg-modal" id="woBgModal">
           <div class="wo-bg-modal-content">
             <div class="wo-bg-modal-header">
+              <div>
               <div class="wo-bg-modal-title"><i class="fa-solid fa-image mr-2"></i> Projection Backgrounds</div>
+                <div class="wo-bg-modal-for" id="woBgModalFor" style="display:none;"></div>
+              </div>
               <button class="wo-bg-modal-close" onclick="WO.closeBackgroundModal()"><i class="fa-solid fa-times"></i></button>
             </div>
             <div class="wo-bg-modal-body">
@@ -13544,6 +13564,87 @@ window.lhcTitleStyle = function() {
   return 'font-family:Cinzel,serif;font-size:1.4em;font-weight:700;display:block;' +
          'margin-bottom:0.38em;border-bottom:2px solid ' + rule + ';padding-bottom:0.14em;' +
          (c ? 'color:' + c + ';' : '');
+};
+
+// ---- A font size on a selection, and the way back to the page own size ---
+// execCommand knows only sizes 1-7, so both directions go through the
+// sentinel-7 trick: ask for size 7, then rewrite the <font size="7">
+// wrappers the browser put round the selection.
+//
+// styleWithCSS is forced OFF first and put back after. With it ON the
+// command writes <span style="font-size:xxx-large"> instead and the
+// sentinel is never found -- and the flag is per DOCUMENT and sticky, so
+// Bold (which turns it on) left the next size pick doing nothing at all.
+//
+// Setting writes the px onto a span. CLEARING strips every inline size
+// INSIDE the selection and unwraps -- and first LIFTS the wrapper out of
+// any sized ancestor, splitting it, because a size on a span the words sit
+// inside is still a size: "restore to default" has to mean the words
+// follow the editor own size again.
+//
+// Both re-select what they rewrote. replaceChild() destroys the nodes the
+// live selection pointed at, so without it the next press restores a range
+// into removed nodes and the command lands nowhere -- which is what killed
+// the Slide Editor size dropdown after two or three uses.
+window.lhcFontSizeLift = function(node, editor) {
+  while (node && node.parentNode && node.parentNode !== editor) {
+    var p = node.parentNode;
+    if (!p.style) break;
+    var sized = !!p.style.fontSize || (p.tagName === 'FONT' && p.hasAttribute('size'));
+    if (!sized) break;
+    var before = p.cloneNode(false), after = p.cloneNode(false);
+    while (p.firstChild && p.firstChild !== node) before.appendChild(p.firstChild);
+    p.removeChild(node);
+    while (p.firstChild) after.appendChild(p.firstChild);
+    var gp = p.parentNode;
+    if (!gp) break;
+    if (before.firstChild) gp.insertBefore(before, p);
+    gp.insertBefore(node, p);
+    if (after.firstChild) gp.insertBefore(after, p);
+    gp.removeChild(p);
+  }
+};
+window.lhcFontSizeCmd = function(editor, px) {
+  if (!editor) return false;
+  var wasCss = false;
+  try { wasCss = document.queryCommandState('styleWithCSS'); } catch (e) {}
+  try { document.execCommand('styleWithCSS', false, false); } catch (e) {}
+  try { document.execCommand('fontSize', false, '7'); } catch (e) {}
+  var marked = Array.prototype.slice.call(editor.querySelectorAll('font[size="7"]'));
+  var kept = [];
+  marked.forEach(function(font) {
+    if (px) {
+      var span = document.createElement('span');
+      span.style.fontSize = px;
+      while (font.firstChild) span.appendChild(font.firstChild);
+      if (font.parentNode) font.parentNode.replaceChild(span, font);
+      kept.push(span);
+      return;
+    }
+    window.lhcFontSizeLift(font, editor);
+    Array.prototype.slice.call(font.querySelectorAll('*')).forEach(function(el) {
+      if (el.style) el.style.removeProperty('font-size');
+      if (el.tagName === 'FONT' && el.removeAttribute) el.removeAttribute('size');
+    });
+    var p = font.parentNode;
+    if (!p) return;
+    var first = font.firstChild, last = font.lastChild;
+    while (font.firstChild) p.insertBefore(font.firstChild, font);
+    p.removeChild(font);
+    if (first) kept.push(first);
+    if (last && last !== first) kept.push(last);
+  });
+  try { document.execCommand('styleWithCSS', false, !!wasCss); } catch (e) {}
+  if (!kept.length) return false;
+  try {
+    var sel = window.getSelection();
+    var r = document.createRange();
+    r.setStartBefore(kept[0]);
+    r.setEndAfter(kept[kept.length - 1]);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  } catch (e) {}
+  return true;
 };
 
 window.lhcCaretToStart = function(el) {
@@ -52307,10 +52408,27 @@ var WO = (function() {
     }
   }
 
+  // Which slide the window is about. On a desk the Slide Editor is open
+  // beside it and says so; on a phone the window is all there is, and a
+  // background written onto the wrong slide is only found on a Sunday.
+  function _bgSayWhichSlide() {
+    var el = $('woBgModalFor');
+    if (!el) return;
+    var box = selectedSlideBox || document.querySelector('#woWorshipOrder .wo-slide-box.selected');
+    if (!box || !box.isConnected) { el.style.display = 'none'; el.textContent = ''; return; }
+    var name = '';
+    try { name = _lcdSlideItemTitle(box) || ''; } catch (e) {}
+    var pos = 0, holder = box.closest('.wo-content-boxes');
+    if (holder) pos = Array.prototype.slice.call(holder.querySelectorAll('.wo-slide-box')).indexOf(box) + 1;
+    el.textContent = 'For ' + (name || 'the chosen slide') + (pos ? (' \u00b7 slide ' + pos) : '');
+    el.style.display = '';
+  }
+
   function openBackgroundModal() {
     var modal = $('woBgModal');
     if (!modal) return;
     if (modal.parentNode !== document.body) document.body.appendChild(modal);
+    _bgSayWhichSlide();
     loadBackgrounds();
     updateCurrentBackgroundPreview();
     modal.classList.add('show');
@@ -104249,38 +104367,30 @@ var WO = (function() {
     _lcdSaveSel();
   }
 
-  // Font size: execCommand only supports 1-7, so use the sentinel-7 trick
-  // then swap the <font size=7> for a span with the real px size (scoped to
-  // this editor), matching _applyFontSize()'s approach.
+  // Font size. The sentinel-7 rewrite is shared with the All Slides editor
+  // as window.lhcFontSizeCmd, which also handles the way back to the pad own
+  // size -- see the comment on it.
   function lcdFmtSize(select) {
     var size = select.value; select.selectedIndex = 0;
     if (!size) return;
+    if (size === '__custom') { _lcdAskSize(); return; }
+    _lcdSetSize(size === '__default' ? '' : size);
+  }
+  function _lcdSetSize(px) {
     if (!_lcdRestoreSel()) return;
-    document.execCommand('fontSize', false, '7');
-    var ed = _lcdEditorEl();
-    var _spans = [];
-    if (ed) ed.querySelectorAll('font[size="7"]').forEach(function(font) {
-      var span = document.createElement('span');
-      span.style.fontSize = size;
-      span.innerHTML = font.innerHTML;
-      font.parentNode.replaceChild(span, font);
-      _spans.push(span);
+    if (window.lhcFontSizeCmd(_lcdEditorEl(), px)) _lcdSaveSel();
+  }
+  // The question is a dialog, so it blurs the pad -- but _lcdSavedRange was
+  // taken on the dropdown own mousedown (onmousedown="WO._lcdSaveSel()") and
+  // its nodes are still in the document, so the restore after it lands on the
+  // same words.
+  function _lcdAskSize() {
+    window.customPrompt('Font size', 'Size in pixels for the selected text (6-200):', '24').then(function(v) {
+      if (v === null || v === undefined || v === '') return;
+      var px = parseInt(String(v).replace(/[^0-9]/g, ''), 10);
+      if (!px || px < 6 || px > 200) { showToast('Give a size between 6 and 200', 'error'); return; }
+      _lcdSetSize(px + 'px');
     });
-    // replaceChild() just destroyed the nodes the live selection referenced.
-    // Left alone, _lcdSaveSel() kept the previous (now detached) range, the
-    // NEXT size pick restored a range into removed nodes, and the command
-    // landed nowhere -- which is why the size dropdown died after two or
-    // three uses. Re-select the replacement spans so the saved range always
-    // points at nodes that exist.
-    if (_spans.length) {
-      var _rsel = window.getSelection();
-      var _rr = document.createRange();
-      _rr.setStartBefore(_spans[0]);
-      _rr.setEndAfter(_spans[_spans.length - 1]);
-      _rsel.removeAllRanges();
-      _rsel.addRange(_rr);
-    }
-    _lcdSaveSel();
   }
 
   function lcdFmtColor(input) {
@@ -108349,6 +108459,17 @@ var WO = (function() {
   // Delegates to addSlideToGroup() with the selected slide's own group ids --
   // byte for byte the call the rail's "+ Add Slide" button makes, so there is
   // one insertion path, not two.
+  // The slide row's Background button. A background belongs to ONE slide
+  // (sectionBackgrounds is keyed by its place in its section, gotcha 141), so
+  // it needs a slide chosen -- said in words rather than opening a window
+  // that would quietly write onto whatever was last selected.
+  function lcdSlideBackground() {
+    var box = selectedSlideBox || document.querySelector('#woWorshipOrder .wo-slide-box.selected');
+    if (!box || !box.isConnected) { showToast('Tap a slide first, then set its background', 'info'); return; }
+    if (!box.classList.contains('selected')) selectSlideBox(box);
+    openBackgroundModal();
+  }
+
   function lcdAddSlideAfterCurrent() {
     var box = document.querySelector('#woWorshipOrder .wo-slide-box.selected');
     if (!box) { showToast('Select a slide first', 'warning'); return; }
@@ -110862,6 +110983,27 @@ var WO = (function() {
     openAllSlidesModal('content', sectionId, sectionId);
   }
 
+  // How long after an Enter a second one still counts as 'twice'.
+  var ASL_DBL_MS = 1500;
+  // What a press of Enter in the All Slides editor means. The operator asked
+  // for two Enters to start a new slide wherever the cursor is (2026-12-15);
+  // an empty line has broken the slide on ONE press since this editor was
+  // written, and that stays -- it is also what makes end-of-line work, since
+  // the first Enter there leaves an empty block for the second to land on.
+  //
+  //   'break'  this block is empty: it becomes the slide break
+  //   'split'  second Enter in a row: break at the cursor, carrying the rest
+  //            of the line -- and so everything under it -- to the new slide
+  //   'line'   an ordinary new line
+  //
+  // sinceLastEnter is negative when the last key was not an Enter. Pure, and
+  // the one place the rule lives, so the harness can run it.
+  function _aslEnterPlan(blockText, sinceLastEnter) {
+    var t = String(blockText == null ? '' : blockText).replace(/\u200B|\u00a0/g, '').trim();
+    if (t === '') return 'break';
+    return (sinceLastEnter >= 0 && sinceLastEnter < ASL_DBL_MS) ? 'split' : 'line';
+  }
+
   function openAllSlidesModal(type, groupId, sectionId, triggerEl) {
     _allSlidesCtx = { type: type, groupId: groupId, sectionId: sectionId };
 
@@ -110925,7 +111067,8 @@ var WO = (function() {
       modal.innerHTML =
         '<div class="wo-all-slides-modal">' +
           '<div class="wo-all-slides-header">' +
-            '<div>' +
+            '<div class="wo-asl-head-main">' +
+              '<div class="wo-asl-kicker"><i class="fa-solid fa-align-left"></i> All Slides</div>' +
               '<div class="wo-all-slides-title" id="woAllSlidesTitle"></div>' +
               '<div class="wo-all-slides-subtitle" id="woAllSlidesSubtitle"></div>' +
             '</div>' +
@@ -110933,8 +111076,8 @@ var WO = (function() {
           '</div>' +
           '<div class="wo-all-slides-hint">' +
             '<i class="fa-solid fa-circle-info mr-1"></i>' +
-            'Press <strong>Enter</strong> on an empty line to start a new slide. ' +
-            'Use the toolbar for formatting.' +
+            'Press <strong>Enter twice</strong> to start a new slide. Mid-sentence, ' +
+            'the rest of the line and everything under it move to the new slide.' +
           '</div>' +
           '<div id="woAllSlidesToolbar" class="wo-asl-toolbar">' +
             '<select id="woAslFontFamily" class="wo-asl-select" title="Font Family">' +
@@ -110947,9 +111090,10 @@ var WO = (function() {
               '<option value="monospace">Mono</option>' +
             '</select>' +
             '<div class="wo-asl-size-wrap" title="Font Size (px)">' +
-              '<input type="number" id="woAslFontSize" class="wo-asl-size-input" min="6" max="144" step="1" placeholder="px">' +
+              '<input type="number" id="woAslFontSize" class="wo-asl-size-input" min="6" max="200" step="1" title="Size in pixels for the selected text">' +
               '<span class="wo-asl-size-label">px</span>' +
             '</div>' +
+            '<button id="woAslSizeDefault" class="wo-asl-size-reset" title="Put the selected text back to the editor own size">Default</button>' +
             '<div class="wo-asl-divider"></div>' +
             '<button id="woAslBold" class="wo-asl-fmt-btn" title="Bold (Ctrl+B)"><b>B</b></button>' +
             '<button id="woAslItalic" class="wo-asl-fmt-btn" title="Italic (Ctrl+I)"><i>I</i></button>' +
@@ -110995,51 +111139,109 @@ var WO = (function() {
           } catch(e) {}
         }
       }
-      // Font size: arbitrary px via execCommand hack (fontSize=7 → replace with inline style)
+      // Font size, and the way back to the editor own size: both go through
+      // the shared window.lhcFontSizeCmd (see the comment on it).
       document.getElementById('woAslFontSize').addEventListener('change', function() {
-        var px = parseInt(this.value);
-        if (!px || px < 6) return;
+        var px = parseInt(this.value, 10);
+        if (!px || px < 6 || px > 200) return;
         _aslRestoreSel();
-        document.execCommand('fontSize', false, '7');
-        Array.from(aslEditor.querySelectorAll('font[size="7"]')).forEach(function(el) {
-          el.style.fontSize = px + 'px';
-          el.removeAttribute('size');
-        });
+        window.lhcFontSizeCmd(aslEditor, px + 'px');
+        aslEditor.focus();
+      });
+      document.getElementById('woAslSizeDefault').addEventListener('mousedown', function(e) {
+        e.preventDefault();
+        _aslRestoreSel();
+        window.lhcFontSizeCmd(aslEditor, '');
         aslEditor.focus();
       });
 
-      // Enter key: empty line → slide break HR; otherwise normal new paragraph
+      // Enter breaks the slide on an empty line, as it always has -- and on
+      // the SECOND Enter in a row wherever the cursor is, which is what the
+      // operator asked for (2026-12-15): "make new slide spaces by hitting
+      // enter twice not just on empty lines but also when the user places the
+      // cursor at the end of the sentence. And if the user does it mid
+      // sentence, the entire lines after that will be push down into the next
+      // slide".
+      //
+      // End of a line already worked, by the empty-line rule: the first Enter
+      // makes an empty block and the second breaks it. MID-SENTENCE did not --
+      // the first Enter split the line and the second landed on a block with
+      // words in it, so nothing broke (measured on the 24 Dec order). That is
+      // the split below. Note what it does NOT have to do: the blocks that
+      // follow are siblings, so putting the HR straight after this block
+      // already leaves every one of them on the new slide's side of it. Only
+      // the rest of THIS block has to be carried over.
+      var _aslEnterAt = 0;
+      function _aslBlockOf(node) {
+        var b = (node && node.nodeType === 3) ? node.parentElement : node;
+        while (b && b.parentNode !== aslEditor) b = b.parentNode;
+        return (b && b !== aslEditor) ? b : null;
+      }
+      function _aslCaretAt(el) {
+        try {
+          var s2 = window.getSelection();
+          var r2 = document.createRange();
+          r2.setStart(el, 0); r2.collapse(true);
+          s2.removeAllRanges(); s2.addRange(r2);
+        } catch (err) {}
+      }
+      function _aslNewBreak() {
+        var hr = document.createElement('hr');
+        hr.className = 'asl-slide-break';
+        return hr;
+      }
+      function _aslBreakAtBlock(block) {
+        var hr = _aslNewBreak();
+        var newP = document.createElement('p');
+        newP.innerHTML = '<br>';
+        aslEditor.replaceChild(hr, block);
+        hr.insertAdjacentElement('afterend', newP);
+        _aslCaretAt(newP);
+      }
+      function _aslSplitAtCaret(block, range) {
+        if (!range.collapsed) range.deleteContents();
+        // Nothing before the cursor in this block: the whole line is going
+        // over, so the break goes in front of it. Emptying the block and
+        // writing the line out again would leave a blank line at the foot of
+        // the slide before -- stripped on save, but visible while typing.
+        var head = document.createRange();
+        head.setStart(block, 0);
+        head.setEnd(range.startContainer, range.startOffset);
+        if (!head.toString().length && !head.cloneContents().querySelector('img, br')) {
+          block.insertAdjacentElement('beforebegin', _aslNewBreak());
+          _aslCaretAt(block);
+          return;
+        }
+        var tail = document.createRange();
+        tail.setStart(range.startContainer, range.startOffset);
+        tail.setEnd(block, block.childNodes.length);
+        var frag = tail.extractContents();
+        var newP = document.createElement('p');
+        if (frag && frag.childNodes.length) newP.appendChild(frag);
+        if (!String(newP.textContent || '').length && !newP.querySelector('br')) newP.innerHTML = '<br>';
+        if (!block.childNodes.length) block.innerHTML = '<br>';
+        var hr = _aslNewBreak();
+        block.insertAdjacentElement('afterend', hr);
+        hr.insertAdjacentElement('afterend', newP);
+        _aslCaretAt(newP);
+      }
+      // Anything that moves the cursor ends the run, so two Enters either
+      // side of a click or a typed letter are not 'twice'.
+      aslEditor.addEventListener('mousedown', function() { _aslEnterAt = 0; });
       aslEditor.addEventListener('keydown', function(e) {
-        if (e.key !== 'Enter') return;
+        if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey) { _aslEnterAt = 0; return; }
         var sel = window.getSelection();
         if (!sel || !sel.rangeCount) return;
         var range = sel.getRangeAt(0);
-        var node = range.startContainer;
-        // Find immediate child block of the editor
-        var block = (node.nodeType === 3) ? node.parentElement : node;
-        while (block && block.parentNode !== aslEditor) {
-          block = block.parentNode;
-        }
-        if (!block || block === aslEditor) return; // let browser handle
+        var block = _aslBlockOf(range.startContainer);
+        if (!block) { _aslEnterAt = 0; return; }   // let the browser handle it
         var blockText = (block.innerText !== undefined ? block.innerText : (block.textContent || ''));
-        if (blockText.replace(/\u200B|\u00a0/g, '').trim() === '') {
-          // Empty block → slide break
-          e.preventDefault();
-          var hr = document.createElement('hr');
-          hr.className = 'asl-slide-break';
-          var newP = document.createElement('p');
-          newP.innerHTML = '<br>';
-          aslEditor.replaceChild(hr, block);
-          hr.insertAdjacentElement('afterend', newP);
-          try {
-            var nr = document.createRange();
-            nr.setStart(newP, 0);
-            nr.collapse(true);
-            sel.removeAllRanges();
-            sel.addRange(nr);
-          } catch(err) {}
-        }
-        // Otherwise let browser create new paragraph normally
+        var plan = _aslEnterPlan(blockText, _aslEnterAt ? (Date.now() - _aslEnterAt) : -1);
+        if (plan === 'break') { e.preventDefault(); _aslBreakAtBlock(block); _aslEnterAt = 0; return; }
+        if (plan === 'line') { _aslEnterAt = Date.now(); return; }
+        e.preventDefault();
+        _aslSplitAtCaret(block, range);
+        _aslEnterAt = 0;
       });
 
       document.addEventListener('keydown', function(e) {
@@ -111056,47 +111258,14 @@ var WO = (function() {
     var aslEd = $('woAllSlidesEditor');
     aslEd.innerHTML = editorHtml || '<p><br></p>';
 
-    // Show first so dimensions are available, then position near the trigger
-    modal.style.display = 'block';
-
-    // Phones get a full-screen sheet, not a floating popup: the popup math
-    // could leave the header above the visual viewport on small screens, and
-    // on a phone this modal IS the editing surface, so it should own the
-    // screen. The editor is the flex child, so it scrolls internally.
-    if (window.innerWidth <= 768) {
-      var mobEl = modal.querySelector('.wo-all-slides-modal');
-      mobEl.style.width = (window.innerWidth - 12) + 'px';
-      mobEl.style.height = (window.innerHeight - 12) + 'px';
-      mobEl.style.maxHeight = (window.innerHeight - 12) + 'px';
-      modal.style.left = '6px';
-      modal.style.top = '6px';
-      setTimeout(function() { var e = $('woAllSlidesEditor'); if (e) { e.focus(); lhcCaretToStart(e); } }, 80);
-      return;
-    }
-    modal.querySelector('.wo-all-slides-modal').style.height = '';
-    var popupW = Math.min(700, window.innerWidth - 20);
-    var popupH = Math.min(window.innerHeight * 0.88, 680);
-    modal.querySelector('.wo-all-slides-modal').style.width = popupW + 'px';
-    modal.querySelector('.wo-all-slides-modal').style.maxHeight = popupH + 'px';
-
-    if (triggerEl) {
-      var rect = triggerEl.getBoundingClientRect();
-      var left = Math.max(10, Math.min(rect.left, window.innerWidth - popupW - 10));
-      var top;
-      if (rect.bottom + popupH + 10 < window.innerHeight) {
-        top = rect.bottom + 8;
-      } else if (rect.top - popupH - 10 > 0) {
-        top = rect.top - popupH - 8;
-      } else {
-        top = Math.max(10, (window.innerHeight - popupH) / 2);
-      }
-      modal.style.left = left + 'px';
-      modal.style.top = top + 'px';
-    } else {
-      modal.style.left = Math.max(10, (window.innerWidth - popupW) / 2) + 'px';
-      modal.style.top = Math.max(10, (window.innerHeight - popupH) / 2) + 'px';
-    }
-
+    // One centred window on every screen, dressed as the Slide Editor's
+    // (the operator, 2026-12-15: "make the design of the All Slide editor to
+    // conform to the window style of the individual slide"). The trigger-
+    // anchored popup maths and the phone's own full-screen branch went with
+    // it: .lcd-editor-pop centres with padding: 3vh 3vw and a window of
+    // min(880px, 94vw), which is already right on a phone, and one placement
+    // cannot disagree with itself.
+    modal.style.display = 'flex';
     setTimeout(function() { var e = $('woAllSlidesEditor'); if (e) { e.focus(); lhcCaretToStart(e); } }, 80);
   }
 
@@ -116075,6 +116244,7 @@ var WO = (function() {
     lcdEditorPopDown: lcdEditorPopDown,
     lcdPopApply: lcdPopApply,
     lcdAddSlideAfterCurrent: lcdAddSlideAfterCurrent,
+    lcdSlideBackground: lcdSlideBackground,
     getOrderType: getOrderType,
     lcdRemoveScriptureSlot: lcdRemoveScriptureSlot,
     lcdCancelImport: lcdCancelImport,
@@ -136006,8 +136176,12 @@ function filterLiturgyItems() {
      `background: var(--lcd-ivory)` resolves to nothing, so the panel rendered
      with a transparent header and body over the console -- the rules all
      matched, the colours simply did not exist there. */
+  /* #woAllSlidesModal is named here for the same reason: it is a window on
+     <body>, outside .wo-main-content, and since 2026-12-15 it is dressed as
+     the Slide Editor's window, which is these tokens. */
   .wo-main-content:not(.wo-song-order),
-  .lcd-editor-pop {
+  .lcd-editor-pop,
+  #woAllSlidesModal {
     --lcd-ivory:      #f7f3ea;   /* main parchment working surface */
     --lcd-ivory-2:    #fffdf8;   /* raised cards on top of it */
     --lcd-ivory-3:    #ece5d7;   /* recessed / header bands */
@@ -137223,6 +137397,7 @@ function filterLiturgyItems() {
   .wo-bg-modal-content { background: white; border-radius: 16px; width: 100%; max-width: 700px; max-height: 90vh; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.3); display: flex; flex-direction: column; }
   .wo-bg-modal-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; background: linear-gradient(135deg, #088d4f, #08b464); color: white; }
   .wo-bg-modal-title { font-size: 1.1rem; font-weight: 600; }
+  .wo-bg-modal-for { font-size: 0.74rem; font-weight: 500; opacity: 0.92; margin-top: 2px; }
   .wo-bg-modal-close { background: rgba(255,255,255,0.2); border: none; color: white; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 1rem; transition: all 0.2s; }
   .wo-bg-modal-close:hover { background: rgba(255,255,255,0.3); }
   .wo-bg-modal-body { padding: 24px; overflow-y: auto; flex: 1; }
@@ -138254,6 +138429,104 @@ function filterLiturgyItems() {
   }
   .lcd-editor-pop .lcd-lyrics-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
   .lcd-editor-pop .lcd-editor-canvas { min-height: 220px; }
+  /* ---- All Slides, dressed as the Slide Editor's window (2026-12-15) ----
+     Scoped by #woAllSlidesModal, an id, because every rule here has a
+     class-only twin earlier in this same stylesheet and source order would
+     otherwise decide it. */
+  #woAllSlidesModal {
+    inset: 0; display: none; align-items: center; justify-content: center;
+    padding: 3vh 3vw;
+    background: rgba(6, 11, 22, 0.72);
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  }
+  #woAllSlidesModal .wo-all-slides-modal {
+    width: min(880px, 94vw); max-height: 92vh; height: auto;
+    background: var(--lcd-ivory, #f7f3ea);
+    border: 1px solid var(--lcd-ivory-line, #ddd3c0);
+    border-radius: 14px; overflow: hidden;
+    box-shadow: 0 26px 72px rgba(0, 0, 0, .55);
+    animation: lcdEditorPopIn 0.16s ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #woAllSlidesModal .wo-all-slides-modal { animation: none; }
+  }
+  #woAllSlidesModal .wo-all-slides-header {
+    background: var(--lcd-navy-800, #16213b);
+    border-bottom: 1px solid var(--lcd-navy-line, #17341f);
+    padding: 10px 14px; align-items: center;
+  }
+  #woAllSlidesModal .wo-asl-kicker {
+    font-family: 'Poppins', sans-serif; font-size: 0.8rem; font-weight: 600;
+    color: var(--lcd-ivory-100, #f8f4ea); display: flex; align-items: center; gap: 7px;
+  }
+  #woAllSlidesModal .wo-asl-kicker i { color: var(--lcd-gold-400, #d9b46a); }
+  #woAllSlidesModal .wo-all-slides-title {
+    color: var(--lcd-ivory-100, #f8f4ea); font-size: 0.86rem; font-weight: 600; margin-top: 2px;
+  }
+  #woAllSlidesModal .wo-all-slides-subtitle { color: var(--lcd-ivory-muted, #9aa3bf); font-size: 0.72rem; }
+  #woAllSlidesModal .wo-modal-close {
+    background: var(--lcd-navy-700, #1e2c4a); border: 1px solid var(--lcd-navy-line, #17341f);
+    color: var(--lcd-ivory-200, #e6dfc9); border-radius: 8px; width: 40px; height: 30px;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  #woAllSlidesModal .wo-modal-close:hover { border-color: var(--lcd-gold-500, #c1993f); }
+  #woAllSlidesModal .wo-all-slides-hint {
+    background: var(--lcd-ivory-3, #ece5d7); border-bottom: 1px solid var(--lcd-ivory-line, #ddd3c0);
+    color: var(--lcd-ink-soft, #6d6656); padding: 8px 14px;
+  }
+  #woAllSlidesModal .wo-all-slides-hint strong { color: var(--lcd-ink, #2c2a25); }
+  #woAllSlidesModal .wo-asl-toolbar {
+    background: var(--lcd-ivory-3, #ece5d7); border-bottom: 1px solid var(--lcd-ivory-line, #ddd3c0);
+    padding: 7px 14px;
+  }
+  #woAllSlidesModal .wo-asl-select,
+  #woAllSlidesModal .wo-asl-size-wrap,
+  #woAllSlidesModal .wo-asl-fmt-btn,
+  #woAllSlidesModal .wo-asl-color-wrap,
+  #woAllSlidesModal .wo-asl-size-reset {
+    background: var(--lcd-ivory-2, #fffdf8); border: 1px solid var(--lcd-ivory-line, #ddd3c0);
+    color: var(--lcd-ink, #2c2a25);
+  }
+  #woAllSlidesModal .wo-asl-select:focus,
+  #woAllSlidesModal .wo-asl-size-wrap:focus-within,
+  #woAllSlidesModal .wo-asl-fmt-btn:hover,
+  #woAllSlidesModal .wo-asl-color-wrap:hover,
+  #woAllSlidesModal .wo-asl-size-reset:hover { border-color: var(--lcd-gold-500, #c1993f); background: var(--lcd-ivory-2, #fffdf8); }
+  #woAllSlidesModal .wo-asl-size-reset {
+    height: 28px; padding: 0 9px; border-radius: 5px; cursor: pointer;
+    font-family: 'Poppins', sans-serif; font-size: 0.72rem; font-weight: 600;
+  }
+  #woAllSlidesModal .wo-asl-divider { background: var(--lcd-ivory-line, #ddd3c0); }
+  #woAllSlidesModal .wo-asl-size-input, #woAllSlidesModal .wo-asl-color-label { color: var(--lcd-ink, #2c2a25); }
+  #woAllSlidesModal .wo-asl-size-label { color: var(--lcd-ink-soft, #6d6656); }
+  /* The words sit on the slide's own ground, as they do in the Slide Editor,
+     so what is typed here reads as what the congregation will see. */
+  #woAllSlidesModal .wo-all-slides-editor {
+    background: var(--lcd-navy-950, #0b1220);
+    color: var(--lcd-ivory-100, #f8f4ea);
+    font-family: 'Lato', Georgia, serif; font-size: 1.02rem; line-height: 1.6;
+    padding: 16px 18px; text-shadow: 0 1px 3px rgba(0,0,0,0.65);
+  }
+  #woAllSlidesModal .wo-all-slides-editor:empty::before { color: var(--lcd-ivory-muted, #9aa3bf); font-style: italic; }
+  #woAllSlidesModal hr.asl-slide-break { border-top: 2px dashed var(--lcd-gold-500, #c1993f); opacity: 0.85; }
+  #woAllSlidesModal hr.asl-slide-break::after {
+    content: 'New Slide'; color: var(--lcd-gold-400, #d9b46a);
+    background: var(--lcd-navy-950, #0b1220); width: 78px;
+  }
+  #woAllSlidesModal .wo-all-slides-footer {
+    background: var(--lcd-ivory-3, #ece5d7); border-top: 1px solid var(--lcd-ivory-line, #ddd3c0);
+    padding: 11px 14px;
+  }
+  #woAllSlidesModal .wo-all-slides-cancel {
+    background: var(--lcd-ivory-2, #fffdf8); border: 1px solid var(--lcd-ivory-line, #ddd3c0);
+    color: var(--lcd-ink-soft, #6d6656); border-radius: 8px; padding: 7px 16px; font-size: 0.78rem;
+  }
+  #woAllSlidesModal .wo-all-slides-cancel:hover { border-color: var(--lcd-gold-500, #c1993f); }
+  #woAllSlidesModal .wo-all-slides-save {
+    background: rgba(47,174,98,0.22); border: 1px solid rgba(47,174,98,0.5); color: #0f6b38;
+    border-radius: 8px; padding: 8px 18px; font-size: 0.78rem;
+  }
+  #woAllSlidesModal .wo-all-slides-save:hover { background: rgba(47,174,98,0.34); transform: none; box-shadow: none; }
   /* The close button sits at the end of the header's action row. Danger-red
      would read as Delete, which is its neighbour. */
   .lcd-mini-btn.lcd-pop-close { width: 40px; padding: 0; justify-content: center; }
@@ -138296,6 +138569,11 @@ function filterLiturgyItems() {
   .lcd-slide-nav {
     display: flex; align-items: center; gap: 8px;
     margin-top: 10px; flex: 0 0 auto; flex-wrap: wrap;
+    /* flex: 0 0 auto in a column parent means this row is sized by its
+       contents, so flex-wrap had nothing to wrap against and the row simply
+       ran past the panel. Measured at 375px: 322px of buttons in a 339px
+       panel, and one more button took it to 457. */
+    max-width: 100%;
   }
   .lcd-slide-nav-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -138308,6 +138586,17 @@ function filterLiturgyItems() {
   }
   .lcd-slide-nav-btn i { font-size: 0.85rem; }
   .lcd-slide-nav-btn.wide { margin-left: auto; }
+  /* The Background button is the phone's door to the media library, because
+     the Media Tray -- the library on a desk -- is display:none below 768px
+     (gotcha 105). Above that the tray IS there, and this row is where gotcha
+     105's vertical band is zero-sum: measured, a fifth button wraps the row
+     to two lines and takes 36px at 1024, 40px at 1280 and 48px at 1440,
+     straight out of the projection. One row again on a 1920 console, but the
+     operator's own is nearer 1158. So the door is shown only where it is the
+     only door. */
+  @media (min-width: 769px) {
+    #worshipOrderView.lcd-mode #lcdSlideBgBtn { display: none; }
+  }
   .lcd-slide-nav-btn:hover { background: var(--lcd-navy-800, #16213b); border-color: var(--lcd-gold-500, #c1993f); }
   .lcd-slide-nav-btn:focus-visible { outline: 2px solid var(--lcd-gold-400, #d9b46a); outline-offset: 2px; }
 
