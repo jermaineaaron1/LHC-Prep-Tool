@@ -1,0 +1,177 @@
+# Runs the offline test suite, `npm run check`, on every pull request to
+# master and every push to master, so its progress shows on the PR's Checks
+# tab on any device and the 20-50 minute runs stop sharing one PC.
+#
+# WHAT IT RUNS
+# Exactly the commands in package.json's "check" script, read from there by
+# tools/ci-check.js -- there is no second list here. That runner prints each
+# harness's name as it starts, folds its output, and lists what failed at the
+# end. `npm run check` itself is unchanged and is still the local entry point.
+#
+# The chain is split across jobs that run at the same time:
+#   harnesses       every command but the mutation test
+#   mutations 1..N  tools/mutation-test.js, each shard every N-th case
+#                   (LHC_MUTATION_SHARD; the shards together are every case)
+#   npm run check   green only when all of the above are. This is the one to
+#                   make a required status, if that is ever wanted.
+#
+# OFFLINE, AND PROVABLY SO
+# `npm run check` never needs the network, and the anon key in Index.html
+# means anything that did reach out could write to production (CLAUDE.md,
+# gotcha 7). So the tests run in a network namespace with nothing in it but
+# loopback: no DNS, no route out. A step proves it before they start. They
+# run as the runner's own user (setpriv), not as root, and see only the
+# environment variables named in their step. There are no secrets here and
+# none are needed. `npm run audit` and
+# `npm run links` talk to production and are NOT run.
+#
+# LINE ENDINGS
+# The repository stores LF, but every working tree on the PC is CRLF
+# (core.autocrlf=true in Git for Windows' system config), and many harnesses
+# and mutation anchors match "\r\n" in Index.html. A Linux checkout is LF by
+# default, which once made song-usage-stats-harness fail. So the checkout here
+# is made the PC's way: core.autocrlf=true BEFORE actions/checkout, which
+# converts every text file exactly as Git for Windows does. Nothing about how
+# the repository stores files changes. A step checks it took.
+#
+# Shell lives only in this file: anything read from the checkout is CRLF, and
+# a .sh file with CRLF line endings does not run.
+
+name: Check
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# A new push to a pull request cancels that PR's older run. Pushes to master
+# are left to finish, so every merge keeps its own result.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# The PC's timezone and locale. Some checks only bite away from UTC:
+# lectionary-import-harness's "review dates are built in local time" cannot
+# tell local midnight from UTC midnight on a machine whose local time IS UTC,
+# and its mutation went unnoticed on the runner. Everything is passed into
+# the sandbox by name (sudo here will not carry the environment over), so a
+# variable the tests need goes in the lists in the two run steps below too.
+env:
+  TZ: Asia/Kuala_Lumpur
+  LANG: en_MY.UTF-8
+
+jobs:
+  harnesses:
+    name: Harnesses
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The same five setup steps open every job below. Kept written out
+      # rather than in a composite action, because a local action would be
+      # read from the CRLF checkout.
+      - name: Check out with CRLF line endings, as on the PC
+        run: git config --global core.autocrlf true
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Confirm Index.html is CRLF
+        run: |
+          git ls-files --eol Index.html dist/index.html
+          if ! grep -q $'\r$' Index.html; then
+            echo "::error::Index.html was checked out with LF line endings. The harnesses expect CRLF, as on the PC."
+            exit 1
+          fi
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      # --ignore-scripts: the harnesses need only what is on disk (typescript,
+      # postcss, acorn); no package's install script has anything to add.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Prove the sandbox has no network
+        run: |
+          curl -sS --max-time 15 -o /dev/null https://api.github.com && echo "Outside the sandbox: the network answers."
+          host=$(grep -oE '[a-z0-9]+\.supabase\.co' Index.html | head -n 1)
+          for url in "https://$host/rest/v1/" https://api.github.com; do
+            if sudo unshare --net -- curl -sS --max-time 10 -o /dev/null "$url"; then
+              echo "::error::$url answered from inside the sandbox. The tests must not reach the network."
+              exit 1
+            fi
+          done
+          echo "Inside the sandbox: Supabase and GitHub cannot be reached."
+
+      - name: npm run check (all but the mutation test), with no network
+        run: |
+          sudo env "PATH=$PATH" "HOME=$HOME" "TZ=$TZ" "LANG=$LANG" "CI=$CI" \
+            "GITHUB_ACTIONS=$GITHUB_ACTIONS" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" \
+            "RUN_AS_UID=$(id -u)" "RUN_AS_GID=$(id -g)" \
+            unshare --net -- sh -c 'ip link set lo up && exec setpriv --reuid="$RUN_AS_UID" --regid="$RUN_AS_GID" --init-groups -- node tools/ci-check.js --part=harnesses'
+
+  mutations:
+    name: Mutation test ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      # Every shard reports, even when one has already failed.
+      fail-fast: false
+      matrix:
+        # The whole pass took 6-10 minutes on one runner (2026-12-15), so
+        # three shards finish in about the time the harnesses take.
+        shard: [1, 2, 3]
+    steps:
+      - name: Check out with CRLF line endings, as on the PC
+        run: git config --global core.autocrlf true
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Confirm Index.html is CRLF
+        run: |
+          git ls-files --eol Index.html dist/index.html
+          if ! grep -q $'\r$' Index.html; then
+            echo "::error::Index.html was checked out with LF line endings. The harnesses expect CRLF, as on the PC."
+            exit 1
+          fi
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Mutation test, shard ${{ matrix.shard }} of ${{ strategy.job-total }}, with no network
+        env:
+          LHC_MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          sudo env "PATH=$PATH" "HOME=$HOME" "TZ=$TZ" "LANG=$LANG" "CI=$CI" \
+            "GITHUB_ACTIONS=$GITHUB_ACTIONS" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" \
+            "LHC_MUTATION_SHARD=$LHC_MUTATION_SHARD" \
+            "RUN_AS_UID=$(id -u)" "RUN_AS_GID=$(id -g)" \
+            unshare --net -- sh -c 'ip link set lo up && exec setpriv --reuid="$RUN_AS_UID" --regid="$RUN_AS_GID" --init-groups -- node tools/ci-check.js --part=mutations'
+
+  check:
+    name: npm run check
+    needs: [harnesses, mutations]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        run: |
+          echo "harnesses: ${{ needs.harnesses.result }}"
+          echo "mutations: ${{ needs.mutations.result }}"
+          if [ "${{ needs.harnesses.result }}" != success ] || [ "${{ needs.mutations.result }}" != success ]; then
+            echo "::error::npm run check did not pass. Open the failed job above for the harness that failed."
+            exit 1
+          fi
+          echo "npm run check passed."
