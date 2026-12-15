@@ -1,5 +1,5 @@
 'use strict';
-// Harness for the offline worker and the things a page PLAYS (gotcha 162).
+// Harness for the offline worker and the things a page PLAYS (gotcha 164).
 //
 // WHY THIS EXISTS
 // 2026-12-15, after #603 went live: "Some users using ipad and iphone have

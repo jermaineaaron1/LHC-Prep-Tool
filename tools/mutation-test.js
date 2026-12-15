@@ -2590,6 +2590,84 @@ const CASES = [
   ['lcd-pptx-harness.js', 'a page is looked up by the attribute it may not carry',
     s => s.replace('    var sid = el.getAttribute(\'data-ppt-section\') || el.getAttribute(\'data-section\');',
                    '    var sid = el.getAttribute(\'data-section\');')],
+  ['slide-editors-harness.js', 'the second Enter in a row is an ordinary new line again',
+    s => s.replace("    return (sinceLastEnter >= 0 && sinceLastEnter < ASL_DBL_MS) ? 'split' : 'line';",
+                   "    return 'line';")],
+  ['slide-editors-harness.js', 'a blank line no longer breaks the slide on one press',
+    s => s.replace("    if (t === '') return 'break';",
+                   "    if (false) return 'break';")],
+  ['slide-editors-harness.js', 'two Enters minutes apart count as twice',
+    s => s.replace("  var ASL_DBL_MS = 1500;",
+                   "  var ASL_DBL_MS = 99999999;")],
+  ['slide-editors-harness.js', 'a zero-width space stops a line reading as empty',
+    s => s.replace("    var t = String(blockText == null ? '' : blockText).replace(/\\u200B|\\u00a0/g, '').trim();",
+                   "    var t = String(blockText == null ? '' : blockText).trim();")],
+  ['slide-editors-harness.js', 'a typed letter between two Enters still counts as twice',
+    s => s.replace("        if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey) { _aslEnterAt = 0; return; }",
+                   "        if (e.key !== 'Enter') return;")],
+  ['slide-editors-harness.js', 'the split stops at the cursor and strands the rest of the line',
+    s => s.replace("        tail.setEnd(block, block.childNodes.length);",
+                   "        tail.setEnd(range.startContainer, range.startOffset);")],
+  ['slide-editors-harness.js', 'a cursor at the start of a line leaves a blank line behind',
+    s => s.replace("        if (!head.toString().length && !head.cloneContents().querySelector('img, br')) {",
+                   "        if (false) {")],
+  ['slide-editors-harness.js', 'the sentinel is asked for with styleWithCSS left as Bold set it',
+    s => s.replace("  try { wasCss = document.queryCommandState('styleWithCSS'); } catch (e) {}\r\n  try { document.execCommand('styleWithCSS', false, false); } catch (e) {}",
+                   "  try { wasCss = document.queryCommandState('styleWithCSS'); } catch (e) {}")],
+  ['slide-editors-harness.js', 'clearing a size unwraps without lifting out of the span it sits in',
+    s => s.replace("    window.lhcFontSizeLift(font, editor);",
+                   "")],
+  ['slide-editors-harness.js', 'clearing leaves the inner spans their own size',
+    s => s.replace("      if (el.style) el.style.removeProperty('font-size');",
+                   "")],
+  ['slide-editors-harness.js', 'the rewritten words are not re-selected, so the next press lands nowhere',
+    s => s.replace("    r.setStartBefore(kept[0]);",
+                   "    r.setStartBefore(editor);")],
+  ['slide-editors-harness.js', 'Custom size writes the sentinel string onto the words',
+    s => s.replace("    if (size === '__custom') { _lcdAskSize(); return; }",
+                   "")],
+  ['slide-editors-harness.js', 'Default size writes the word default as a px value',
+    s => s.replace("    _lcdSetSize(size === '__default' ? '' : size);",
+                   "    _lcdSetSize(size);")],
+  ['slide-editors-harness.js', 'a nonsense custom size is written onto the slide',
+    s => s.replace("      if (!px || px < 6 || px > 200) { showToast('Give a size between 6 and 200', 'error'); return; }",
+                   "")],
+  ['slide-editors-harness.js', 'the All Slides Default button sets a size instead of clearing one',
+    s => s.replace("        window.lhcFontSizeCmd(aslEditor, '');",
+                   "        window.lhcFontSizeCmd(aslEditor, '16px');")],
+  ['slide-editors-harness.js', 'the All Slides window loses the LCD palette and renders colourless',
+    s => s.replace("  .lcd-editor-pop,\r\n  #woAllSlidesModal {",
+                   "  .lcd-editor-pop {")],
+  ['slide-editors-harness.js', 'the All Slides window goes back to being anchored to its trigger',
+    s => s.replace("    modal.style.display = 'flex';\r\n    setTimeout(function() { var e = $('woAllSlidesEditor');",
+                   "    modal.style.display = 'block';\r\n    setTimeout(function() { var e = $('woAllSlidesEditor');")],
+  ['phone-background-harness.js', 'the phone door is shown on a desk too, costing the console a row',
+    s => s.replace("  @media (min-width: 769px) {\r\n    #worshipOrderView.lcd-mode #lcdSlideBgBtn { display: none; }\r\n  }",
+                   "")],
+  ['phone-background-harness.js', 'the Background door opens the window with no slide chosen',
+    s => s.replace("    if (!box || !box.isConnected) { showToast('Tap a slide first, then set its background', 'info'); return; }",
+                   "")],
+  ['phone-background-harness.js', 'a slide that has been drawn again is still used as the target',
+    s => s.replace("    if (!box || !box.isConnected) { showToast('Tap a slide first, then set its background', 'info'); return; }",
+                   "    if (!box) { showToast('Tap a slide first, then set its background', 'info'); return; }")],
+  ['phone-background-harness.js', 'the window never says which slide it is about',
+    s => s.replace("    _bgSayWhichSlide();\r\n    loadBackgrounds();",
+                   "    loadBackgrounds();")],
+  ['phone-background-harness.js', 'the line names a slide even when none is chosen',
+    s => s.replace("    if (!box || !box.isConnected) { el.style.display = 'none'; el.textContent = ''; return; }",
+                   "")],
+  ['phone-background-harness.js', 'a slide not found among its siblings is printed as slide 0',
+    s => s.replace("    el.textContent = 'For ' + (name || 'the chosen slide') + (pos ? (' \\u00b7 slide ' + pos) : '');",
+                   "    el.textContent = 'For ' + (name || 'the chosen slide') + ' \\u00b7 slide ' + pos;")],
+  ['phone-background-harness.js', 'the slide row runs off the side of a phone again',
+    s => s.replace("    max-width: 100%;\r\n  }\r\n  .lcd-slide-nav-btn {",
+                   "  }\r\n  .lcd-slide-nav-btn {")],
+  ['phone-background-harness.js', 'a picture another device added arrives with no address to draw',
+    s => s.replace("                data: rowb.type === 'document' ? '' : rowb.url,",
+                   "                data: '',")],
+  ['phone-background-harness.js', 'a picture another device added never repaints the library',
+    s => s.replace("          if (added > 0) { renderBackgroundLibrary(); _lcdRenderMediaTray(); }",
+                   "")],
   ['lcd-editor-popup-harness.js', 'the tray is served last again, and falls below the fold',
     s => s.replace("    var tray = Math.min(trayWant, Math.max(LCD_TRAY_FLOOR, Math.round(avail * 0.42)));\r\n    var rowBudget = Math.round(avail - tray);",
                    "    var tray = Math.min(trayWant, Math.max(LCD_TRAY_FLOOR, Math.round(avail * 0.42)));\r\n    var rowBudget = Math.round(avail - Math.min(trayWant, LCD_TRAY_FLOOR));")],
@@ -2634,8 +2712,8 @@ const CASES = [
   ['lcd-pptx-harness.js', 'one unreadable page strands the import on its progress bar',
     s => s.replace("          }).catch(function(e) {\r\n            console.warn('[PPT] page ' + pn + ' failed to render:', e);", "          }).catch(function(e) {\r\n            return;\r\n            console.warn('[PPT] page ' + pn + ' failed to render:', e);")],
   ['lcd-editor-popup-harness.js', 'the window loses the LCD palette, and renders transparent over the console',
-    s => s.replace('  .wo-main-content:not(.wo-song-order),\r\n  .lcd-editor-pop {\r\n    --lcd-ivory:',
-                   '  .wo-main-content:not(.wo-song-order) {\r\n    --lcd-ivory:')],
+    s => s.replace('  .lcd-editor-pop,\r\n  #woAllSlidesModal {\r\n    --lcd-ivory:',
+                   '  #woAllSlidesModal {\r\n    --lcd-ivory:')],
   ['lcd-editor-popup-harness.js', 'the projection takes the whole column again and pushes the tray off the screen',
     s => s.replace('    var screen = Math.max(LCD_MIN_SCREEN_H, rowBudget - boxChrome);',
                    '    var screen = screenH;')],
@@ -4742,7 +4820,19 @@ const CASES = [
 ];
 
 let caught = 0, missed = 0, stale = 0;
+
+// --only=<text> runs just the cases whose harness or description holds that
+// text, for iterating on one change. The full pass writes a ~9MB file and
+// spawns a node process PER CASE, and there are over a thousand of them, so
+// on this machine it is minutes rather than the three seconds the comment
+// above remembers. A filtered run says so in its last line and is never to
+// be read as a green suite -- `npm run check` always runs the lot.
+const ONLY = (process.argv.slice(2).find(a => a.indexOf('--only=') === 0) || '').slice(7).toLowerCase();
+const PICKED = CASES.map((c, i) => i)
+  .filter(i => !ONLY || (CASES[i][0] + ' ' + CASES[i][1]).toLowerCase().indexOf(ONLY) >= 0);
+
 console.log('mutation test: break it, and see whether the harness notices' + String.fromCharCode(10));
+if (ONLY) console.log('  (only: ' + ONLY + ' -- ' + PICKED.length + ' of ' + CASES.length + ' cases)' + String.fromCharCode(10));
 
 // Run the cases concurrently.
 //
@@ -4774,12 +4864,12 @@ function runCase(i) {
 }
 
 (async () => {
-  const results = new Array(CASES.length);
+  const results = new Array(PICKED.length);
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(LIMIT, CASES.length) }, async () => {
-    while (next < CASES.length) {
-      const i = next++;
-      results[i] = await runCase(i);
+  await Promise.all(Array.from({ length: Math.min(LIMIT, PICKED.length) }, async () => {
+    while (next < PICKED.length) {
+      const n = next++;
+      results[n] = await runCase(PICKED[n]);
     }
   }));
 
@@ -4802,6 +4892,7 @@ function runCase(i) {
 
   console.log(String.fromCharCode(10) + '='.repeat(66));
   console.log(caught + ' caught, ' + missed + ' missed, ' + stale + ' stale');
-  if (!missed && !stale) console.log('Every guarded behaviour is actually guarded.');
+  if (ONLY) console.log('ONLY ' + PICKED.length + ' of ' + CASES.length + ' cases were run -- this is not a green suite.');
+  else if (!missed && !stale) console.log('Every guarded behaviour is actually guarded.');
   process.exit(missed || stale ? 1 : 0);
 })();

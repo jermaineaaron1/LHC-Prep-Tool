@@ -1,5 +1,5 @@
 'use strict';
-// Proves tools/sw-media-range-harness.js can fail (gotcha 162).
+// Proves tools/sw-media-range-harness.js can fail (gotcha 164).
 //
 // tools/mutation-test.js mutates Index.html and nothing else; this change
 // lives in public/sw.js. So, as tools/link-preview-mutations.js does: copy the
