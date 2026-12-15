@@ -115,7 +115,16 @@ function _swRoute(rawUrl, method, isNavigate, origin) {
     if (u.pathname.indexOf('/rest/v1/') === 0) return 'data';
     /* Matched on the PREFIX, never the bucket name: the bucket is
        "Liturgy Files" and appears both encoded and plain across the app. */
-    if (u.pathname.indexOf('/storage/v1/object/public/') === 0) return 'media';
+    if (u.pathname.indexOf('/storage/v1/object/public/') === 0) {
+      /* A practice take is PLAYED, never shown: an <audio> asks for it a byte
+         range at a time, and nothing offline needs it (gotcha 88). Left to the
+         browser. Routed here, Safari's first ask -- bytes 0-1, no-cors -- came
+         back opaque, WebKit's Cache.put does not see the 206 inside an opaque
+         response, and those two bytes were the take on that device for good
+         (gotcha 165). */
+      if (u.pathname.indexOf('/practice-recordings/') !== -1) return null;
+      return 'media';
+    }
     return null;   /* auth, realtime, signed URLs */
   }
 
@@ -224,15 +233,81 @@ function _cacheFirst(kind, request) {
   var cache = CACHE_OF[kind];
   return caches.open(cache).then(function (c) {
     return c.match(request, { ignoreVary: true }).then(function (hit) {
-      if (hit) return hit;
+      /* An opaque copy cannot be read by a request that must read it (cors:
+         a script's fetch(), a webfont): ask the network, and keep what it
+         says; the opaque copy is the answer only when there is no network. */
+      if (hit && !(hit.type === 'opaque' && request.mode === 'cors')) return hit;
       return fetch(request).then(function (res) {
         /* An opaque response (a cross-origin asset fetched no-cors) is still
-           replayable for a <script> or <link>, so it is worth keeping. */
+           replayable for a <script> or <link>, so it is worth keeping. (A
+           range never comes here: see _rangeAnswer.) */
         if (res && (res.ok || res.type === 'opaque')) {
           c.put(request, res.clone()).catch(function () {});
         }
         return res;
+      }, function (err) {
+        if (hit) return hit;
+        throw err;
       });
+    });
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Byte ranges: an <audio> or <video> asks for its file a piece at a time.
+ *
+ * A piece is never kept, and a range is never answered with a whole file
+ * from the cache: Safari asks for bytes 0-1 first, as a no-cors request,
+ * and a cache-first answer kept those two bytes as the file (gotcha 165).
+ * So a range goes to the network, as the browser would send it; only with no
+ * network is it cut from a copy kept whole -- a readable 200, the way
+ * "Download for Sunday" keeps a video -- as a real 206.
+ * ------------------------------------------------------------------ */
+function _rangeOf(request) {
+  try { return (request && request.headers && request.headers.get('range')) || ''; }
+  catch (e) { return ''; }
+}
+
+/* Pure: "bytes=a-b", "bytes=a-" or "bytes=-n" of a file of `total` bytes, as
+   [first, last] (inclusive); null when it asks for nothing this file has. */
+function _rangeSpan(header, total) {
+  var m = /^bytes=(\d*)-(\d*)$/i.exec(String(header || '').replace(/\s+/g, ''));
+  if (!m || (m[1] === '' && m[2] === '') || !(total > 0)) return null;
+  var a, b;
+  if (m[1] === '') { a = Math.max(0, total - parseInt(m[2], 10)); b = total - 1; }
+  else {
+    a = parseInt(m[1], 10);
+    b = m[2] === '' ? total - 1 : Math.min(parseInt(m[2], 10), total - 1);
+  }
+  if (!(a <= b) || a >= total) return null;
+  return [a, b];
+}
+
+function _rangeFromCopy(res, header) {
+  if (!res || res.type === 'opaque' || res.status !== 200) return res;   /* nothing to cut */
+  return res.arrayBuffer().then(function (buf) {
+    var total = buf.byteLength, span = _rangeSpan(header, total);
+    var h = new Headers(res.headers);
+    h.set('X-LHC-From-Cache', '1');
+    if (!span) {
+      h.set('Content-Range', 'bytes */' + total);
+      h.set('Content-Length', '0');
+      return new Response(null, { status: 416, statusText: 'Range Not Satisfiable', headers: h });
+    }
+    h.set('Content-Range', 'bytes ' + span[0] + '-' + span[1] + '/' + total);
+    h.set('Content-Length', String(span[1] - span[0] + 1));
+    return new Response(buf.slice(span[0], span[1] + 1),
+      { status: 206, statusText: 'Partial Content', headers: h });
+  });
+}
+
+function _rangeAnswer(kind, request) {
+  return fetch(request).catch(function (err) {
+    return caches.open(CACHE_OF[kind]).then(function (c) {
+      return c.match(request.url, { ignoreVary: true });
+    }).then(function (hit) {
+      if (!hit) throw err;
+      return _rangeFromCopy(hit, _rangeOf(request));
     });
   });
 }
@@ -257,6 +332,28 @@ self.addEventListener('install', function (e) {
   );
 });
 
+/* What an earlier worker kept that can only do harm (gotcha 165): every
+   practice take -- none should have been kept -- and every audio or video kept
+   opaque or partial, which on an iPhone or iPad may be the two bytes Safari
+   asked for first. A copy kept whole and readable stays. */
+var AV_EXT = /\.(?:mp4|m4a|m4b|m4v|mov|webm|mp3|wav|ogg|oga|opus|aac|flac)$/i;
+function _purgeMedia() {
+  return caches.open(MEDIA).then(function (c) {
+    return c.keys().then(function (keys) {
+      return Promise.all(keys.map(function (req) {
+        var p = '';
+        try { p = decodeURIComponent(new URL(req.url).pathname); } catch (e) { p = String(req.url || ''); }
+        if (p.indexOf('/practice-recordings/') !== -1) return c.delete(req);
+        if (!AV_EXT.test(p)) return null;
+        return c.match(req).then(function (res) {
+          if (!res || res.type === 'opaque' || res.status !== 200) return c.delete(req);
+          return null;
+        });
+      }));
+    });
+  }).catch(function () {});
+}
+
 function _warm(cache, url) {
   return fetch(url, { credentials: 'omit' })
     .catch(function () { return fetch(new Request(url, { mode: 'no-cors' })); })
@@ -276,7 +373,7 @@ self.addEventListener('activate', function (e) {
         if (n.indexOf('lhc-offline-') === 0 && MINE.indexOf(n) === -1) return caches.delete(n);
         return null;
       }));
-    }).then(function () { return self.clients.claim(); })
+    }).then(_purgeMedia).then(function () { return self.clients.claim(); })
   );
 });
 
@@ -287,6 +384,7 @@ self.addEventListener('fetch', function (e) {
 
   if (kind === 'shell') { e.respondWith(_networkFirst('shell', req, 3000)); return; }
   if (kind === 'data')  { e.respondWith(_networkFirst('data',  req, 6000)); return; }
+  if (_rangeOf(req))    { e.respondWith(_rangeAnswer(kind, req)); return; }
   e.respondWith(_cacheFirst(kind, req));   /* asset, media */
 });
 
