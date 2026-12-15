@@ -9164,7 +9164,7 @@ the anon key -- verify as `postgres`, not as the app.
       writes Segment > Info > Duration (a float64 at the file's own timescale),
       read from the last block's time plus one block (`webmEndMs`,
       `fixWebmDuration`): 11 bytes into Info, nothing else moved. Left alone
-      rather than risked: not a WebM (Safari's MP4 has its length), one that
+      rather than risked: not a WebM (Safari's MP4 has NO length -- it is made whole instead, gotcha 161), one that
       already has a length, and one with a SeekHead, whose positions the
       insert would move. A size that needs another byte is given one; a
       Segment of known size grows with it. The seconds saved are the FILE's
@@ -9894,6 +9894,55 @@ the anon key -- verify as `postgres`, not as the app.
     the anchor code over a DOM that lays out text -- both views built from that
     service's lines, the stored strokes drawn in each, a ring drawn in Lyrics,
     Choir on a desk and a phone -- with 14 mutation cases.
+
+161. **A take an iPhone or iPad recorded is made whole, or an Apple device
+    will not play it.** From the operator (2026-12-15): "Some users using
+    ipad and iphone have trouble playing back the recording ... my android
+    device as well as PC have no problems." Since #590 an Apple device
+    records AAC in MP4 (`lhcRecAudio.options`), and Safari's MediaRecorder
+    writes MP4 FRAGMENTED: a header (`ftyp` iso5, `moov`) giving every length
+    as 0 -- `mvhd`, `tkhd`, `mdhd` and the edit list's segment -- with no
+    sample tables, then a fragment a second (`moof` + `mdat`, 428 for the 7:09
+    Mary's Boy Child take). Chrome, Android and ffmpeg find the audio by
+    walking the fragments (ffprobe: 429.46 s); Apple's player goes by the
+    header. Windows' own media reader, which also goes by the header, finds
+    no length in that file at all.
+    - **The stored bytes are whole.** Read on 2026-12-15, every stored take's
+      bytes match its extension and served type: 50 WebM (49 by Chrome, one
+      by WebKit on 2026-11-18, before #590) and that one MP4. Nothing needed
+      re-uploading; a 110-byte WebM from 2026-11-25 is empty, from a take
+      stopped at once.
+    - **`lhcRecAudio.defragMp4(bytes)`** (pure) writes the same samples as a
+      plain M4A, Voice Memos' form: `ftyp` M4A, one `moov` with every length
+      and the sample tables (`stts`, `stsc`, `stsz`, `stco`, a chunk a trun),
+      the codec's `stsd` copied as it was, the edit list's media time (the
+      encoder's 2112 samples of priming) kept, then one `mdat`. A base given
+      in the fragment (`tfhd` 0x01) or the moof's own, lengths given sample by
+      sample; a take cut short keeps what is whole; null -- left as it is --
+      for anything else: not fragmented, two tracks, samples out of order.
+      Measured on the real take: 0.1 s, the result decodes to the same
+      samples bit for bit (ffmpeg), and Windows' reader measures it 429.42 s.
+    - **Recording**: `finish()` makes an MP4 whole before it is uploaded, its
+      seconds the file's own.
+    - **Playback on an Apple device** (`lhcRecAudio.source(audio, url, path,
+      { live, play })`, `wantsWhole`: an Apple browser and an .m4a / .mp4):
+      the take is fetched, made whole and played from a local `blob:` copy
+      (kept for the last four takes); the remote address is never given to
+      the element. A `play()` made in the tap before the copy is ready waits
+      on the element (no source yet) and is asked again once it is -- Safari
+      lets an element played from a tap play again; a refusal meanwhile is no
+      failure (`audio.__lhcWhole`). A copy that cannot be made falls back on
+      the take's own address. Every other browser, and every WebM, plays from
+      its address as before. Practice Tracks (`_sbmSource`; a take put in the
+      player behind the page is read only once it is played), a line's takes
+      (`lhcVoiceRec.play`), the Record sheet's list, the Versions sheet's
+      takes and the cutter (which also decodes the whole bytes) all go
+      through it.
+    - Not proved here: an iPhone playing it. The take on a real iPad is the
+      test.
+    `tools/apple-playback-harness.js` checks it (52 checks, over a real iPad
+    take's header, `tools/fixtures/safari-fmp4-header.json`, and fragments
+    made in the harness), with 20 mutation cases.
 
 ## Quick Commands for Claude Code
 
