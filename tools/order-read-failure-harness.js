@@ -1,6 +1,6 @@
 'use strict';
 // A failed read of an order's items is never taken for an empty order
-// (gotcha 168).
+// (gotcha 169).
 //
 // 2026-12-15: every item of the 25 Dec service -- 8 songs, 25 liturgy parts,
 // 3 readings -- was deleted between 05:01 and about 06:50 UTC, by a save, with

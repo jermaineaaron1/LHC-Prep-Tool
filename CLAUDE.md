@@ -10451,7 +10451,7 @@ the anon key -- verify as `postgres`, not as the app.
     source before), running the tray, the run and the form's readings
     against stand-ins (the wait is 60ms there), with 23 new mutation cases.
 
-168. **A read of an order's items that failed is an error, never an empty
+169. **A read of an order's items that failed is an error, never an empty
     order -- and only the operator can empty one.** 2026-12-15: every item of
     the 25 Dec service (8 songs, 25 liturgy parts, 3 readings) was deleted
     between 05:01 and about 06:50 UTC by a save that left no change-log
