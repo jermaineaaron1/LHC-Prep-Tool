@@ -55,7 +55,7 @@ The ones worth knowing; there are around 29 in all.
 | `roster_changes` | Change log behind the sidebar updates and cell history |
 | `songbooks`, `songbook_entries` | Songbook documents and their pages |
 | `song_voice_lines` | A choir arrangement's words. One row per part per passage. A LAYER over an ordinary song -- `songs.lyrics` is the song's own and is never generated from these |
-| `song_recordings` | Practice takes. `line_id` attaches one to a `song_voice_lines` row; `section` (added 2026-10-30, `migrations/2026-10-30_song_recordings_section.sql`) names the whole section a take is of; both null means a run-through of the whole song. The part or category is the slot in the file name (`melody__<ts>.wav`), not a column; an instrument is a slot too (`instrumental` is Instrument 1, then `instrument-2`...), and how many a song offers is `songs.display_style.recInstruments` (default 3, up to 30), each named in `display_style.recInstrumentNames` (by slot: Piano, Guitar...). Written by TWO recorders -- see gotcha 21. `order_id` is the service (or songbook) a take was made for, written by every recorder since 2026-11-08: plain text, NO foreign key, so deleting a service leaves its takes (gotcha 72). A take is shown only in that songbook, and a version used from another songbook copies its takes in as rows naming the SAME file, so a file is removed only when no row names it (gotcha 182) |
+| `song_recordings` | Practice takes. `line_id` attaches one to a `song_voice_lines` row; `section` (added 2026-10-30, `migrations/2026-10-30_song_recordings_section.sql`) names the whole section a take is of; both null means a run-through of the whole song. The part or category is the slot in the file name (`melody__<ts>.wav`), not a column; an instrument is a slot too (`instrumental` is Instrument 1, then `instrument-2`...), and how many a song offers is `songs.display_style.recInstruments` (default 3, up to 30), each named in `display_style.recInstrumentNames` (by slot: Piano, Guitar...). Written by TWO recorders -- see gotcha 21. `order_id` is the service (or songbook) a take was made for, written by every recorder since 2026-11-08: plain text, NO foreign key, so deleting a service leaves its takes (gotcha 72). A take is shown only in that songbook, and a version used from another songbook copies its takes in as rows naming the SAME file, so a file is removed only when no row names it (gotcha 183) |
 | `song_marks` | Remarks DRAWN on a song in the reading view (added 2026-10-30, `migrations/2026-10-30_song_marks.sql`). One row per stroke, kept against an anchor -- a moment of the score or a line of the lyrics -- as fractions of that anchor's box. See gotcha 31. `version_id` (added by `migrations/2026-11-01_song_versions.sql`) says which version of the song a remark is on; null is Standard. `owner`, `owner_name`, `part`, `shared` (`migrations/2026-11-01_song_marks_layers.sql`) say whose it is and whether others see it; see gotcha 50 |
 | `song_versions` | Versions of a song: a name, a key (`transpose_steps`), the words exactly as the service that saved it had them (`lyrics`, `rich_lyrics`). A service's copy of a song names the one it sings in `order_items.customizations.versionId`. `made_from = 'library'` marks an EARLIER MAIN VERSION: the library song as it was before it was replaced, restorable. See gotcha 46 |
 | `liturgy_items`, `liturgy_folders`, `liturgy_occasion_data` | Liturgy library, its folders, per-occasion notes |
@@ -9074,7 +9074,7 @@ the anon key -- verify as `postgres`, not as the app.
       began) is not.
     - **The row** (`_sbmRecRowHtml`): play, the name, its part and service,
       the length, then WhatsApp, the cutter (a run-through only), Delete and ⋮.
-      Since 2026-12-16 (gotcha 182) it is a tick, the name, the length, then
+      Since 2026-12-16 (gotcha 183) it is a tick, the name, the length, then
       Play, Stop, Delete and ⋮, with WhatsApp and the cutter in the menu.
       The name is a button of its own (`WO.sbmRecRenameStart(id, this)`): a
       tap makes it a field (`window.lhcRenameInPlace`, the name selected);
@@ -10218,7 +10218,7 @@ the anon key -- verify as `postgres`, not as the app.
       with a full-screen button (`sbmVideoFull`); a tap on it plays and
       pauses. A video's row says Video.
     - **Share a playlist on WhatsApp** (REPLACED 2026-12-16 by one `/p/<book>`
-      link and the songs listed, gotcha 182; as first built:) (`sbmShareTracks`, the sheet
+      link and the songs listed, gotcha 183; as first built:) (`sbmShareTracks`, the sheet
       `_sbmTsDraw`): every song of the book with takes, every take ticked,
       All / none a song, Select all / none, a Send that counts what is ticked
       and is off with none; over 3,500 characters the share sheet takes it;
@@ -11025,7 +11025,32 @@ the anon key -- verify as `postgres`, not as the app.
     song's `slides` whole, and `_deleteUnreferencedUploads` does not read the
     newer tables (service_liturgies, order_logs, plans, memories).
 
-182. **A practice take is its songbook's; Practice Tracks is the songbook's
+182. **A chord chart drawn in segments is pasted as chord over words.** From
+    the operator (2026-12-16), pasting a song from worshiptogether.com into the
+    Lyrics & Chords editor on a phone: every chord came on a line of its own
+    over a chunk of words ("O / Eb / come, all ye / Bbsus / faithful"). That
+    site draws a line as segments -- `.chord-pro-line > .chord-pro-segment >
+    .chord-pro-note + .chord-pro-lyric` -- and a copy gives one segment a
+    line. Measured on the site, desk and a 375px frame alike: a line of spaces
+    starts a line with no chord at its start, a chord AFTER A SPACE starts a
+    line on that chord, every other chord comes before its chunk.
+    `lhcChartFromHtml(html)` rebuilds it exactly from the copied HTML (the
+    editor's paste, the Add Song box and the Builder's song form read it
+    first); `lhcChartFromSegments(text)` from the plain text by its shape
+    (six lone chords at least, 60% of the chord lines, chunks of 24 letters
+    at most on average), run first by both tidiers -- `_lyrPasteTidy` and
+    `lhcPasteSong` -- so the Paste button and a phone keyboard's paste get it
+    too. Anything else is returned untouched. The plain text is read by a
+    state machine, never by what a line looks like: the line after a line of
+    spaces is words whatever it is ("Em" of "Em-manuel" is not a chord).
+    `_lhcSegRow` puts each chord over its chunk's first letter; one that would
+    touch the chord before moves right, and the words are padded to meet it
+    only at a word's end, never inside a word. A heading is a one-chunk line
+    with no chord and comes out as itself; the tidy brackets it (gotcha 123).
+    `tools/paste-chord-chart-harness.js` checks it on public-domain hymns set
+    out in that shape -- never the site's own songs.
+
+183. **A practice take is its songbook's; Practice Tracks is the songbook's
     playlist; WhatsApp gets one short link.** From the operator (2026-12-16),
     a WhatsApp screenshot with the long `/p/<book>~<takes>` link circled
     ("Shorter link") and a drawing of Practice Tracks -- songs numbered, each
