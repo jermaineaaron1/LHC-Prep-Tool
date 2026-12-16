@@ -253,8 +253,8 @@ if (L) {
       L._lbdOvLabel, L.esc)();
     check('a row a section: its number, its name, what is in it (the export\'s labels), and where it goes',
       /data-act="ov-go" data-ov-sec="wo-section-0"[^>]*><span class="lbw-ov-n">1\.<\/span><span class="lbw-ov-name">Gathering<\/span><\/button><span class="lbw-ov-parts" data-ov-parts="wo-section-0">/.test(ov) &&
-      /data-ov-part="song:s1"[^>]*>[\s\S]*?<span class="lbw-ovp-t">Joy to the World<\/span><\/span>/.test(ov) &&
-      /data-ov-part="item:r1"[^>]*><span class="lbw-ovp-t">Gospel Reading: Luke 2:1-20<\/span><\/span>/.test(ov) &&
+      /data-ov-part="song:s1"[^>]*>[\s\S]*?<span class="lbw-ovp-t">Joy to the World<\/span><button type="button" class="lbw-ovp-del"[^>]*>[\s\S]*?<\/button><\/span>/.test(ov) &&
+      /data-ov-part="item:r1"[^>]*><span class="lbw-ovp-t">Gospel Reading: Luke 2:1-20<\/span><button type="button" class="lbw-ovp-del"[^>]*>[\s\S]*?<\/button><\/span>/.test(ov) &&
       /data-ov-sec="sec &quot;b&quot;"/.test(ov) && /<span class="lbw-ov-n">2\.<\/span>/.test(ov), ov);
   } catch (e) { check('the overview\'s rows', false, String(e && e.message || e)); }
   check('the overview sits under the head, every redraw; a part renamed redraws its rows',

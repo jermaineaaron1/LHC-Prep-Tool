@@ -20,6 +20,9 @@
 //   5. A part's window: split, join, save, a reading's new reference.
 //   6. A song's window: the paste, the key, the arrangement, the save.
 //   7. Wired in.
+//   8. A part's bin, in the overview and the Liturgy Book's contents (the
+//      operator, 2026-12-16: "I want to be able to delete, reorder from
+//      both inside the liturgy book and the builder").
 //
 // USAGE
 //   node tools/builder-front-page-harness.js
@@ -105,7 +108,7 @@ run('the rows', () => {
   const lis = html.split('</li>').filter(x => x.indexOf('<li') >= 0);
   check('a row a section, its number and name one button that goes there',
     lis.length === 3 && /<button type="button" class="lbw-ov-go" data-act="ov-go" data-ov-sec="sA" title="Go to Gathering"><span class="lbw-ov-n">1\.<\/span><span class="lbw-ov-name">Gathering<\/span><\/button>/.test(lis[0]), lis[0]);
-  check('each part a line of its own, named by its key', /<span class="lbw-ovp lbw-ovp--song" data-ov-part="song:e1" tabindex="0" role="button"/.test(lis[0]) && /data-ov-part="item:i1"/.test(lis[0]));
+  check('each part a line of its own, named by its key', /<span class="lbw-ovp lbw-ovp--song lbw-ovp--del" data-ov-part="song:e1" tabindex="0" role="button"/.test(lis[0]) && /data-ov-part="item:i1"/.test(lis[0]));
   check('...a song marked as one; a part\'s name escaped', /<i class="fa-solid fa-music lbw-ovp-i"/.test(lis[0]) && /<span class="lbw-ovp-t">Opening &quot;Prayer&quot;<\/span>/.test(lis[0]));
   check('...every part has a grip but a reading in its template slot', (lis[0].match(/data-grip="ovp"/g) || []).length === 2 && !/data-grip="ovp"/.test(lis[1]) && /data-ov-part="item:r1"/.test(lis[1]));
   check('...a part with nothing to name is not a line', !/item:blank/.test(lis[1]));
@@ -386,7 +389,7 @@ check('...Songbook closes the window (asking first) and opens the song there',
 console.log('\n7. Wired in');
 const click = fn('_lbdOnClick');
 check('a click on a part in the overview is the tap, before the page\'s double-tap',
-  /var ovp = t\.closest\('\.lbw-ov \[data-ov-part\]'\);\r?\n\s*if \(ovp && !t\.closest\('\[data-grip\]'\)\) \{ _lbdOvPartTap\(e, ovp\); return; \}\r?\n\s*if \(_lbdDoubleTap\(e, t\) \|\| _lbdHeadDoubleTap\(e, t\)\) return;/.test(click));
+  /var ovp = t\.closest\('\.lbw-ov \[data-ov-part\]'\);\r?\n\s*if \(ovp && !t\.closest\('\[data-grip\]'\) && !t\.closest\('\[data-act\]'\)\) \{ _lbdOvPartTap\(e, ovp\); return; \}\r?\n\s*if \(_lbdDoubleTap\(e, t\) \|\| _lbdHeadDoubleTap\(e, t\)\) return;/.test(click));
 check('...the click a drag in the overview ends in is not a click', /if \(Date\.now\(\) - _lbdSuppressClick < 450 && t\.closest\('\.lbw-ov'\)\) \{ e\.preventDefault\(\); return; \}/.test(click));
 check('the + adds last in its section: the cursor let go, the Insert menu (a phone its sheet)',
   /case 'ov-add':\r?\n\s*var oas = btn\.getAttribute\('data-ov-sec'\);\r?\n\s*_lbdSetCur\(oas, ''\);/.test(click) &&
@@ -412,6 +415,118 @@ check('...a hidden note is hidden, and the song\'s panes keep their [hidden]',
   /\.lbf-pnote\[hidden\], \.lbf-note\[hidden\] \{ display: none; \}/.test(front) && /\.lbf-pane\[hidden\] \{ display: none !important; \}/.test(front));
 check('...a phone: the window the whole screen, its buttons on one line', /\.lbf, \.lbf--song \{ width: 100%; max-height: none; height: 100vh; height: 100dvh; border-radius: 0; \}/.test(front) &&
   /\.lbf-foot \{ flex-wrap: nowrap;/.test(front));
+
+// ------------------------------------------------------------ 8. a part's bin
+console.log('\n8. A part\'s bin, in the overview and the Liturgy Book');
+run('the overview\'s bins', () => {
+  const env = new Function(`
+    var list = [{ id: 'sA', title: 'Gathering' }, { id: 'sB', title: 'Readings' }];
+    function _woSectionList() { return list; }
+    function _lbdExportModel() { return { sections: [
+      { num: 1, title: 'Gathering', parts: [{ kind: 'Song', title: 'Joy to the World', id: 'e1', type: 'song' }, { kind: 'Prayer', title: 'Opening "Prayer"', id: 'i1', type: 'liturgy' }] },
+      { num: 2, title: 'Readings', parts: [{ kind: 'Gospel', title: 'Luke 2:1-20', verses: true, id: 'r1', type: 'scripture', slot: true }] }] }; }
+    function _lbdOvLabel(p) { var t = String(p.title || '').trim(), k = String(p.kind || '').trim(); if (p.verses && t && k) return k + ': ' + t; return t || k; }
+    ${ESC}
+    ${fns(['_lbdOvPartHtml', '_lbdOvRowsHtml'])}
+    return { rows: _lbdOvRowsHtml, part: _lbdOvPartHtml };`);
+  const E = env();
+  const lis = E.rows().split('</li>').filter(x => x.indexOf('<li') >= 0);
+  const bins = l => (l.match(/<button type="button" class="lbw-ovp-del" data-act="ovp-del" title="Remove from the order"/g) || []).length;
+  check('every part in a section has a bin, a reading in its slot too', bins(lis[0]) === 2 && bins(lis[1]) === 1);
+  check('...the bin inside its part, after its name', /<span class="lbw-ovp-t">Joy to the World<\/span><button type="button" class="lbw-ovp-del"[^>]*><i class="fa-regular fa-trash-can" aria-hidden="true"><\/i><\/button><\/span>/.test(lis[0]), lis[0]);
+  check('...named for its part, quotes kept in the attribute', /aria-label="Remove Opening &quot;Prayer&quot;"/.test(lis[0]));
+  check('...carrying no data-ov-part of its own: the drag lists a section\'s parts by it', (lis[0].match(/data-ov-part=/g) || []).length === 2 && (lis[1].match(/data-ov-part=/g) || []).length === 1);
+  check('a part in no section has no bin', !/lbw-ovp-del/.test(E.part({ kind: 'Song', title: 'Waiting', id: 'w1', type: 'song' }, false)) &&
+    /lbw-ovp-del/.test(E.part({ kind: 'Song', title: 'Placed', id: 'w2', type: 'song' }, true)));
+});
+
+run('a part\'s key, removed', () => {
+  const env = new Function(`
+    var calls = [];
+    function _lbdSong(id) { return id === 'e1' || id === 'a:b' ? { id: id } : null; }
+    function _lbdItem(id) { return id === 'i1' || id === 'x:y' ? { id: id } : null; }
+    function lbdUnplaceSong(id, sec) { calls.push(['song', id, sec]); }
+    function lbdRemoveItem(id) { calls.push(['item', id]); }
+    ${fns(['_lbdRemovePartKey'])}
+    return { go: _lbdRemovePartKey, calls: calls };`);
+  const E = env();
+  const r1 = E.go('song:e1', 'sA');
+  check('a song goes as its menu\'s Remove takes it: from that section', r1 === true && JSON.stringify(E.calls[0]) === '["song","e1","sA"]', JSON.stringify(E.calls));
+  const r2 = E.go('item:i1', 'sA');
+  check('anything else as its Remove takes it', r2 === true && JSON.stringify(E.calls[1]) === '["item","i1"]');
+  const r3 = E.go('item:x:y'), r4 = E.go('song:a:b');
+  check('...an id with a colon in it is the whole id', r3 && r4 && E.calls[2][1] === 'x:y' && E.calls[3][1] === 'a:b' && E.calls[3][2] === '');
+  const n = E.calls.length;
+  const nos = [E.go('song:gone', 'sA'), E.go('item:gone'), E.go(''), E.go('item:'), E.go(':i1'), E.go('page:i1'), E.go(null)];
+  check('a part not in the order, or no key, removes nothing', nos.every(x => x === false) && E.calls.length === n, JSON.stringify(E.calls.slice(n)));
+});
+
+// A stand-in element: closest() answers from a table of selectors.
+function el(attrs, up) {
+  return { getAttribute: k => (attrs && k in attrs ? attrs[k] : null), closest: sel => (up && up[sel]) || null, classList: { add() {}, remove() {}, contains() { return false; } } };
+}
+run('the overview\'s click: a bin removes its part, the part is still tapped', () => {
+  const env = new Function(`
+    var removed = [], tapped = [], _lbdSuppressClick = 0, _lbdTapY = 0;
+    function _lbdCtx() { return {}; }
+    function _lbdSetCur() {}
+    function _lbdOvPartTap(e, p) { tapped.push(p); return false; }
+    function _lbdDoubleTap() { return false; }
+    function _lbdHeadDoubleTap() { return false; }
+    function _lbdRemovePartKey(k, s) { removed.push([k, s]); return true; }
+    ${fns(['_lbdOnClick'])}
+    return { click: _lbdOnClick, removed: removed, tapped: tapped };`);
+  const E = env();
+  const parts = el({ 'data-ov-parts': 'sA' });
+  const part = el({ 'data-ov-part': 'song:e1' }, { '[data-ov-parts]': parts });
+  const bin = el({ 'data-act': 'ovp-del' }, { '[data-ov-part]': part, '[data-ov-parts]': parts });
+  bin.closest = (sel) => ({ '.lbw-ov [data-ov-part]': part, '[data-act]': bin, '[data-ov-part]': part, '[data-ov-parts]': parts })[sel] || null;
+  E.click({ target: bin, preventDefault() {} });
+  check('a click on a part\'s bin removes that part, from its section', JSON.stringify(E.removed) === '[["song:e1","sA"]]', JSON.stringify(E.removed));
+  check('...and is not a tap on the part', E.tapped.length === 0);
+  const txt = el({}, { '.lbw-ov [data-ov-part]': part });
+  E.click({ target: txt, preventDefault() {}, clientX: 1, clientY: 1 });
+  check('a click on the part\'s name is still the tap', E.tapped.length === 1 && E.removed.length === 1);
+});
+
+run('the Liturgy Book\'s contents: a bin on each part', () => {
+  const book = fn('renderLiturgyBookLive');
+  check('every part\'s line in the contents carries a bin, named for it',
+    /rightHtml \+= '<button type="button" class="lb2-idx-pdel" title="Remove from the order" aria-label="' \+ escapeHtml\('Remove ' \+ label\) \+ '"><i class="fa-regular fa-trash-can"><\/i><\/button>';\r?\n\s*rightHtml \+= '<\/div>';/.test(book));
+  const env = new Function(`
+    var removed = [], items = [], _lb2PSup = 0, _lb2Locked = false, _lb2Ed = null, _lb2SongTap = null;
+    function _lbdRemovePartKey(k, s) { removed.push([k, s]); return true; }
+    function _lb2ItemClick(r) { items.push(r); }
+    function _lb2StartItemRename() { items.push('rename'); }
+    ${fns(['_lb2OnClick'])}
+    return { click: _lb2OnClick, removed: removed, items: items, lock: function(v) { _lb2Locked = v; } };`);
+  const E = env();
+  const row = el({ 'data-part': 'item:i1', 'data-item': 'i1' });
+  const tr = el({ 'data-sec': 'sB' });
+  const bin = el({}, { '.lb2-idx-item[data-part]': row, 'tr[data-sec]': tr });
+  const t = el({}, { '.lb2-idx-pdel': bin, '.lb2-idx-item': row, '.lb2-idx-iren': null });
+  E.click({ target: t, clientX: 0, clientY: 0 });
+  check('a click on a part\'s bin removes that part, from its section', JSON.stringify(E.removed) === '[["item:i1","sB"]]', JSON.stringify(E.removed));
+  check('...and does not go to its page', E.items.length === 0);
+  E.lock(true);
+  E.click({ target: t, clientX: 0, clientY: 0 });
+  check('...not while the book is read only (full screen, before a hold)', E.removed.length === 1 && E.items.length === 0);
+  E.lock(false);
+  const t2 = el({}, { '.lb2-idx-item': row });
+  E.click({ target: t2, clientX: 0, clientY: 0 });
+  check('a click elsewhere on the line still goes to its page', E.items.length === 1 && E.removed.length === 1);
+});
+
+const front2 = block('lbw-front-css');
+check('the look: a part\'s bin at its right end, faint at rest, hidden while a part or section moves',
+  /\.lbw-ov-parts > \.lbw-ovp--del \{ padding-right: 26px; \}/.test(front2) && /\.lbw \.lbw-ovp-del \{[^}]*position: absolute; right: 0;[^}]*opacity: \.55;/.test(front2) &&
+  /\.lbw-ov-rows\.is-psorting \.lbw-ovp-del, \.lbw-ov-rows\.is-sorting \.lbw-ovp-del \{ visibility: hidden; \}/.test(front2));
+check('...a part\'s grip seen at rest, so a desk can tell it moves (after the rule that hides it, before a touch screen\'s)',
+  front2.search(/\.lbw-ovp-grip \{ opacity: \.45; \}/) > front2.search(/\.lbw-ovp-grip \{\r?\n/) && front2.search(/\.lbw-ovp-grip \{\r?\n/) > 0 &&
+  front2.search(/\.lbw-ovp-grip \{ opacity: \.45; \}/) < front2.search(/\.lbw-ovp-grip \{ opacity: \.8; \}/));
+check('the book: its bins and grips seen at rest, gone while it is read only',
+  /\.lb2-locked \.lb2-idx-pdel \{ display: none; \}/.test(SRC) && /@media \(hover: hover\) \{ \.lb2-idx-pgrip \{ opacity: \.45; \} \}/.test(SRC) &&
+  SRC.search(/@media \(hover: hover\) \{ \.lb2-idx-pgrip \{ opacity: \.45; \} \}/) > SRC.search(/@media \(hover: none\) \{ \.lb2-idx-pgrip \{ opacity: 0\.8; \} \}/));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {
