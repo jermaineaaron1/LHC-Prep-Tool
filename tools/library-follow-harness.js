@@ -196,6 +196,7 @@ run('the drag', () => {
     function setInterval() { return 7; } function clearInterval() {}
     function _lbdMoveSectionTo(a, b, after) { ctx.moves.push([a, b, after]); return true; }
     function _lbdSecMoved(id) { ctx.banners.push(id); }
+    function _ovFocus(list, on) { ctx.focus = (ctx.focus || []).concat([on]); }
     function lbdRender() { ctx.renders++; }
     ${names.map(fn).join('\n')}
     return { down: _lbdOvDown, move: _lbdOvMove, end: _lbdOvEnd, up: _lbdOvUp, cancel: _lbdOvCancel, held: function() { return _lbdOvD; } };`);

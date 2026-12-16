@@ -24,6 +24,8 @@
 //      a title held drags, or swiped left removes (the operator, 2026-12-16).
 //  10. A drag that moves something asks whether to put it back; another
 //      change takes that banner away (the operator, 2026-12-16).
+//  11. A tap selects; a selected item swipes left with no hold; a drag dims
+//      everything else and shows where it lands (the operator, 2026-12-16).
 //   8. A part's bin, in the overview and the Liturgy Book's contents (the
 //      operator, 2026-12-16: "I want to be able to delete, reorder from
 //      both inside the liturgy book and the builder").
@@ -173,6 +175,7 @@ run('the overview\'s parts', () => {
     var localStorage = { getItem: function() { return null; }, setItem: function() {} };
     function showToast(m) { ctx.toasts.push(m); }
     function lbdEditPart(k) { ctx.opened.push(k); }
+    function _ovSelect(el) { el.classList.add('is-picked'); el.classList.add('is-ovsel'); }
     var _lbdOvTap = null;
     ${fn('_lbdOvPartTap')}
     return _lbdOvPartTap;`)(ctx);
@@ -553,14 +556,15 @@ function hsEnv() {
     var document = {
       addEventListener: function(t, f) { (L[t] = L[t] || []).push(f); },
       removeEventListener: function(t, f) { L[t] = (L[t] || []).filter(function(x) { return x !== f; }); },
-      createElement: function() { return { style: {}, setAttribute: function() {}, parentNode: null }; }
+      createElement: function() { return { style: {}, setAttribute: function() {}, parentNode: null }; },
+      querySelectorAll: function() { return []; }
     };
     var navigator = {};
     function setTimeout(f) { T.push(f); return T.length; }
     function clearTimeout(id) { if (id) T[id - 1] = null; }
     var Date = { now: function() { return now; } };
     var _lbdOvD = null, _lbdOvP = null, _lb2Drag = null, _lb2PD = null;
-    ${fns(['_ovHSMode', '_ovHSMark', '_ovHSDown', '_ovHSMine', '_ovHSMove', '_ovHSSwipeOn', '_ovHSSwipe', '_ovHSUp', '_ovHSCancel', '_ovHSStop', '_ovHSEatNext', '_ovHSEatClick', '_ovHSNoMenu', '_ovHSTouchMove'])}
+    ${fns(['_ovHSMode', '_ovHSMark', '_ovSelect', '_ovHSDown', '_ovHSMine', '_ovHSMove', '_ovHSSwipeOn', '_ovHSSwipe', '_ovHSUp', '_ovHSCancel', '_ovHSStop', '_ovHSEatNext', '_ovHSEatClick', '_ovHSNoMenu', '_ovHSTouchMove'])}
     var _OVHS_HOLD_MS = 380, _ovHS = null, _ovHSEatUntil = 0, _ovHSWired = false;
     return {
       down: _ovHSDown, touchmove: _ovHSTouchMove,
@@ -876,6 +880,139 @@ check('...a section, in the overview, on the page and in the book', /if \(moved\
 check('the book\'s + Add 2px smaller, its bin 1px bigger (2026-12-16)',
   /\.lb2-idx-addpart \{\r?\n\s*display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 10px;/.test(SRC) &&
   /\.lb2-idx-pdel \{\r?\n[^}]*width: 25px; height: 1\.5em; min-height: 23px;[^}]*font-size: calc\(0\.68rem \+ 1px\);/.test(SRC));
+
+// ------------------------------------------------------------ 11. select, then swipe; the drag in focus
+console.log('\n11. A tap selects; a selected item swipes left with no hold; a drag dims the rest');
+run('a selected item swipes with no hold', () => {
+  const M = new Function(`${fns(['_ovHSMode'])} return _ovHSMode;`)();
+  check('selected, a quick left swipe is a swipe', M(-20, 3, false, true) === 'swipe' && M(-40, -20, false, true) === 'swipe');
+  check('...not selected, it is a scroll, let go', M(-20, 3, false, false) === 'let');
+  check('...selected, up or down is still the page\'s scroll', M(0, 20, false, true) === 'let' && M(-12, -14, false, true) === 'let');
+  check('...a wobble decides nothing, selected or not', M(-5, 3, false, true) === '' && M(5, 5, true, true) === '');
+  const E = hsEnv(), row = hsRow(300), calls = [];
+  row.classList.add('is-ovsel');
+  E.down(pev(100, 100), { row, drag: () => calls.push('drag'), remove: () => calls.push('remove') });
+  E.fire('pointermove', pev(80, 101));
+  const tm = { cancelable: true, dp: false, preventDefault() { this.dp = true; } };
+  E.touchmove(tm);
+  check('a selected row: the finger slides it at once, and the page does not scroll under it', row.style.transform === 'translateX(-20px)' && tm.dp === true);
+  E.fire('pointermove', pev(0, 102));
+  E.fire('pointerup', pev(0, 102));
+  check('...let go past its mark, it removes -- asked first, by the row\'s own remove', JSON.stringify(calls) === '["remove"]');
+  const E2 = hsEnv(), row2 = hsRow(300), calls2 = [];
+  E2.down(pev(100, 100), { row: row2, drag: () => calls2.push('drag'), remove: () => calls2.push('remove') });
+  E2.fire('pointermove', pev(0, 101));
+  E2.fire('pointerup', pev(0, 101));
+  check('an unselected row swiped without a hold: nothing happens', calls2.length === 0 && !row2.style.transform);
+  const E3 = hsEnv(), row3 = hsRow(300);
+  E3.down(pev(100, 100), { row: row3, remove: () => {} });
+  E3.timers();
+  check('held, a row is selected as well', row3.classList.contains('is-ovsel') && row3.classList.contains('is-ovheld'));
+});
+
+run('one selected at a time', () => {
+  const mk = (cls) => { const c = new Set(cls); return { classList: { add: x => c.add(x), remove: x => c.delete(x), contains: x => c.has(x) }, has: x => c.has(x) }; };
+  const a = mk(['is-ovsel']), b = mk(['is-picked', 'lbw-ovp']), part = mk(['lbw-ovp']), tr = mk([]);
+  const env = new Function('list', `var document = { querySelectorAll: function() { return list; } }; ${fns(['_ovSelect'])} return _ovSelect;`);
+  const S = env([a, b]);
+  S(part);
+  check('selecting one takes the selection off the others', !a.has('is-ovsel') && !b.has('is-picked') && part.has('is-ovsel') && part.has('is-picked'));
+  S(tr);
+  check('...a section or a book line is selected without the part\'s pick', tr.has('is-ovsel') && !tr.has('is-picked'));
+});
+
+run('the drag in focus', () => {
+  const mk = () => { const c = new Set(); return { classList: { add: x => c.add(x), remove: x => c.delete(x), toggle: (x, on) => (on ? c.add(x) : c.delete(x)), contains: x => c.has(x) }, has: x => c.has(x) }; };
+  const html = mk(), list = mk(), li1 = mk(), li2 = mk();
+  li2.classList.add('is-ovhome');
+  const env = new Function('html', 'homes', `var document = { documentElement: html, querySelectorAll: function(s) { return s === '.is-ovhome' ? homes() : []; } };
+    ${fns(['_ovFocus', '_ovHome'])} return { focus: _ovFocus, home: _ovHome };`);
+  const E = env(html, () => [li1, li2].filter(x => x.has('is-ovhome')));
+  E.focus(list, true);
+  check('a drag starts: the page dims, the list shows its rails', html.has('lhc-ovfocus') && list.has('is-ovfocus'));
+  E.home({ closest: () => li1 });
+  check('...the row a dragged part is in stays lit, and only that one', li1.has('is-ovhome') && !li2.has('is-ovhome'));
+  E.focus(list, false);
+  check('...let go, all as it was', !html.has('lhc-ovfocus') && !list.has('is-ovfocus') && !li1.has('is-ovhome'));
+});
+
+run('the book: a finger\'s first tap on a line selects it; the next goes to its page', () => {
+  const log = [], timers = [];
+  let now = 1000;
+  const env = new Function('log', 'timers', 'clock', `
+    var Date = { now: function() { return clock(); } }, _lb2Locked = false, _lb2ITap = null, _ovPtr = 'touch';
+    function setTimeout(f, ms) { timers.push({ f: f, ms: ms }); return timers.length; }
+    function clearTimeout(id) { if (timers[id - 1]) timers[id - 1].f = null; }
+    function _lb2StartItemRename(id) { log.push('rename ' + id); }
+    function _lb2GoPage(g) { log.push('go ' + g); }
+    function _ovSelect(r) { r.sel = true; log.push('select'); }
+    function _ovSelHint() {}
+    ${fns(['_lb2ItemClick'])} return _lb2ItemClick;`);
+  const click = env(log, timers, () => now);
+  const lbl = { isContentEditable: false };
+  const target = { closest: s => (s === '.lb2-idx-item-lbl' ? lbl : null) };
+  const row = { sel: false, hasAttribute: a => a === 'data-part', classList: { contains: c => c === 'is-ovsel' && row.sel }, getAttribute: a => ({ 'data-item': 'L1', 'data-go': 'lb2Page-L1' })[a] || null };
+  click(row, target);
+  timers.forEach(t => t.f && t.f());
+  check('the first tap selects it and goes nowhere', JSON.stringify(log) === '["select"]', JSON.stringify(log));
+  now += 1000;
+  click(row, target);
+  timers.forEach(t => t.f && t.f());
+  check('...tapped again, it goes to its page', log[log.length - 1] === 'go lb2Page-L1', JSON.stringify(log));
+  const log2 = [], timers2 = [];
+  let now2 = 5000;
+  const click2 = env(log2, timers2, () => now2);
+  const row2 = { sel: false, hasAttribute: a => a === 'data-part', classList: { contains: c => c === 'is-ovsel' && row2.sel }, getAttribute: a => ({ 'data-item': 'L2', 'data-go': 'g2' })[a] || null };
+  click2(row2, target);
+  now2 += 200;
+  click2(row2, target);
+  check('...a double tap on its name still renames it', JSON.stringify(log2) === '["select","rename L2"]', JSON.stringify(log2));
+});
+
+run('a section\'s title: a finger\'s first tap selects it, the next goes to it; a mouse goes at once', () => {
+  const env = new Function('ptr', `
+    var went = [], sel = [], _lbdSuppressClick = 0, _lbdTapY = 0, _ovPtr = ptr;
+    function _lbdCtx() { return {}; } function _lbdSetCur() {}
+    function _lbdOvPartTap() { return false; } function _lbdDoubleTap() { return false; } function _lbdHeadDoubleTap() { return false; }
+    function _lbdGoTo(id) { went.push(id); }
+    function _ovSelect(el) { el.selected = true; sel.push(1); }
+    function _ovSelHint() {}
+    ${fns(['_lbdOnClick'])}
+    return { click: _lbdOnClick, went: went, sel: sel };`);
+  const mkGo = () => {
+    const li = { selected: false, classList: { contains: c => c === 'is-ovsel' && li.selected } };
+    const go = { disabled: false, getAttribute: a => (a === 'data-act' ? 'ov-go' : a === 'data-ov-sec' ? 'sA' : null), closest: s => (s === 'li[data-ov-li]' ? li : null) };
+    const t = { closest: s => (s === '[data-act]' ? go : null) };
+    return { t, li };
+  };
+  const F = env('touch'), g = mkGo();
+  F.click({ target: g.t, preventDefault() {} });
+  check('a finger\'s first tap selects it', g.li.selected && F.went.length === 0);
+  F.click({ target: g.t, preventDefault() {} });
+  check('...the next goes to it', JSON.stringify(F.went) === '["sA"]');
+  const Mo = env('mouse'), g2 = mkGo();
+  Mo.click({ target: g2.t, preventDefault() {} });
+  check('a mouse click goes at once', JSON.stringify(Mo.went) === '["sA"]' && !g2.li.selected);
+});
+
+const lockSel = fn('_lb2OnClick');
+check('the book: a finger on a section\'s number or name selects it (not its pen or grip, not while read only)',
+  /var lcell = !_lb2Locked && _ovPtr !== 'mouse' && t\.closest && t\.closest\('\.ldoc-ovt td\.lb2-idx-left'\);/.test(lockSel) &&
+  /if \(lcell && !t\.closest\('\.lb2-idx-ren, \.lb2-idx-grip, \.is-editing'\)\) \{/.test(lockSel));
+check('where a press came from is noted first, in the Builder and the book',
+  /function _lbdOnPointerDown\(e\) \{\r?\n\s*_ovPtr = e\.pointerType \|\| 'mouse';/.test(SRC) && /function _lb2OnDown\(e\) \{\r?\n\s*_ovPtr = e\.pointerType \|\| 'mouse';/.test(SRC));
+check('every drag puts the rest in shadow and takes it out again: the overview\'s sections and parts, the book\'s',
+  /_ovFocus\(ol, true\);/.test(fn('_lbdOvDown')) && /_ovFocus\(d\.ol, false\);/.test(fn('_lbdOvEnd')) &&
+  /_ovFocus\(d\.ol, true\);\r?\n\s*_ovHome\(d\.el\);/.test(fn('_lbdOvpMove')) && /_ovHome\(d\.el\);/.test(fn('_lbdOvpPlace')) && /_ovFocus\(d\.ol, false\);/.test(fn('_lbdOvpEnd')) &&
+  /_ovFocus\(row\.closest\('table'\), true\);/.test(fn('_lb2DragStart')) && /_ovFocus\(d\.row\.closest\('table'\), false\);/.test(fn('_lb2DragEnd')) &&
+  /_ovFocus\(d\.row\.closest\('table'\), true\);\r?\n\s*_ovHome\(d\.row\);/.test(fn('_lb2PMove')) && (fn('_lb2PMove').match(/_ovHome\(d\.row\);/g) || []).length === 3 &&
+  /_ovFocus\(d\.row\.closest\('table'\), false\);/.test(fn('_lb2PEnd')));
+check('the look: a title leaves only up and down to the browser; selected gold; the rest dimmed; rails; "Lands here"',
+  /#woLiturgyBuilder \.lbw-ov-parts > \.lbw-ovp, #woLiturgyBuilder \.lbw-ov-go, #lb2Body \.ldoc-ovt td\.lb2-idx-left, #lb2Body \.ldoc-ovt \.lb2-idx-item\[data-part\] \{ touch-action: pan-y pinch-zoom; \}/.test(SRC) &&
+  /\.lbw-ov-parts > \.lbw-ovp\.is-ovsel \{ background: #fff6d6;/.test(SRC) &&
+  /html\.lhc-ovfocus #woLiturgyBuilder \.lbw-page > :not\(\.lbw-ov\)/.test(SRC) && /html\.lhc-ovfocus #lb2Body \.ldoc-in > :not\(\.ldoc-ov\)/.test(SRC) &&
+  /\.lbw-ov-rows\.is-ovfocus > li:not\(\.is-lifted\):not\(\.is-ovhome\), \.ldoc-ovt\.is-ovfocus tr\.lb2-idx-row:not\(\.is-lifted\):not\(\.is-ovhome\) \{ opacity: \.42; \}/.test(SRC) &&
+  /content: 'Lands here';/.test(SRC));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {

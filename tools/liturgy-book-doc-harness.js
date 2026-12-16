@@ -140,10 +140,11 @@ try {
     'function _lb2Rows() { return rows; }' +
     'function _lbdMoveSectionTo(id, to, after) { calls.push(id + (after ? " after " : " before ") + to); return true; }' +
     'function _lbdSecMoved(id) { calls.banners = (calls.banners || []).concat([id]); }' +
+    'function _ovFocus() {}' +
     'function _lb2Rerender() { calls.push("redraw"); }' +
     fn('_lb2DragEnd') + '\nreturn { set: function(d) { _lb2Drag = d; }, end: _lb2DragEnd };');
 } catch (e) { drag = null; }
-function row(id) { return { getAttribute: () => id, classList: { remove() {} } }; }
+function row(id) { return { getAttribute: () => id, classList: { remove() {} }, closest: () => null }; }
 try { if (drag) drag([], []).set; } catch (e) { drag = null; }
 if (drag && /_lb2DragEnd/.test(fn('_lb2DragEnd'))) {
   const a = row('a'), b = row('b'), c = row('c'), tb = { classList: { remove() {} } };
@@ -432,7 +433,7 @@ try {
 try {
   const o = { clock: 1000 }, rec = [];
   const K = new Function('rec', 'o',
-    'var Date = { now: function() { return o.clock; } }, _lb2Locked = false, _lb2Ed = null, _lb2SongTap = null, _lb2Tap = null, _lb2PSup = 0;' +
+    'var Date = { now: function() { return o.clock; } }, _lb2Locked = false, _lb2Ed = null, _lb2SongTap = null, _lb2Tap = null, _lb2PSup = 0, _ovPtr = "mouse";' +
     'function _lb2SongDouble(el, x, y) { rec.push("double " + el.name + " " + x); }' +
     fn('_lb2OnClick') + '\nreturn { click: _lb2OnClick, lock: function(v) { _lb2Locked = v; }, edit: function(v) { _lb2Ed = v; } };')(rec, o);
   const words = { name: 'w' }, other = { name: 'o' };

@@ -261,7 +261,7 @@ if (L) {
     /_lbdDocHeadHtml\(\) \+\r?\n\s*_lbdOverviewHtml\(list\) \+/.test(fn('lbdRender')) &&
     /if \(f === 'item-title'\) _lbdOvSoon\(\);/.test(fn('_lbdOnInput')) && /ol\.innerHTML = _lbdOvRowsHtml\(\);/.test(fn('_lbdOvSoon')));
   check('a row goes to its section; the overview folds, and the choice is kept',
-    /case 'ov-go': _lbdGoTo\(btn\.getAttribute\('data-ov-sec'\)\); break;/.test(fn('_lbdOnClick')) &&
+    /case 'ov-go':\r?\n\s*var goli = _ovPtr !== 'mouse' \? btn\.closest\('li\[data-ov-li\]'\) : null;\r?\n\s*if \(goli && !goli\.classList\.contains\('is-ovsel'\)\) \{ _ovSelect\(goli\); _ovSelHint\('sec'\); break; \}\r?\n\s*_lbdGoTo\(btn\.getAttribute\('data-ov-sec'\)\);\r?\n\s*break;/.test(fn('_lbdOnClick')) &&
     /case 'ov-fold':\s*_lbdOvOn = !_lbdOvOn;\s*_lbdPrefs\(true\);/.test(fn('_lbdOnClick')) && /ov: _lbdOvOn/.test(fn('_lbdPrefs')));
   try {
     const sw = new Function('_lbdExportParas', '_lbdLibSong', '_lbdColCss', '_lbdEsc', fn('_lbdSongWordsOf') + fn('_lbdSongWordsHtml') + '\nreturn _lbdSongWordsHtml;')(
