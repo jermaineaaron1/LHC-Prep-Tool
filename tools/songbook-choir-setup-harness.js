@@ -235,7 +235,7 @@ const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
   check('...and sent', /_sbmLive\.channel\.send\(\{ type: 'broadcast', event: 'choir', payload: \{ bases: bases, at: Date\.now\(\) \} \}\)/.test(fn('_sbmChoirAnnounce')));
   check('a device that missed it finds the new parts on its next check: shown at once, no banner',
     /var arrived = _sbmPartsArrived\(L\.seen\.parts, fp\.parts\);[^]*?L\.seen\.lines = fp\.lines; L\.seen\.songs = fp\.songs; L\.seen\.parts = fp\.parts;[^]*?_sbmChoirArrived\(arrived\);[^]*?var d = _sbmLiveDiff\(L\.seen, fp\)/.test(fn('_sbmLiveCheck')) &&
-    /return \{ marks: a\[0\], recs: a\[1\], lines: a\[2\]\.lines, parts: a\[2\]\.parts, songs: a\[3\], book: a\[4\] \};/.test(fn('_sbmLiveFingerprint')));
+    /return \{ marks: a\[0\], recs: a\[1\], lines: a\[2\]\.lines, parts: a\[2\]\.parts, songs: a\[3\](?:\.songs)?,[^}]*book: a\[4\] \};/.test(fn('_sbmLiveFingerprint')));
 
   console.log('\n   ...the standalone book\'s view, in one write');
   await (async () => {

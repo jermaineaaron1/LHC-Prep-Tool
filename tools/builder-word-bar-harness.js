@@ -112,7 +112,7 @@ function tap(el, at, x, excluded) { opened.clock = at; return dt({ clientX: x ||
 if (dt) {
   const song = part({ 'data-song': 's1' }), lit = part({ 'data-item': 'i7' });
   tap(song, 1000); const r1 = tap(song, 1250);
-  check('a song tapped twice within 400ms opens in its own window (gotcha 174)', r1 === true && opened[0] === 'edit song:s1', JSON.stringify(opened));
+  check('a song tapped twice within 400ms opens in its own window (gotcha 177)', r1 === true && opened[0] === 'edit song:s1', JSON.stringify(opened));
   tap(lit, 5000); tap(lit, 5300);
   check('a liturgy part opens in its own window too', opened[1] === 'edit item:i7', JSON.stringify(opened));
   opened.length = 0;

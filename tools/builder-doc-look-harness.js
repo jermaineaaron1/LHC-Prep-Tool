@@ -299,7 +299,7 @@ if (L) {
   const css = (SRC.match(/<style id="lbw-doc-look-css">([\s\S]*?)<\/style>/) || [])[1] || '';
   check('the look: an A4 page in Times, the export\'s measures',
     /\.lbw-page \{\s*max-width: 794px;/.test(css) && /--lbw-doc: 'Times New Roman'/.test(css) && /\.lbw--xl \.lbw-page, \.lbw--lg \.lbw-page \{ padding: 61px 82px 53px; \}/.test(css));
-  check('...who speaks in a column of its own, hanging; the people\'s lines bold; a gap 5px (3px under the export\'s, gotcha 174)',
+  check('...who speaks in a column of its own, hanging; the people\'s lines bold; a gap 5px (3px under the export\'s, gotcha 177)',
     /\.lbw-ln\.is-col \{ padding-left: var\(--lbw-col, 45px\); \}/.test(css) && /\.lbw-ln\.is-spk \{ text-indent: calc\(-1 \* var\(--lbw-col, 45px\)\); \}/.test(css) &&
     /\.lbw-spk \{ display: inline-block; min-width: var\(--lbw-col, 45px\); text-indent: 0;/.test(css) && /\.lbw-ln\.is-ppl \{ font-weight: 700; \}/.test(css) && /\.lbw-ln\.is-gap \{ line-height: 5px; \}/.test(css));
   check('...a slide break a faint dotted line, named on hover, always on a phone',

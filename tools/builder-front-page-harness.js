@@ -1,5 +1,5 @@
 'use strict';
-// Harness for gotcha 174 (2026-12-16). From the operator, on the builder's
+// Harness for gotcha 177 (2026-12-16). From the operator, on the builder's
 // front page with "Drag to reorder", "Add", "Double tap to open" and "Song
 // editor" written over its overview:
 //   1. "make all the spaces and fonts smaller by 3px so that more content

@@ -47,7 +47,7 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159) |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards and sequences (gotcha 174) |
 | `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
@@ -204,7 +204,7 @@ than a bash heredoc, which quietly eats a level of backslashes.
      too) opens one in a window of its own to edit and Save or Cancel -- a
      song's with a paste from any website, tidied, and its arrangement --
      its grip moves it within its section or into another, and a + on each
-     row adds to that section (gotcha 174).
+     row adds to that section (gotcha 177).
      On a desk, three columns: the Order Outline (numbered sections, drag
      to reorder), the page under a formatting bar (Speaker L:/P:/C:/All:,
      size, bold, italic, underline, colour), and Add to Order (the library by
@@ -315,7 +315,12 @@ than a bash heredoc, which quietly eats a level of backslashes.
      Lyrics switch), the song on WHITE with each chord placed over its letter
      in Source Serif, seven tiles pinned to the foot of the screen (Jam
      Record, Playback, YouTube, Files / Links, Draw, Edit, Save Versions),
-     then Attached Resources and Liturgist Notes. On a desk or a tablet its
+     then Attached Resources and Liturgist Notes.
+     **Chord cards** (2026-12-15, gotcha 174): one tap on a chord opens how it
+     is played -- its notes on a keyboard and frets on a guitar, heard, with
+     recordings of it and its line's chords played in order -- for that spot,
+     or every F in the song; More > Chord cards lists them and the sequences
+     people build. The song's, in every service, moving with the key sung. On a desk or a tablet its
      song list folds into a rail of the songs' numbers (gotcha 106). It also
      has the order's **inbox**
      (links and files shared to the service from a phone's share sheet, the
@@ -5998,7 +6003,7 @@ the anon key -- verify as `postgres`, not as the app.
       scrolled it out of sight), and keeps its words on a laptop and tablet.
     - **A double-tap opens a part** (`_lbdDoubleTap`, from `_lbdOnClick`): two
       clicks within 400ms and 32px on one part -- since 2026-12-16 its own
-      window (`lbdEditPart`, gotcha 174); until then a song opened in the
+      window (`lbdEditPart`, gotcha 177); until then a song opened in the
       Songbook and any other part in its All Slides. Never on the words being typed
       (`[data-field="slide"]`, `content-text`), a button, field or note, where
       a double-click selects a word. `.lbw-el` is `touch-action:
@@ -10501,7 +10506,190 @@ the anon key -- verify as `postgres`, not as the app.
     `broadcast: { self: false }`, so a sender never hears its own and
     opens its copy directly.
 
-174. **The builder's front page: 3px smaller, its overview's parts moved,
+174. **A chord card says how one chord is played: its notes, the sound of
+    it and recordings of it, kept on the song, in the key it was written in.**
+    From the operator (2026-12-15), on a chord sheet marked up with F-A-C-F
+    drawn beside the F at "say," and G-D-Bb beside a Gm: capture "the exact
+    chord arrangements, voicings, and styles", "hear how the chord sounds",
+    add chords and fill in their notes, record yourself playing one, and
+    "the sequence of the chords for better context". Asked, they chose: a
+    card for ONE spot on the sheet, with "every F in this song"; entry on a
+    keyboard AND a guitar; cards shared by every service and moving with the
+    key sung; and both a line's chords played in order and sequences built
+    by hand, each with recordings.
+    - **One tap on a chord in the song view opens its card**
+      (`_ccClick` from `_sbmDblBind`'s new `click` listener, `_ccHit`), 330ms
+      later: a second tap within 420ms is the double-tap that edits the words
+      (gotcha 86) and cancels it, as does a hold that fired (`_ccHeldAt`), a
+      selection, drawing, the notepad or Page view. A serif chord is its own
+      span (`.sbv-ch`, a little wider to the finger by `::before`); a
+      fixed-width line's chord is found by its column (`_sbmCaretCol`). Only
+      a lyrics card with its chords shown: not the choir score, not Book Mode.
+      More > Chord cards (`sbmChordBook`) lists every card of the song.
+    - **The pure work is `window.lhcChords`** (beside `lhcChordAscii`, so the
+      harness runs it): chord names read into intervals (`tones`: m, maj7,
+      M7, Δ, sus, add9, 2, 4 as sus4, 6/9, 9/11/13, b5 #5 b9 #9 #11 b13, no3,
+      dim, o, ø, a slash bass; a name it cannot read is null, never a guess),
+      a plain voicing to start from (`voicing`: the bass from E2, the notes
+      between G3 and F#4 -- F is F2 A3 C4 F4, the operator's own; a chord of
+      five notes or more leaves out its fifth and an eleventh over a major
+      third), guitar shapes (`guitarShape`: an open shape, else the lower of
+      the E- and A-shape barres; a slash chord with no open shape has none),
+      `same` (one chord however spelt: A# is Bb), and the sound (below).
+    - **Where a chord is: a SPOT**, `<section>#<run>|<words under it>#<n>/<k>`
+      (`spots` over `rowsOf`, which reads the copy's lines exactly as
+      `formatLyricsWithHighlights` does -- the harness holds the two line for
+      line): its section and which time it comes, the words of the lyric line
+      under its chord line in letters and numbers (any script) and which time
+      those words come there, `~<n>` for a chord line with no words under it,
+      and which CHORD of the line it is (a bar mark does not count). It holds
+      when lines are added elsewhere, the key changes, or the song is in
+      another service with the same words; it moves on when its own words or
+      section change. A copy with words of its own (gotcha 46) has its own
+      spots, so a card made on it may not find its place in a service singing
+      the library's words: the list says "Its place on the sheet has
+      changed".
+    - **Which card a chord takes** (`cardFor`): the card made for its spot
+      while the chord there is still that chord, else the newest made for
+      every such chord. `put` / `drop` lay one card or sequence over the book
+      AS STORED (`_ccWrite` -> `_sbRecDsWrite`, display_style read fresh and
+      written whole), so another device's cards stay; the write is READ BACK
+      before it says Saved. Kept in `songs.display_style.chordBook = { cards,
+      seqs }`, no migration; the song form lays only its own keys over
+      display_style (gotcha 92), so it survives an Edit Song save.
+    - **The key**: a card keeps the steps it was written at (`step`, the
+      service's transposition then, `_sbmStepsOf`) and its chord as the copy's
+      WORDS have it; shown and played at (the key sung - step) (`cardNotes`,
+      `cardFrets`: a guitar shape moves up the neck, an octave up past the
+      nut). So one card serves every service in every key. Its notes and its
+      frets are either or both (`notes`, `frets`, low E first, -1 not played);
+      the editor keeps a tab only when it was touched, was on the card, or is
+      the one showing at Save (`_ccKeep`): a guitarist's shape does not save
+      the keyboard's untouched starting notes with it.
+    - **The sound is made in the page**: a piano note is ten partials, each
+      dying faster than the one below (`piano`, a turning phasor rather than
+      `Math.sin` a sample -- thirty times faster); a guitar's is Karplus-
+      Strong from a fixed noise (`guitar`), so a chord sounds the same every
+      time; every note normalised to 0.28 and faded to an exact zero (a fade
+      to one sample short of zero clicked). One AudioContext (`_ccCtx`, made
+      on the first tap), each note's buffer made once (`_ccBuf`), through a
+      compressor. Played together, up, down, strum or strum up (`pattern`).
+      A line or a section plays its chords in order (`_ccRun`, a chord's
+      length `chordSecs`: Slow / Medium / Fast, this device's,
+      `lhc_cc_tempo`), each by its card or plainly, the chips lighting as they
+      sound. No samples, nothing to download: it works offline.
+    - **A sequence** (`seqs`: name, steps `{ c, card }`, bpm, beats a chord)
+      is built from the song's chords, the cards (played as the card) or one
+      typed, and played or recorded the same way.
+    - **A recording of a card or a sequence is a practice take** tagged
+      `cc:<id> (voicing)` / `cs:<id> (voicing)` (`takeKey`, `takeOf`) through
+      the line and section recorder (`lhcVoiceRec.toggleSection` on a root
+      bound to the song): music mode (gotcha 152), waiting on the device
+      offline (gotcha 166), renamed, shared and deleted where it is listed.
+      Practice Tracks calls it "Chord card: G" or "Sequence: <name>"
+      (`_ccTakeWhere` in `_sbmTakeWhere`), and so does "Take saved"
+      (`lhcVoiceRec.secName`, set in `_sbRecHooks`). A take for a chord with
+      no card yet makes the card first (`_ccCardEnsure`). Deleting a card
+      leaves its takes in Practice Tracks.
+    - **The sheet** is the songbook's own (`_sbmSheet`, `.cc-sheet`), drawn by
+      `_ccPaint` in place (scroll kept, a keyboard opened centred on the
+      chord), its buttons by one delegated listener (`data-cc-act`). A tap on
+      the backdrop or the X with notes not saved asks first (`_sbmAskUnsaved`).
+      `_sbmCloseSheet` calls `_ccClosed` for it: the sound stops and the card
+      is let go. Its takes follow the recorder by a 400ms check of what is
+      listed (`_ccTick`), not by events alone: a take waiting offline, played
+      to its end or renamed tells nothing else.
+    - **Marked on the sheet**: a chord with a card is underlined, dotted, gold
+      (`_ccDecorate`, 30ms after every `_sbmRender`): a serif chord span takes
+      `cc-has`; a fixed-width line's marked chord is wrapped in `.cc-mk`, its
+      text as it was (drawings count tokens of the TEXT, gotcha 31). A class
+      is toggled only when it changes, or the drawings' watcher would loop.
+    - **Another device's cards are taken in quietly**: the songbook's
+      half-minute fingerprint reads `display_style->chordBook` in its songs
+      read and hashes it apart (`chords`, `_ccLiveOf`); a change is adopted
+      (`_ccAdopt`) without the change banner, which `_sbmLiveDiff` never
+      learns of. The sheet open on this device is redrawn unless a card is
+      being written there.
+    `tools/chord-cards-harness.js` runs the engine, the spots against the
+    song view's own formatter, the tap's timing, the draft, the save over a
+    stand-in store and the takes' names (105 checks), with 20 mutation cases.
+
+175. **A paste into the Lyrics & Chords editor is placed, not dropped where the
+    cursor happens to be; the editor's words are read one way.** From the
+    operator (2026-12-15): on a phone, copying and pasting was "very
+    troublesome as the cursor point keeps moving and the header (e.g.
+    Refrain, Chorus, Verse) goes out of place ... sometimes the user has to
+    double space from where he is to make the paste land nicely". Measured
+    in the code, four causes:
+    - **A paste ignored the selection.** A phone highlights a word under the
+      finger; the paste went in beside it. It now replaces what is selected
+      (`_lyrSelOffsets`).
+    - **A block landed mid-line.** `[Chorus]` pasted at the end of
+      "...joyous strains" was stuck to it, which is what the double Enter
+      was for. `_lyrPastePlace` (pure): one line pasted goes in where the
+      cursor is; several lines -- or one bracketed heading -- start a line of
+      their own, a heading with a blank line above it (never at the top of a
+      song); the words after the cursor go to the next line (their leading
+      space dropped, unless they are chords, whose spaces are their places),
+      with a blank line before them when they are a heading; spaces alone
+      around the cursor go. The cursor ends at the end of the paste, put back
+      by line and column (`_lyrCaretAtLine`: "Verse:" is drawn "[Verse]", so
+      a count of characters drifted), and kept in sight above a phone's
+      keyboard (`_lyrRevealCaret`, `visualViewport`).
+    - **What is pasted is tidied** (`_lyrPasteTidy`): line endings, no-break
+      and zero-width spaces, a tab to the next column of four; a block's
+      section lines written as tags (gotcha 123), trailing spaces and the
+      blank lines at its ends taken off, one blank line at most, one before
+      every heading inside it. One word pasted is words -- "Bridge" into
+      "London " is not a heading.
+    - **A line broken by a phone's keyboard.** Android sends Enter as key 229,
+      so the editor's own Enter handling never runs and the browser splits
+      the line: the new line kept the class of the old -- typed under
+      [CHORUS] it looked like a heading -- and Shift+Enter left a `<br>` in a
+      line, which the old reader (each line's `textContent`) ran into the
+      line before. `_lyrReadText` / `_lyrLineText` (pure over any node tree)
+      read a top-level block as a line and a `<br>` in it as a line, a
+      trailing `<br>` as the browser's placeholder, and a point in the words
+      by reading what lies before it the same way (`_lyrOffsetAt`, a range
+      cloned -- the cut keeps a `<br>` the cursor is just after). Every input
+      gives each line its look from its words (`_lyrReclass`: classes only,
+      never text, so the cursor stays).
+    Every way a paste arrives goes through `_lyrPasteInsert`: the paste event
+    (a clipboard with no plain text left to the browser), a keyboard's paste
+    that comes as input (`beforeinput`: `insertFromPaste`, or several lines
+    of `insertText` / `insertReplacementText`, placed at
+    `getTargetRanges()`), and the green Paste button, whose press took the
+    focus -- the editor now keeps its whole selection when it loses focus
+    (`_savedSel`, beside `_savedCaretPos`). One editor, every way in: the song
+    form's, Add Song's, and the Songbook's Edit, which borrows it.
+    `tools/editor-paste-list-drag-harness.js` runs the reading, the tidy, the
+    placing and the line looks over a small DOM with text nodes.
+
+176. **The Songbook's Song List is dragged by pointer events: a mouse at once,
+    a finger after a hold.** From the operator (2026-12-15), on the Song
+    List: "drag & hold reorder". It was the browser's own drag
+    (`draggable`), which a phone does not have -- a finger on a song only
+    ever scrolled, and the phone list's only way was Reorder's arrows (kept).
+    Rows carry `data-sbm-ld` (not while ticking a medley, in Reorder, or a
+    blank page); `_sbmLDBind` binds each list after every `_sbmRender`. A
+    mouse lifts a song after 6px; a finger or pen holds `_SBM_LD_HOLD`
+    (360ms) first, and moving 10px before that is a scroll and is let go. A
+    lifted song is a copy following the finger (`.sbm-ld-ghost`, on
+    `<body>`), the row it came from dimmed, a teal line before or after the
+    row it would take the place of -- after it going down, before it going
+    up, as `_woDropInSeq` moves it -- red on a song in another section, which
+    refuses with the arrows' own toast (`_sbmSameSection`). The list scrolls
+    at its top and foot (`_sbmLDEdge`, the nearest scrolling box, above a
+    phone's keyboard). The drop is `_sbReorderSongs` (a medley moves as one,
+    one Builder Undo); Escape or a cancelled pointer changes nothing. The page
+    does not scroll under a lifted song because each list has a BLOCKING
+    `touchmove` listener of its own, bound before any touch starts (gotcha
+    85's reason) -- never the whole songbook, whose words scroll freely. No
+    redraw lands while a song is held (`_sbmRender` waits), and the click a
+    drag ends in is swallowed. `tools/editor-paste-list-drag-harness.js`
+    section 6.
+
+177. **The builder's front page: 3px smaller, its overview's parts moved,
     added to and opened in a window of their own.** From the operator
     (2026-12-16), the 24 Dec builder with "Drag to reorder", "Add", "Double
     tap to open" and "Song editor" written over its overview: "make all the
