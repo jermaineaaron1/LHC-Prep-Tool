@@ -503,6 +503,7 @@ function supWith(rows, log) {
   const rec = { id: R9, song_id: 'song_9', name: 'General recording take 2', storage_path: 'practice-recordings/song_9/general__1.webm', line_id: null, duration_sec: 4 };
   const songA = { id: 'eA', songId: 'song_1', title: 'Other' }, songB = { id: 'eB', songId: 'song_9', title: 'Joy to the World' };
   const log = []; let cur = songA, part = '';
+  const plS = { open: {} };
   const playerEl = { classList: { add: c => log.push('cue ' + c), remove() {} } };
   const recsStore = {};
   const env = takesEnv({
@@ -516,47 +517,54 @@ function supWith(rows, log) {
     _sbmTakeTitle: r => 'Take 2', _sbmRecById: () => null, _sbmTakePartLabel: () => 'General', _sbFmtDur: () => '0:04', _sbmTakeWhen: () => '',
     _sbShareUrl: () => '', _sbLinkWith: (u, k, v) => u + '&' + k + '=' + v, currentOrderData: null, _sbTakeShareMessage: () => '', _sbTakeShareUrl: () => '',
     _sbmRecRefresh: () => {}, _sbmCloseSheet: () => {}, _sbmPlayer: null, _sbmPaintPlayer: () => {}, escapeHtml: esc, escapeJsArg: escJs,
-    _sbmTakeSub: () => '', _sbRecFromNow: () => null, _sbmPracPart: ''
+    _sbmTakeSub: () => '', _sbRecFromNow: () => null, _sbmPracPart: '', _sbmPlState: () => plS, _sbmPlOn: () => true
   });
   const ok = env ? await tryAsync(() => env.open(R9)) : false;
   const st = env ? env.state() : {};
   fixPresent('the take is read by its id and its song brought in front', ok === true && log.indexOf('select eB') > -1);
   fixPresent('Practice Tracks opens, the take in the player read whole ("auto")', log.indexOf('practice') > -1 && log.indexOf('load ' + R9 + ' eB true') > log.indexOf('practice'));
   fixPresent('its row lit and brought into sight, the play button cued', st.lit === R9 && st.scroll === true && log.indexOf('cue sbm-player--cue') > -1 && (recsStore.song_9 || [])[0] === rec);
-  fixPresent('...and the part it is filed under shown', log.indexOf('bucket ' + R9) > -1);
+  // 2026-12-16: Practice Tracks lists every song of the songbook; the take's is opened.
+  fixPresent('...and its song opened among the songbook\'s', plS.open.song_9 === true);
   const log2 = []; let none;
   const env2 = env && takesEnv({
     window: { _supabase: supWith([]) }, showToast: (m) => log2.push(m), console: { error() {} }, _sbmSong: () => songA, _sbmSongs: () => [songA], _sbBaseSongId: x => x.songId,
     sbmSelectSong() {}, _sbmRecs: {}, sbmPractice: () => log2.push('practice'), _sbSongHasChoir() {}, _sbVoiceRowsFor() {}, _sbmPracBucket() {}, _sbmLoad() {}, _sbmPaintPractice() {},
     document: { getElementById: () => null }, _sbmTakeTitle() {}, _sbmRecById() {}, _sbmTakePartLabel() {}, _sbFmtDur() {}, _sbmTakeWhen() {}, _sbShareUrl() {}, _sbLinkWith() {},
     currentOrderData: null, _sbTakeShareMessage() {}, _sbTakeShareUrl() {}, _sbmRecRefresh() {}, _sbmCloseSheet() {}, _sbmPlayer: null, _sbmPaintPlayer() {}, escapeHtml: esc, escapeJsArg: escJs,
-    _sbmTakeSub() {}, _sbRecFromNow() {}, _sbmPracPart: ''
+    _sbmTakeSub() {}, _sbRecFromNow() {}, _sbmPracPart: '', _sbmPlState: () => ({ open: {} }), _sbmPlOn: () => true
   });
   if (env2) none = await tryAsync(() => env2.open('gone'));
   fixPresent('a take since deleted says so, and opens nothing', none === false && /no longer here/.test(log2[0] || '') && log2.indexOf('practice') === -1);
 }
 
 // ============================================================ 12. the row
-section('12. Each row: play, the name (a tap renames), WhatsApp, cut, Delete, ⋮');
+section('12. Each row: its tick, the name (a tap renames), play, stop, Delete, ⋮ (WhatsApp and the cutter in it)');
 {
   const env = takesEnv({
     window: {}, showToast() {}, console: {}, _sbmSong() {}, _sbmSongs: () => [], _sbBaseSongId: x => x.songId, sbmSelectSong() {}, _sbmRecs: {}, sbmPractice() {},
     _sbSongHasChoir() {}, _sbVoiceRowsFor() {}, _sbmPracBucket() {}, _sbmLoad() {}, _sbmPaintPractice() {}, document: {}, _sbmTakeTitle: r => r.name, _sbmRecById() {},
     _sbmTakePartLabel() {}, _sbFmtDur: () => '0:04', _sbmTakeWhen() {}, _sbShareUrl() {}, _sbLinkWith() {}, currentOrderData: null, _sbTakeShareMessage() {}, _sbTakeShareUrl() {},
-    _sbmRecRefresh() {}, _sbmCloseSheet() {}, _sbmPlayer: null, _sbmPaintPlayer() {}, escapeHtml: esc, escapeJsArg: escJs, _sbmTakeSub: () => 'General', _sbRecFromNow() {}, _sbmPracPart: ''
+    _sbmRecRefresh() {}, _sbmCloseSheet() {}, _sbmPlayer: null, _sbmPaintPlayer() {}, escapeHtml: esc, escapeJsArg: escJs, _sbmTakeSub: () => 'General', _sbRecFromNow() {}, _sbmPracPart: '', _sbmPlState: () => ({ open: {} }), _sbmPlOn: id => id !== 'off1'
   });
   const html = env ? env.row({ id: "a'1", name: 'Strum <one>', line_id: null, section: null, duration_sec: 4 }, {}, [], { kind: 'here', text: 'Made in this songbook' }) : '';
   const nameBtn = (html.match(/<button type="button" class="sbm-rec__name"[^>]*>/) || [''])[0];
   // The id a'1 rides in the handler as 'a\&#39;1' (escapeJsArg, gotcha 47).
   fixPresent('the name is a button of its own that renames, never plays', /onclick="WO\.sbmRecRenameStart\('a\\&#39;1', this\)"/.test(nameBtn) && !/sbmPlay/.test(nameBtn));
-  fixPresent('WhatsApp on the row', /class="sbm-rec__act sbm-rec__wa" onclick="WO\.sbmRecShare\('a\\&#39;1'\)"[^>]*><i class="fa-brands fa-whatsapp"><\/i>/.test(html));
-  fixPresent('Delete on the row', /class="sbm-rec__act sbm-rec__del" onclick="WO\.sbmRecDelete\('a\\&#39;1'\)"/.test(html));
-  fixPresent('the cutter (a run-through) and the ⋮ menu are kept', /WO\.sbmCut\(/.test(html) && /class="sbm-rec__more" onclick="WO\.sbmRecMenu\(/.test(html));
+  // 2026-12-16, the operator's drawing: each take ticked, played, stopped and deleted.
+  fixPresent('its tick: in the playlist, a checkbox', /class="sbm-pl__tick is-on" role="checkbox" aria-checked="true" onclick="WO\.sbmPlTick\('a\\&#39;1'\)"/.test(html));
+  fixPresent('Play, Stop (off until it plays) and Delete on the row', /class="sbm-rec__act sbm-rec__play" onclick="WO\.sbmPlay\('a\\&#39;1'\)"/.test(html)
+    && /class="sbm-rec__act sbm-rec__stop" onclick="WO\.sbmStop\('a\\&#39;1'\)"[^>]* disabled>/.test(html) && /class="sbm-rec__act sbm-rec__del" onclick="WO\.sbmRecDelete\('a\\&#39;1'\)"/.test(html));
+  fixPresent('the ⋮ menu carries WhatsApp and the cutter (a run-through only)', /class="sbm-rec__more" onclick="WO\.sbmRecMenu\(/.test(html) && !/sbm-rec__wa|WO\.sbmCut\(/.test(html)
+    && /WO\.sbmRecShare\(/.test(fnSrc('sbmRecMenu')) && /r\.line_id == null && !_sbmIsVideo\(r\) \?[^]*WO\.sbmCut\(/.test(fnSrc('sbmRecMenu')));
+  const off = env ? env.row({ id: 'off1', name: 'x', line_id: null, section: null }, {}, [], null) : '';
+  fixPresent('a take unticked says so', /class="sbm-rec sbm-pl__take is-off/.test(off) && /class="sbm-pl__tick" role="checkbox" aria-checked="false"/.test(off));
   fixPresent('a typed name is escaped', /<span>Strum &lt;one&gt;<\/span>/.test(html));
   const lineTake = env ? env.row({ id: 'l1', name: 'x', line_id: 7, section: null }, {}, [], null) : '';
-  fixPresent('a line\'s take has no cutter, and still WhatsApp and Delete', lineTake && !/sbmCut/.test(lineTake) && /sbm-rec__wa/.test(lineTake) && /sbm-rec__del/.test(lineTake));
-  fixPresent('a phone puts the buttons on a line of their own (measured at 360-430px)',
-    /@media \(max-width: 560px\) \{\s*\.sbm-rec \{ grid-template-columns: 40px minmax\(0, 1fr\) auto; grid-template-areas: "play txt dur" "\. acts acts";/.test(SRC));
+  fixPresent('a line\'s take: play, stop and delete too', lineTake && /sbm-rec__play/.test(lineTake) && /sbm-rec__stop/.test(lineTake) && /sbm-rec__del/.test(lineTake));
+  fixPresent('a phone keeps the buttons beside the name, its length under it; a line of their own only under 360px',
+    /@media \(max-width: 560px\) \{\s*\.sbm-rec\.sbm-pl__take \{ grid-template-columns: 26px minmax\(0, 1fr\) auto; grid-template-areas: "tick txt acts";/.test(SRC)
+    && /@media \(max-width: 359px\) \{\s*\.sbm-rec\.sbm-pl__take \{ grid-template-columns: 26px minmax\(0, 1fr\); grid-template-areas: "tick txt" "\. acts";/.test(SRC));
 }
 
 // ============================================================ 13. rename in place
@@ -662,7 +670,9 @@ section('15. Delete asks in the app\'s own look, then every panel forgets the ta
     const sup = { from: t => ({ delete: () => ({ eq: (k, v) => { log.push('delete ' + t + ' ' + v); return Promise.resolve({}); } }) }),
       storage: { from: () => ({ remove: p => { log.push('remove ' + p[0]); return Promise.resolve({}); } }) } };
     const h = { rec: { id: 'r5', storage_path: 'practice-recordings/s/general__1.webm', duration_sec: 3 }, song: {}, base: 's' };
-    const win = { _supabase: sup, lhcAskDelete: o => { log.push('ask ' + o.okLabel); return Promise.resolve(answer); }, lhcVoiceRec: { forget: id => log.push('forget ' + id) } };
+    // The file goes through lhcRecFileFree: once no songbook's take names it (gotcha 180).
+    const win = { _supabase: sup, lhcAskDelete: o => { log.push('ask ' + o.okLabel); return Promise.resolve(answer); }, lhcVoiceRec: { forget: id => log.push('forget ' + id) },
+      lhcRecFileFree: (sb, p) => sb.storage.from('b').remove([p]) };
     const fns = fnSrc('sbmRecDelete') + '\n' + fnSrc('_sbmRecDeleteNow');
     await tryAsync(async () => {
       new Function('window', '_sbmRecById', '_sbmTakeTitle', '_sbmTakeSub', '_sbFmtDur', '_sbmRecs', '_sbmCloseSheet', '_sbmPlayer', '_sbmStopPlayer', '_sbmRecRefresh', 'showToast', 'console', 'LHC_SUPABASE_BUCKET', 'confirm',
@@ -710,27 +720,33 @@ section('17. The player: read whole before it plays, loading shown, every way ba
 {
   // _sbmSource (2026-12-15) gives the element its source; null before it existed, which join() leaves out.
   // _sbmRecsWith lists the takes waiting to upload too (gotcha 166); _sbmIsVideo is practice videos (gotcha 167). Pre-fix source runs without them.
-  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmIsVideo'), fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmSource'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay'), fnSrc('_sbmRecsWith')].filter(Boolean);
+  // 2026-12-16 (gotcha 180): a sound take plays through the playlist's one element (_sbmPlEl), its events wired once (_sbmWire).
+  const P = fnSrc('_sbmStopPlayer') && [fnSrc('_sbmIsVideo'), fnSrc('_sbmStopPlayer'), fnSrc('_sbmAudioFor'), fnSrc('_sbmWire'), fnSrc('_sbmSource'), fnSrc('_sbmLoad'), fnSrc('_sbmStartAudio'), fnSrc('sbmPlay'), fnSrc('_sbmPlGo'), fnSrc('_sbmPlEl'), fnSrc('_sbmRecsWith')].filter(Boolean);
   const audios = [];
   function Audio() { const h = {}; this.paused = true; this.preload = ''; this.h = h; audios.push(this);
     this.addEventListener = (t, f) => { (h[t] = h[t] || []).push(f); };
     this.fire = t => (h[t] || []).forEach(f => f({}));
     this.play = () => { this.played = true; return this.next || Promise.resolve(); };
-    this.pause = () => { this.paused = true; }; }
+    this.pause = () => { this.paused = true; }; this.setAttribute = () => {}; }
   const make = () => {
     const log = [];
     const song = { id: 'e1', songId: 's1' }, recs = { s1: [{ id: 'r1', storage_path: 'a.webm' }, { id: 'r2', storage_path: 'b.webm' }] };
+    const S = { queue: false, open: {}, off: {}, errs: 0 };
     const env = new Function('window', 'Audio', 'showToast', 'LHC_SUPABASE_BUCKET', '_sbmSong', '_sbmRecs', '_sbBaseSongId', '_sbmPaintPlayer', '_sbPlayingAudio',
-      'var _sbmPlayer = null;\n' + P.join('\n') + '\nreturn { load: _sbmLoad, play: sbmPlay, player: function() { return _sbmPlayer; } };')(
+      '_sbmRecById', '_sbmPlState', '_sbmPlOn', '_sbmPlEnded', '_sbmPlOrder', '_sbmPlIsOpen', '_sbmPaintPractice', '_sbmPlReveal',
+      'var _sbmPlayer = null, _sbmPlAudioEl = null, _sbmPl = null;\n' + P.join('\n') + '\nreturn { load: _sbmLoad, play: sbmPlay, player: function() { return _sbmPlayer; } };')(
       { _supabase: { storage: { from: () => ({ getPublicUrl: p => ({ data: { publicUrl: 'https://x/' + p } }) }) } } }, Audio, (m, k) => log.push('toast ' + k),
-      'b', () => song, recs, x => x.songId, () => log.push('paint'), null);
+      'b', () => song, recs, x => x.songId, () => log.push('paint'), null,
+      id => { const r = recs.s1.find(x => x.id === id); return r ? { rec: r, song: song, base: 's1' } : null; }, () => S, () => true, () => {}, () => ['r1', 'r2'], () => true, () => {}, () => {});
     return { env, log };
   };
   const a = P ? make() : null;
-  const behind = a && tryRun(() => { a.env.load({ id: 'r1', storage_path: 'a.webm' }, { id: 'e1' }, false); return audios[audios.length - 1]; });
-  const open = a && tryRun(() => { a.env.load({ id: 'r2', storage_path: 'b.webm' }, { id: 'e1' }, true); return audios[audios.length - 1]; });
+  // The element is the playlist's one, so what it was asked is read as each take goes in.
+  const behind = a && tryRun(() => { a.env.load({ id: 'r1', storage_path: 'a.webm' }, { id: 'e1' }, false); const x = audios[audios.length - 1]; return { preload: x.preload }; });
+  const open = a && tryRun(() => { a.env.load({ id: 'r2', storage_path: 'b.webm' }, { id: 'e1' }, true); const x = audios[audios.length - 1]; return { preload: x.preload, src: x.src }; });
   fixPresent('a take put in the player behind the page reads its length only; with Practice Tracks open it reads it whole',
     behind && behind.preload === 'metadata' && open && open.preload === 'auto' && open.src === 'https://x/b.webm');
+  fixPresent('...one element for every sound take: the playlist plays on with the screen locked', a && audios.length === 1);
   const b = P ? make() : null;
   if (b) {
     tryRun(() => b.env.play('r1'));

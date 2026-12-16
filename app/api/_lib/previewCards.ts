@@ -369,7 +369,10 @@ export function tracksCard(m: TracksModel, W: number, H: number, opts: { rose?: 
   const k = W / 1080, u = (n: number) => Math.round(n * k);
   const low = H < 800;
   const PAD = u(56), DISC = u(low ? 96 : 150), TITLE = u(low ? 54 : 74), BOOK = u(low ? 26 : 32);
-  const one = m.kind === 't' || m.tracks.length === 1;
+  // A songbook's every recording (/p/<book>) lists its songs, each with how
+  // many recordings; a link to takes lists the takes.
+  const list = m.songs ? m.songs.map((x) => ({ song: x.song, take: x.n + ' recording' + (x.n === 1 ? '' : 's'), dur: x.dur, video: x.video })) : m.tracks;
+  const one = !m.songs && (m.kind === 't' || m.tracks.length === 1);
   const title = one ? 'Practice ' + (m.tracks[0] && m.tracks[0].video ? 'video' : 'track') : 'Practice tracks';
   const sub = one && m.tracks[0] ? m.tracks[0].song : m.book;
   const head = u(42) + u(18) + DISC + u(26) + TITLE * 1.1 + (sub ? u(10) + BOOK * 1.3 : 0) + u(34);
@@ -377,9 +380,10 @@ export function tracksCard(m: TracksModel, W: number, H: number, opts: { rose?: 
   const ROWF = u(32), SUBF = u(24), ROWPAD = u(16);
   const rowH = ROWF * 1.2 + u(4) + SUBF * 1.3 + ROWPAD * 2 + u(2);
   const room = H - PAD * 2 - head - FOOT - u(28);
-  const n = rowsThatFit(m.tracks.map(() => rowH), room, SUBF * 1.4 + u(18));
-  const left = m.tracks.length - n;
-  const row = (t: TracksModel['tracks'][number], i: number) => el('div', {
+  const n = rowsThatFit(list.map(() => rowH), room, SUBF * 1.4 + u(18));
+  const left = list.length - n;
+  const more = m.songs ? (left === 1 ? ' more song' : ' more songs') : (left === 1 ? ' more track' : ' more tracks');
+  const row = (t: { song: string; take: string; dur: string; video: boolean }, i: number) => el('div', {
     flexDirection: 'row', alignItems: 'center', padding: ROWPAD + 'px ' + u(26) + 'px',
     borderTop: i ? u(2) + 'px solid #e7efe9' : 'none',
   }, [
@@ -405,7 +409,7 @@ export function tracksCard(m: TracksModel, W: number, H: number, opts: { rose?: 
     ]),
     el('div', { flexDirection: 'column', marginTop: u(34), backgroundColor: '#fff', borderRadius: u(28), overflow: 'hidden',
       boxShadow: '0 ' + u(12) + 'px ' + u(36) + 'px rgba(0,0,0,0.3)' },
-      m.tracks.slice(0, n).map(row).concat(left > 0 ? [el('div', { padding: u(12) + 'px ' + u(26) + 'px ' + u(18) + 'px', fontFamily: SANS, fontStyle: 'italic', fontSize: SUBF, color: GREY, borderTop: u(2) + 'px solid #e7efe9' }, '+ ' + left + ' more track' + (left === 1 ? '' : 's'))] : [])),
+      list.slice(0, n).map(row).concat(left > 0 ? [el('div', { padding: u(12) + 'px ' + u(26) + 'px ' + u(18) + 'px', fontFamily: SANS, fontStyle: 'italic', fontSize: SUBF, color: GREY, borderTop: u(2) + 'px solid #e7efe9' }, '+ ' + left + more)] : [])),
     el('div', { flexGrow: 1 }),
     el('div', { flexDirection: 'row', justifyContent: 'center' }, [
       el('div', { flexDirection: 'row', alignItems: 'center', padding: u(16) + 'px ' + u(34) + 'px', borderRadius: 999, backgroundColor: '#fff', color: '#14532d', fontFamily: SANS, fontWeight: 900, fontSize: u(28) }, [

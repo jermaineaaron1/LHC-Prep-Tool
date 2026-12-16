@@ -68,13 +68,15 @@
         var f = function (x) { return x.slice(0, 8) + '-' + x.slice(8, 12) + '-' + x.slice(12, 16) + '-' + x.slice(16, 20) + '-' + x.slice(20); };
         return [f(h + '00000000000000000000000'), f(h + 'fffffffffffffffffffffff')];
       },
-      // A link's code read: 't' one take, 'p' a playlist; null for anything else.
+      // A link's code read: 't' one take, 'p' a playlist; null for anything
+      // else. A playlist with no takes -- /p/<book> -- is every recording in
+      // the songbook (2026-12-16, gotcha 180): its takes are [].
       parse: function (kind, code) {
-        var m = /^([A-Za-z][A-Za-z0-9_.:-]{0,120})~((?:[A-Za-z0-9_-]{6})+)$/.exec(String(code || ''));
+        var m = /^([A-Za-z][A-Za-z0-9_.:-]{0,120})(?:~((?:[A-Za-z0-9_-]{6})+))?$/.exec(String(code || ''));
         if (!m || (kind !== 't' && kind !== 'p')) return null;
         var book = L.unbook(m[1]);
         if (!book) return null;
-        var takes = m[2].match(/.{6}/g);
+        var takes = m[2] ? m[2].match(/.{6}/g) : [];
         if (kind === 't' ? takes.length !== 1 : takes.length > 60) return null;
         return { kind: kind, book: book, takes: takes };
       },
@@ -88,7 +90,7 @@
       // What the app reads: the songbook (?sb=) and the take (sbTake) or
       // the list (sbPlay).
       query: function (x) {
-        return '?sb=' + encodeURIComponent(x.book) + (x.kind === 't' ? '&sbTake=' + x.takes[0] : '&sbPlay=' + x.takes.join('.'));
+        return '?sb=' + encodeURIComponent(x.book) + (x.kind === 't' ? '&sbTake=' + x.takes[0] : '&sbPlay=' + (x.takes.length ? x.takes.join('.') : 'all'));
       },
       // A short link; '' when the songbook or a take has no code.
       url: function (origin, kind, bookKey, uuids) {
@@ -97,6 +99,11 @@
         var t = (uuids || []).map(L.take);
         if (!t.length || t.some(function (c) { return !c; })) return '';
         return String(origin || '').replace(/\/+$/, '') + '/' + kind + '/' + b + '~' + t.join('');
+      },
+      // The songbook's every recording: /p/<book>; '' when it has no code.
+      bookUrl: function (origin, bookKey) {
+        var b = L.book(bookKey);
+        return b ? String(origin || '').replace(/\/+$/, '') + '/p/' + b : '';
       }
     };
     try {
@@ -17917,8 +17924,10 @@ window.lhcTakeWait = {
     return window.lhcTakeWait._list.filter(function(r) { return r.songId === s; });
   },
   // As the lists draw a take: shaped like its song_recordings row, marked.
-  rows: function(songId) {
-    return window.lhcTakeWait.forSong(songId).map(function(r) {
+  // book: the songbook in front, whose takes alone are listed (gotcha 180);
+  // none lists every songbook's.
+  rows: function(songId, book) {
+    return window.lhcTakeWait.forSong(songId).filter(function(r) { return !book || String(r.orderId || '') === String(book); }).map(function(r) {
       return {
         id: 'wait:' + r.id, song_id: r.songId, line_id: r.lineId, section: r.section,
         storage_path: r.path, name: r.name, duration_sec: r.secs,
@@ -18355,6 +18364,19 @@ window.lhcRenameInPlace = function(el, o) {
 // survives everything EXCEPT an edit to its own line's words -- and that
 // one detaches on purpose, because after a retype nobody can say the old
 // take is still of the new words.
+// A practice take's file may be named by more than one row: a take brought
+// into another songbook with the version of the song it belongs to keeps the
+// same file (gotcha 180). It is removed only once no row names it; a read that
+// fails keeps it, since a file left over is a smaller harm than a take with no
+// sound.
+window.lhcRecFileFree = function(sb, path) {
+  if (!sb || !path) return Promise.resolve(false);
+  return Promise.resolve(sb.from('song_recordings').select('id').eq('storage_path', path).limit(1)).then(function(r) {
+    if (!r || r.error || (r.data || []).length) return false;
+    return Promise.resolve(sb.storage.from(LHC_SUPABASE_BUCKET).remove([path])).then(function() { return true; }, function() { return false; });
+  }, function() { return false; });
+};
+
 window.lhcVoiceRec = {
   // Keyed by song, because the preview shows one song and a songbook shows
   // a stack of them. With a single store the second song to load wiped the
@@ -18408,18 +18430,30 @@ window.lhcVoiceRec = {
   _takesFor: function(songId, lineId) {
     var R = window.lhcVoiceRec, W = window.lhcTakeWait;
     var mine = ((R._takes[songId] || {})[String(lineId)]) || [];
-    var wait = W ? W.rows(songId).filter(function(t) { return t.line_id != null && String(t.line_id) === String(lineId); }) : [];
+    var wait = W ? W.rows(songId, R._bookNow()).filter(function(t) { return t.line_id != null && String(t.line_id) === String(lineId); }) : [];
     return wait.length ? mine.concat(wait) : mine;
   },
 
   _draftsFor: function(songId) {
     var R = window.lhcVoiceRec, W = window.lhcTakeWait;
     var mine = R._drafts[songId] || [];
-    var wait = W ? W.rows(songId).filter(function(t) { return t.line_id == null; }) : [];
+    var wait = W ? W.rows(songId, R._bookNow()).filter(function(t) { return t.line_id == null; }) : [];
     return wait.length ? mine.concat(wait) : mine;
   },
 
-  loaded: function(songId) { return !!window.lhcVoiceRec._loaded[songId]; },
+  // Loaded for the songbook in front: another songbook's takes are not its.
+  loaded: function(songId) { var R = window.lhcVoiceRec; return R._book === R._bookNow() && !!R._loaded[songId]; },
+  // A practice take is the songbook's it was recorded in (gotcha 180): the
+  // stores hold the takes of one songbook -- the order the recorder writes
+  // (R.orderId, set by the songbook), none outside one -- and are let go
+  // when another is opened.
+  _book: null,
+  _bookNow: function() { var R = window.lhcVoiceRec; try { return (R.orderId && R.orderId()) || null; } catch (e) { return null; } },
+  _bookFresh: function() {
+    var R = window.lhcVoiceRec, bk = R._bookNow();
+    if (R._book !== bk) { R._takes = {}; R._drafts = {}; R._loaded = {}; R._loading = {}; R._book = bk; }
+    return bk;
+  },
 
   // One read for both kinds. A take with a line_id is a reference for that
   // line; one without is a draft of the whole song.
@@ -18431,6 +18465,7 @@ window.lhcVoiceRec = {
     // flight both emptied the store and both filled it, and a line with
     // one take drew two chips -- four, on a book that bound its pages
     // four times.
+    var bk = R._bookFresh();
     R._loading = R._loading || {};
     if (R._loading[songId]) return R._loading[songId];
     // What the store holds stays on the screen until the read has come back
@@ -18447,11 +18482,15 @@ window.lhcVoiceRec = {
     };
     var had = {};
     held().forEach(function(t) { if (t) had[String(t.id)] = true; });
-    R._loading[songId] = sb.from('song_recordings').select('*')
-      .eq('song_id', songId)
+    var q = sb.from('song_recordings').select('*').eq('song_id', songId);
+    // This songbook's takes alone (gotcha 180).
+    if (bk) q = q.eq('order_id', bk);
+    var me = R._loading[songId] = q
       .order('created_at', { ascending: true })
       .then(function(r) {
-        delete R._loading[songId];
+        if (R._loading[songId] === me) delete R._loading[songId];
+        // Another songbook was opened while the read was out: not its takes.
+        if (R._book !== bk) return R._takes[songId] || {};
         // An unmigrated line_id column must leave the page as it is rather
         // than blanking a song's recordings.
         if (r.error) return R._takes[songId];
@@ -18476,7 +18515,7 @@ window.lhcVoiceRec = {
         R._loaded[songId] = true;
         return takes;
       })
-      .catch(function() { delete R._loading[songId]; return R._takes[songId]; });
+      .catch(function() { if (R._loading[songId] === me) delete R._loading[songId]; return R._takes[songId]; });
     return R._loading[songId];
   },
 
@@ -19333,7 +19372,8 @@ window.lhcVoiceRec = {
       if (!ok) return;
       return sb.from('song_recordings').delete().eq('id', id).then(function(r) {
         if (r.error) throw new Error(r.error.message);
-        return sb.storage.from(LHC_SUPABASE_BUCKET).remove([path]);
+        // The file goes once no songbook's take names it (gotcha 180).
+        return window.lhcRecFileFree(sb, path);
       }).then(function() {
         // Swept from every song's store, not just this container's: the
         // same recording can be on screen twice, in the preview and in a
@@ -61283,6 +61323,11 @@ var WO = (function() {
   var _sbmPlayer = null;         // { audio, rec, songId }
   var _sbmRecs = {};             // songId -> rows from song_recordings
   var _sbmRecsAt = {};           // songId -> when they were fetched
+  // The songbook whose takes _sbmRecs holds (gotcha 180). A practice take is
+  // the songbook's it was recorded in -- The First Noel's take for the
+  // Christmas luncheon is not the 24 Dec service's -- so the store is let go
+  // when another songbook is opened.
+  var _sbmRecsBook = null;
   var _sbmInited = false;
 
   // The reading surface is the phone's layout on a phone and, on a desk,
@@ -65028,7 +65073,8 @@ var WO = (function() {
       });
       if (!quiet && window.lhcVoiceRec._changed) window.lhcVoiceRec._changed(base);
     }
-    var song = _sbmSong(); if (song) _sbmLoadRecs(song);
+    // The song the takes are of, which in Practice Tracks need not be the song in front.
+    var song = _sbmSongs().find(function(x) { return x && _sbBaseSongId(x) === base; }) || _sbmSong(); if (song) _sbmLoadRecs(song);
     if (typeof sbLoadRecordings === 'function' && _sbRecCurrentSongId === base) sbLoadRecordings(base);
   }
   function sbmRecMenu(id) {
@@ -65037,6 +65083,7 @@ var WO = (function() {
     _sbmSheet(_sbmTakeTitle(r, h.song, _sbmRecs[h.base] || []), '<div class="sbm-menu">' +
       '<p class="sbm-rec-menu__sub">' + escapeHtml(_sbmTakeSub(r, h.song)) + ' \u00b7 ' + _sbFmtDur(r.duration_sec) + '</p>' +
       '<button class="sbm-btn" onclick="WO.sbmRecRename(\'' + q + '\')"><i class="fa-solid fa-pen"></i>Rename</button>' +
+      (r.__waiting ? '' : '<button class="sbm-btn" onclick="WO.sbmCloseSheet();WO.sbmRecShare(\'' + q + '\')"><i class="fa-brands fa-whatsapp"></i>Share on WhatsApp</button>') +
       '<button class="sbm-btn" onclick="WO.sbmRecMove(\'' + q + '\')"><i class="fa-solid fa-people-group"></i>Belongs to\u2026 (part or category)</button>' +
       (r.line_id == null && !_sbmIsVideo(r) ? '<button class="sbm-btn" onclick="WO.sbmCut(\'' + q + '\')"><i class="fa-solid fa-scissors"></i>Cut into line takes\u2026</button>' : '') +
       '<button class="sbm-btn" onclick="WO.sbmCloseSheet();WO.sbmRecord()"><i class="fa-solid fa-sliders"></i>Recordings panel</button>' +
@@ -65198,7 +65245,8 @@ var WO = (function() {
       .then(function(res) {
         if (res.error) throw new Error(res.error.message);
         if (!(res.data || []).length) throw new Error('the row did not come back from the database');
-        return sup.storage.from(LHC_SUPABASE_BUCKET).remove([old]).catch(function() {});
+        // Another songbook's take may still name the old file (gotcha 180).
+        return window.lhcRecFileFree(sup, old);
       })
       .then(function() {
         rec.storage_path = next; rec.line_id = destLine; rec.name = name;
@@ -65230,10 +65278,12 @@ var WO = (function() {
     _sbmCloseSheet();
     sup.from('song_recordings').delete().eq('id', h.rec.id).then(function(res) {
       if (res.error) throw new Error(res.error.message);
-      return sup.storage.from(LHC_SUPABASE_BUCKET).remove([h.rec.storage_path]).catch(function() {});
+      // The file goes once no songbook's take names it (gotcha 180).
+      return window.lhcRecFileFree(sup, h.rec.storage_path);
     }).then(function() {
       if (window.lhcVoiceRec) window.lhcVoiceRec.forget(h.rec.id);
-      if (_sbmPlayer && _sbmPlayer.rec && String(_sbmPlayer.rec.id) === String(h.rec.id)) _sbmStopPlayer();
+      _sbmRecs[h.base] = (_sbmRecs[h.base] || []).filter(function(x) { return String(x.id) !== String(h.rec.id); });
+      if (_sbmPlayer && _sbmPlayer.rec && String(_sbmPlayer.rec.id) === String(h.rec.id)) { sbmStop(); _sbmStopPlayer(); }
       _sbmRecRefresh(h.base);
       showToast('Recording deleted', 'success');
     }).catch(function(err) { console.error(err); showToast('Could not delete: ' + err.message, 'error'); });
@@ -65311,16 +65361,27 @@ var WO = (function() {
       return f;
     };
   }
+  // The songbook in front, the store let go if it held another's.
+  function _sbmRecsScope() {
+    var bk = _sbmBookNow() || '';
+    if (_sbmRecsBook !== bk) { _sbmRecs = {}; _sbmRecsAt = {}; _sbmRecsBook = bk; _sbmPl = null; }
+    return bk;
+  }
   function _sbmLoadRecs(song) {
     _sbRecHooks();
     var base = _sbBaseSongId(song);
     var sup = window._supabase || null;
     if (!base || !sup) return;
+    var bk = _sbmRecsScope();
     if (_sbmRecsAt[base] && Date.now() - _sbmRecsAt[base] < 60000) return;
     _sbmRecsAt[base] = Date.now();
-    sup.from('song_recordings').select('*').eq('song_id', base).order('created_at', { ascending: false })
+    var q = sup.from('song_recordings').select('*').eq('song_id', base);
+    // This songbook's takes alone (gotcha 180).
+    if (bk) q = q.eq('order_id', bk);
+    q.order('created_at', { ascending: false })
       .then(function(res) {
         if (res.error) return;
+        if (_sbmRecsBook !== bk) return;   // another songbook opened meanwhile
         _sbmRecs[base] = res.data || [];
         // The services they were made for, by name, once read.
         _sbRecOrdersLoad(_sbmRecs[base]).then(function(fresh) {
@@ -65330,8 +65391,9 @@ var WO = (function() {
         });
         var nEl = document.getElementById('sbmPracN'); if (nEl) nEl.textContent = _sbmPracCount(song);
         if (_sbmActive() && _sbmSid === song.id) { _sbmPaintSectionTakes(song); _sbmPaintPartCounts(song); }
-        if (!_sbmPlayer && _sbmRecs[base].length) _sbmLoad(_sbmRecs[base][0], song, !!document.getElementById('sbmPrac'));
-        if (_sbmActive() && _sbmSid === song.id) _sbmPaintPractice(song);
+        if (!_sbmPlayer && _sbmRecs[base].length && _sbmSid === song.id) _sbmLoad(_sbmRecs[base][0], song, !!document.getElementById('sbmPrac'));
+        // Practice Tracks lists every song of the book, so any song's change shows there.
+        if (document.getElementById('sbmPractice') || (_sbmActive() && _sbmSid === song.id)) _sbmPaintPractice(song);
       });
   }
 
@@ -65353,7 +65415,7 @@ var WO = (function() {
     if (_sbmPlayer && _sbmPlayer.audio) { try { _sbmPlayer.audio.pause(); } catch (e) {} }
     _sbmPlayer = null;
   }
-  function _sbmAudioFor(rec, song, preload) {
+  function _sbmAudioFor(rec, song, preload, reuse) {
     var sup = window._supabase || null, W = window.lhcTakeWait;
     // A take waiting to upload plays from this device (lhcTakeWait).
     var waiting = !!(rec && rec.__waiting && W);
@@ -65361,8 +65423,10 @@ var WO = (function() {
     var url = waiting ? W.url(rec.__wid) : sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(rec.storage_path).data.publicUrl;
     // A video take plays in a video element, shown over the player
     // (_sbmPaintPlayer); everything else about it is the same element API.
-    var vid = _sbmIsVideo(rec);
-    var audio = vid ? document.createElement('video') : new Audio();
+    // reuse: the playlist's one element (_sbmPlEl), which plays every take
+    // it is handed -- a video's sound, in the playlist (gotcha 180).
+    var vid = _sbmIsVideo(rec) && !reuse;
+    var audio = reuse || (vid ? document.createElement('video') : new Audio());
     if (vid) {
       audio.setAttribute('playsinline', ''); audio.playsInline = true;
       audio.className = 'sbm-player__video';
@@ -65370,26 +65434,51 @@ var WO = (function() {
     }
     audio.preload = preload || 'metadata';
     var p = { audio: audio, rec: rec, songId: song ? song.id : null, waiting: false, asked: false, video: vid };
-    var paint = function() { if (_sbmPlayer === p) _sbmPaintPlayer(); };
-    ['timeupdate', 'loadedmetadata', 'durationchange', 'play', 'seeked'].forEach(function(ev) { audio.addEventListener(ev, paint); });
-    audio.addEventListener('waiting', function() { p.waiting = true; paint(); });
-    ['playing', 'canplay', 'pause', 'ended'].forEach(function(ev) { audio.addEventListener(ev, function() { p.waiting = false; paint(); }); });
-    audio.addEventListener('error', function() {
-      if (_sbmPlayer !== p) return;
-      // Said only when somebody asked it to play: a take loaded behind the
-      // page whose file has gone is simply not offered.
-      if (p.asked) showToast('That recording would not play', 'error');
-      _sbmStopPlayer(); _sbmPaintPlayer();
-    });
+    audio.__p = p;
+    _sbmWire(audio);
     // An Apple device plays an Apple take from a copy made whole on the
     // device (lhcRecAudio.source): read when it is to be played, not when it
     // is only put in the player behind the page.
     p.url = url; p.path = rec.storage_path;
+    // The take before it on the same element may still be being made whole.
+    if (reuse) audio.__lhcWhole = false;
     var RA = window.lhcRecAudio;
     if (waiting) audio.src = url;
     else if (RA && RA.wantsWhole && RA.wantsWhole(rec.storage_path) && preload !== 'auto') p.later = true;
     else _sbmSource(p);
     return p;
+  }
+  // An element's events, wired once: each answers the take the element holds
+  // now (audio.__p), and only while that take is the player's. Each way a take
+  // can end is a way back to rest (gotcha 23); in the playlist an ending is
+  // the next take's start (_sbmPlEnded), and a take whose file fails is passed
+  // over -- but not round a list where none will play.
+  function _sbmWire(audio) {
+    if (audio.__sbmWired) return;
+    audio.__sbmWired = true;
+    var cur = function() { var p = audio.__p; return (p && _sbmPlayer === p) ? p : null; };
+    var paint = function() { if (cur()) _sbmPaintPlayer(); };
+    ['timeupdate', 'loadedmetadata', 'durationchange', 'play', 'seeked'].forEach(function(ev) { audio.addEventListener(ev, paint); });
+    audio.addEventListener('waiting', function() { var p = cur(); if (p) { p.waiting = true; _sbmPaintPlayer(); } });
+    ['playing', 'canplay', 'pause'].forEach(function(ev) { audio.addEventListener(ev, function() {
+      var p = cur(); if (!p) return;
+      p.waiting = false;
+      if (ev === 'playing' && _sbmPl) _sbmPl.errs = 0;
+      _sbmPaintPlayer();
+    }); });
+    audio.addEventListener('ended', function() { var p = cur(); if (!p) return; p.waiting = false; _sbmPlEnded(p); _sbmPaintPlayer(); });
+    audio.addEventListener('error', function() {
+      var p = cur(); if (!p) return;
+      // Said only when somebody asked it to play: a take loaded behind the
+      // page whose file has gone is simply not offered.
+      if (p.asked) showToast('That recording would not play', 'error');
+      var S = _sbmPl;
+      if (p.inQueue && S && S.queue && ++S.errs < _sbmPlOrder().length) {
+        setTimeout(function() { if (_sbmPlayer === p) _sbmPlEnded(p, true); }, 700);
+        return;
+      }
+      _sbmStopPlayer(); _sbmPaintPlayer();
+    });
   }
   function _sbmSource(p) {
     p.later = false;
@@ -65404,7 +65493,7 @@ var WO = (function() {
   // Put a take in the player without starting it: name, part and length
   // show, and the big button plays it. eager: read it whole now.
   function _sbmLoad(rec, song, eager) {
-    var p = _sbmAudioFor(rec, song, eager ? 'auto' : 'metadata'); if (!p) return;
+    var p = _sbmAudioFor(rec, song, eager ? 'auto' : 'metadata', _sbmIsVideo(rec) ? null : _sbmPlEl()); if (!p) return;
     _sbmStopPlayer();
     _sbmPlayer = p;
   }
@@ -65427,21 +65516,37 @@ var WO = (function() {
       _sbmPaintPlayer();
     });
   }
+  // A take's own play button: this take -- or, while the playlist plays and
+  // the take is ticked, the playlist carrying on from it. Pressed again, a
+  // pause.
   function sbmPlay(recId) {
-    var song = _sbmSong(); if (!song) return;
     if (_sbmPlayer && String(_sbmPlayer.rec.id) === String(recId)) {
       var a = _sbmPlayer.audio;
       if (a.paused) _sbmStartAudio(_sbmPlayer); else { _sbmPlayer.want = false; a.pause(); }
       _sbmPaintPlayer(); return;
     }
-    var recs = _sbmRecsWith(_sbBaseSongId(song));
-    var rec = recs.find(function(r) { return String(r.id) === String(recId); });
-    if (!rec) return;
-    var p = _sbmAudioFor(rec, song, 'auto'); if (!p) return;
+    var h = _sbmRecById(recId); if (!h) return;
+    var S = _sbmPlState();
+    if (!(S.queue && _sbmPlOn(recId) && !h.rec.__waiting)) S.queue = false;
+    _sbmPlGo(h);
+  }
+  // A take into the player and started: the playlist's one element for a
+  // sound take, and for a video in the playlist (heard, not seen: a phone
+  // with its screen locked plays on through one element, where a new one
+  // would wait for a tap); a video element of its own for a video played by
+  // itself.
+  function _sbmPlGo(h) {
+    var S = _sbmPlState();
+    var el = (!_sbmIsVideo(h.rec) || S.queue) ? _sbmPlEl() : null;
+    var p = _sbmAudioFor(h.rec, h.song, 'auto', el); if (!p) return;
+    p.inQueue = !!S.queue;
     _sbmStopPlayer();
     _sbmPlayer = p;
     _sbmStartAudio(p);
+    // The playlist moving on to another song opens it, and keeps the take in sight.
+    if (S.queue && h.base && !_sbmPlIsOpen(h.base)) { S.open[h.base] = true; _sbmPaintPractice(); }
     _sbmPaintPlayer();
+    if (S.queue) _sbmPlReveal(p.rec.id);
   }
   // How long the take in the player is: the file's own length once it is
   // known, else the length kept when it was recorded.
@@ -65486,6 +65591,8 @@ var WO = (function() {
     if (tm) tm.textContent = _sbFmtDur(t) + ' / ' + _sbFmtDur(dur);
   }
   function _sbmPaintPlayer() {
+    // The phone's lock screen and a car's buttons, whether the page is open or not.
+    _sbmMs(_sbmPlayer);
     var box = document.getElementById('sbmPlayer'); if (!box) return;
     var p = _sbmPlayer;
     var song = _sbmSong();
@@ -65535,7 +65642,11 @@ var WO = (function() {
       row.classList.toggle('is-current', !!mine);
       var b = row.querySelector('.sbm-rec__play');
       if (b) b.innerHTML = (mine && !p.audio.paused) ? (p.waiting ? '<i class="fa-solid fa-circle-notch fa-spin"></i>' : '<i class="fa-solid fa-pause"></i>') : '<i class="fa-solid fa-play"></i>';
+      // Stop: for the take playing, or paused part of the way through.
+      var st = row.querySelector('.sbm-rec__stop');
+      if (st) st.disabled = !(mine && (!p.audio.paused || (p.audio.currentTime || 0) > 0.05));
     });
+    _sbmPlPaintCtl();
   }
 
   // ---- seen on this device ----
@@ -68181,15 +68292,18 @@ var WO = (function() {
         });
       });
   }
-  // A song's takes, read afresh (Tracks' own store too).
+  // A song's takes in every songbook, read afresh for the Versions sheet:
+  // what each earlier service recorded. Kept apart from Practice Tracks'
+  // store, which holds this songbook's alone (gotcha 180).
+  var _sbEvAll = {};
   function _sbEvRecs(base) {
     var sup = window._supabase;
     if (!sup || !base) return Promise.resolve([]);
     return Promise.resolve(sup.from('song_recordings').select('*').eq('song_id', base).order('created_at', { ascending: false })).then(function(r) {
-      if (!r || r.error) return _sbmRecs[base] || [];
-      _sbmRecs[base] = r.data || []; _sbmRecsAt[base] = Date.now();
-      return _sbmRecs[base];
-    }, function() { return _sbmRecs[base] || []; });
+      if (!r || r.error) return _sbEvAll[base] || [];
+      _sbEvAll[base] = r.data || [];
+      return _sbEvAll[base];
+    }, function() { return _sbEvAll[base] || []; });
   }
   // The medleys of earlier services this song was sung in, each of its songs
   // as that service sang it.
@@ -68247,18 +68361,115 @@ var WO = (function() {
     _sbmCloseSheet();
     // Choosing another songbook's way of singing it is the opting in, so its
     // drawings come too -- copied into this songbook, so neither changes the
-    // other after (gotcha 177). Undo takes the copies away.
-    var say = function(ids) {
+    // other after (gotcha 177) -- and its recordings (gotcha 180). Undo takes
+    // the copies away.
+    var say = function(ids, t) {
+      t = t || { ids: [], left: 0 };
       showToast('Using the arrangement from ' + r.title + (r.here || !r.sub ? '' : ' (' + r.sub + ')') +
-        (ids.length ? ', with its ' + ids.length + ' drawing' + (ids.length === 1 ? '' : 's') : ''), 'success', { action: 'Undo', duration: 6000, onAction: function() {
+        _sbArrBroughtText(ids.length, t), 'success', { action: 'Undo', duration: 6000, onAction: function() {
         if (_sbmSong() !== song) sbmSelectSong(song.id);
         _sbArrRestore(song, before);
         _sbVerSaved();
         _sbArrDropMarks(song, ids);
+        _sbArrDropTakes(song, t.ids);
       } });
     };
-    if (r.kind === 'earlier' && r.orderId && typeof _sbArrBringMarks === 'function') _sbArrBringMarks(song, r).then(say);
-    else say([]);
+    var earlier = r.kind === 'earlier' && r.orderId;
+    Promise.all([
+      (earlier && typeof _sbArrBringMarks === 'function') ? _sbArrBringMarks(song, r) : Promise.resolve([]),
+      earlier ? _sbArrBringTakes(song, r.orderId) : Promise.resolve({ ids: [], left: 0 })
+    ]).then(function(rs) { say(rs[0] || [], rs[1]); });
+  }
+  // ", with its 3 drawings and 2 recordings" (pure), and the line takes that
+  // had no line here to go to.
+  function _sbArrBroughtText(nDraw, t) {
+    var bits = [], nRec = (t && t.ids) ? t.ids.length : 0, left = (t && t.left) || 0;
+    if (nDraw) bits.push(nDraw + ' drawing' + (nDraw === 1 ? '' : 's'));
+    if (nRec) bits.push(nRec + ' recording' + (nRec === 1 ? '' : 's'));
+    return (bits.length ? ', with its ' + bits.join(' and ') : '') +
+      (left ? '. ' + left + ' line take' + (left === 1 ? ' was' : 's were') + ' left behind: this songbook’s choir parts do not have ' + (left === 1 ? 'that line' : 'those lines') : '');
+  }
+
+  // ---- a version's recordings, brought with it (2026-12-16) ----
+  //
+  // A practice take is the songbook's it was recorded in (gotcha 180). Using
+  // another songbook's way of singing a song -- an earlier service's copy
+  // (Use), or a version saved from one (made_from) -- brings that songbook's
+  // recordings of it: rows of this songbook naming the same files, so neither
+  // songbook's list changes the other's, and a file is deleted only once no
+  // row names it (lhcRecFileFree). A take of one line goes to this songbook's
+  // line of the same section, part and words (choir parts are a songbook's
+  // own, gotcha 179), or is left behind. A take this songbook has already
+  // (the same file) is not brought twice. Undo takes the rows away.
+  function _sbArrLineKey(l) {
+    var V = window.lhcVoiceLines;
+    var w = function(s) { return String(s == null ? '' : s).toLowerCase().replace(/[\s.,;:!?'"‘’“”()\[\]\-–—~]+/g, ''); };
+    return w(l && l.section) + '|' + (V && V.partKey ? V.partKey((l && l.part) || '') : String((l && l.part) || '')) + '|' + w(l && l.text);
+  }
+  // Their line id -> this songbook's (pure): one to one, in reading order.
+  function _sbArrLineMap(theirs, mine) {
+    var free = {}, out = {};
+    (mine || []).forEach(function(l) { if (!l) return; var k = _sbArrLineKey(l); (free[k] = free[k] || []).push(String(l.id)); });
+    (theirs || []).forEach(function(l) { if (!l) return; var q = free[_sbArrLineKey(l)]; if (q && q.length) out[String(l.id)] = q.shift(); });
+    return out;
+  }
+  // The rows to write (pure): theirs, as this songbook's (here), each file
+  // once, a line take only with a line to go to.
+  function _sbArrTakeCopies(theirs, mine, here, lineMap) {
+    var have = {}, rows = [], left = 0;
+    (mine || []).forEach(function(r) { if (r && r.storage_path) have[r.storage_path] = 1; });
+    (theirs || []).forEach(function(r) {
+      if (!r || !r.storage_path || have[r.storage_path]) return;
+      var line = null;
+      if (r.line_id != null) {
+        line = lineMap ? lineMap[String(r.line_id)] : null;
+        if (line == null) { left++; return; }
+      }
+      var c = { song_id: r.song_id, order_id: here, name: r.name || null, storage_path: r.storage_path,
+                duration_sec: r.duration_sec == null ? null : r.duration_sec, line_id: line, created_at: r.created_at };
+      if (r.section != null) c.section = r.section;
+      have[r.storage_path] = 1;
+      rows.push(c);
+    });
+    return { rows: rows, left: left };
+  }
+  // Answers { ids: the rows written, left: line takes left behind }.
+  function _sbArrBringTakes(song, fromBook) {
+    var sup = window._supabase, base = _sbBaseSongId(song), here = _sbmBookNow();
+    fromBook = String(fromBook || '');
+    var none = { ids: [], left: 0 };
+    if (!sup || !base || !here || !fromBook || fromBook === here || fromBook === 'library') return Promise.resolve(none);
+    return Promise.all([
+      sup.from('song_recordings').select('*').eq('song_id', base).eq('order_id', fromBook),
+      sup.from('song_recordings').select('id,storage_path').eq('song_id', base).eq('order_id', here)
+    ]).then(function(rs) {
+      if (rs[0].error || rs[1].error) throw new Error((rs[0].error || rs[1].error).message);
+      var theirs = rs[0].data || [], mine = rs[1].data || [];
+      if (!theirs.length) return none;
+      var lines = theirs.some(function(r) { return r.line_id != null; })
+        ? Promise.all([SBQ_VOICE_LINES.forSong(base, fromBook), SBQ_VOICE_LINES.forSong(base, here)]).then(function(ls) { return _sbArrLineMap(ls[0], ls[1]); }, function() { return {}; })
+        : Promise.resolve(null);
+      return lines.then(function(map) {
+        var c = _sbArrTakeCopies(theirs, mine, here, map);
+        if (!c.rows.length) return { ids: [], left: c.left };
+        return sup.from('song_recordings').insert(c.rows).select().then(function(res) {
+          if (res.error) throw new Error(res.error.message);
+          _sbmRecRefresh(base);
+          return { ids: (res.data || []).map(function(x) { return x.id; }), left: c.left };
+        });
+      });
+    }).catch(function(err) { console.error(err); showToast('Its recordings could not be copied: ' + err.message, 'warning'); return none; });
+  }
+  function _sbArrDropTakes(song, ids) {
+    var sup = window._supabase, base = _sbBaseSongId(song);
+    if (!sup || !ids || !ids.length) return;
+    _sbmRecs[base] = (_sbmRecs[base] || []).filter(function(x) { return ids.indexOf(x.id) < 0; });
+    ids.forEach(function(id) { if (window.lhcVoiceRec) window.lhcVoiceRec.forget(id); });
+    // The rows only: the files are the other songbook's takes' too.
+    sup.from('song_recordings').delete().in('id', ids).then(function(res) {
+      if (res && res.error) showToast('Its recordings could not be taken away: ' + res.error.message, 'error');
+      _sbmRecRefresh(base);
+    });
   }
 
   // An earlier service's drawings on the standard version, copied into the
@@ -68380,7 +68591,7 @@ var WO = (function() {
           : '<p class="sbm-empty">Nothing was recorded for it. Recordings made before services were noted are in Tracks, marked so.</p>';
         _sbEvPaint();
       };
-      var have = _sbmRecs[base];
+      var have = _sbEvAll[base];
       if (have && !other) paint(have);
       _sbEvRecs(base).then(function(list) { return _sbRecOrdersLoad(list).then(function() { paint(list); }); });
     }
@@ -69221,57 +69432,61 @@ var WO = (function() {
   // This song's takes, with those waiting on this device to upload
   // (lhcTakeWait) first: they are the newest.
   function _sbmRecsWith(base) {
+    var bk = typeof _sbmRecsScope === 'function' ? _sbmRecsScope() : '';
     var W = window.lhcTakeWait, mine = _sbmRecs[base] || [];
-    var wait = W ? W.rows(base).reverse() : [];
+    var wait = W ? W.rows(base, bk).reverse() : [];
     return wait.length ? wait.concat(mine) : mine;
   }
+  // The page drawn: what the songbook has, every song with its recordings,
+  // the player. song is not needed: the page is the whole songbook's.
   function _sbmPaintPractice(song) {
     var box = document.getElementById('sbmPractice'); if (!box) return;
     // A take's name being typed: drawn once the field closes (sbmRecRenameStart).
     if (_sbmRenaming) { _sbmPracLater = true; return; }
-    var V = window.lhcVoiceLines;
-    var base = _sbBaseSongId(song);
-    var all = _sbmRecsWith(base);
-    var lanes = (V && _sbSongHasChoir(song)) ? V.lanes(_sbVoiceRowsFor(song)) : [];
-    var cur = lanes.length ? _sbChoirPartFor(song, lanes) : '';
-    var curKey = V ? V.partKey(cur) : '';
-    var fam = _sbmPartFamily(cur);
-    // The chips: General -- the whole-song run-throughs, ready to be cut
-    // into parts -- then every part this song has, then its instruments.
-    // The filter is the viewer's (gotcha 26) but one variable for the whole
-    // book, so a chip this song does not have falls back to the part chosen
-    // on the page, or General.
-    var chips = [['general', 'General']].concat(lanes.map(function(p) { return [V.partKey(p), V.partLabel(p)]; })).concat([['instruments', 'Instruments']]);
-    if (!chips.some(function(c) { return c[0] === _sbmPracPart; })) _sbmPracPart = (curKey && chips.some(function(c) { return c[0] === curKey; })) ? curKey : 'general';
-    var bucketOf = function(r) { return _sbmPracBucket(r, song, lanes); };
-    var chipsEl = document.getElementById('sbmPracParts');
-    if (chipsEl) {
-      var countOf = function(k) { return all.filter(function(r) { return bucketOf(r) === k; }).length; };
-      chipsEl.innerHTML = chips.map(function(c) {
-        // The key rides in an attribute, not in the script: a part named
-        // "Children's" closed the quoted string early and the chip did nothing.
-        return '<button class="sbm-chip' + (_sbmPracPart === c[0] ? ' is-on' : '') + '" data-part="' + escapeHtml(c[0]) + '" onclick="WO.sbmPracPart(this.getAttribute(\'data-part\'))">' + escapeHtml(c[1]) + '<span class="sbm-chip__n">' + countOf(c[0]) + '</span></button>';
-      }).join('');
-    }
-    var ordered = all.filter(function(r) { return bucketOf(r) === _sbmPracPart; });
-    var laneOn = lanes.find(function(p) { return V.partKey(p) === _sbmPracPart; });
-    var chipOn = chips.find(function(c) { return c[0] === _sbmPracPart; });
-    var famOn = laneOn ? _sbmPartFamily(laneOn) : 'all';
-    var label = _sbmPracPart === 'general' ? 'General recordings' : _sbmPracPart === 'instruments' ? 'Instrument takes' : ((chipOn ? chipOn[1] : _sbmPracPart) + ' takes');
-    box.querySelector('.sbm-practice__sel').textContent = label;
-    box.querySelector('.sbm-practice__sel').style.setProperty('--p', 'var(--sbm-part-' + famOn + ')');
-    box.querySelector('.sbm-practice__sel').style.setProperty('--p-soft', 'color-mix(in srgb, var(--sbm-part-' + famOn + ') 14%, #fff)');
+    var S = _sbmPlState(), groups = _sbmPlGroups();
+    var order = [], songsWith = 0;
+    groups.forEach(function(g) { if (g.takes.length) songsWith++; g.takes.forEach(function(r) { if (!r.__waiting) order.push(String(r.id)); }); });
+    var on = order.filter(_sbmPlOn).length;
+    var sum = box.querySelector('.sbm-pl__sum');
+    if (sum) sum.textContent = order.length
+      ? order.length + ' recording' + (order.length === 1 ? '' : 's') + ' · ' + songsWith + ' song' + (songsWith === 1 ? '' : 's') + ' · ' + on + ' ticked'
+      : (S.loaded ? 'No recordings in this songbook yet' : 'Reading the recordings…');
+    var all = document.getElementById('sbmPlAll');
+    if (all) { all.disabled = !on; all.classList.toggle('is-cue', !!S.cue && !!on); }
+    var fa = box.querySelector('.sbm-pl__foldall');
+    if (fa) fa.textContent = groups.some(function(g) { return !_sbmPlIsOpen(g.base); }) ? 'Open all' : 'Close all';
     var list = box.querySelector('#sbmRecList');
-    list.innerHTML = ordered.length ? ordered.map(function(r) {
-      // Which service it was made for: another service's is marked (2026-11-08).
-      return _sbmRecRowHtml(r, song, all, _sbRecFromNow(r) || { kind: 'none', text: '' });
-    }).join('') : '<p class="sbm-empty">' + (_sbmPracPart === 'general' ? 'No general recordings yet. Record a run-through of the song, or import one.' : _sbmPracPart === 'instruments' ? 'No instrument takes yet.' : 'No takes for this part yet.') + '</p>';
+    if (list) list.innerHTML = groups.length ? groups.map(function(g) { return _sbmPlSongHtml(g, S); }).join('')
+      : '<p class="sbm-empty">This songbook has no songs yet.</p>';
     // A take a shared link opened (?sbTake=): brought into sight, once.
-    if (_sbmTakeLit && _sbmTakeLitScroll) {
+    if (list && _sbmTakeLit && _sbmTakeLitScroll) {
       var lr = list.querySelector('.sbm-rec.is-linked');
       if (lr) { _sbmTakeLitScroll = false; try { lr.scrollIntoView({ block: 'center' }); } catch (e) {} }
     }
     _sbmPaintPlayer();
+  }
+  // A song in the list: its tick (every recording of it), its number in the
+  // songbook, its name and how many recordings; open, its recordings and
+  // the ways to add one.
+  function _sbmPlSongHtml(g, S) {
+    var ids = g.takes.filter(function(r) { return !r.__waiting; }).map(function(r) { return String(r.id); });
+    var onN = ids.filter(function(id) { return !S.off[id]; }).length;
+    var open = _sbmPlIsOpen(g.base), q = escapeJsArg(g.base), t = escapeHtml(g.song.title || 'Song');
+    var tick = !ids.length ? '<span class="sbm-pl__tick sbm-pl__tick--none" aria-hidden="true"></span>'
+      : '<button type="button" class="sbm-pl__tick' + (onN === ids.length ? ' is-on' : onN ? ' is-some' : '') + '" role="checkbox" aria-checked="' + (onN === ids.length ? 'true' : onN ? 'mixed' : 'false') + '"' +
+        ' onclick="WO.sbmPlTickSong(\'' + q + '\')" aria-label="Every recording of ' + t + ' in the playlist"><i class="fa-solid fa-check" aria-hidden="true"></i></button>';
+    var adds = '<div class="sbm-pl__add"><span>Add</span>' +
+      '<button type="button" class="sbm-chip" onclick="WO.sbmPlAdd(\'' + q + '\',\'rec\')"><i class="fa-solid fa-microphone" aria-hidden="true"></i>Record a take</button>' +
+      '<button type="button" class="sbm-chip" onclick="WO.sbmPlAdd(\'' + q + '\',\'vid\')"><i class="fa-solid fa-video" aria-hidden="true"></i>Record video</button>' +
+      '<button type="button" class="sbm-chip" onclick="WO.sbmPlAdd(\'' + q + '\',\'imp\')"><i class="fa-solid fa-file-import" aria-hidden="true"></i>Import audio</button>' +
+      '<button type="button" class="sbm-chip" onclick="WO.sbmPlAdd(\'' + q + '\',\'impv\')"><i class="fa-solid fa-film" aria-hidden="true"></i>Import video</button></div>';
+    return '<div class="sbm-pl__song' + (open ? ' is-open' : '') + (g.takes.length ? '' : ' is-empty') + '" data-pl-song="' + escapeHtml(g.base) + '">' +
+      '<div class="sbm-pl__hd">' + tick +
+        '<button type="button" class="sbm-pl__name" aria-expanded="' + open + '" onclick="WO.sbmPlFold(\'' + q + '\')">' +
+          '<span class="sbm-pl__n">' + g.num + '</span><b>' + t + '</b><span class="sbm-pl__cnt">' + g.takes.length + '</span>' +
+          '<i class="fa-solid fa-chevron-down sbm-pl__chev" aria-hidden="true"></i></button></div>' +
+      (open ? '<div class="sbm-pl__takes">' + (g.takes.length ? g.takes.map(function(r) { return _sbmRecRowHtml(r, g.song, g.all); }).join('')
+        : '<p class="sbm-empty sbm-pl__empty">No recordings of this song yet.</p>') + adds + '</div>' : '') + '</div>';
   }
 
   // One take's row in Practice Tracks (the operator, 2026-12-11, on a
@@ -69284,36 +69499,45 @@ var WO = (function() {
   // cut until it is up.
   function _sbmWaitRowHtml(r, song, all) {
     var id = String(r.id), q = escapeJsArg(id), t = escapeHtml(_sbmTakeTitle(r, song, all || []));
-    return '<div class="sbm-rec sbm-rec--waiting" data-rec="' + escapeHtml(id) + '">' +
-      '<button class="sbm-rec__play" onclick="WO.sbmPlay(\'' + q + '\')" aria-label="Play ' + t + '"><i class="fa-solid fa-play"></i></button>' +
+    return '<div class="sbm-rec sbm-pl__take sbm-rec--waiting" data-rec="' + escapeHtml(id) + '">' +
+      '<span class="sbm-pl__tick sbm-pl__tick--wait" title="Waiting to upload: it joins the playlist once it is up"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i></span>' +
       '<div class="sbm-rec__txt"><div class="sbm-rec__name sbm-rec__name--plain"><span>' + t + '</span></div>' +
-        '<div class="sbm-rec__sub">' + escapeHtml(_sbmTakeSub(r, song)) + '</div>' +
-        '<div class="sbm-rec__wait"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>Waiting to upload' + (r.__error ? ' \u00b7 not sent yet' : '') + '</div></div>' +
+        '<div class="sbm-rec__sub">' + escapeHtml(_sbmTakeSub(r, song)) + '<span class="sbm-rec__dur2"> · ' + _sbFmtDur(r.duration_sec) + '</span></div>' +
+        '<div class="sbm-rec__wait"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>Waiting to upload' + (r.__error ? ' · not sent yet' : '') + '</div></div>' +
       '<div class="sbm-rec__dur">' + _sbFmtDur(r.duration_sec) + '</div>' +
       '<div class="sbm-rec__acts">' +
+        '<button class="sbm-rec__act sbm-rec__play" onclick="WO.sbmPlay(\'' + q + '\')" aria-label="Play ' + t + '"><i class="fa-solid fa-play"></i></button>' +
         '<button class="sbm-rec__act sbm-rec__retry" onclick="WO.sbmRecRetry(\'' + q + '\')" title="Upload it now" aria-label="Upload ' + t + ' now"><i class="fa-solid fa-arrow-rotate-right"></i></button>' +
         '<button class="sbm-rec__act sbm-rec__save" onclick="WO.sbmRecSaveFile(\'' + q + '\')" title="Save to this device as a file" aria-label="Save ' + t + ' to this device"><i class="fa-solid fa-download"></i></button>' +
         '<button class="sbm-rec__act sbm-rec__del" onclick="WO.sbmRecDelete(\'' + q + '\')" title="Delete this take" aria-label="Delete ' + t + '"><i class="fa-solid fa-trash-can"></i></button></div></div>';
   }
   function sbmRecRetry(id) { if (window.lhcTakeWait) window.lhcTakeWait.retry(id); }
   function sbmRecSaveFile(id) { if (!window.lhcTakeWait || !window.lhcTakeWait.download(id)) showToast('Could not save the file', 'error'); }
+  // One take (the operator, 2026-12-16, with a drawing): its tick -- in the
+  // playlist or not -- its name, which a tap renames where it is (2026-12-11),
+  // who sang it and when, its length; then play, stop and delete, and the
+  // rest under ⋮ (renaming, WhatsApp, the part it belongs to, cutting it).
   function _sbmRecRowHtml(r, song, all, from) {
     if (r && r.__waiting) return _sbmWaitRowHtml(r, song, all);
-    from = from || { kind: 'none', text: '' };
     var id = String(r.id), q = escapeJsArg(id), title = _sbmTakeTitle(r, song, all || []), t = escapeHtml(title);
     var lit = !!(_sbmTakeLit && id === _sbmTakeLit);
-    var vid = _sbmIsVideo(r);
-    return '<div class="sbm-rec sbm-rec--' + from.kind + (lit ? ' is-linked' : '') + (vid ? ' sbm-rec--vid' : '') + '" data-rec="' + escapeHtml(id) + '">' +
-      '<button class="sbm-rec__play" onclick="WO.sbmPlay(\'' + q + '\')" aria-label="Play ' + t + '"><i class="fa-solid fa-play"></i></button>' +
+    var vid = _sbmIsVideo(r), on = _sbmPlOn(id);
+    // A take is this songbook's (gotcha 180); one from before the songbook
+    // was noted, outside a songbook, says so.
+    from = from || _sbRecFromNow(r);
+    var away = !!(from && from.kind !== 'here' && from.text);
+    var dur = _sbFmtDur(r.duration_sec);
+    return '<div class="sbm-rec sbm-pl__take' + (on ? '' : ' is-off') + (away ? ' sbm-rec--' + from.kind : '') + (lit ? ' is-linked' : '') + (vid ? ' sbm-rec--vid' : '') + '" data-rec="' + escapeHtml(id) + '">' +
+      '<button type="button" class="sbm-pl__tick' + (on ? ' is-on' : '') + '" role="checkbox" aria-checked="' + on + '" onclick="WO.sbmPlTick(\'' + q + '\')" aria-label="' + t + ' in the playlist"><i class="fa-solid fa-check" aria-hidden="true"></i></button>' +
       '<div class="sbm-rec__txt"><button type="button" class="sbm-rec__name" onclick="WO.sbmRecRenameStart(\'' + q + '\', this)" title="Tap to rename" aria-label="' + t + ' (tap to rename)"><span>' + t + '</span><i class="fa-solid fa-pen sbm-rec__pen" aria-hidden="true"></i></button>' +
-        '<div class="sbm-rec__sub">' + (vid ? '<span class="sbm-rec__vid"><i class="fa-solid fa-video" aria-hidden="true"></i>Video</span>' : '') + escapeHtml(_sbmTakeSub(r, song)) + '</div>' +
-        (from.text ? '<div class="sbm-rec__from"><i class="fa-solid fa-' + (from.kind === 'here' ? 'circle-check' : 'clock-rotate-left') + '" aria-hidden="true"></i>' + escapeHtml(from.text) + '</div>' : '') + '</div>' +
-      '<div class="sbm-rec__dur">' + _sbFmtDur(r.duration_sec) + '</div>' +
+        '<div class="sbm-rec__sub">' + (vid ? '<span class="sbm-rec__vid"><i class="fa-solid fa-video" aria-hidden="true"></i>Video</span>' : '') + escapeHtml(_sbmTakeSub(r, song)) + '<span class="sbm-rec__dur2"> · ' + dur + '</span></div>' +
+        (away ? '<div class="sbm-rec__from"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>' + escapeHtml(from.text) + '</div>' : '') + '</div>' +
+      '<div class="sbm-rec__dur">' + dur + '</div>' +
       '<div class="sbm-rec__acts">' +
-        '<button class="sbm-rec__act sbm-rec__wa" onclick="WO.sbmRecShare(\'' + q + '\')" title="Share on WhatsApp: a link that opens this take, ready to play" aria-label="Share ' + t + ' on WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>' +
-        (r.line_id == null && !r.section && !vid ? '<button class="sbm-rec__act sbm-rec__cut" onclick="WO.sbmCut(\'' + q + '\')" title="Cut a span of this recording into a take for a part, a section or a line" aria-label="Cut into takes"><i class="fa-solid fa-scissors"></i></button>' : '') +
+        '<button class="sbm-rec__act sbm-rec__play" onclick="WO.sbmPlay(\'' + q + '\')" aria-label="Play ' + t + '"><i class="fa-solid fa-play"></i></button>' +
+        '<button class="sbm-rec__act sbm-rec__stop" onclick="WO.sbmStop(\'' + q + '\')" aria-label="Stop ' + t + '" title="Stop" disabled><i class="fa-solid fa-stop"></i></button>' +
         '<button class="sbm-rec__act sbm-rec__del" onclick="WO.sbmRecDelete(\'' + q + '\')" title="Delete this take" aria-label="Delete ' + t + '"><i class="fa-solid fa-trash-can"></i></button>' +
-        '<button class="sbm-rec__more" onclick="WO.sbmRecMenu(\'' + q + '\')" title="More: the part it belongs to, cutting it" aria-label="More for ' + t + '"><i class="fa-solid fa-ellipsis-vertical"></i></button></div></div>';
+        '<button class="sbm-rec__more" onclick="WO.sbmRecMenu(\'' + q + '\')" title="More: rename it, share it on WhatsApp, the part it belongs to, cut it" aria-label="More for ' + t + '"><i class="fa-solid fa-ellipsis-vertical"></i></button></div></div>';
   }
 
   // ---- a take renamed where it is (2026-12-11) ----
@@ -69440,9 +69664,8 @@ var WO = (function() {
       if (!cur || cur.id !== song.id) sbmSelectSong(song.id);
       _sbmRecs[base] = [rec].concat((_sbmRecs[base] || []).filter(function(x) { return String(x.id) !== String(rec.id); }));
       sbmPractice();
-      var V = window.lhcVoiceLines;
-      var lanes = (V && _sbSongHasChoir(song)) ? V.lanes(_sbVoiceRowsFor(song)) : [];
-      _sbmPracPart = _sbmPracBucket(rec, song, lanes);
+      // Its song opened among the songbook's.
+      _sbmPlState().open[base] = true;
       _sbmTakeLit = String(rec.id); _sbmTakeLitScroll = true;
       _sbmLoad(rec, song, true);
       _sbmPaintPractice(song);
@@ -69740,21 +69963,301 @@ var WO = (function() {
     sbmCamClose();
   }
 
-  // ==================== PRACTICE TRACKS AS A PLAYLIST, ON WHATSAPP (2026-12-15) ====================
+  // ==================== PRACTICE TRACKS: THE SONGBOOK'S RECORDINGS, A PLAYLIST (2026-12-16) ====================
   //
-  // The operator: "share a playlist of recordings through whatsapp. And the
-  // whatsapp thumbnail show a picture of a the playback tracks ... The line
-  // by line should have number, name of songs - link (shortened) to direct to
-  // the song. Also allow the user to pick and choose which track and deselect
-  // which one not needed." Every take of every song in the book, song by song
-  // in sung order, each ticked to start. The message: "Play them all" first
-  // when there is more than one -- the first link is the one WhatsApp makes
-  // its picture of, and /api/og draws that playlist's tracks -- then a
-  // numbered line a track: the song, the take, its length and its own short
-  // link, which opens the songbook at that song with the take in Practice
-  // Tracks. The short links are lhcTrackLink's (/t/, /p/), and the server
-  // turns them into the ?sb= links the app reads (gotcha 167).
-  var _sbmTs = null;
+  // The operator, with a drawing: every song of the songbook, numbered, each
+  // opening and closing; under each its recordings, each ticked, played,
+  // stopped and deleted; and at the top Play all -- "Play only ticked
+  // selected recordings (By default select all)" -- "for the benefit and
+  // convenience of hearing in the car through bluetooth ... Allow them to
+  // play in a loop". A practice take is the songbook's it was recorded in
+  // (gotcha 180), so the page lists this songbook's.
+  //
+  // The playlist is the ticked takes in the page's order: the songs as the
+  // songbook sings them, each song's takes as they were recorded. Ticks are
+  // this device's, kept per songbook (lhc_sbm_pl_off:<book>, the ones
+  // unticked, so a new take starts ticked); the repeat -- off, all, one -- is
+  // this device's (lhc_sbm_pl_loop, all to start). One audio element plays
+  // every take of the playlist, so a phone that has locked its screen goes on
+  // to the next (a new element would wait for a tap), and the lock screen and
+  // a car's buttons -- play, pause, next, back -- reach it through the Media
+  // Session (_sbmMs).
+  var _sbmPl = null;
+  var _SBM_PL_LOOP = 'lhc_sbm_pl_loop', _SBM_PL_OFF = 'lhc_sbm_pl_off:';
+  function _sbmPlState() {
+    var bk = _sbmRecsScope();
+    if (!_sbmPl || _sbmPl.book !== bk) {
+      var off = {}, loop = 'all';
+      try { (JSON.parse(localStorage.getItem(_SBM_PL_OFF + bk) || '[]') || []).forEach(function(id) { off[String(id)] = true; }); } catch (e) {}
+      try { loop = localStorage.getItem(_SBM_PL_LOOP) || 'all'; } catch (e) {}
+      _sbmPl = { book: bk, open: {}, off: off, loop: /^(off|all|one)$/.test(loop) ? loop : 'all', queue: false, loaded: false, errs: 0, cue: false };
+    }
+    return _sbmPl;
+  }
+  function _sbmPlSaveOff() {
+    var S = _sbmPl; if (!S) return;
+    var ids = Object.keys(S.off).filter(function(id) { return S.off[id]; }).slice(0, 400);
+    try { if (ids.length) localStorage.setItem(_SBM_PL_OFF + S.book, JSON.stringify(ids)); else localStorage.removeItem(_SBM_PL_OFF + S.book); } catch (e) {}
+  }
+  function _sbmPlOn(id) { return !(_sbmPl && _sbmPl.off[String(id)]); }
+  // The songs of the book in the order it sings them, once each, with their
+  // takes: those uploaded oldest first -- Take 1 before Take 2 -- then those
+  // waiting on this device to upload. num: its number in the songbook.
+  function _sbmPlGroups() {
+    var seen = {}, out = [];
+    _sbmSongs().forEach(function(x, i) {
+      var b = _sbBaseSongId(x);
+      if (!b || seen[b]) return;
+      seen[b] = 1;
+      var all = _sbmRecsWith(b);
+      var up = all.filter(function(r) { return !r.__waiting; }).sort(function(a, c) { return String(a.created_at || '').localeCompare(String(c.created_at || '')); });
+      out.push({ song: x, base: b, num: i + 1, all: all, takes: up.concat(all.filter(function(r) { return r.__waiting; })) });
+    });
+    return out;
+  }
+  // Every take uploaded, in the page's order: what the playlist goes through.
+  function _sbmPlOrder() {
+    var out = [];
+    _sbmPlGroups().forEach(function(g) { g.takes.forEach(function(r) { if (!r.__waiting) out.push(String(r.id)); }); });
+    return out;
+  }
+  // The take after (dir 1) or before (dir -1) cur that is ticked (pure): on
+  // says which are; loop 'all' goes round -- to cur itself when it is the only
+  // one -- and anything else ends at the end (''). A take unticked or deleted
+  // since is passed over; with cur gone, from the start.
+  function _sbmPlStep(order, on, cur, dir, loop) {
+    var n = (order || []).length; if (!n) return '';
+    var at = order.indexOf(String(cur));
+    for (var k = 1; k <= n; k++) {
+      var i = at + dir * k;
+      if (i < 0 || i >= n) {
+        if (loop !== 'all') return '';
+        i = ((i % n) + n) % n;
+      }
+      if (on(order[i])) return order[i];
+    }
+    return '';
+  }
+  // The songs open: as left, else the song in front.
+  function _sbmPlIsOpen(base) {
+    var S = _sbmPlState();
+    if (Object.prototype.hasOwnProperty.call(S.open, base)) return !!S.open[base];
+    var cur = _sbmSong();
+    return !!(cur && _sbBaseSongId(cur) === base);
+  }
+  // Every song's takes in this songbook, one read (gotcha 180).
+  function _sbmPlLoad() {
+    _sbRecHooks();
+    var sup = window._supabase, S = _sbmPlState(), bk = S.book;
+    var bases = Object.keys(_sbmBookBases());
+    if (!sup || !bases.length) { S.loaded = true; return Promise.resolve(false); }
+    var q = sup.from('song_recordings').select('*').in('song_id', bases);
+    if (bk) q = q.eq('order_id', bk);
+    return Promise.resolve(q.order('created_at', { ascending: false })).then(function(res) {
+      if (!res || res.error || _sbmRecsBook !== bk) return false;
+      var by = {};
+      (res.data || []).forEach(function(r) { (by[r.song_id] = by[r.song_id] || []).push(r); });
+      bases.forEach(function(b) { _sbmRecs[b] = by[b] || []; _sbmRecsAt[b] = Date.now(); });
+      if (_sbmPl === S) S.loaded = true;
+      return true;
+    }, function() { return false; });
+  }
+  var _sbmPlAudioEl = null;
+  function _sbmPlEl() {
+    if (!_sbmPlAudioEl) { _sbmPlAudioEl = new Audio(); _sbmPlAudioEl.setAttribute('playsinline', ''); }
+    return _sbmPlAudioEl;
+  }
+  // Play all: the ticked takes from the first.
+  function sbmPlayAll() {
+    var S = _sbmPlState(), order = _sbmPlOrder();
+    var first = _sbmPlStep(order, _sbmPlOn, '', 1, 'off');
+    if (!first) { showToast(order.length ? 'Tick a recording to play' : 'No recordings in this songbook yet', 'info'); return; }
+    var h = _sbmRecById(first); if (!h) return;
+    S.queue = true; S.errs = 0; S.cue = false;
+    var pb = document.getElementById('sbmPlayer'); if (pb) pb.classList.remove('sbm-player--cue');
+    var all = document.getElementById('sbmPlAll'); if (all) all.classList.remove('is-cue');
+    _sbmPlGo(h);
+  }
+  // A take ended (skip: its file failed): again (Repeat one), the next ticked
+  // one in the playlist -- round again with Repeat all -- or the end.
+  function _sbmPlEnded(p, skip) {
+    var S = _sbmPlState();
+    if (!skip && S.loop === 'one') { try { p.audio.currentTime = 0; } catch (e) {} _sbmStartAudio(p); return; }
+    if (p.inQueue && S.queue) {
+      var next = _sbmPlStep(_sbmPlOrder(), _sbmPlOn, p.rec.id, 1, S.loop);
+      var h = next ? _sbmRecById(next) : null;
+      if (h) { _sbmPlGo(h); return; }
+      S.queue = false;
+    }
+    _sbmPaintPlayer();
+  }
+  // Next and back -- the player's, the lock screen's, a car's -- through the
+  // ticked takes. Back, a few seconds into a take, is its start, as a car's
+  // button is.
+  function sbmPlNext(dir) {
+    var S = _sbmPlState(), p = _sbmPlayer;
+    if (dir < 0 && p && (p.audio.currentTime || 0) > 3) { try { p.audio.currentTime = 0; } catch (e) {} _sbmPaintPlayer(); return; }
+    var next = _sbmPlStep(_sbmPlOrder(), _sbmPlOn, p ? p.rec.id : '', dir < 0 ? -1 : 1, S.loop === 'all' ? 'all' : 'off');
+    if (!next) {
+      if (p && dir < 0) { try { p.audio.currentTime = 0; } catch (e) {} }
+      _sbmPaintPlayer(); return;
+    }
+    var h = _sbmRecById(next); if (!h) return;
+    S.queue = true; S.errs = 0;
+    _sbmPlGo(h);
+  }
+  // Stop: the take back to its start, and the playlist ended. id: only that
+  // take's own Stop.
+  function sbmStop(id) {
+    var p = _sbmPlayer; if (!p) return;
+    if (id != null && String(p.rec.id) !== String(id)) return;
+    if (_sbmPl) _sbmPl.queue = false;
+    p.want = false;
+    try { p.audio.pause(); } catch (e) {}
+    try { p.audio.currentTime = 0; } catch (e) {}
+    _sbmPaintPlayer();
+  }
+  var _SBM_PL_LOOPS = { off: 'Repeat off', all: 'Repeat all', one: 'Repeat one' };
+  function sbmPlLoop() {
+    var S = _sbmPlState();
+    S.loop = S.loop === 'off' ? 'all' : S.loop === 'all' ? 'one' : 'off';
+    try { localStorage.setItem(_SBM_PL_LOOP, S.loop); } catch (e) {}
+    _sbmPlPaintCtl();
+    showToast(S.loop === 'all' ? 'Repeat all: the playlist goes round again' : S.loop === 'one' ? 'Repeat one: the take plays again' : 'Repeat off: it stops at the end', 'info');
+  }
+  // The playlist's controls: Stop, Repeat, where it is.
+  function _sbmPlPaintCtl() {
+    var box = document.getElementById('sbmPractice'); if (!box) return;
+    var S = _sbmPl, p = _sbmPlayer;
+    var stop = box.querySelector('.sbm-pl__stop');
+    if (stop) stop.disabled = !(p && (!p.audio.paused || (p.audio.currentTime || 0) > 0.05));
+    var loop = box.querySelector('.sbm-pl__loop');
+    if (loop && S) {
+      loop.setAttribute('data-loop', S.loop);
+      loop.classList.toggle('is-on', S.loop !== 'off');
+      var sp = loop.querySelector('span'); if (sp) sp.textContent = _SBM_PL_LOOPS[S.loop];
+    }
+    var pos = box.querySelector('.sbm-pl__pos');
+    if (pos) {
+      if (S && S.queue && p) {
+        var ticked = _sbmPlOrder().filter(_sbmPlOn), at = ticked.indexOf(String(p.rec.id));
+        pos.textContent = 'Playlist \u00b7 ' + (at >= 0 ? at + 1 : '\u2013') + ' of ' + ticked.length;
+        pos.hidden = false;
+      } else pos.hidden = true;
+    }
+  }
+  // The take playing kept in sight as the playlist moves on.
+  function _sbmPlReveal(id) {
+    var list = document.getElementById('sbmRecList'); if (!list) return;
+    var row = list.querySelector('.sbm-rec[data-rec="' + String(id).replace(/["\\]/g, '') + '"]');
+    if (row) { try { row.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+  }
+  function sbmPlTick(id) {
+    var S = _sbmPlState(); id = String(id);
+    if (S.off[id]) delete S.off[id]; else S.off[id] = true;
+    _sbmPlSaveOff();
+    _sbmPaintPractice();
+  }
+  // A song's tick: every take of it, or none when every one was ticked.
+  function sbmPlTickSong(base) {
+    var S = _sbmPlState();
+    var g = _sbmPlGroups().filter(function(x) { return x.base === String(base); })[0]; if (!g) return;
+    var ids = g.takes.filter(function(r) { return !r.__waiting; }).map(function(r) { return String(r.id); });
+    var all = ids.every(function(id) { return !S.off[id]; });
+    ids.forEach(function(id) { if (all) S.off[id] = true; else delete S.off[id]; });
+    _sbmPlSaveOff();
+    _sbmPaintPractice();
+  }
+  function sbmPlTickAll(on) {
+    var S = _sbmPlState();
+    _sbmPlOrder().forEach(function(id) { if (on) delete S.off[id]; else S.off[id] = true; });
+    _sbmPlSaveOff();
+    _sbmPaintPractice();
+  }
+  function sbmPlFold(base) {
+    var S = _sbmPlState(); base = String(base);
+    S.open[base] = !_sbmPlIsOpen(base);
+    _sbmPaintPractice();
+  }
+  // Open every song, or close them all when every one is open.
+  function sbmPlFoldAll() {
+    var S = _sbmPlState(), groups = _sbmPlGroups();
+    var shut = groups.some(function(g) { return !_sbmPlIsOpen(g.base); });
+    groups.forEach(function(g) { S.open[g.base] = shut; });
+    _sbmPaintPractice();
+  }
+  // A take added to a song: it becomes the song in front (the recorders
+  // record the song in front), then the recorder or the file picker.
+  function sbmPlAdd(base, what) {
+    var g = _sbmPlGroups().filter(function(x) { return x.base === String(base); })[0]; if (!g) return;
+    var cur = _sbmSong();
+    if (!cur || _sbBaseSongId(cur) !== g.base) sbmSelectSong(g.song.id, true);
+    var f = { rec: sbmRecord, vid: sbmRecordVideo, imp: sbmImport, impv: sbmImportVideo }[what];
+    if (f) f();
+  }
+
+  // ---- the lock screen and a car's buttons ----
+  //
+  // The Media Session names the take playing (its name, its song, the
+  // songbook) and answers play, pause, stop, next, back and seeking -- which
+  // is what a car's steering-wheel buttons send over Bluetooth.
+  var _sbmMsFor = '', _sbmMsPosAt = 0, _sbmMsWired = false;
+  function _sbmMs(p) {
+    var ms = navigator.mediaSession; if (!ms) return;
+    try {
+      if (!p) {
+        if (_sbmMsFor) { _sbmMsFor = ''; ms.metadata = null; ms.playbackState = 'none'; }
+        return;
+      }
+      if (!_sbmMsWired) {
+        _sbmMsWired = true;
+        var on = function(a, f) { try { ms.setActionHandler(a, f); } catch (e) {} };
+        on('play', function() { if (_sbmPlayer) { _sbmStartAudio(_sbmPlayer); _sbmPaintPlayer(); } });
+        on('pause', function() { if (_sbmPlayer) { _sbmPlayer.want = false; _sbmPlayer.audio.pause(); _sbmPaintPlayer(); } });
+        on('stop', function() { sbmStop(); });
+        on('nexttrack', function() { sbmPlNext(1); });
+        on('previoustrack', function() { sbmPlNext(-1); });
+        on('seekbackward', function(d) { sbmSkip(-((d && d.seekOffset) || 10)); });
+        on('seekforward', function(d) { sbmSkip((d && d.seekOffset) || 10); });
+        on('seekto', function(d) {
+          var q = _sbmPlayer;
+          if (q && d && typeof d.seekTime === 'number') { try { q.audio.currentTime = _sbmClampTime(d.seekTime, _sbmPlayerDur(q)); } catch (e) {} _sbmPaintPlayer(); }
+        });
+      }
+      var key = String(p.rec.id);
+      if (_sbmMsFor !== key && typeof MediaMetadata === 'function') {
+        _sbmMsFor = key;
+        var h = _sbmRecById(key), song = h ? h.song : _sbmSongForTake(p.rec);
+        var book = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
+        ms.metadata = new MediaMetadata({
+          title: h ? _sbmTakeTitle(h.rec, h.song, _sbmRecsWith(h.base)) : (p.rec.name || 'Recording'),
+          artist: (song && song.title) || '',
+          album: 'Practice tracks' + (book ? ' \u00b7 ' + book : ''),
+          artwork: [{ src: location.origin + '/icon-512.png', sizes: '512x512', type: 'image/png' }]
+        });
+      }
+      ms.playbackState = p.audio.paused ? 'paused' : 'playing';
+      var now = Date.now(), dur = _sbmPlayerDur(p);
+      if (ms.setPositionState && dur > 0 && now - _sbmMsPosAt > 1000) {
+        _sbmMsPosAt = now;
+        ms.setPositionState({ duration: dur, playbackRate: p.audio.playbackRate || 1, position: Math.min(dur, Math.max(0, p.audio.currentTime || 0)) });
+      }
+    } catch (e) {}
+  }
+
+  // ==================== PRACTICE TRACKS ON WHATSAPP (2026-12-15, 2026-12-16) ====================
+  //
+  // The operator (2026-12-16, on a screenshot of the first version with its
+  // long link circled): "shortened and the links too. No need to give
+  // individual song links. Just list the songs. The link will take them to the
+  // full recording." The message names the songbook, carries one short link
+  // -- /p/<book>, the songbook's every recording (lhcTrackLink.bookUrl) --
+  // and lists the songs with recordings in sung order, each with how many. The
+  // link opens Practice Tracks with every recording ticked and Play all ready
+  // (?sb=&sbPlay=all), and WhatsApp's picture of it lists the songs (/api/og).
+  // A link of the first version (/p/<book>~<takes>) still opens, those takes
+  // ticked. The server turns the short links into the ?sb= links the app
+  // reads (gotcha 167). One take is still shared from its row's menu (/t/).
   function _sbTrackBookKey() {
     if (_sbStandaloneId) return 'sb-' + _sbStandaloneId;
     return (currentOrderData && currentOrderData.id) ? 'order-' + currentOrderData.id : '';
@@ -69769,34 +70272,67 @@ var WO = (function() {
     var u = L ? L.url(_sbTrackOrigin(), 't', _sbTrackBookKey(), [rec.id]) : '';
     return u || _sbTakeShareUrl(song, rec);
   }
-  // The playlist's short link; '' when it cannot be made (no code, or more
-  // than the sixty a link carries).
-  function _sbTracksShortUrl(ids) {
+  // The songbook's recordings: /p/<book>, else the long link.
+  function _sbTracksBookUrl() {
     var L = window.lhcTrackLink;
-    if (!L || !ids || !ids.length || ids.length > 60) return '';
-    return L.url(_sbTrackOrigin(), 'p', _sbTrackBookKey(), ids);
+    var u = (L && L.bookUrl) ? L.bookUrl(_sbTrackOrigin(), _sbTrackBookKey()) : '';
+    return u || (_sbShareUrl() + '&sbPlay=all');
   }
-  // Who sang a take and where, for the playlist: the part unless it is
-  // everyone, then the section or line a section's or line's take is of.
+  // Who sang a take and where: the part unless it is everyone, then the
+  // section or line a section's or line's take is of.
   function _sbmTakeWho(r, song) {
     var part = '', where = '';
     try { part = _sbmTakePartLabel(r, song); } catch (e) {}
     try { if (r.line_id != null || r.section) where = _sbmTakeWhere(r, song).replace(/ \(whole section\)$/, ''); } catch (e) {}
     return [/^(general|everyone|all)$/i.test(part) ? '' : part, where].filter(Boolean).join(', ');
   }
-  // The message (pure): o = { book, all, tracks: [{ song, take, part, dur,
-  // video, link }] }. BMP characters only (gotcha 68).
+  // The message (pure): o = { book, link, songs: [{ song, n }] }. BMP
+  // characters only (gotcha 68).
   function _sbTracksMessage(o) {
-    var t = (o && o.tracks) || [];
-    var lines = ['*Practice tracks*' + (o.book ? ' \u2014 ' + o.book : '')];
-    if (t.length > 1 && o.all) lines.push('Play them all: ' + o.all);
+    o = o || {};
+    var lines = ['*Practice tracks' + (o.book ? ' \u2014 ' + o.book : '') + '*'];
+    if (o.link) lines.push('Play them all: ' + o.link);
     lines.push('');
-    t.forEach(function(x, i) {
-      var what = [x.take, x.part].filter(Boolean).join(', ') + (x.video ? ' (video)' : '');
-      lines.push((i + 1) + '. *' + (x.song || 'Song') + '*' + (what ? ' \u00b7 ' + what : '') + (x.dur ? ' \u00b7 ' + x.dur : '') + (x.link ? ' \u2013 ' + x.link : ''));
+    (o.songs || []).forEach(function(x, i) {
+      lines.push((i + 1) + '. ' + (x.song || 'Song') + (x.n > 0 ? ' \u00b7 ' + x.n + ' recording' + (x.n === 1 ? '' : 's') : ''));
     });
     lines.push('', '_LHC Worship Prep_');
     return lines.join('\n');
+  }
+  function _sbmTracksText() {
+    var songs = _sbmPlGroups().map(function(g) {
+      return { song: g.song.title || '', n: g.takes.filter(function(r) { return !r.__waiting; }).length };
+    }).filter(function(x) { return x.n; });
+    var book = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
+    var link = _sbTracksBookUrl();
+    return { n: songs.length, link: link, text: _sbTracksMessage({ book: book, link: link, songs: songs }) };
+  }
+  function sbmShareTracks() {
+    var S = _sbmPlState();
+    if (S.loaded) {
+      var m = _sbmTracksText();
+      if (!m.n) { showToast('No song in this songbook has a recording yet', 'info'); return; }
+      window.open(window.lhcWhatsAppUrl(m.text), '_blank', 'noopener');
+      return;
+    }
+    // Not read yet (from outside Practice Tracks): read, then a sheet whose
+    // Send is a tap of its own -- a window opened after a wait is blocked.
+    _sbmSheet('Share practice tracks', '<p class="sbm-ts__lead">Reading the recordings\u2026</p>');
+    _sbmPlLoad().then(function() {
+      if (!document.getElementById('sbmSheet')) return;
+      var m = _sbmTracksText();
+      _sbmSheet('Share practice tracks', m.n
+        ? '<pre class="sbm-ts__msg">' + escapeHtml(m.text) + '</pre><div class="sbm-ts__foot">' +
+          '<button type="button" class="sbm-btn sbm-btn--block sbm-ts__send" onclick="WO.sbmCloseSheet();WO.sbmShareTracks()"><i class="fa-brands fa-whatsapp"></i>Send on WhatsApp</button>' +
+          '<button type="button" class="sbm-btn sbm-btn--block" onclick="WO.sbmTracksCopyLink()"><i class="fa-solid fa-link"></i>Copy the link</button></div>'
+        : '<p class="sbm-ts__lead">No song in this songbook has a recording yet. Record a take, or import one, in Practice Tracks first.</p>');
+    });
+  }
+  function sbmTracksCopyLink() {
+    var u = _sbTracksBookUrl();
+    var done = function() { showToast('Link copied: it opens this songbook\u2019s recordings', 'success'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).then(done, function() { showToast('Could not copy it', 'error'); });
+    else showToast('This browser cannot copy', 'error');
   }
   function _sbmBookBases() {
     var o = {};
@@ -69846,148 +70382,36 @@ var WO = (function() {
     var lib = (window.STATE && STATE.songs) ? STATE.songs.find(function(x) { return x && x.id === base; }) : null;
     return lib || { id: '', songId: base, title: '' };
   }
-  // A playlist link opened (?sbPlay=): the takes it names, in its order, in
-  // the playlist player -- sound or video, each given its file by
-  // lhcRecAudio.source, so an iPhone's take plays on an iPhone.
+  // A playlist link opened (?sbPlay=all, or a first-version link's take
+  // codes): Practice Tracks on the songbook's recordings, every one ticked --
+  // or only those the link names -- and Play all pulsing. Not played: no
+  // browser lets a page start sound by itself, so it waits for the tap.
   function _sbmOpenTracksPlaylist(spec) {
-    var codes = String(spec || '').split(/[.,\s]+/).filter(Boolean).slice(0, 60);
-    if (!codes.length) return Promise.resolve(false);
-    var bases = _sbmBookBases();
-    return _sbmTakesByCode(codes).then(function(rows) {
-      var sup = window._supabase, picked = [];
-      codes.forEach(function(c) { var r = _sbmPickCode(rows, c, bases); if (r && picked.indexOf(r) === -1) picked.push(r); });
-      if (!picked.length) { showToast('Those recordings are no longer here: they may have been deleted', 'error'); return false; }
-      var items = picked.map(function(rec) {
-        var song = _sbmSongForTake(rec), vid = _sbmIsVideo(rec);
-        var mine = rows.filter(function(r) { return String(r.song_id) === String(rec.song_id); });
-        var title = rec.name || 'Recording', part = _sbmTakeWho(rec, song);
-        try { title = _sbmTakeTitle(rec, song, mine); } catch (e) {}
-        return {
-          url: sup.storage.from(LHC_SUPABASE_BUCKET).getPublicUrl(rec.storage_path).data.publicUrl,
-          songTitle: song.title || '',
-          label: title + (part ? ' \u00b7 ' + part : ''),
-          source: 'rec', recPath: rec.storage_path, recId: String(rec.id),
-          mediaType: { type: vid ? 'video' : 'audio', icon: vid ? 'fa-solid fa-video' : 'fa-solid fa-microphone', color: vid ? '#a78bfa' : '#34d399', label: vid ? 'Practice video' : 'Practice track' }
-        };
-      });
-      if (typeof window.openPlaylistPlayer !== 'function') return false;
-      var book = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
-      window.openPlaylistPlayer(items, { name: 'Practice tracks' + (book ? ' \u00b7 ' + book : ''), fromLink: true, shareUrl: _sbTracksShortUrl(picked.map(function(r) { return r.id; })) });
+    spec = String(spec || '').trim();
+    var all = !spec || spec === 'all';
+    var codes = all ? [] : spec.split(/[.,\s]+/).filter(Boolean).slice(0, 60);
+    if (!all && !codes.length) return Promise.resolve(false);
+    sbmPractice();
+    var S = _sbmPlState();
+    return Promise.all([_sbmPlLoad(), all ? Promise.resolve([]) : _sbmTakesByCode(codes)]).then(function(rs) {
+      if (_sbmPl !== S) return false;
+      var order = _sbmPlOrder();
+      if (all) S.off = {};
+      else {
+        var picked = {}, bases = _sbmBookBases();
+        codes.forEach(function(c) { var r = _sbmPickCode(rs[1] || [], c, bases); if (r) picked[String(r.id)] = 1; });
+        var here = order.filter(function(id) { return picked[id]; });
+        if (!here.length) { showToast('Those recordings are no longer here: they may have been deleted', 'error'); _sbmPaintPractice(); return false; }
+        S.off = {};
+        order.forEach(function(id) { if (!picked[id]) S.off[id] = true; });
+        _sbmPlGroups().forEach(function(g) { if (g.takes.some(function(r) { return picked[String(r.id)]; })) S.open[g.base] = true; });
+      }
+      if (!order.length) { _sbmPaintPractice(); showToast('No recordings in this songbook yet', 'info'); return false; }
+      S.cue = true;
+      _sbmPaintPractice();
+      showToast('Press Play all to listen', 'success');
       return true;
     }).catch(function(err) { console.error(err); showToast('Could not open those recordings', 'error'); return false; });
-  }
-
-  // ---- the sheet ----
-  function sbmShareTracks() {
-    var sup = window._supabase; if (!sup) return;
-    var seen = {}, groups = [];
-    _sbmSongs().forEach(function(x) {
-      var b = _sbBaseSongId(x);
-      if (!b || seen[b]) return;
-      seen[b] = 1; groups.push({ song: x, base: b, takes: [] });
-    });
-    if (!groups.length) { showToast('This songbook has no songs yet', 'error'); return; }
-    var tok = {};
-    _sbmTs = { tok: tok, groups: [], on: {}, none: 0 };
-    _sbmSheet('Share a playlist', '<p class="sbm-ts__lead">Reading the tracks\u2026</p>');
-    Promise.resolve(sup.from('song_recordings').select('*').in('song_id', groups.map(function(g) { return g.base; })).order('created_at', { ascending: false })).then(function(res) {
-      if (!_sbmTs || _sbmTs.tok !== tok || !document.getElementById('sbmSheet')) return;
-      if (!res || res.error) throw new Error(res && res.error ? res.error.message : 'no answer from the database');
-      var by = {};
-      (res.data || []).forEach(function(r) { (by[r.song_id] = by[r.song_id] || []).push(r); });
-      groups.forEach(function(g) { g.takes = by[g.base] || []; });
-      var withTakes = groups.filter(function(g) { return g.takes.length; });
-      _sbmTs = { tok: tok, groups: withTakes, on: {}, none: groups.length - withTakes.length };
-      withTakes.forEach(function(g) { g.takes.forEach(function(r) { _sbmTs.on[r.id] = true; }); });
-      _sbmTsDraw();
-    }).catch(function(err) {
-      console.error(err);
-      if (_sbmTs && _sbmTs.tok === tok) _sbmSheet('Share a playlist', '<p class="sbm-ts__lead">Could not read the tracks: ' + escapeHtml(err.message) + '</p>');
-    });
-  }
-  function _sbmTsDraw() {
-    var T = _sbmTs; if (!T) return;
-    if (!T.groups.length) {
-      _sbmSheet('Share a playlist', '<p class="sbm-ts__lead">No song in this songbook has a recording yet. Record a take, or import one, in Practice Tracks first.</p>');
-      return;
-    }
-    var html = '<div class="sbm-ts"><p class="sbm-ts__lead">Tick the tracks to send. Each line of the message opens its song in this songbook, with the track ready to play.</p>' +
-      '<div class="sbm-ts__all"><button type="button" class="sbm-chip" onclick="WO.sbmTsAll(true)">Select all</button><button type="button" class="sbm-chip" onclick="WO.sbmTsAll(false)">Select none</button></div>' +
-      T.groups.map(function(g, gi) {
-        return '<div class="sbm-ts__song"><div class="sbm-ts__hd"><span class="sbm-ts__n">' + (gi + 1) + '</span><b>' + escapeHtml(g.song.title || 'Song') + '</b>' +
-          '<button type="button" class="sbm-ts__tog" onclick="WO.sbmTsSong(' + gi + ')">All / none</button></div>' +
-          g.takes.map(function(r) {
-            var vid = _sbmIsVideo(r);
-            var bits = [_sbmTakeWho(r, g.song) || _sbmTakePartLabel(r, g.song), _sbFmtDur(r.duration_sec)].concat(vid ? ['Video'] : []);
-            var from = _sbRecFromNow(r);
-            if (from && from.kind === 'other') bits.push(from.text.replace(/ \u00b7 .*$/, ''));
-            return '<label class="sbm-ts__take"><input type="checkbox" data-ts="' + escapeHtml(String(r.id)) + '"' + (T.on[r.id] ? ' checked' : '') + ' onchange="WO.sbmTsTick(this)">' +
-              '<span class="sbm-ts__txt"><b>' + (vid ? '<i class="fa-solid fa-video" aria-hidden="true"></i> ' : '') + escapeHtml(_sbmTakeTitle(r, g.song, g.takes)) + '</b><small>' + escapeHtml(bits.filter(Boolean).join(' \u00b7 ')) + '</small></span></label>';
-          }).join('') + '</div>';
-      }).join('') +
-      (T.none ? '<p class="sbm-ts__none">' + T.none + ' song' + (T.none === 1 ? ' has' : 's have') + ' no recordings yet.</p>' : '') +
-      '<div class="sbm-ts__foot"><button type="button" class="sbm-btn sbm-btn--block sbm-ts__send" id="sbmTsSend" onclick="WO.sbmTsSend()"><i class="fa-brands fa-whatsapp"></i><span></span></button>' +
-      '<button type="button" class="sbm-btn sbm-btn--block" onclick="WO.sbmTsCopy()"><i class="fa-regular fa-copy"></i>Copy the message</button></div></div>';
-    _sbmSheet('Share a playlist', html);
-    _sbmTsCount();
-  }
-  function _sbmTsCount() {
-    var T = _sbmTs; if (!T) return;
-    var n = _sbmTsPicked().length;
-    var b = document.getElementById('sbmTsSend');
-    if (b) { b.disabled = !n; var sp = b.querySelector('span'); if (sp) sp.textContent = n ? 'Send ' + n + ' track' + (n === 1 ? '' : 's') + ' on WhatsApp' : 'Tick a track to send'; }
-  }
-  function _sbmTsPicked() {
-    var T = _sbmTs, out = [];
-    if (T) T.groups.forEach(function(g) { g.takes.forEach(function(r) { if (T.on[r.id]) out.push({ g: g, r: r }); }); });
-    return out;
-  }
-  function sbmTsTick(el) {
-    if (!_sbmTs || !el) return;
-    _sbmTs.on[el.getAttribute('data-ts')] = !!el.checked;
-    _sbmTsCount();
-  }
-  function _sbmTsSet(ids, on) {
-    ids.forEach(function(id) { _sbmTs.on[id] = on; });
-    Array.prototype.forEach.call(document.querySelectorAll('#sbmSheet input[data-ts]'), function(el) {
-      if (ids.indexOf(el.getAttribute('data-ts')) !== -1) el.checked = on;
-    });
-    _sbmTsCount();
-  }
-  function sbmTsAll(on) {
-    if (!_sbmTs) return;
-    var ids = []; _sbmTs.groups.forEach(function(g) { g.takes.forEach(function(r) { ids.push(String(r.id)); }); });
-    _sbmTsSet(ids, !!on);
-  }
-  // A song's tracks: all of them, or none when all were ticked.
-  function sbmTsSong(gi) {
-    var T = _sbmTs, g = T && T.groups[gi]; if (!g) return;
-    var ids = g.takes.map(function(r) { return String(r.id); });
-    _sbmTsSet(ids, !ids.every(function(id) { return T.on[id]; }));
-  }
-  function _sbmTsText() {
-    var picked = _sbmTsPicked();
-    var book = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
-    return { n: picked.length, text: _sbTracksMessage({
-      book: book,
-      all: _sbTracksShortUrl(picked.map(function(x) { return x.r.id; })),
-      tracks: picked.map(function(x) {
-        return { song: x.g.song.title || '', take: _sbmTakeTitle(x.r, x.g.song, x.g.takes), part: _sbmTakeWho(x.r, x.g.song),
-          dur: _sbFmtDur(x.r.duration_sec), video: _sbmIsVideo(x.r), link: _sbTakeShortUrl(x.g.song, x.r) };
-      })
-    }) };
-  }
-  function sbmTsSend() {
-    var m = _sbmTsText(); if (!m.n) return;
-    // A long message goes by the phone's own share sheet, which takes it whole.
-    if (m.text.length > 3500 && navigator.share) { navigator.share({ text: m.text }).catch(function() {}); return; }
-    window.open(window.lhcWhatsAppUrl(m.text), '_blank', 'noopener');
-  }
-  function sbmTsCopy() {
-    var m = _sbmTsText(); if (!m.n) return;
-    var done = function() { showToast('Copied: paste it into WhatsApp', 'success'); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(m.text).then(done, function() { showToast('Could not copy it', 'error'); });
-    else showToast('This browser cannot copy', 'error');
   }
 
   // ==================== THE SAME BOOK ON A WIDE SCREEN ====================
@@ -71214,48 +71638,58 @@ var WO = (function() {
   // page -- full screen on a phone, a dialog on a desk -- from the Practice
   // Tracks button beside the parts, or the Practice tile.
   function _sbmPracticeHtml() {
-    return '<div class="sbm-card" id="sbmPractice"><div class="sbm-label"><i class="fa-solid fa-music"></i>Practice tracks<span class="sbm-practice__sel"></span></div>' +
+    return '<div class="sbm-card sbm-pl" id="sbmPractice">' +
+      // Play all at the top (the operator's drawing, 2026-12-16): the ticked
+      // recordings, every one ticked to start.
+      '<div class="sbm-pl__top"><div class="sbm-pl__sum">Reading the recordings…</div>' +
+        '<button type="button" class="sbm-pl__all" id="sbmPlAll" onclick="WO.sbmPlayAll()" disabled><i class="fa-solid fa-play" aria-hidden="true"></i><span>Play all</span></button></div>' +
+      '<p class="sbm-pl__hint">Play all plays the ticked recordings, song by song. Untick what you do not need.</p>' +
       // A video take shows here, over the player (gotcha 167).
       '<div class="sbm-player__screen" id="sbmPlayerScreen" hidden><button type="button" class="sbm-player__full" onclick="WO.sbmVideoFull()" aria-label="Full screen" title="Full screen"><i class="fa-solid fa-expand"></i></button></div>' +
       '<div class="sbm-player" id="sbmPlayer"><button class="sbm-player__btn" onclick="WO.sbmPlayToggle()"><i class="fa-solid fa-play"></i></button>' +
-        '<div style="min-width:0;"><div class="sbm-player__name"></div><div class="sbm-player__part"></div>' +
+        '<div class="sbm-player__info"><div class="sbm-player__name"></div><div class="sbm-player__part"></div></div>' +
         // The timeline is dragged, or tapped, to any point of the take -- before
-        // it plays or while it does -- and the two buttons go back and on ten
-        // seconds (the operator, 2026-11-07: "can rewind / fast forward").
+        // it plays or while it does -- and the buttons under it go to the take
+        // before and after, and back and on ten seconds (2026-11-07).
         '<div class="sbm-player__bar"><input type="range" class="sbm-player__range" min="0" max="0" step="0.1" value="0" disabled aria-label="Where in the take" oninput="WO.sbmSeekTo(this, false)" onchange="WO.sbmSeekTo(this, true)"></div>' +
-        '<div class="sbm-player__ctl"><button type="button" class="sbm-player__skip" onclick="WO.sbmSkip(-10)" aria-label="Back ten seconds" disabled><i class="fa-solid fa-rotate-left"></i>10s</button>' +
+        '<div class="sbm-player__ctl">' +
+          '<button type="button" class="sbm-player__skip sbm-player__prev" onclick="WO.sbmPlNext(-1)" aria-label="The take before" title="The take before"><i class="fa-solid fa-backward-step"></i></button>' +
+          '<button type="button" class="sbm-player__skip" onclick="WO.sbmSkip(-10)" aria-label="Back ten seconds" disabled><i class="fa-solid fa-rotate-left"></i>10s</button>' +
           '<div class="sbm-player__time"></div>' +
-          '<button type="button" class="sbm-player__skip" onclick="WO.sbmSkip(10)" aria-label="On ten seconds" disabled>10s<i class="fa-solid fa-rotate-right"></i></button></div></div></div>' +
-      '<div class="sbm-recs" id="sbmRecList"></div>' +
-      // Record or bring in a take: sound, or a video (the operator,
-      // 2026-12-15: "Record video" beside Record a take, "Import video" beside
-      // Import audio), then the whole set on WhatsApp as a playlist.
-      '<div class="sbm-pair sbm-prac__adds"><button class="sbm-btn" onclick="WO.sbmRecord()"><i class="fa-solid fa-microphone"></i>Record a take</button>' +
-      '<button class="sbm-btn sbm-btn--vid" onclick="WO.sbmRecordVideo()"><i class="fa-solid fa-video"></i>Record video</button>' +
-      '<button class="sbm-btn" onclick="WO.sbmImport()"><i class="fa-solid fa-file-import"></i>Import audio</button>' +
-      '<button class="sbm-btn sbm-btn--vid" onclick="WO.sbmImportVideo()"><i class="fa-solid fa-film"></i>Import video</button></div>' +
-      '<button class="sbm-btn sbm-btn--block sbm-prac__share" onclick="WO.sbmShareTracks()"><i class="fa-brands fa-whatsapp"></i>Share a playlist on WhatsApp</button></div>';
+          '<button type="button" class="sbm-player__skip" onclick="WO.sbmSkip(10)" aria-label="On ten seconds" disabled>10s<i class="fa-solid fa-rotate-right"></i></button>' +
+          '<button type="button" class="sbm-player__skip sbm-player__next" onclick="WO.sbmPlNext(1)" aria-label="The next take" title="The next take"><i class="fa-solid fa-forward-step"></i></button></div></div>' +
+      '<div class="sbm-pl__ctl"><button type="button" class="sbm-pl__stop" onclick="WO.sbmStop()" disabled><i class="fa-solid fa-stop" aria-hidden="true"></i>Stop</button>' +
+        '<button type="button" class="sbm-pl__loop" onclick="WO.sbmPlLoop()" title="Repeat: off, the whole playlist, or one take"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span>Repeat all</span></button>' +
+        '<span class="sbm-pl__pos" hidden></span></div>' +
+      '<div class="sbm-pl__bar"><button type="button" class="sbm-chip" onclick="WO.sbmPlTickAll(true)">Select all</button>' +
+        '<button type="button" class="sbm-chip" onclick="WO.sbmPlTickAll(false)">Select none</button>' +
+        '<button type="button" class="sbm-chip sbm-pl__foldall" onclick="WO.sbmPlFoldAll()">Open all</button></div>' +
+      '<div class="sbm-recs sbm-pl__list" id="sbmRecList"></div>' +
+      // The songbook's recordings on WhatsApp: one short link, the songs listed.
+      '<div class="sbm-pl__share"><button class="sbm-btn sbm-prac__share" onclick="WO.sbmShareTracks()"><i class="fa-brands fa-whatsapp"></i>Share on WhatsApp</button>' +
+        '<button class="sbm-btn sbm-pl__copy" onclick="WO.sbmTracksCopyLink()"><i class="fa-solid fa-link"></i>Copy link</button></div></div>';
   }
+  // Practice Tracks: the songbook's recordings, every song's (2026-12-16).
   function sbmPractice() {
     var song = _sbmSong(); if (!song) return;
     _sbmPracClose();
     _sbmCloseSheet();
     var wide = !_sbFoldPhone();
+    var book = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
     var host = document.createElement('div');
     host.id = 'sbmPrac'; host.className = 'sbm' + (wide ? ' sbm-prac--desktop' : '');
     var hero = '<div class="sbm-ed__hero">' +
       (wide ? '' : '<button class="sbm-ed__back" onclick="WO.sbmPracClose()" aria-label="Back"><i class="fa-solid fa-chevron-left"></i></button>') +
-      '<div style="min-width:0;"><div class="sbm-ed__title">Practice Tracks</div><div class="sbm-ed__song">' + escapeHtml(song.title || '') + (song.artist ? ' \u00b7 ' + escapeHtml(song.artist) : '') + '</div></div>' +
+      '<div style="min-width:0;"><div class="sbm-ed__title">Practice Tracks</div><div class="sbm-ed__song">' + escapeHtml(book || 'This songbook') + '</div></div>' +
       '<button class="sbm-hero__close" onclick="WO.sbmPracClose()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>';
-    var body = '<div class="sbm-prac__body"><div class="sbm-stack"><div class="sbm-card sbm-prac__partsCard"><div class="sbm-label"><i class="fa-solid fa-people-group"></i>Show takes for</div><div class="sbm-prac__parts" id="sbmPracParts"></div></div>' + _sbmPracticeHtml() + '</div></div>';
+    var body = '<div class="sbm-prac__body"><div class="sbm-stack">' + _sbmPracticeHtml() + '</div></div>';
     host.innerHTML = wide ? '<div class="sbm-prac__dlg" role="dialog" aria-label="Practice tracks">' + hero + body + '</div>' : hero + body;
     if (wide) host.addEventListener('click', function(e) { if (e.target === host) _sbmPracClose(); });
     document.body.appendChild(host);
     document.addEventListener('keydown', _sbmPracKey, true);
     // Fresh each time it opens: a take recorded on a line since is a take.
-    delete _sbmRecsAt[_sbBaseSongId(song)];
-    _sbmLoadRecs(song);
-    _sbmPaintPractice(song);
+    _sbmPaintPractice();
+    _sbmPlLoad().then(function() { _sbmPaintPractice(); });
   }
   function _sbmPracClose() {
     document.removeEventListener('keydown', _sbmPracKey, true);
@@ -71263,7 +71697,9 @@ var WO = (function() {
     var host = document.getElementById('sbmPrac');
     if (!host) return;
     host.remove();
+    if (_sbmPl) { _sbmPl.queue = false; _sbmPl.cue = false; }
     _sbmStopPlayer();
+    _sbmMs(null);
   }
   function sbmPracClose() { _sbmPracClose(); }
   function _sbmPracKey(ev) {
@@ -74525,7 +74961,7 @@ var WO = (function() {
   function _sbVerRender(song) {
     var base = _sbBaseSongId(song), list = _sbVerOk === true ? (_sbVers[base] || []) : [], libKey = (_lbdLibSong(base) || {}).key;
     var D = (_sbEvData && _sbEvData.song === song) ? _sbEvData : { earlier: [], medleys: [], failed: false };
-    var recs = _sbmRecs[base] || [];
+    var recs = _sbEvAll[base] || [];
     var cur = song.versionId || '', curV = cur ? _sbVerById(base, cur) : null, steps = _sbVerSteps(song);
     var drift = _sbVerDrift(song, curV, steps);
     var drawN = function(vid, book) { return _sbmMarksOk === true ? _sbmMarksOf(base, vid || '', book).length : 0; };
@@ -74776,12 +75212,18 @@ var WO = (function() {
     _sbVerApply(song, v);
     _sbVerSaved();
     _sbVerReshow(song);
-    showToast('This service sings ' + (v ? '“' + v.name + '”' : 'Standard') + ' now', 'success', { action: 'Undo', duration: 6000, onAction: function() {
-      if (_sbmSong() !== song) sbmSelectSong(song.id);
-      _sbVerRestore(song, before);
-      _sbVerSaved();
-      _sbVerReshow(song);
-    } });
+    // A version saved from a service brings that service's recordings of the
+    // song (gotcha 180), as Use on its copy does.
+    var from = (v && v.made_from && v.made_from !== 'library') ? String(v.made_from) : '';
+    (from ? _sbArrBringTakes(song, from) : Promise.resolve({ ids: [], left: 0 })).then(function(t) {
+      showToast('This service sings ' + (v ? '“' + v.name + '”' : 'Standard') + ' now' + _sbArrBroughtText(0, t), 'success', { action: 'Undo', duration: 6000, onAction: function() {
+        if (_sbmSong() !== song) sbmSelectSong(song.id);
+        _sbVerRestore(song, before);
+        _sbVerSaved();
+        _sbVerReshow(song);
+        _sbArrDropTakes(song, t.ids);
+      } });
+    });
   }
 
   function sbVerCreate() {
@@ -77950,9 +78392,11 @@ var WO = (function() {
     _sbRecFillCategories(songId);
     var sup = window._supabase || null; if (!sup) return;
     var orderId = currentOrderData ? currentOrderData.id : null;
-    // Per SONG, across every service and songbook — these takes are the
-    // reference for how the song goes, wherever it appears.
-    var q = sup.from('song_recordings').select('*').eq('song_id', songId).order('created_at', { ascending: false });
+    // This songbook's takes (gotcha 180): a take is the songbook's it was
+    // recorded in, not every service's that sings the song.
+    var q = sup.from('song_recordings').select('*').eq('song_id', songId);
+    if (orderId) q = q.eq('order_id', String(orderId));
+    q = q.order('created_at', { ascending: false });
     return q.then(function(res) { if (!res.error) sbRenderRecordings(songId, res.data || []); });
   }
   function _sbFmtDur(sec) { sec = Math.round(sec||0); var m=Math.floor(sec/60),s=sec%60; return m+':'+(s<10?'0':'')+s; }
@@ -78239,7 +78683,11 @@ var WO = (function() {
   }
   function _sbDeleteRecordingNow(id, storagePath) {
     var sup = window._supabase || null; if (!sup) return;
-    Promise.all([sup.from('song_recordings').delete().eq('id', id), sup.storage.from(LHC_SUPABASE_BUCKET).remove([storagePath])]).then(function() {
+    // The row first, then the file -- once no songbook's take names it (gotcha 180).
+    sup.from('song_recordings').delete().eq('id', id).then(function(r) {
+      if (r && r.error) throw new Error(r.error.message);
+      return window.lhcRecFileFree(sup, storagePath);
+    }).then(function() {
       var item = document.getElementById('sbRecItem-'+id); if (item) item.remove();
       // The choir view holds its own copy of this row and knows nothing
       // about this panel. Left in place it keeps drawing a chip whose file
@@ -78252,7 +78700,7 @@ var WO = (function() {
       }
       sbLoadRecordings(_sbRecCurrentSongId);
       if (window.lhcVoiceRec && window.lhcVoiceRec._changed) window.lhcVoiceRec._changed(_sbRecCurrentSongId);
-    });
+    }).catch(function(err) { console.error(err); showToast('Could not delete: ' + err.message, 'error'); });
   }
   function sbRenameRecording(id) {
     var nameEl = document.getElementById('sbRecName-'+id); if (!nameEl) return;
@@ -121833,7 +122281,8 @@ var WO = (function() {
     sbmPlay: sbmPlay, sbmPlayToggle: sbmPlayToggle, sbmSeekTo: sbmSeekTo, sbmSkip: sbmSkip, sbmImport: sbmImport,
     sbmImportVideo: sbmImportVideo, sbmRecordVideo: sbmRecordVideo, sbmCamFlip: sbmCamFlip, sbmCamToggle: sbmCamToggle, sbmCamClose: sbmCamClose,
     sbmCamRetry: sbmCamRetry, sbmCamDownload: sbmCamDownload, sbmVideoFull: sbmVideoFull,
-    sbmShareTracks: sbmShareTracks, sbmTsTick: sbmTsTick, sbmTsAll: sbmTsAll, sbmTsSong: sbmTsSong, sbmTsSend: sbmTsSend, sbmTsCopy: sbmTsCopy,
+    sbmShareTracks: sbmShareTracks, sbmTracksCopyLink: sbmTracksCopyLink, sbmStop: sbmStop, sbmPlayAll: sbmPlayAll, sbmPlNext: sbmPlNext, sbmPlLoop: sbmPlLoop,
+    sbmPlTick: sbmPlTick, sbmPlTickSong: sbmPlTickSong, sbmPlTickAll: sbmPlTickAll, sbmPlFold: sbmPlFold, sbmPlFoldAll: sbmPlFoldAll, sbmPlAdd: sbmPlAdd,
     sbmShare: sbmShare, sbmRedraw: sbmRedraw, sbmInstRecord: sbmInstRecord,
     // Step 2: the inbox, adding a song, medleys
     openSongbookInbox: openSongbookInbox, sbmInbox: sbmInbox, sbmInboxAttach: sbmInboxAttach,
@@ -156733,6 +157182,98 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
 /* The recording bar says what the microphone gave: "Music mode · 48 kHz". */
 .sb-rec-float__lbl small { display: block; margin-top: 3px; font: 600 10.5px/1 'Poppins', system-ui, sans-serif; opacity: 0.72; }
 .sb-rec-float__lbl.is-filtered small { color: #fcd34d; opacity: 1; }
+</style>
+
+<!-- ===== Practice Tracks: the songbook's recordings, a playlist (2026-12-16, gotcha 180) ===== -->
+<style id="lhc-practice-playlist-css">
+.sbm-pl__top { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
+.sbm-pl__sum { flex: 1 1 auto; min-width: 0; font: 600 13px/1.35 var(--sbm-font-ui); color: var(--sbm-text-2, #334155); }
+.sbm-pl__all { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px;
+  background: var(--sbm-teal, #0d9488); color: #fff; font: 800 15px/1 var(--sbm-font-ui); cursor: pointer;
+  box-shadow: 0 4px 14px rgba(13,148,136,0.35); -webkit-tap-highlight-color: transparent; }
+.sbm-pl__all:disabled { background: #cbd5e1; box-shadow: none; cursor: default; }
+.sbm-pl__all:focus-visible { outline: 2px solid var(--sbm-navy, #0b1930); outline-offset: 2px; }
+.sbm-pl__all.is-cue { animation: sbmPlayCue 1.3s ease-in-out infinite; }
+.sbm-pl__hint { margin: 2px 0 10px; font: 500 12px/1.4 var(--sbm-font-ui); color: var(--sbm-muted); }
+/* The player: the big button and the take's name; the timeline and its buttons the whole width under them. */
+.sbm-pl .sbm-player { grid-template-columns: 56px minmax(0, 1fr); grid-template-areas: "btn info" "bar bar" "ctl ctl"; row-gap: 6px; }
+.sbm-pl .sbm-player__btn { grid-area: btn; }
+.sbm-pl .sbm-player__info { grid-area: info; min-width: 0; }
+.sbm-pl .sbm-player__bar { grid-area: bar; margin-top: 0; }
+.sbm-pl .sbm-player__ctl { grid-area: ctl; }
+.sbm-player__prev, .sbm-player__next { padding: 0 12px; }
+.sbm-player__prev i, .sbm-player__next i { font-size: 14px; }
+.sbm-pl__ctl { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 2px; }
+.sbm-pl__stop, .sbm-pl__loop { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--sbm-line); background: var(--sbm-card); color: var(--sbm-text); font: 700 13px/1 var(--sbm-font-ui); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sbm-pl__stop i { color: #dc2626; }
+.sbm-pl__stop:disabled { opacity: 0.45; cursor: default; }
+.sbm-pl__loop i { color: var(--sbm-muted); }
+.sbm-pl__loop.is-on { background: #ccfbf1; border-color: var(--sbm-teal); color: #0f5c55; }
+.sbm-pl__loop.is-on i { color: var(--sbm-teal); }
+.sbm-pl__loop[data-loop="one"] i::after { content: '1'; font: 800 9px/1 var(--sbm-font-ui); margin-left: 1px; vertical-align: 6px; }
+.sbm-pl__pos { margin-left: auto; font: 700 12px/1 var(--sbm-font-ui); color: var(--sbm-teal); }
+.sbm-pl__pos[hidden] { display: none; }
+.sbm-pl__bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 2px; }
+/* A song: its tick, its number, name and count, opening to its recordings. */
+.sbm-pl__song { border: 1px solid var(--sbm-line); border-radius: var(--sbm-radius-md); background: var(--sbm-card); overflow: hidden; }
+.sbm-pl__song.is-empty { background: transparent; border-style: dashed; }
+.sbm-pl__hd { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; }
+.sbm-pl__song.is-open .sbm-pl__hd { background: var(--sbm-card-2); border-bottom: 1px solid var(--sbm-line); }
+.sbm-pl__name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px;
+  border: 0; background: transparent; color: var(--sbm-text); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sbm-pl__name b { flex: 1 1 auto; min-width: 0; font: 700 16px/1.25 var(--sbm-font-serif); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.sbm-pl__name:focus-visible { outline: 2px solid var(--sbm-teal); outline-offset: -2px; border-radius: 8px; }
+.sbm-pl__song.is-empty .sbm-pl__name b { color: var(--sbm-muted); font-weight: 600; }
+.sbm-pl__n { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; background: var(--sbm-navy, #0b1930); color: #fff; font: 800 12px/26px var(--sbm-font-ui); text-align: center; }
+.sbm-pl__song.is-empty .sbm-pl__n { background: #cbd5e1; }
+.sbm-pl__cnt { flex: 0 0 auto; min-width: 24px; padding: 3px 8px; border-radius: 999px; background: #e2e8f0; color: var(--sbm-text-2, #334155); font: 700 12px/1.2 var(--sbm-font-ui); text-align: center; }
+.sbm-pl__chev { flex: 0 0 auto; color: var(--sbm-muted); font-size: 13px; transition: transform 0.18s; }
+.sbm-pl__song.is-open .sbm-pl__chev { transform: rotate(180deg); }
+.sbm-pl__takes { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.sbm-pl__empty { padding: 4px 4px 2px; }
+/* The tick: a circle, filled when the take is in the playlist. */
+.sbm-pl__tick { flex: 0 0 auto; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; border: 2px solid #94a3b8; background: #fff; color: transparent; font-size: 13px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sbm-pl__tick.is-on { border-color: var(--sbm-teal); background: var(--sbm-teal); color: #fff; }
+.sbm-pl__tick.is-some { border-color: var(--sbm-teal); background: #ccfbf1; color: var(--sbm-teal); }
+.sbm-pl__tick.is-some i::before { content: '\f068'; }
+.sbm-pl__tick--none { border-style: dashed; border-color: #cbd5e1; cursor: default; }
+.sbm-pl__tick--wait { border: 0; background: #fef3c7; color: #b45309; font-size: 12px; cursor: default; }
+.sbm-pl__tick:focus-visible { outline: 2px solid var(--sbm-teal); outline-offset: 2px; }
+/* A take: tick | name | length | play, stop, delete, more. */
+.sbm-rec.sbm-pl__take { grid-template-columns: 28px minmax(0, 1fr) auto auto; grid-template-areas: "tick txt dur acts"; gap: 8px; min-height: 52px; padding: 6px 6px 6px 8px; }
+.sbm-pl__take > .sbm-pl__tick { grid-area: tick; }
+.sbm-pl__take.is-off { background: #f8fafc; }
+.sbm-pl__take.is-off .sbm-rec__name > span, .sbm-pl__take.is-off .sbm-rec__sub { opacity: 0.6; }
+.sbm-pl__take .sbm-rec__acts { gap: 2px; }
+.sbm-pl__take .sbm-rec__play { width: 36px; height: 36px; border: 1.5px solid var(--sbm-line); border-radius: 50%; background: #fff; color: var(--sbm-navy); font-size: 13px; }
+.sbm-pl__take.is-current .sbm-rec__play { background: var(--sbm-teal); border-color: var(--sbm-teal); color: #fff; }
+.sbm-rec__stop { color: #dc2626; }
+.sbm-rec__stop:disabled { color: #cbd5e1; cursor: default; }
+.sbm-rec__dur2 { display: none; }
+.sbm-pl__add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
+.sbm-pl__add > span { font: 700 12px/1 var(--sbm-font-ui); color: var(--sbm-muted); margin-right: 2px; }
+.sbm-pl__add .sbm-chip i { margin-right: 5px; color: var(--sbm-teal); }
+.sbm-pl__add .sbm-chip .fa-video, .sbm-pl__add .sbm-chip .fa-film { color: #6d28d9; }
+.sbm-pl__share { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 12px; }
+.sbm-pl__share .sbm-prac__share { margin-top: 0; }
+.sbm-ts__msg { margin: 0 0 12px; padding: 12px; border-radius: 10px; background: #f1f5f9; white-space: pre-wrap; word-break: break-word; font: 500 13px/1.5 var(--sbm-font-ui); color: var(--sbm-text); }
+/* A phone: the length under the name, the buttons a little smaller; under
+   360px they take a line of their own. */
+@media (max-width: 560px) {
+  .sbm-rec.sbm-pl__take { grid-template-columns: 26px minmax(0, 1fr) auto; grid-template-areas: "tick txt acts"; gap: 6px; padding-bottom: 6px; }
+  .sbm-pl__take > .sbm-rec__dur { display: none; }
+  .sbm-pl__take .sbm-rec__dur2 { display: inline; }
+  .sbm-pl__take .sbm-rec__act, .sbm-pl__take .sbm-rec__more, .sbm-pl__take .sbm-rec__play { width: 32px; height: 32px; }
+  .sbm-pl__tick { width: 26px; height: 26px; }
+  .sbm-pl__all { padding: 0 14px; }
+}
+@media (max-width: 359px) {
+  .sbm-rec.sbm-pl__take { grid-template-columns: 26px minmax(0, 1fr); grid-template-areas: "tick txt" ". acts"; }
+  .sbm-pl__take > .sbm-rec__acts { justify-self: end; }
+}
+@media (prefers-reduced-motion: reduce) { .sbm-pl__all.is-cue { animation: none; } .sbm-pl__chev { transition: none; } }
 </style>
 
 <!-- ===== PRACTICE RECORDINGS SHEET (hosts the rail's recordings section) ===== -->

@@ -5,6 +5,10 @@
 //
 //   /t/<book>~<take>              one take
 //   /p/<book>~<take><take>...     a playlist of them, sixty at most
+//   /p/<book>                     every recording in the songbook (2026-12-16:
+//                                 "No need to give individual song links ...
+//                                 The link will take them to the full
+//                                 recording", gotcha 180)
 //
 // <book> is the songbook in a few letters ('o' and an order's number in base
 // 36, 's' a standalone book's; 'O' / 'S' and the id as it is otherwise), and
@@ -22,7 +26,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   Rest, plain, clip, isPreviewFetcher, supabaseRest, supabaseConfig, within,
-  shapeOf, SIZES, DEFAULT_SHAPE, Shape, metaTags, previewDoc, shareUrl, SITE_NAME,
+  shapeOf, SIZES, DEFAULT_SHAPE, Shape, metaTags, previewDoc, shareUrl, SITE_NAME, loadTarget,
 } from './linkPreview';
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -69,11 +73,12 @@ export function takeRange(code: string): [string, string] | null {
 export type TrackLink = { kind: 't' | 'p'; book: string; takes: string[]; code: string };
 export function parseTrack(kind: string, code: string): TrackLink | null {
   const c = String(code || '');
-  const m = /^([A-Za-z][A-Za-z0-9_.:-]{0,120})~((?:[A-Za-z0-9_-]{6})+)$/.exec(c);
+  const m = /^([A-Za-z][A-Za-z0-9_.:-]{0,120})(?:~((?:[A-Za-z0-9_-]{6})+))?$/.exec(c);
   if (!m || (kind !== 't' && kind !== 'p')) return null;
   const book = unbook(m[1]);
   if (!book) return null;
-  const takes = m[2].match(/.{6}/g) || [];
+  // No takes: the songbook's every recording ('p' only).
+  const takes = m[2] ? (m[2].match(/.{6}/g) || []) : [];
   if (kind === 't' ? takes.length !== 1 : takes.length > 60) return null;
   return { kind, book, takes, code: c };
 }
@@ -85,7 +90,14 @@ export function parseTr(v: string | null | undefined): TrackLink | null {
 }
 // What the app reads: the songbook, and the take or the list.
 export function appQuery(x: TrackLink): string {
-  return '?sb=' + encodeURIComponent(x.book) + (x.kind === 't' ? '&sbTake=' + x.takes[0] : '&sbPlay=' + x.takes.join('.'));
+  return '?sb=' + encodeURIComponent(x.book) + (x.kind === 't' ? '&sbTake=' + x.takes[0] : '&sbPlay=' + (x.takes.length ? x.takes.join('.') : 'all'));
+}
+// The songbook's order id as song_recordings.order_id holds it: a service's
+// order id, or a standalone songbook's pseudo-order (gotcha 15).
+export function bookOrderId(book: string): string {
+  const m = /^(order|sb)-(.+)$/.exec(String(book || ''));
+  if (!m) return '';
+  return m[1] === 'order' ? m[2] : 'standalone_' + m[2];
 }
 
 // ---------------------------------------------------------------- the rows
@@ -94,6 +106,9 @@ export type TracksModel = {
   kind: 't' | 'p';
   book: string;
   tracks: { song: string; take: string; dur: string; video: boolean }[];
+  // A songbook's every recording (/p/<book>): its songs in sung order, how
+  // many recordings each, their length together, and whether all are videos.
+  songs?: { song: string; n: number; dur: string; video: boolean }[];
 };
 export function fmtDur(sec: unknown): string {
   const s = Math.round(Number(sec) || 0), m = Math.floor(s / 60), r = s % 60;
@@ -120,8 +135,57 @@ export function takeName(r: TrackRow): string {
 const enc = encodeURIComponent;
 const inList = (ids: string[]) => 'in.(' + ids.map((id) => '"' + String(id).replace(/["\\]/g, '') + '"').join(',') + ')';
 
+// A songbook's recordings by song (pure): the songs in the order the book
+// sings them (sung: their titles), a song it no longer sings after them, by
+// its first take.
+export function songsOf(rows: TrackRow[], title: Record<string, string>, sung: string[]): NonNullable<TracksModel['songs']> {
+  const by: Record<string, TrackRow[]> = {}, first: string[] = [];
+  (rows || []).forEach((r) => {
+    const k = String(r && r.song_id);
+    if (!by[k]) { by[k] = []; first.push(k); }
+    by[k].push(r);
+  });
+  const at = (k: string) => { const i = sung.indexOf(title[k] || ''); return i < 0 ? Infinity : i; };
+  return first.slice().sort((a, b) => (at(a) !== at(b) ? (at(a) < at(b) ? -1 : 1) : first.indexOf(a) - first.indexOf(b))).map((k) => ({
+    song: title[k] || 'A song',
+    n: by[k].length,
+    dur: fmtDur(by[k].reduce((t, r) => t + (Number(r.duration_sec) || 0), 0)),
+    video: by[k].every((r) => isVideoPath(r.storage_path)),
+  }));
+}
+async function loadBook(rest: Rest, x: TrackLink): Promise<{ model: TracksModel; version: string } | null> {
+  const oid = bookOrderId(x.book);
+  if (!oid) return null;
+  const kind = x.book.indexOf('order-') === 0 ? 'order' : 'sb';
+  const id = x.book.replace(/^(order|sb)-/, '');
+  try {
+    const [rows, book] = await Promise.all([
+      rest('song_recordings?select=id,song_id,name,storage_path,duration_sec,created_at&order_id=eq.' + enc(oid) + '&order=created_at.asc&limit=1000'),
+      loadTarget(rest, { kind: 'songbook', book: kind, id, song: '' }, undefined, { lite: true }).catch(() => null),
+    ]);
+    if (!(rows as TrackRow[]).length) return null;
+    const songIds = Array.from(new Set((rows as TrackRow[]).map((r) => String(r.song_id))));
+    let songs: any[] = [];
+    try { songs = await rest('songs?select=id,title&id=' + enc(inList(songIds))); } catch (e) { songs = []; }
+    const title: Record<string, string> = {};
+    songs.forEach((s) => { if (s && s.id) title[String(s.id)] = plain(s.title); });
+    const sb = book && book.kind === 'songbook' ? book.model : null;
+    const model: TracksModel = {
+      kind: 'p', book: sb ? sb.title : '', tracks: [],
+      songs: songsOf(rows as TrackRow[], title, sb ? sb.songs.map((s) => s.title) : []),
+    };
+    let h = 0;
+    const sig = (rows as TrackRow[]).map((r) => r.id + ':' + (r.duration_sec || '')).join(',') + '|' + model.book + '|' + (model.songs || []).map((s) => s.song).join(',');
+    for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
+    return { model, version: (h >>> 0).toString(36) };
+  } catch (e) {
+    return null;
+  }
+}
+
 // Reads what a link names; null when nothing of it can be read.
 export async function loadTracks(rest: Rest, x: TrackLink): Promise<{ model: TracksModel; version: string } | null> {
+  if (!x.takes.length) return loadBook(rest, x);
   const ors = x.takes.map((c) => { const r = takeRange(c); return r ? 'and(id.gte.' + r[0] + ',id.lte.' + r[1] + ')' : ''; }).filter(Boolean);
   if (!ors.length) return null;
   const id = x.book.replace(/^(order|sb)-/, '');
@@ -159,6 +223,14 @@ export function tracksMeta(m: TracksModel | null, kind: 't' | 'p'): { title: str
     return kind === 't'
       ? { title: 'A practice track — ' + SITE_NAME, description: 'Open it to play it in the Songbook.', alt: 'A practice track' }
       : { title: 'Practice tracks — ' + SITE_NAME, description: 'Open them to play them in the Songbook, one after another.', alt: 'Practice tracks' };
+  }
+  if (m.songs) {
+    const total = m.songs.reduce((t, s) => t + s.n, 0), names = m.songs.map((s) => s.song);
+    return {
+      title: clip('Practice tracks' + (m.book ? ' — ' + m.book : ''), 110),
+      description: clip(total + ' recording' + (total === 1 ? '' : 's') + ' of ' + names.length + ' song' + (names.length === 1 ? '' : 's') + ': ' + names.join(', ') + '. Tap to play them in the Songbook.', 200),
+      alt: 'Practice tracks: ' + clip(names.join(', '), 150),
+    };
   }
   const n = m.tracks.length, songs: string[] = [];
   m.tracks.forEach((t) => { if (songs.indexOf(t.song) === -1) songs.push(t.song); });

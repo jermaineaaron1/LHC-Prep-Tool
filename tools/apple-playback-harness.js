@@ -116,6 +116,7 @@ class FakeAudio {
   dispatchEvent(e) { (this.ls[e.type] || []).forEach(f => f(e)); if (typeof this['on' + e.type] === 'function') this['on' + e.type](e); return true; }
   play() { this.plays++; this.paused = false; return this.playResult ? this.playResult() : Promise.resolve(); }
   pause() { this.paused = true; }
+  setAttribute() {}
 }
 
 // --------------------------------------------------------- MP4, as Safari writes it
@@ -372,7 +373,8 @@ console.log('Index: ' + INDEX);
   section('4. Practice Tracks\' player, a line\'s takes and the other players use it');
   // _sbmSource is new: pre-fix source runs without it.
   // _sbmIsVideo (practice videos, gotcha 167) is newer still.
-  const pieces = ['_sbmIsVideo', '_sbmAudioFor', '_sbmSource', '_sbmStartAudio', '_sbmLoad'].map(fnSrc).filter(Boolean);
+  // _sbmWire and _sbmPlEl (2026-12-16): a sound take plays through the playlist's one element.
+  const pieces = ['_sbmIsVideo', '_sbmAudioFor', '_sbmWire', '_sbmSource', '_sbmStartAudio', '_sbmLoad', '_sbmPlEl'].map(fnSrc).filter(Boolean);
   async function practice(apple, file, eager, url, pth) {
     url = url || URLT; pth = pth || PATH;
     const B = browser({ apple, files: { [url]: Array.from(file) } });
@@ -384,8 +386,8 @@ console.log('Index: ' + INDEX);
     const AudioC = class extends FakeAudio { constructor(s) { super(s); made.push(this); } };
     if (pieces.filter(p => !/function _sbmIsVideo\(/.test(p)).length < 3) return null;
     const api = new Function('window', 'Audio', 'showToast', 'LHC_SUPABASE_BUCKET',
-      'var _sbmPlayer = null; var _sbPlayingAudio = null;\n' +
-      'function _sbmPaintPlayer() {} function _sbmStopPlayer() { _sbmPlayer = null; }\n' + pieces.join('\n') +
+      'var _sbmPlayer = null; var _sbPlayingAudio = null; var _sbmPlAudioEl = null; var _sbmPl = null;\n' +
+      'function _sbmPaintPlayer() {} function _sbmStopPlayer() { _sbmPlayer = null; } function _sbmPlEnded() {} function _sbmPlOrder() { return []; }\n' + pieces.join('\n') +
       '\nreturn { load: _sbmLoad, start: _sbmStartAudio, player: function() { return _sbmPlayer; } };')(B.window, AudioC, (m, t) => toasts.push([t, m]), 'Liturgy Files');
     const rec = { id: 'r1', storage_path: pth, name: 'General recording take 1' };
     api.load(rec, { id: 's1' }, eager);
