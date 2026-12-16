@@ -39339,6 +39339,19 @@ var SBQ = {
     });
     return o;
   },
+  // (pure) This device's copy of a row after it wrote only some of its
+  // fields (the Songbook's quick save, gotcha 185): the copy it had, with the
+  // customizations and content keys it wrote, and its slides when it wrote
+  // them. Never the row as stored now -- that holds other devices' newer
+  // values, which the next full save would take for changes made here.
+  _baseWithOwn: function(prev, own) {
+    var o = SBQ._rowCopy(prev);
+    if (!own) return o;
+    if (own.cust) o.customizations = Object.assign({}, o.customizations || {}, JSON.parse(JSON.stringify(own.cust)));
+    if (own.cont) o.content = Object.assign({}, o.content || {}, JSON.parse(JSON.stringify(own.cont)));
+    if (own.slides !== undefined) o.slides = JSON.parse(JSON.stringify(own.slides));
+    return o;
+  },
   // (pure) One row: this device's copy, what is stored now, and its base.
   // A column this device did not change is taken as stored; content,
   // customizations and backgrounds key by key the same way. -> { row, taken:
@@ -40198,34 +40211,41 @@ var SBQ = {
         // A row that is not there yet is CREATED, thin -- that is how a
         // standalone songbook's rows come into being, lazily, on its first sync.
         // Dropping them here would mean a standalone songbook never saved at all.
-        // For a row that does exist, the five keys are merged into what is stored.
+        // For a row that does exist, ONLY the fields this phone changed
+        // (snap.__fields, gotcha 185) are merged into what is stored: the rest
+        // of its copy may be older than what another phone has saved since. A
+        // snapshot that names no __fields is merged whole, as before.
+        var ownOf = {};   // what this phone wrote of each row (gotcha 186)
         var rows = snaps
           .map(function(snap) {
             var base = stored[snap.id] || {};
+            var whole = !stored[snap.id] || !Array.isArray(snap.__fields);
+            var mine = function(f) { return whole || snap.__fields.indexOf(f) !== -1; };
+            var cust = {}, cont = {};
+            if (mine('annotations'))    cust.annotations      = snap.annotations    || [];
+            if (mine('imgAnnotations')) cust.imgAnnotations   = snap.imgAnnotations || {};
+            if (mine('transposeSteps')) cust.transposeSteps   = snap.transposeSteps || 0;
+            if (mine('liturgistNotes')) cust.liturgistNotes   = snap.liturgistNotes || '';
+            if (mine('richLyrics'))     cust.customRichLyrics = snap.richLyrics != null ? snap.richLyrics : null;
+            // The version the copy sings: written when there is one, or when
+            // there was and it went back to Standard, so every other row
+            // merges to exactly what is stored and is not sent.
+            if (mine('versionId')) Object.assign(cust, (snap.versionId || (base.customizations && base.customizations.versionId)) ? { versionId: snap.versionId || '' } : {});
+            // Its lines' own size and style (2026-12-13), written the same way.
+            if (mine('lineFmt')) Object.assign(cust, (snap.lineFmt || (base.customizations && base.customizations.lineFmt)) ? { lineFmt: snap.lineFmt || null } : {});
+            if (mine('textAnnotations')) cont.textAnnotations = snap.textAnnotations || [];
+            if (mine('sbLyricsColumns')) cont.sbLyricsColumns = snap.sbLyricsColumns || 1;
+            if (mine('customYoutube'))   cont.customYoutube   = snap.customYoutube   || [];
+            if (mine('customDocs'))      cont.customDocs      = snap.customDocs      || [];
+            if (mine('sbLinks'))         cont.sbLinks         = snap.sbLinks         || [];
+            ownOf[snap.id] = { cust: cust, cont: cont, slides: mine('slides') ? (snap.slides || []) : undefined };
             return {
               id:             snap.id,
               order_id:       orderId,
-              customizations: Object.assign({}, base.customizations || {}, {
-                annotations:      snap.annotations     || [],
-                imgAnnotations:   snap.imgAnnotations   || {},
-                transposeSteps:   snap.transposeSteps   || 0,
-                liturgistNotes:   snap.liturgistNotes   || '',
-                customRichLyrics: snap.richLyrics != null ? snap.richLyrics : null
-              // The version the copy sings: written when there is one, or when
-              // there was and it went back to Standard, so every other row
-              // merges to exactly what is stored and is not sent.
-              }, (snap.versionId || (base.customizations && base.customizations.versionId)) ? { versionId: snap.versionId || '' } : {},
-              // Its lines' own size and style (2026-12-13), written the same way.
-              (snap.lineFmt || (base.customizations && base.customizations.lineFmt)) ? { lineFmt: snap.lineFmt || null } : {}),
-              content: Object.assign({}, base.content || {}, {
-                textAnnotations: snap.textAnnotations || [],
-                sbLyricsColumns: snap.sbLyricsColumns || 1,
-                customYoutube:   snap.customYoutube   || [],
-                customDocs:      snap.customDocs      || [],
-                sbLinks:         snap.sbLinks         || []
-              }),
-              slides:      snap.slides || [],
-              last_edited: now
+              customizations: Object.assign({}, base.customizations || {}, cust),
+              content:        Object.assign({}, base.content || {}, cont),
+              slides:         mine('slides') ? (snap.slides || []) : (base.slides || []),
+              last_edited:    now
             };
           });
         // Rows whose merged result is what is already stored are not sent.
@@ -40240,31 +40260,49 @@ var SBQ = {
           });
           return SBQ._rowFingerprint(wouldBe) !== SBQ._rowFingerprint(base);
         });
-        if (!rows.length) return null;
-        // Touch the order row's last_edited so the poll's timestamp check fires
-        // on other devices.
+        // Nothing to write is a sync that worked: what this phone changed is stored.
+        if (!rows.length) return { ok: true, written: 0 };
         SBQ._noteOwnEdit(orderId, now);
-        return sb.from('orders').update({ last_edited: now }).eq('id', orderId)
-          .then(function() {
-            return sb.from('order_items').upsert(rows, { onConflict: 'id' })
-              .then(function(r) {
-                if (r.error) console.warn('[SyncItems] upsert error:', r.error.message);
-                // Record what the row now IS -- the stored row with these three
-                // columns replaced -- so a later full save can tell it has not
-                // changed since. Fingerprinting the payload alone would record a
-                // row with no item_type, section_id, sort_order, source_id or
-                // title, which never matches anything and made every Songbook
-                // visit report four changes it had not made.
-                if (!r.error && typeof SBQ._noteStored === 'function') {
-                  SBQ._noteStored(orderId, rows.map(function(row) {
-                    return Object.assign({}, stored[row.id] || { id: row.id }, {
-                      content: row.content,
-                      customizations: row.customizations,
-                      slides: row.slides
-                    });
-                  }));
-                }
-              });
+        // The rows first, then the order's time (gotcha 185). The other way
+        // round, another device's poll could see the time move, read the rows
+        // before they landed, take the time as seen and keep the old values.
+        return sb.from('order_items').upsert(rows, { onConflict: 'id' })
+          .then(function(r) {
+            if (r.error) {
+              console.warn('[SyncItems] upsert error:', r.error.message);
+              return { ok: false };
+            }
+            // Record what the row now IS -- the stored row with these three
+            // columns replaced -- so a later full save can tell it has not
+            // changed since. Fingerprinting the payload alone would record a
+            // row with no item_type, section_id, sort_order, source_id or
+            // title, which never matches anything and made every Songbook
+            // visit report four changes it had not made.
+            if (typeof SBQ._noteStored === 'function') {
+              // This phone's own copy of each row, before the record below
+              // replaces it: the base of the full save's merge (gotcha 186).
+              var bb = SBQ._baseRows && SBQ._baseRows[orderId], prev = {};
+              rows.forEach(function(row) { if (bb && bb[row.id]) prev[row.id] = bb[row.id]; });
+              SBQ._noteStored(orderId, rows.map(function(row) {
+                return Object.assign({}, stored[row.id] || { id: row.id }, {
+                  content: row.content,
+                  customizations: row.customizations,
+                  slides: row.slides
+                });
+              }));
+              // ...then the base is put back as this phone has the row: the
+              // copy it had, and what it wrote. Recorded as stored, another
+              // device's newer title or key would read as changed here and
+              // be written back by this phone's next full save.
+              bb = SBQ._baseRows && SBQ._baseRows[orderId];
+              if (bb && typeof SBQ._baseWithOwn === 'function') {
+                rows.forEach(function(row) { if (prev[row.id]) bb[row.id] = SBQ._baseWithOwn(prev[row.id], ownOf[row.id]); });
+              }
+            }
+            // Touch the order row's last_edited so the poll's timestamp check
+            // fires on other devices. The rows are saved whatever this does.
+            var done = function() { return { ok: true, written: rows.length }; };
+            return sb.from('orders').update({ last_edited: now }).eq('id', orderId).then(done, done);
           });
       })
       .catch(function(e) { console.warn('[SyncItems] failed:', e); });
@@ -46540,6 +46578,8 @@ var WO = (function() {
 
   function saveCurrentOrder(silent) {
     if (!currentOrderData) return;
+    // The songbook's changes taken before now are in this save (gotcha 185).
+    var _sbLiveMark = Date.now();
     // A songbook's pseudo-order saves by its own path, while _sbStandaloneId
     // says it is one; never as a service's order.
     if (!_sbStandaloneId && String(currentOrderData.id || '').indexOf('standalone_') === 0) {
@@ -47132,6 +47172,7 @@ var WO = (function() {
             showToast(_msg, 'success');
           }
           // broadcast to Songbook viewers on same browser for instant sync
+          if (!result.itemsPreserved) _sbLiveSaved(_sbLiveMark);
           sbBroadcastChange();
           sbSetSaveStatus('saved');
         } else {
@@ -72153,6 +72194,7 @@ var WO = (function() {
     // typed, so it waits for Enter, Esc or a tap elsewhere (gotcha 65).
     if (_sbNp && _sbNp.where === 'view' && _sbNp.el && _sbNp.el.isConnected) { _sbNp.renderAfter = true; return; }
     _sbmFontApply();
+    _sbLiveSeed();   // a song new to the book is noted as it is (gotcha 185)
     // A song held in the list: the rows stay under the finger (gotcha 176).
     if (_sbmLD && _sbmLD.on) { _sbmLD.renderAfter = true; return; }
     _sbmInit();
@@ -76280,6 +76322,9 @@ var WO = (function() {
     // A song edited in the library while the book was open (its videos,
     // its documents) shows as it now is.
     _woSyncLibLinks();
+    // After the library's own links and words: a song new to the book, or
+    // read again, is noted as it is, and only changes made here are sent.
+    _sbLiveSeed();
     // Arrangements the songbook needs, fetched once and redrawn when they
     // land. Book mode and print read the cache synchronously, so without
     // this a freshly opened songbook would print a song's lyrics and
@@ -81556,8 +81601,9 @@ var WO = (function() {
     // Instantly pushes the full song state to all connected devices.
     clearTimeout(sbBroadcastDebounce);
     sbBroadcastDebounce = setTimeout(function() {
-      sbBroadcastPatch();   // cross-device (Supabase Realtime)
-      sbBroadcastChange();  // same-browser tabs (BroadcastChannel)
+      // Only what this phone changed, to the other phones and this browser's
+      // other tabs (gotcha 185).
+      _sbLiveSend();
     }, 150);
 
     // ── Tier 2: Lightweight sync write (2s idle) ──────────────────────────
@@ -81570,15 +81616,19 @@ var WO = (function() {
       _sbSyncWritePending = false;
       if (!currentOrderData || !currentOrderData.id) { sbSetSaveStatus(null); return; }
       if (_sbStandaloneHeld()) { sbSetSaveStatus(null); return; }
-      var snapshots = songOrderSections
-        .filter(function(s) { return !!s.id; })
-        .map(function(s, idx) { return sbBuildSongSnapshot(s, idx); });
+      // Anything changed here and not yet sent goes first; then only the
+      // fields this phone changed are written -- never what it last knew of
+      // the rest, which may be older than what is stored (gotcha 185).
+      _sbLiveSend();
+      var _liveAt = Date.now();
+      var snapshots = _sbLiveDbSnaps(_liveAt);
       _sbSyncWriteInFlight = true;
       _sbEnsureStandaloneOrder().then(function() {
       return SBQ.syncItems(currentOrderData.id, snapshots); })
-        .then(function() {
+        .then(function(r) {
           _sbSyncWriteInFlight = false;
-          sbSetSaveStatus('saved');
+          if (r && r.ok) _sbLiveWrote(snapshots, _liveAt);
+          sbSetSaveStatus(r && r.ok ? 'saved' : null);
           // The poll knows this write for its own by its time (SBQ._noteOwnEdit).
         })
         .catch(function(e) {
@@ -81683,8 +81733,34 @@ var WO = (function() {
     if (t0 > 0) _sbPollSeen[oid] = t0;
   }
 
+  // One stored row as the news the songbook takes from it: both checks
+  // against the database read rows so (gotcha 185 gives it src 'db').
+  function _sbIncomingOf(item) {
+    var c = item.customizations || {};
+    var cont = item.content || {};
+    return {
+      id:              item.id,
+      annotations:     Array.isArray(c.annotations)    ? c.annotations    : [],
+      imgAnnotations:  c.imgAnnotations  || {},
+      textAnnotations: Array.isArray(cont.textAnnotations) ? cont.textAnnotations : [],
+      richLyrics:      c.customRichLyrics != null ? c.customRichLyrics : null,
+      transposeSteps:  typeof c.transposeSteps === 'number' ? c.transposeSteps : 0,
+      sbLyricsColumns: cont.sbLyricsColumns || 1,
+      liturgistNotes:  c.liturgistNotes  || '',
+      slides:          Array.isArray(item.slides) ? item.slides : [],
+      customYoutube:   Array.isArray(cont.customYoutube) ? cont.customYoutube : [],
+      customDocs:      Array.isArray(cont.customDocs)    ? cont.customDocs    : [],
+      sbLinks:         Array.isArray(cont.sbLinks)        ? cont.sbLinks       : [],
+      versionId:       typeof c.versionId === 'string' ? c.versionId : '',
+      lineFmt:         c.lineFmt || null,
+      customLyrics:    c.customLyrics || ''
+    };
+  }
+
   // 349 — Start fast sync when Songbook is open
   function sbStartFastSync() {
+    // What every song shows now is what this phone knows is shared (gotcha 185).
+    _sbLiveSeed();
     // BroadcastChannel: instant updates between tabs on the SAME browser/device
     if (typeof BroadcastChannel !== 'undefined' && !sbSyncChannel) {
       sbSyncChannel = new BroadcastChannel('lhc_sb_sync');
@@ -81733,31 +81809,9 @@ var WO = (function() {
           if (!currentOrderData || currentOrderData.id !== _pollId) return;
           if (!_sbPollTake(_pollId, remoteTs)) return;
 
-          // Apply remote state to local songs
-          result.items.forEach(function(item) {
-            var song = songOrderSections.find(function(s) { return s.id === item.id; });
-            if (!song) return;
-            var c = item.customizations || {};
-            var cont = item.content || {};
-            var incoming = {
-              id:              item.id,
-              annotations:     Array.isArray(c.annotations)    ? c.annotations    : [],
-              imgAnnotations:  c.imgAnnotations  || {},
-              textAnnotations: Array.isArray(cont.textAnnotations) ? cont.textAnnotations : [],
-              richLyrics:      c.customRichLyrics != null ? c.customRichLyrics : null,
-              transposeSteps:  typeof c.transposeSteps === 'number' ? c.transposeSteps : 0,
-              sbLyricsColumns: cont.sbLyricsColumns || 1,
-              liturgistNotes:  c.liturgistNotes  || '',
-              slides:          Array.isArray(item.slides) ? item.slides : [],
-              customYoutube:   Array.isArray(cont.customYoutube) ? cont.customYoutube : [],
-              customDocs:      Array.isArray(cont.customDocs)    ? cont.customDocs    : [],
-              sbLinks:         Array.isArray(cont.sbLinks)        ? cont.sbLinks       : [],
-              versionId:       typeof c.versionId === 'string' ? c.versionId : '',
-              lineFmt:         c.lineFmt || null,
-              customLyrics:    c.customLyrics || ''
-            };
-            sbApplyBroadcast({ orderId: currentOrderData.id, songs: [incoming] });
-          });
+          // Apply remote state to local songs, less what this phone changed and
+          // has not seen saved yet (gotcha 185).
+          sbApplyBroadcast({ orderId: currentOrderData.id, songs: result.items.map(_sbIncomingOf), src: 'db' });
           });
         }).catch(function() { _sbPolling = false; });
       }, 2000);
@@ -81786,30 +81840,9 @@ var WO = (function() {
               ? new Date(result.order.lastEdited).getTime() : 0;
             if (!currentOrderData || currentOrderData.id !== _visId) return;
             if (!_sbPollTake(_visId, remoteTs)) return;
-            result.items.forEach(function(item) {
-              var song = songOrderSections.find(function(s) { return s.id === item.id; });
-              if (!song) return;
-              var c = item.customizations || {};
-              var cont = item.content || {};
-              var incoming = {
-                id:              item.id,
-                annotations:     Array.isArray(c.annotations)         ? c.annotations         : [],
-                imgAnnotations:  c.imgAnnotations  || {},
-                textAnnotations: Array.isArray(cont.textAnnotations)  ? cont.textAnnotations  : [],
-                richLyrics:      c.customRichLyrics != null ? c.customRichLyrics : null,
-                transposeSteps:  typeof c.transposeSteps === 'number' ? c.transposeSteps : 0,
-                sbLyricsColumns: cont.sbLyricsColumns || 1,
-                liturgistNotes:  c.liturgistNotes  || '',
-                slides:          Array.isArray(item.slides) ? item.slides : [],
-                customYoutube:   Array.isArray(cont.customYoutube) ? cont.customYoutube : [],
-                customDocs:      Array.isArray(cont.customDocs)    ? cont.customDocs    : [],
-                sbLinks:         Array.isArray(cont.sbLinks)       ? cont.sbLinks       : [],
-                versionId:       typeof c.versionId === 'string' ? c.versionId : '',
-                lineFmt:         c.lineFmt || null,
-                customLyrics:    c.customLyrics || ''
-              };
-              sbApplyBroadcast({ orderId: currentOrderData.id, songs: [incoming] });
-            });
+            // Apply remote state to local songs, less what this phone changed and
+            // has not seen saved yet (gotcha 185).
+            sbApplyBroadcast({ orderId: currentOrderData.id, songs: result.items.map(_sbIncomingOf), src: 'db' });
           }).catch(function() { _sbPolling = false; });
         }
 
@@ -81844,6 +81877,7 @@ var WO = (function() {
     sbStopRealtimeSync();
     sbRealtimeReady = false;
     var orderId = currentOrderData.id;
+    _sbLiveSeed();   // gotcha 185: nothing is sent until it changes here
     sbRealtimeChannel = sb
       .channel('sb-' + orderId, { config: { broadcast: { self: false } } })
       .on('broadcast', { event: 'sb_patch' }, function(msg) {
@@ -82524,55 +82558,208 @@ var WO = (function() {
     { k: 'media',     label: 'updating media', fields: ['customYoutube', 'customDocs', 'sbLinks'] }
   ];
 
-  var _sbLastSentSnap = null; // songId -> JSON of the last snapshot broadcast
+  // -- What this phone changed, and only that (2026-12-16, gotcha 185) ----
+  //
+  // Every change in a songbook used to send the WHOLE state of every song --
+  // live to the other phones, and two seconds later into the database -- and
+  // nothing asked whether this phone's copy was the older one. A phone woken
+  // from sleep, on weak Wi-Fi or just reconnected put back the links, files,
+  // key, notes and drawings it last knew over what somebody had added since,
+  // on songs its owner never touched; the other screens took the old values
+  // too, and saved them.
+  //
+  // So this phone remembers, for every song and every field, the value it
+  // last knew was shared (_sbLive.base: what it received, what it sent, or
+  // what the song showed when the songbook opened). It sends -- live and to
+  // the database -- only a field whose value here differs from that: a change
+  // made HERE. A field it changed and has not yet seen saved is pending
+  // (_sbLive.pend: when it was taken). News about that field read back from
+  // the database is left for this phone's own save to answer; news from
+  // another phone is taken only when it is the later change (a tie goes by
+  // device id, so two phones whose changes crossed agree on the winner).
+  var _SB_LIVE_FIELDS = ['annotations', 'imgAnnotations', 'textAnnotations', 'highlights',
+    'richLyrics', 'lyrics', 'customLyrics', 'transposeSteps', 'sbLyricsColumns', 'choirView',
+    'versionId', 'lineFmt', 'liturgistNotes', 'slides', 'savedSlides',
+    'customYoutube', 'customDocs', 'sbLinks'];
+  // The ones the quick save writes (SBQ.syncItems); the rest go with the full save.
+  var _SB_LIVE_DB = ['annotations', 'imgAnnotations', 'textAnnotations', 'richLyrics',
+    'transposeSteps', 'sbLyricsColumns', 'versionId', 'lineFmt', 'liturgistNotes', 'slides',
+    'customYoutube', 'customDocs', 'sbLinks'];
+  // base: songId -> { field: value as text }; pend: songId -> { field: time
+  // taken }; obj: songId -> the song object the base was noted for. A song
+  // object replaced -- read again from the database -- is noted afresh.
+  var _sbLive = { base: {}, pend: {}, obj: {} };
 
-  // Name the kind of edit by comparing one song snapshot with the previous
-  // one. Returns null when nothing a person would notice has changed.
-  function _sbEditKind(prevJson, snap) {
-    if (!prevJson) return null;
-    var prev;
-    try { prev = JSON.parse(prevJson); } catch (e) { return null; }
+  // One value as text, its objects' keys sorted: the database hands jsonb
+  // back with its keys in another order (gotcha 120).
+  function _sbLiveJson(v) {
+    return JSON.stringify(v === undefined ? null : v, SBQ._stableKeys);
+  }
+
+  // Pure: the fields of one song's snapshot that differ from what this phone
+  // last knew was shared, each with its value as text.
+  function _sbLiveDiff(snap, base) {
+    var out = {};
+    for (var i = 0; i < _SB_LIVE_FIELDS.length; i++) {
+      var f = _SB_LIVE_FIELDS[i], j = _sbLiveJson(snap[f]);
+      if (j !== base[f]) out[f] = j;
+    }
+    return out;
+  }
+
+  // Pure: what to do with what another phone, or the database, says of one
+  // field. o.inc, o.local, o.base: the incoming, local and last-shared values
+  // as text; o.pend: when this phone took its own unsaved change to it, or
+  // null; o.src: 'live' (another phone) or 'db' (read back); o.at, o.cid:
+  // when that phone took its change and its device id; o.me: this phone's.
+  //   'same' nothing differs; 'take' show it here; 'keep' this phone's
+  //   own change stands, and its save will say so.
+  function _sbLiveVerdict(o) {
+    if (o.inc === o.local) return 'same';
+    if (o.pend != null) {
+      if (o.src !== 'live') return 'keep';
+      var t = +o.at || 0;
+      return (t > o.pend || (t === o.pend && String(o.cid || '') > String(o.me || ''))) ? 'take' : 'keep';
+    }
+    if (o.base !== undefined && o.local !== o.base) return 'keep';   // changed here, not sent yet
+    return 'take';
+  }
+
+  // Note what a song shows now as what this phone knows is shared: a song
+  // not seen before, or one whose object was replaced. Never sends anything.
+  function _sbLiveSeedOne(s, idx) {
+    if (!s || !s.id) return;
+    if (_sbLive.obj[s.id] === s && _sbLive.base[s.id]) return;
+    var snap = sbBuildSongSnapshot(s, idx), b = {};
+    for (var i = 0; i < _SB_LIVE_FIELDS.length; i++) b[_SB_LIVE_FIELDS[i]] = _sbLiveJson(snap[_SB_LIVE_FIELDS[i]]);
+    _sbLive.base[s.id] = b;
+    _sbLive.obj[s.id] = s;
+    delete _sbLive.pend[s.id];
+  }
+  function _sbLiveSeed() {
+    songOrderSections.forEach(function(s, idx) { _sbLiveSeedOne(s, idx); });
+  }
+
+  // Take this phone's own changes: each song's changed fields, noted as
+  // shared and as pending. A song not seen before is only noted.
+  function _sbLiveTake(now) {
+    var out = [];
+    songOrderSections.forEach(function(s, idx) {
+      if (!s || !s.id) return;
+      if (_sbLive.obj[s.id] !== s || !_sbLive.base[s.id]) { _sbLiveSeedOne(s, idx); return; }
+      var snap = sbBuildSongSnapshot(s, idx), base = _sbLive.base[s.id];
+      var ch = _sbLiveDiff(snap, base), keys = Object.keys(ch);
+      if (!keys.length) return;
+      var one = { id: s.id }, pend = _sbLive.pend[s.id] || (_sbLive.pend[s.id] = {});
+      keys.forEach(function(f) { one[f] = snap[f]; base[f] = ch[f]; pend[f] = now; });
+      out.push(one);
+    });
+    return out;
+  }
+
+  // Which kind of edit to name to the others ("drawing", "transposing"...),
+  // from the fields a change touched. The first match wins.
+  function _sbEditKindOf(fields) {
     for (var i = 0; i < _SB_EDIT_KINDS.length; i++) {
-      var spec = _SB_EDIT_KINDS[i];
-      for (var f = 0; f < spec.fields.length; f++) {
-        var key = spec.fields[f];
-        if (JSON.stringify(prev[key]) !== JSON.stringify(snap[key])) return spec;
+      for (var f = 0; f < _SB_EDIT_KINDS[i].fields.length; f++) {
+        if (fields.indexOf(_SB_EDIT_KINDS[i].fields[f]) !== -1) return _SB_EDIT_KINDS[i];
       }
     }
     return null;
   }
 
-  // Send current song state to all connected devices via Supabase broadcast
-  function sbBroadcastPatch() {
-    if (!sbRealtimeReady || !sbRealtimeChannel || !currentOrderData) return;
-    var songs = songOrderSections.map(sbBuildSongSnapshot);
-    sbRealtimeChannel.send({
-      type: 'broadcast',
-      event: 'sb_patch',
-      payload: { orderId: currentOrderData.id, songs: songs }
-    }).catch(function(e) { console.warn('[Realtime] Broadcast error:', e); });
+  // Send this phone's changes, and nothing else, to the other phones and to
+  // this browser's other tabs. Returns what was taken.
+  function _sbLiveSend() {
+    if (!currentOrderData) return [];
+    var now = Date.now();
+    var songs = _sbLiveTake(now);
+    if (!songs.length) return songs;
+    var payload = { orderId: currentOrderData.id, songs: songs, v: 2, at: now, cid: _edClientId };
+    if (sbRealtimeReady && sbRealtimeChannel) {
+      sbRealtimeChannel.send({ type: 'broadcast', event: 'sb_patch', payload: payload })
+        .catch(function(e) { console.warn('[Realtime] Broadcast error:', e); });
+      // Say what kind of edit it was, on which song.
+      songs.forEach(function(one) {
+        var spec = _sbEditKindOf(Object.keys(one));
+        if (!spec) return;
+        sbRealtimeChannel.send({
+          type: 'broadcast', event: 'sb_typing',
+          payload: { orderId: currentOrderData.id, songId: one.id,
+                     kind: spec.k, label: spec.label, deviceId: _edClientId }
+        }).catch(function() {});
+      });
+    }
+    if (sbSyncChannel) {
+      try { sbSyncChannel.postMessage(Object.assign({ type: 'sb_saved' }, payload)); } catch (e) {}
+    }
+    return songs;
+  }
 
-    // Announce what changed, and on which song. The first pass after a load
-    // only records the baseline -- without that guard, opening a songbook
-    // would light up an "editing" badge on every song at once.
-    var first = (_sbLastSentSnap === null);
-    if (first) _sbLastSentSnap = {};
-    songs.forEach(function(snap) {
-      if (!snap || !snap.id) return;
-      var json = JSON.stringify(snap);
-      if (!first) {
-        var spec = _sbEditKind(_sbLastSentSnap[snap.id], snap);
-        if (spec) {
-          sbRealtimeChannel.send({
-            type: 'broadcast', event: 'sb_typing',
-            payload: { orderId: currentOrderData.id, songId: snap.id,
-                       kind: spec.k, label: spec.label, deviceId: _edClientId }
-          }).catch(function() {});
-        }
-      }
-      _sbLastSentSnap[snap.id] = json;
+  // What the quick save writes: every song (one not stored yet is created
+  // whole by syncItems), each naming the quick-save fields this phone
+  // changed and has not seen saved (__fields).
+  function _sbLiveDbSnaps(now) {
+    return songOrderSections
+      .filter(function(s) { return !!s.id; })
+      .map(function(s, idx) {
+        var snap = sbBuildSongSnapshot(s, idx), pend = _sbLive.pend[s.id] || {};
+        snap.__fields = _SB_LIVE_DB.filter(function(f) { return pend[f] != null && pend[f] <= now; });
+        return snap;
+      });
+  }
+  // The quick save landed: those fields are saved, unless changed again since.
+  function _sbLiveWrote(snaps, now) {
+    snaps.forEach(function(snap) {
+      var pend = _sbLive.pend[snap.id];
+      if (!pend) return;
+      (snap.__fields || []).forEach(function(f) { if (pend[f] != null && pend[f] <= now) delete pend[f]; });
     });
   }
+  // A full save of the order landed: every change taken before it began is
+  // in it, so saved.
+  function _sbLiveSaved(mark) {
+    Object.keys(_sbLive.pend).forEach(function(id) {
+      var pend = _sbLive.pend[id];
+      Object.keys(pend).forEach(function(f) { if (pend[f] < mark) delete pend[f]; });
+    });
+  }
+
+  // What another phone, or the database, says of one song, less what this
+  // phone's own changes answer: { inc: the fields to show, before: the song
+  // as it was, idx } -- or null when there is nothing to take.
+  function _sbLiveIn(song, inc, src, at, cid) {
+    var idx = songOrderSections.indexOf(song);
+    _sbLiveSeedOne(song, idx);
+    var snap = sbBuildSongSnapshot(song, idx), base = _sbLive.base[song.id];
+    var pend = _sbLive.pend[song.id] || {}, out = { id: inc.id }, any = false;
+    Object.keys(inc).forEach(function(f) {
+      if (f === 'id' || _SB_LIVE_FIELDS.indexOf(f) === -1) return;
+      var I = _sbLiveJson(inc[f]);
+      var v = _sbLiveVerdict({ inc: I, local: _sbLiveJson(snap[f]), base: base[f],
+        pend: pend[f] != null ? pend[f] : null, src: src, at: at, cid: cid, me: _edClientId });
+      if (v === 'same') { base[f] = I; if (src !== 'live') delete pend[f]; return; }
+      if (v === 'take') { out[f] = inc[f]; any = true; }
+    });
+    return any ? { inc: out, before: snap, idx: idx } : null;
+  }
+  // Once it is shown: whatever the news moved here -- and what follows from
+  // it, the words a version brings -- is what this phone knows is shared,
+  // so it is never sent back as this phone's change.
+  function _sbLiveAfter(song, got) {
+    var after = sbBuildSongSnapshot(song, got.idx);
+    var base = _sbLive.base[song.id], pend = _sbLive.pend[song.id];
+    if (!base) return;
+    _SB_LIVE_FIELDS.forEach(function(f) {
+      var A = _sbLiveJson(after[f]);
+      if (A === _sbLiveJson(got.before[f])) return;
+      base[f] = A;
+      if (pend) delete pend[f];
+    });
+  }
+
+  // The live broadcast and the same-browser channel are one send now.
+  function sbBroadcastPatch() { _sbLiveSend(); }
 
   // Receive and apply a complete broadcast patch from another device.
   // Google-Docs model: every field is patched surgically in the existing DOM —
@@ -82581,15 +82768,26 @@ var WO = (function() {
   function sbApplyBroadcast(payload) {
     if (!payload || !payload.songs || !currentOrderData) return;
     if (payload.orderId !== currentOrderData.id) return;
+    // 'db': read back from the database by this phone's own checks. Anything
+    // else came from another phone or tab -- and one in the old shape, every
+    // song whole from a copy of the app not yet reloaded, cannot say what that
+    // phone changed: it is left to the database checks, which follow within
+    // seconds (gotcha 185).
+    var src = payload.src === 'db' ? 'db' : 'live';
+    if (src === 'live' && payload.v !== 2) return;
     var modal = $('songbookLiveModal');
     if (!modal || modal.style.display === 'none') return;
 
     // Per-song change flags — collected during the loop, applied after
     var patches = {}; // songId → { lyrics, cols, textAnnots, media, litNotes }
 
-    payload.songs.forEach(function(inc) {
-      var song = songOrderSections.find(function(s) { return s.id === inc.id; });
+    payload.songs.forEach(function(inc0) {
+      var song = songOrderSections.find(function(s) { return s.id === inc0.id; });
       if (!song) return;
+      // Only what this phone's own changes do not answer (gotcha 185).
+      var got = _sbLiveIn(song, inc0, src, payload.at, payload.cid);
+      if (!got) return;
+      var inc = got.inc;
       var p = patches[song.id] || (patches[song.id] = {});
 
       // ── Draw annotations ─────────────────────────────────────────────────────
@@ -82677,8 +82875,10 @@ var WO = (function() {
 
         // ── Transpose ──────────────────────────────────────────────────────────
         if (typeof inc.transposeSteps === 'number' && inc.transposeSteps !== song.transposeSteps) {
-          // A key that really moved -- not 0 arriving for a copy never moved.
-          if (inc.transposeSteps !== (parseInt(song.transposeSteps, 10) || 0)) p.key = true;
+          // A key that really moved. A 0 arriving for a copy never moved is the
+          // key it shows already (its snapshot reads no key as 0), so _sbLiveIn
+          // leaves it out and it never reaches here (gotcha 185).
+          p.key = true;
           song.transposeSteps = inc.transposeSteps;
           sbTransposeSteps[song.id] = inc.transposeSteps;
           p.lyrics = true;
@@ -82739,7 +82939,8 @@ var WO = (function() {
           song.hasCustomLyrics = !!inc.customLyrics;
           song.lyrics = inc.customLyrics || song.masterLyrics || song.lyrics;
         }
-        song.richLyrics = inc.richLyrics != null ? inc.richLyrics : null;
+        // Words this news does not carry stay as they are here.
+        if (inc.richLyrics !== undefined) song.richLyrics = inc.richLyrics != null ? inc.richLyrics : null;
         songOriginalLyrics[song.id] = song.lyrics;
         songOriginalRichLyrics[song.id] = song.richLyrics || formatLyricsWithHighlights(song.lyrics || '');
         p.lyrics = true;
@@ -82753,6 +82954,8 @@ var WO = (function() {
         p.fmt = true;
         p.label = p.label || 'formatting lines';
       }
+
+      _sbLiveAfter(song, got);
     });
 
     _sbLastRealtimeBroadcastTs = Date.now();
@@ -82969,12 +83172,9 @@ var WO = (function() {
 
   // ─────────────────────────────────────────────────────────────────────────
 
-  // Broadcast full song state to other tabs after save (instant same-browser sync)
-  function sbBroadcastChange() {
-    if (!sbSyncChannel || !currentOrderData) return;
-    var snapshot = songOrderSections.map(sbBuildSongSnapshot);
-    sbSyncChannel.postMessage({ type: 'sb_saved', orderId: currentOrderData.id, songs: snapshot });
-  }
+  // After a save: anything changed here and not yet sent goes to the other
+  // tabs and phones -- only that, never every song whole (gotcha 185).
+  function sbBroadcastChange() { _sbLiveSend(); }
 
   // Re-render Songbook from remote changes while preserving scroll position + draw state
   function sbSyncFromRemote() {
@@ -84280,20 +84480,9 @@ var WO = (function() {
       // Sync richLyrics in-memory so sbBuildSongSnapshot picks it up correctly
       song.lyrics = sbExtractLyricsText(el);
       song.richLyrics = formatLyricsWithHighlights(song.lyrics);
-      // Send only this song's snapshot — no need to broadcast all songs on every keystroke
-      if (sbRealtimeReady && sbRealtimeChannel && currentOrderData) {
-        var snap = sbBuildSongSnapshot(song, songOrderSections.indexOf(song));
-        sbRealtimeChannel.send({
-          type: 'broadcast',
-          event: 'sb_patch',
-          payload: { orderId: currentOrderData.id, songs: [snap] }
-        }).catch(function() {});
-      }
-      // Also push to same-browser tabs
-      if (sbSyncChannel && currentOrderData) {
-        sbSyncChannel.postMessage({ type: 'sb_saved', orderId: currentOrderData.id,
-          songs: [sbBuildSongSnapshot(song, songOrderSections.indexOf(song))] });
-      }
+      // Only what changed here goes -- this song's words with it -- to the
+      // other phones and this browser's other tabs (gotcha 185).
+      _sbLiveSend();
     }, 300);
 
     // ── Full save cycle (600ms debounce) ───────────────────────────────────

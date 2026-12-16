@@ -62,7 +62,7 @@ if (EXPECT_BROKEN) {
 }
 const METHODS = ['_stableKeys', '_rowFingerprint', '_noteStored', '_rowCopy', '_rowMerge', '_readRows',
   '_tplPlain', '_tplNote', '_tplJson', '_tplMerge', '_tplMergeValue', '_tplListMerge', '_tplSetMerge',
-  '_tplMapMerge', '_tplWithStored', '_noteKnownItems', '_mayClearKind', 'saveOrder'];
+  '_tplMapMerge', '_tplWithStored', '_noteKnownItems', '_mayClearKind', 'saveOrder', '_baseWithOwn', 'syncItems'];
 const PROPS = ['_ROW_COLS', '_ROW_MAPS', '_TPL_MERGE'];
 const missing = METHODS.filter(m => !method(m)).concat(PROPS.filter(p => !prop(p)));
 if (missing.length) { console.log('FAIL  missing: ' + missing.join(', ')); process.exit(1); }
@@ -78,7 +78,7 @@ function makeDb(order, items) {
   const rowsOf = oid => Object.keys(db.items).map(k => db.items[k]).filter(r => r.order_id === oid);
   function itemsQuery(filters, head) {
     const run = () => {
-      let rows = rowsOf(filters.order_id);
+      let rows = filters.order_id ? rowsOf(filters.order_id) : Object.keys(db.items).map(k => db.items[k]);
       if (filters.ids) rows = rows.filter(r => filters.ids.indexOf(r.id) !== -1);
       return head ? { count: rows.length, error: null } : { data: clone(rows), error: null };
     };
@@ -106,7 +106,7 @@ function makeDb(order, items) {
       }
       return {
         select(cols, opts) { return itemsQuery({}, !!(opts && opts.head)); },
-        upsert(rows) { db.log.push('upsert ' + rows.map(r => r.id).join(',')); rows.forEach(r => { db.items[r.id] = clone(r); }); return Promise.resolve({ error: null }); },
+        upsert(rows) { db.log.push('upsert ' + rows.map(r => r.id).join(',')); rows.forEach(r => { db.items[r.id] = Object.assign(db.items[r.id] || {}, clone(r)); }); return Promise.resolve({ error: null }); },  // only the columns sent, as PostgREST's upsert
         delete() {
           const f = {};
           const q = { eq(c, v) { f.order_id = v; return q; }, in(c, ids) { f.ids = ids; return q; },
@@ -126,7 +126,7 @@ function makeDevice(db) {
     (PRUNED || 'function _prunedSlides(s) { return s || []; }') + '\n' +
     'var SBQ = {' + SRC + ',\n' +
     '_lastWritten: {}, _knownItems: {}, _baseRows: {}, _tplBase: {}, _ownEdits: {},\n' +
-    '_noteOwnEdit: function() {}, _sb: function() { return db.client; } };\nreturn SBQ;')(db, {}, { warn() {}, log() {}, error() {} });
+    '_noteOwnEdit: function() {}, invalidateUsageIndex: function() {}, _sb: function() { return db.client; } };\nreturn SBQ;')(db, {}, { warn() {}, log() {}, error() {} });
   const dev = { SBQ, local: null };
   // Open the order as the editor does: its rows and template read, and noted.
   dev.load = function() {
@@ -326,6 +326,32 @@ const row = (id, type, secId, sort, title, extra) => Object.assign({ id, order_i
   const save = method('saveOrder') || '';
   check('the save merges a changed row with what is stored now', /var m = SBQ\._rowMerge\(row, storedNow\[row\.id\], _bases\[row\.id\]\);/.test(save));
   check('...and notes this device\'s own copy as the base', /SBQ\._noteStored\(id, batch\.map\(function\(r\) \{ return _localOf\[r\.id\] \|\| r; \}\)\);/.test(save));
+
+  // ------------------------------------------------------------------
+  console.log('\n8. A Songbook phone\'s quick save, then its full save (with gotcha 185)');
+  {
+    const db3 = makeDb({ id: 'o20', title: 'T', template: { sectionLayout: [sec('w', 'Word')] } },
+      [row('S1', 'song', 'w', 0, 'GonTell it on a Mountain', { customizations: { transposeSteps: 0, serviceSections: ['w'] } })]);
+    const P = makeDevice(db3), B2 = makeDevice(db3);
+    P.load(); B2.load();
+    B2.item('S1').title = 'Go Tell it on a Mountain';
+    await B2.save();
+    // The phone moves the key: the quick save sends that field alone.
+    P.item('S1').customizations.transposeSteps = 2;
+    const q = await P.SBQ.syncItems('o20', [{ id: 'S1', transposeSteps: 2, __fields: ['transposeSteps'] }]);
+    check('the quick save writes the key, and keeps the new title', [q && q.written, db3.items.S1.customizations.transposeSteps, db3.items.S1.title],
+      [1, 2, 'Go Tell it on a Mountain']);
+    check('...and notes the row as this phone has it, not as stored', P.SBQ._baseRows.o20.S1.title, 'GonTell it on a Mountain');
+    // The other device then moves the key again; the phone closes the book: a
+    // full save, its copy still the old title and its own key.
+    B2.item('S1').customizations.transposeSteps = 5;
+    await B2.save();
+    await P.save();
+    check('the phone\'s full save does not write the old title back', db3.items.S1.title, 'Go Tell it on a Mountain');
+    check('...nor its own key over the one moved since', db3.items.S1.customizations.transposeSteps, 5);
+    check('a row this phone never read: the record is the row as written',
+      P.SBQ._baseWithOwn({ id: 'x', title: 'a', customizations: { k: 1 } }, { cust: { t: 2 }, slides: [] }), { id: 'x', title: 'a', customizations: { k: 1, t: 2 }, slides: [] });
+  }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

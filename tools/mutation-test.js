@@ -3149,8 +3149,10 @@ const CASES = [
   // 2026-12-12, gotcha 153.)
   ['songbook-reading-view-harness.js', 'a key moved elsewhere is not drawn until something else redraws',
     s => s.replace('    _sbmRemoteRedraw(patches);\r\n', '')],
+  // Since gotcha 185 the rule is the receiver's: a copy never moved reads as
+  // key 0 in its snapshot, the same as a 0 arriving, so nothing is taken.
   ['songbook-reading-view-harness.js', 'every copy never moved is announced as a key change',
-    s => s.replace('if (inc.transposeSteps !== (parseInt(song.transposeSteps, 10) || 0)) p.key = true;', 'p.key = true;')],
+    s => s.replace('      transposeSteps:  s.transposeSteps || 0,', '      transposeSteps:  s.transposeSteps,')],
   ['songbook-layers-harness.js', 'everybody\'s private drawings show to everyone',
     s => s.replace('if (owner && m.shared === false) return !!(privOn && privOn[owner]);', 'if (owner && m.shared === false) return true;')],
   ['songbook-reading-view-harness.js', 'the Drawings tile keeps the count from before the drawings were read',
@@ -5587,6 +5589,40 @@ const CASES = [
     s => s.replace("(x.takes.length ? x.takes.join('.') : 'all')", "x.takes.join('.')")],
   ['practice-video-playlist-harness.js', 'the songbook\'s link has no songbook in it',
     s => s.replace("+ '/p/' + b : '';", "+ '/p/' : '';")],
+  // A songbook phone sends only what it changed (gotcha 185, 2026-12-16):
+  // the live send, the receiver's verdict, the quick save's fields.
+  ['songbook-live-changed-only-harness.js', "every song goes out whole again",
+    s => s.replace("      keys.forEach(function(f) { one[f] = snap[f]; base[f] = ch[f]; pend[f] = now; });", "      Object.assign(one, snap); keys.forEach(function(f) { base[f] = ch[f]; pend[f] = now; });")],
+  ['songbook-live-changed-only-harness.js', "the database's older value undoes a change not yet saved",
+    s => s.replace("      if (o.src !== 'live') return 'keep';", "      if (o.src !== 'live') return 'take';")],
+  ['songbook-live-changed-only-harness.js', "the earlier of two crossed changes wins",
+    s => s.replace("      return (t > o.pend || ", "      return (t < o.pend || ")],
+  ['songbook-live-changed-only-harness.js', "news in the old every-song-whole shape is taken",
+    s => s.replace("    if (src === 'live' && payload.v !== 2) return;\r\n", "")],
+  ['songbook-live-changed-only-harness.js', "the quick save writes every field of every song",
+    s => s.replace("            var whole = !stored[snap.id] || !Array.isArray(snap.__fields);", "            var whole = true;")],
+  ['songbook-live-changed-only-harness.js', "the quick save names fields this phone never changed",
+    s => s.replace("        snap.__fields = _SB_LIVE_DB.filter(function(f) { return pend[f] != null && pend[f] <= now; });", "        snap.__fields = _SB_LIVE_DB.slice();")],
+  ['songbook-live-changed-only-harness.js', "what the news moved here is sent back as this phone's",
+    s => s.replace("      _sbLiveAfter(song, got);\r\n", "")],
+  ['songbook-live-changed-only-harness.js', "a version chosen elsewhere blanks the words shown here",
+    s => s.replace("        if (inc.richLyrics !== undefined) song.richLyrics = ", "        song.richLyrics = ")],
+  ['songbook-live-changed-only-harness.js', "a quick save that failed counts as saved",
+    s => s.replace("          if (r && r.ok) _sbLiveWrote(snapshots, _liveAt);", "          _sbLiveWrote(snapshots, _liveAt);")],
+  ['songbook-live-changed-only-harness.js', "a full save clears changes taken after it began",
+    s => s.replace("      Object.keys(pend).forEach(function(f) { if (pend[f] < mark) delete pend[f]; });", "      Object.keys(pend).forEach(function(f) { delete pend[f]; });")],
+  ['songbook-live-changed-only-harness.js', "a song read again sends its stored values as this phone's",
+    s => s.replace("      if (_sbLive.obj[s.id] !== s || !_sbLive.base[s.id]) { _sbLiveSeedOne(s, idx); return; }", "      if (!_sbLive.base[s.id]) { _sbLiveSeedOne(s, idx); return; }")],
+  ['songbook-live-changed-only-harness.js', "a refused quick save reads as one that worked",
+    s => s.replace("              return { ok: false };", "              return { ok: true };")],
+  ['songbook-live-changed-only-harness.js', "nothing to write reads as a quick save that failed",
+    s => s.replace("        if (!rows.length) return { ok: true, written: 0 };", "        if (!rows.length) return null;")],
+  ['songbook-live-changed-only-harness.js', "the songbook does not note its songs as it opens",
+    s => s.replace("    // What every song shows now is what this phone knows is shared (gotcha 185).\r\n    _sbLiveSeed();\r\n", "")],
+  ['songbook-live-changed-only-harness.js', "a database check is taken as old-shape news from a phone",
+    s => s.replace("songs: result.items.map(_sbIncomingOf), src: 'db' });", "songs: result.items.map(_sbIncomingOf) });")],
+  ['songbook-live-changed-only-harness.js', "the order's time moves before the rows are written",
+    s => s.replace("            var done = function() { return { ok: true, written: rows.length }; };\r\n            return sb.from('orders').update({ last_edited: now }).eq('id', orderId).then(done, done);", "            return { ok: true, written: rows.length };")],
   // Two people in one order do not undo each other (gotcha 186, 2026-12-16):
   // the sections merged one by one, a row column by column, the builder's catch-up.
   ['builder-two-editors-harness.js', "the sections are written whole again, the last saver's list",
@@ -5621,6 +5657,13 @@ const CASES = [
     s => s.replace("      return (inL && inS) || (!inB && (inL || inS));", "      return inL;")],
   ['builder-two-editors-harness.js', "a map merge writes this device's whole object",
     s => s.replace("      var v = J(L[k]) !== J(B[k]) ? L[k] : S[k];", "      var v = L[k];")],
+  // The Songbook's quick save notes the row as the phone has it (gotchas 185-186).
+  ['builder-two-editors-harness.js', "the quick save notes the row as stored, so the full save writes stale values back",
+    s => s.replace("                rows.forEach(function(row) { if (prev[row.id]) bb[row.id] = SBQ._baseWithOwn(prev[row.id], ownOf[row.id]); });", "")],
+  ['builder-two-editors-harness.js', "the quick save's own fields are not noted in the phone's copy",
+    s => s.replace("            ownOf[snap.id] = { cust: cust, cont: cont, slides: mine('slides') ? (snap.slides || []) : undefined };", "")],
+  ['builder-two-editors-harness.js', "the phone's copy keeps the old customizations after its own write",
+    s => s.replace("    if (own.cust) o.customizations = Object.assign({}, o.customizations || {}, JSON.parse(JSON.stringify(own.cust)));", "")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

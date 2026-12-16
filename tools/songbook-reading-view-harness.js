@@ -57,6 +57,14 @@ function extractVar(name) {
   if (!l) throw new Error('var not found: ' + name);
   return l;
 }
+// A var whose value runs over several lines, to its closing ';'.
+function extractVarBlock(name) {
+  const i = lines.findIndex(x => new RegExp('^  var ' + name + '\\b').test(x));
+  if (i < 0) throw new Error('var not found: ' + name);
+  const out = [];
+  for (let k = i; k < lines.length; k++) { out.push(lines[k]); if (/;\s*$/.test(lines[k])) break; }
+  return out.join('\n');
+}
 const fn = n => { try { return extractFn(n); } catch (e) { return ''; } };
 const has = re => re.test(SRC);
 
@@ -93,8 +101,12 @@ check('...large, in the serif, and green when pressed',
 console.log('\nA key moved on another device');
 let R = null;
 try {
+  // The news is filtered by what this phone changed itself (gotcha 185), so
+  // the receiver runs with the live helpers beside it.
+  const live = ['_SB_LIVE_FIELDS', '_sbLive'].map(extractVarBlock).join('\n') + '\n' +
+    ['_sbLiveJson', '_sbLiveVerdict', '_sbLiveSeedOne', '_sbLiveIn', '_sbLiveAfter', 'sbBuildSongSnapshot'].map(extractFn).join('\n');
   const body = extractVar('_sbmRemoteT') + '\n' + extractFn('_sbmRemoteRedraw') + '\n' + extractFn('sbApplyBroadcast') +
-    '\nreturn { apply: sbApplyBroadcast };';
+    '\n' + live + '\nreturn { apply: sbApplyBroadcast };';
   R = function(env) {
     const names = Object.keys(env);
     return new Function(...names, body)(...names.map(k => env[k]));
@@ -119,9 +131,13 @@ function world(opts) {
     _sbSungKey: s => ['G', 'G#', 'A', 'A#', 'B'][steps[s.id] != null ? steps[s.id] : (s.transposeSteps || 0)],
     _sbmStepsOf: s => steps[s.id] != null ? steps[s.id] : (s.transposeSteps || 0),
     showToast: m => { T.toasts.push(m); },
-    setTimeout: f => { f(); return 1; }, clearTimeout: () => {}
+    setTimeout: f => { f(); return 1; }, clearTimeout: () => {},
+    SBQ: { _stableKeys: (k, v) => (!v || typeof v !== 'object' || Array.isArray(v)) ? v : Object.keys(v).sort().reduce((o, x) => (o[x] = v[x], o), {}) },
+    _edClientId: 'me'
   };
-  return { api: R(env), T, songs };
+  // Another phone's news, in the shape it is sent now (gotcha 185).
+  const raw = R(env); let at = 1000;
+  return { api: { apply: p => raw.apply(Object.assign({ v: 2, at: ++at, cid: 'other' }, p)) }, T, songs };
 }
 if (!R) check('the remote redraw is a function of its own, called from the sync', false);
 else {
