@@ -286,8 +286,9 @@ const AUDIO = new Blob([Uint8Array.from([0, 0, 0, 32, 102, 116, 121, 112, 77, 52
     const pmade = [];
     if (af) {
       const A = class { constructor() { pmade.push(this); this.srcSet = []; } set src(v) { this._s = v; this.srcSet.push(v); } get src() { return this._s; } addEventListener() {} };
-      tryRun(() => new Function('window', 'Audio', 'LHC_SUPABASE_BUCKET', 'showToast', '_sbmPaintPlayer', '_sbmStopPlayer', '_sbmSource', '_sbmPlayer', af + '\n' + (fnSrc('_sbmIsVideo') || 'function _sbmIsVideo() { return false; }') + '\nreturn _sbmAudioFor;')(
-        w, A, 'Liturgy Files', w.showToast, () => {}, () => {}, () => { throw new Error('asked the bucket'); }, null)(all[0], { id: 's1' }, 'auto'));
+      // _sbmWire (2026-12-16) wires the element's events once; a stand-in here.
+      tryRun(() => new Function('window', 'Audio', 'LHC_SUPABASE_BUCKET', 'showToast', '_sbmPaintPlayer', '_sbmStopPlayer', '_sbmSource', '_sbmPlayer', '_sbmWire', af + '\n' + (fnSrc('_sbmIsVideo') || 'function _sbmIsVideo() { return false; }') + '\nreturn _sbmAudioFor;')(
+        w, A, 'Liturgy Files', w.showToast, () => {}, () => {}, () => { throw new Error('asked the bucket'); }, null, () => {})(all[0], { id: 's1' }, 'auto'));
     }
     fixPresent('  and the player plays it from this device, offline', pmade.length === 1 && /^blob:/.test(pmade[0].src));
   }

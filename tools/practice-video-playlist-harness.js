@@ -26,8 +26,9 @@
 //      frames identical before and after, B-frames and all.
 //   5. Practice Tracks: a video take's path, its save, the import's refusals,
 //      the row, the player, the camera page
-//   6. the playlist: the message, the codes picked, the deep link opened in
-//      the playlist player
+//   6. the playlist: the message -- the songs listed, one short link to the
+//      songbook's every recording (2026-12-16) -- the codes picked, and a link
+//      opened in Practice Tracks with its takes ticked
 //   7. public/sw.js: a short link is left to the network
 //   8. the server: /t/ and /p/ send a person on and give WhatsApp the tags;
 //      /api/og?tr= draws the tracks
@@ -127,6 +128,11 @@ if (PL) {
   check('a /p/ path is a list, in its order', PL.path('/p/' + book + '~' + codes[1] + codes[0]), { kind: 'p', book: 'order-order_1795792766858', takes: [codes[1], codes[0]] });
   check('...a /t/ path of two takes, or none, is nothing', [PL.path('/t/' + book + '~' + codes[0] + codes[1]), PL.path('/t/' + book + '~'), PL.path('/x/' + book + '~' + codes[0])], [null, null, null]);
   check('...sixty takes at most', [!!PL.path('/p/' + book + '~' + codes[0].repeat(60)), PL.path('/p/' + book + '~' + codes[0].repeat(61))], [true, null]);
+  // 2026-12-16: "No need to give individual song links ... The link will take them to the full recording."
+  fixPresent('a /p/ path with no takes is the songbook\'s every recording', JSON.stringify(PL.path('/p/' + book)) === JSON.stringify({ kind: 'p', book: 'order-order_1795792766858', takes: [] }));
+  check('...which the app reads as sbPlay=all; a /t/ path needs its take', [PL.query(PL.path('/p/' + book) || { kind: 'p', book: 'x', takes: [] }), PL.path('/t/' + book)], ['?sb=order-order_1795792766858&sbPlay=all', null]);
+  fixPresent('...made from the songbook alone, about forty characters', PL.bookUrl && PL.bookUrl('https://lhc-prep-tool.vercel.app/', 'order-order_1795792766858') === 'https://lhc-prep-tool.vercel.app/p/' + book && PL.bookUrl('https://lhc-prep-tool.vercel.app', 'order-order_1795792766858').length < 45);
+  check('...none for a songbook with no code', PL.bookUrl ? PL.bookUrl('o', '') : '', '');
   check('what the app reads', [PL.query(PL.path('/t/' + book + '~' + codes[0])), PL.query(PL.path('/p/' + book + '~' + codes[0] + codes[1]))],
     ['?sb=order-order_1795792766858&sbTake=' + codes[0], '?sb=order-order_1795792766858&sbPlay=' + codes[0] + '.' + codes[1]]);
   check('a short link is made from the songbook and the takes', PL.url('https://lhc-prep-tool.vercel.app/', 'p', 'order-order_1795792766858', [UUIDS[0], UUIDS[1]]),
@@ -185,6 +191,18 @@ if (TL && PL) {
   check('...and the picture\'s own name for it reads back', TL.parseTr(TL.trOf(TL.parseTrack('p', c))).code, c);
   const bk = TL.bookCode('order-order_1795792766858'), one = TL.takeCode(ids[0]);
   check('...sixty takes at most, as the page', [!!TL.parseTrack('p', bk + '~' + one.repeat(60)), TL.parseTrack('p', bk + '~' + one.repeat(61))], [true, null]);
+  fixPresent('the songbook\'s every recording: /p/<book>, read as the page reads it', !!TL.parseTrack('p', bk) && TL.parseTrack('p', bk).takes.length === 0 && TL.appQuery(TL.parseTrack('p', bk)) === PL.query(PL.path('/p/' + bk)) && TL.parseTrack('t', bk) === null);
+  check('...its order id as song_recordings holds it', TL.bookOrderId ? [TL.bookOrderId('order-order_1795792766858'), TL.bookOrderId('sb-sb_1793111455571'), TL.bookOrderId('nope')] : null, ['order_1795792766858', 'standalone_sb_1793111455571', '']);
+  if (TL.songsOf) {
+    const so = TL.songsOf([
+      { id: '1', song_id: 'a', duration_sec: 60, storage_path: 'practice-recordings/a/general__1.webm' },
+      { id: '2', song_id: 'b', duration_sec: 30, storage_path: 'practice-recordings/b/video/general__2.mp4' },
+      { id: '3', song_id: 'a', duration_sec: 75, storage_path: 'practice-recordings/a/melody__3.webm' },
+      { id: '4', song_id: 'c', duration_sec: 10, storage_path: 'practice-recordings/c/general__4.webm' }],
+      { a: 'Silent Night', b: 'The First Noel', c: 'Gone From The Book' }, ['The First Noel', 'Silent Night']);
+    check('a songbook\'s recordings by song, in sung order, a song it no longer sings last', so, [
+      { song: 'The First Noel', n: 1, dur: '0:30', video: true }, { song: 'Silent Night', n: 2, dur: '2:15', video: false }, { song: 'Gone From The Book', n: 1, dur: '0:10', video: false }]);
+  } else fixPresent('songsOf is there', false);
   // Two takes whose ids share their first nine digits: the newest is the one meant.
   const twin = ids[0].slice(0, 10) + 'f' + ids[0].slice(11);
   const picked = TL.pickRows([{ id: ids[0], song_id: 'a', created_at: '2026-12-01T10:00:00Z' }, { id: twin, song_id: 'b', created_at: '2026-12-14T10:00:00Z' }], [one]);
@@ -322,7 +340,11 @@ if (A && A.defragMp4Av) {
 // ---------------------------------------------------------------- 5. Practice Tracks
 section('5. Practice Tracks: record a video, import one, play it');
 const prac = fn('_sbmPracticeHtml');
-fixPresent('Record video beside Record a take, Import video beside Import audio', /Record a take<\/button>' \+\r?\n\s+'<button class="sbm-btn sbm-btn--vid" onclick="WO\.sbmRecordVideo\(\)">[^]*Import audio<\/button>' \+\r?\n\s+'<button class="sbm-btn sbm-btn--vid" onclick="WO\.sbmImportVideo\(\)">/.test(prac));
+// 2026-12-16: every song of the songbook in Practice Tracks, each with its own ways to add a take.
+const plSong = fn('_sbmPlSongHtml');
+const addAt = ['Record a take</button>', 'Record video</button>', 'Import audio</button>', 'Import video</button>'].map((t) => plSong.indexOf(t));
+fixPresent('Record video beside Record a take, Import video beside Import audio, on each song', addAt.every((x, i) => x > 0 && (!i || x > addAt[i - 1]))
+  && /var f = \{ rec: sbmRecord, vid: sbmRecordVideo, imp: sbmImport, impv: sbmImportVideo \}\[what\];/.test(fn('sbmPlAdd')));
 fixPresent('...and a playlist on WhatsApp', /onclick="WO\.sbmShareTracks\(\)"/.test(prac));
 fixPresent('a video take shows over the player', /id="sbmPlayerScreen"/.test(prac));
 const saveSrc = fn('_sbSaveVideoTake');
@@ -379,11 +401,12 @@ function rest5() {
       ['That file is empty', 'That does not look like a video file', true, '']);
   } else fixPresent('_sbmVideoFileProblem is there', false);
   const row = fn('_sbmRecRowHtml');
-  fixPresent('a video take\'s row says Video', /var vid = _sbmIsVideo\(r\);[^]*sbm-rec__vid[^]*Video<\/span>/.test(row));
-  fixPresent('...and is not offered the cutter', /\(r\.line_id == null && !r\.section && !vid \? '<button class="sbm-rec__act sbm-rec__cut"/.test(row));
+  fixPresent('a video take\'s row says Video', /var vid = _sbmIsVideo\(r\)[^]*sbm-rec__vid[^]*Video<\/span>/.test(row));
+  // The cutter is in a take's menu (2026-12-16: play, stop and delete on the row).
+  fixPresent('...and the row offers no cutter', !!row && !/sbm-rec__cut/.test(row));
   fixPresent('...nor in its menu, nor by the cutter itself', /r\.line_id == null && !_sbmIsVideo\(r\) \?/.test(fn('sbmRecMenu')) && /if \(_sbmIsVideo\(h\.rec\)\) \{ showToast\('A video is not cut into takes'/.test(fn('sbmCut')));
   fixPresent('moving a video keeps it in the video folder', /var vdir = _sbmIsVideo\(rec\) \? 'video\/' : '';\r?\n    var next = 'practice-recordings\/' \+ rec\.song_id \+ '\/' \+ vdir \+ cat/.test(fn('sbmRecMoveTo')));
-  fixPresent('the player plays a video take in a video element, in the page', /var audio = vid \? document\.createElement\('video'\) : new Audio\(\);/.test(fn('_sbmAudioFor')) && /audio\.setAttribute\('playsinline', ''\)/.test(fn('_sbmAudioFor')));
+  fixPresent('the player plays a video take in a video element, in the page', /var audio = reuse \|\| \(vid \? document\.createElement\('video'\) : new Audio\(\)\);/.test(fn('_sbmAudioFor')) && /audio\.setAttribute\('playsinline', ''\)/.test(fn('_sbmAudioFor')));
   fixPresent('...shown over the player, and taken off for a take that is not one', /var vel = \(p && p\.video\) \? p\.audio : null;[^]*scr\.hidden = !vel;/.test(fn('_sbmPaintPlayer')));
   const cam = fn('sbmRecordVideo') + fn('sbmCamToggle') + fn('_sbmCamStop') + fn('sbmCamClose') + fn('_sbmCamSave');
   fixPresent('the camera page: the camera, the slot, one button, the front camera mirrored', /<video id="sbmCamLive" class="sbm-cam__live is-front" autoplay muted playsinline>/.test(cam) && /id="sbmCamSlot"/.test(cam));
@@ -407,17 +430,14 @@ function rest6() {
   fixPresent('the message is written', !!msgSrc);
   if (msgSrc) {
     const msg = new Function(msgSrc + '\nreturn _sbTracksMessage;')();
-    const tracks = [
-      { song: 'Mary\'s Boy Child', take: 'Take 2', part: 'Melody', dur: '3:12', video: false, link: 'https://x/t/oA~AAAAAA' },
-      { song: 'O Come All Ye Faithful', take: 'General video 1', part: '', dur: '4:01', video: true, link: 'https://x/t/oA~BBBBBB' },
-    ];
-    const m = msg({ book: 'Service - 25 Dec 2026', all: 'https://x/p/oA~AAAAAABBBBBB', tracks });
+    const songs = [{ song: 'Mary\'s Boy Child', n: 3 }, { song: 'O Come All Ye Faithful', n: 1 }];
+    const m = msg({ book: 'Service - 25 Dec 2026', link: 'https://x/p/oA', songs });
     const lines = m.split('\n');
-    check('"Play them all" first: the link WhatsApp makes its picture of', lines.slice(0, 2), ['*Practice tracks* — Service - 25 Dec 2026', 'Play them all: https://x/p/oA~AAAAAABBBBBB']);
-    check('...then a line a track: its number, its song, the take, its length, its own link', lines.slice(3, 5), [
-      '1. *Mary\'s Boy Child* · Take 2, Melody · 3:12 – https://x/t/oA~AAAAAA',
-      '2. *O Come All Ye Faithful* · General video 1 (video) · 4:01 – https://x/t/oA~BBBBBB']);
-    check('one track: no "Play them all", so its own link is the first', msg({ book: '', all: 'https://x/p/z', tracks: tracks.slice(0, 1) }).indexOf('Play them all'), -1);
+    // 2026-12-16, the long link circled: "Shorter link ... Just list the songs."
+    check('the songbook, then one short link: the songbook\'s every recording', lines.slice(0, 2), ['*Practice tracks — Service - 25 Dec 2026*', 'Play them all: https://x/p/oA']);
+    check('...then the songs, numbered, each with how many recordings, and no link of its own', lines.slice(3, 5), ['1. Mary\'s Boy Child · 3 recordings', '2. O Come All Ye Faithful · 1 recording']);
+    check('...one link in the whole message', (m.match(/https?:\/\//g) || []).length, 1);
+    check('...short: under 300 characters for a songbook of five songs (the first version sent 2,500)', msg({ book: 'Service - 24 Dec 2026', link: 'https://lhc-prep-tool.vercel.app/p/omxfjgp1o', songs: [1, 2, 3, 4, 5].map((i) => ({ song: 'Song number ' + i, n: 2 })) }).length < 300, true);
     check('nothing outside the Basic Multilingual Plane (gotcha 68)', /[\uD800-\uDFFF]/.test(m), false);
   }
   const who = fn('_sbmTakeWho');
@@ -451,35 +471,44 @@ function rest6() {
 }
 function rest6b() {
   const open = fn('_sbmOpenTracksPlaylist');
-  if (open && PL && V) {
+  if (open && PL) {
     const rows = [
-      { id: UUIDS[0], song_id: 'lib_a', name: 'Melody take 1', storage_path: 'practice-recordings/lib_a/melody__1.webm', created_at: '2026-12-01' },
-      { id: UUIDS[3], song_id: 'lib_b', name: 'Guitar', storage_path: 'practice-recordings/lib_b/video/instrumental__2.mp4', created_at: '2026-12-02' },
+      { id: UUIDS[0], song_id: 'lib_a', created_at: '2026-12-01' },
+      { id: UUIDS[3], song_id: 'lib_b', created_at: '2026-12-02' },
     ];
-    let opened = null;
-    const win = { lhcTrackLink: PL, lhcRecVideo: V, openPlaylistPlayer: (items, o) => { opened = { items, o }; },
-      _supabase: { storage: { from: () => ({ getPublicUrl: (p) => ({ data: { publicUrl: 'https://cdn/' + p } }) }) } } };
-    const run = new Function('window', '_sbmBookBases', '_sbmTakesByCode', '_sbmPickCode', '_sbmSongForTake', '_sbmIsVideo', '_sbmTakeTitle', '_sbmTakeWho', 'currentOrderData', '_sbTracksShortUrl', 'LHC_SUPABASE_BUCKET', 'showToast',
-      open + '\nreturn _sbmOpenTracksPlaylist;')(win, () => ({ lib_a: 1, lib_b: 1 }), async () => rows,
-      new Function('window', fn('_sbmPickCode') + '\nreturn _sbmPickCode;')({ lhcTrackLink: PL }),
-      (r) => ({ title: r.song_id === 'lib_a' ? 'Mary\'s Boy Child' : 'O Come All Ye Faithful' }), (r) => V.isPath(r.storage_path),
-      (r) => r.name, (r) => (r.song_id === 'lib_a' ? 'Melody' : 'Instrument 1'), { orderName: 'Service - 25 Dec 2026' }, (ids) => 'https://x/p/' + ids.length, 'Liturgy Files', () => {});
-    run(PL.take(UUIDS[3]) + '.' + PL.take(UUIDS[0])).then(() => {
-      check('a playlist link opens the playlist player, in the link\'s order', opened && opened.items.map((i) => i.songTitle), ['O Come All Ye Faithful', 'Mary\'s Boy Child']);
-      check('...each a practice take, given its file by lhcRecAudio.source, a video as a video', opened && opened.items.map((i) => [i.recPath, i.mediaType.type]),
-        [['practice-recordings/lib_b/video/instrumental__2.mp4', 'video'], ['practice-recordings/lib_a/melody__1.webm', 'audio']]);
-      check('...said to be opened from a link, with its own short link to share again', opened && [opened.o.fromLink, opened.o.shareUrl, opened.o.name], [true, 'https://x/p/2', 'Practice tracks · Service - 25 Dec 2026']);
-      rest6c();
-    });
+    const order = [UUIDS[0], UUIDS[1], UUIDS[3]];
+    const mk = () => {
+      const S = { off: { x: true }, open: {}, cue: false };
+      const log = { practice: 0, painted: 0, toasts: [] };
+      const env = { S: S, log: log };
+      env.run = new Function('window', 'sbmPractice', '_sbmPlState', '_sbmPlLoad', '_sbmTakesByCode', '_sbmPickCode', '_sbmBookBases', '_sbmPlOrder', '_sbmPlGroups', '_sbmPaintPractice', 'showToast',
+        'var _sbmPl = null;\n' + open + '\nreturn function(spec) { _sbmPl = arguments[1]; return _sbmOpenTracksPlaylist(spec); };')(
+        { lhcTrackLink: PL }, () => { log.practice++; }, () => S, async () => true, async () => rows,
+        new Function('window', fn('_sbmPickCode') + '\nreturn _sbmPickCode;')({ lhcTrackLink: PL }),
+        () => ({ lib_a: 1, lib_b: 1 }), () => order,
+        () => [{ base: 'lib_a', takes: [{ id: UUIDS[0] }, { id: UUIDS[1] }] }, { base: 'lib_b', takes: [{ id: UUIDS[3] }] }],
+        () => { log.painted++; }, (t) => { log.toasts.push(t); });
+      return env;
+    };
+    const a = mk();
+    a.run('all', a.S).then((ok) => {
+      check('the songbook\'s link opens Practice Tracks with every recording ticked and Play all pulsing', [ok, a.log.practice, Object.keys(a.S.off).length, a.S.cue], [true, 1, 0, true]);
+      check('...and says to press Play all: no browser lets a page start sound by itself', a.log.toasts, ['Press Play all to listen']);
+      const b = mk();
+      return b.run(PL.take(UUIDS[3]), b.S).then((ok2) => {
+        check('a first-version link (its takes\' codes) opens with only those ticked, and their songs open', [ok2, Object.keys(b.S.off).sort(), b.S.open], [true, [UUIDS[0], UUIDS[1]].sort(), { lib_b: true }]);
+      });
+    }).then(rest6c, (e) => { console.log('  FAIL the link threw: ' + (e && e.stack)); failures++; rest6c(); });
   } else { fixPresent('_sbmOpenTracksPlaylist is there', false); rest6c(); }
 }
 function rest6c() {
   fixPresent('the deep link reads sbPlay and plays it once a song is drawn', /window\.__DEEPLINK_SBPLAY   = p\.get\('sbPlay'\)/.test(SRC) && /if \(_deepSbPlay\) window\.__sbmPlayPending = _deepSbPlay;/.test(SRC) && /setTimeout\(function\(\) \{ _sbmOpenTracksPlaylist\(_pendPlay\); \}, 300\);/.test(SRC));
   fixPresent('a take\'s link may name it by its code', /return _sbmTakesByCode\(\[id\]\)\.then\(function\(rows\) \{\r?\n      var rec = _sbmPickCode\(rows, id, _sbmBookBases\(\)\);/.test(fn('_sbmOpenTake')));
   fixPresent('one take shared on its own goes with its short link', /book: book, link: _sbTakeShortUrl\(song, r\)/.test(SRC));
-  const sheet = fn('_sbmTsDraw') + fn('sbmShareTracks') + fn('sbmTsSong') + fn('_sbmTsCount');
-  fixPresent('the sheet: every take ticked to start, ticked off one by one or a song at a time', /withTakes\.forEach\(function\(g\) \{ g\.takes\.forEach\(function\(r\) \{ _sbmTs\.on\[r\.id\] = true; \}\); \}\);/.test(sheet) && /onchange="WO\.sbmTsTick\(this\)"/.test(sheet) && /_sbmTsSet\(ids, !ids\.every/.test(sheet));
-  fixPresent('...Send counts what is ticked, and sends nothing when nothing is', /b\.disabled = !n;/.test(sheet));
+  const share = fn('sbmShareTracks') + fn('_sbmTracksText') + fn('_sbTracksBookUrl');
+  fixPresent('Share sends the songs and the songbook\'s link at once, from the tap (a window opened after a wait is blocked)', /if \(S\.loaded\) \{\r?\n\s+var m = _sbmTracksText\(\);[^]*window\.open\(window\.lhcWhatsAppUrl\(m\.text\)/.test(share));
+  fixPresent('...read first, then a sheet with its own Send, when the recordings are not read yet', /_sbmPlLoad\(\)\.then\(function\(\) \{[^]*WO\.sbmCloseSheet\(\);WO\.sbmShareTracks\(\)/.test(share));
+  fixPresent('...the link is /p/<book>, the long one only when the songbook has no code', /L\.bookUrl\(_sbTrackOrigin\(\), _sbTrackBookKey\(\)\)[^]*_sbShareUrl\(\) \+ '&sbPlay=all'/.test(share));
   const pl = SRC.slice(SRC.indexOf('function buildEmbed(item)'), SRC.indexOf('function _createYtPlayer'));
   fixPresent('the playlist player gives a practice take its file through lhcRecAudio.source', /\(item\.recPath \? '' : '<source src="'/.test(pl) && /window\.lhcRecAudio\.source\(me, item\.url, item\.recPath,/.test(pl));
   fixPresent('...a video plays in the page on an iPhone', /<video controls autoplay playsinline/.test(pl));
@@ -520,7 +549,14 @@ function rest8() {
     if (/^song_recordings\?/.test(d)) return ROWS.filter((r) => { const m = d.match(/id\.gte\.([0-9a-f-]+),id\.lte\.([0-9a-f-]+)/g) || []; return m.some((x) => { const [lo, hi] = x.replace(/id\.(gte|lte)\./g, '').split(','); return lo <= r.id && r.id <= hi; }); });
     if (/^songs\?/.test(d)) return [{ id: 'lib_a', title: 'Mary\'s Boy Child' }, { id: 'lib_b', title: 'O Come All Ye Faithful' }].filter((s) => d.indexOf('"' + s.id + '"') >= 0);
     if (/^orders\?/.test(d)) return /id=eq\.order_1795792766858/.test(d) ? [{ id: 'order_1795792766858', title: 'Service - 25 Dec 2026' }] : [];
+    if (/^order_items\?/.test(d)) return [{ id: 'e2', item_type: 'song', source_id: 'lib_b', title: 'O Come All Ye Faithful', sort_order: 1 }, { id: 'e1', item_type: 'song', source_id: 'lib_a', title: 'Mary\'s Boy Child', sort_order: 2 }];
     return [];
+  };
+  // The songbook's every recording (/p/<book>): read by its order id.
+  const restAll = async (p) => {
+    const d = decodeURIComponent(p);
+    if (/^song_recordings\?/.test(d)) return /order_id=eq\.order_1795792766858/.test(d) ? ROWS : [];
+    return rest(p);
   };
   const book = TL.bookCode('order-order_1795792766858');
   const pcode = book + '~' + TL.takeCode(take1) + TL.takeCode(take2);
@@ -531,6 +567,14 @@ function rest8() {
       ['https://lhc-prep-tool.vercel.app/?sb=order-order_1795792766858&sbPlay=' + TL.takeCode(take1) + '.' + TL.takeCode(take2), 0]);
     r = await TL.trackRoute(req('https://lhc-prep-tool.vercel.app/t/' + book + '~' + TL.takeCode(take1), 'Mozilla/5.0'), 't', book + '~' + TL.takeCode(take1), rest);
     check('...one take, in sbTake', r.redirect, 'https://lhc-prep-tool.vercel.app/?sb=order-order_1795792766858&sbTake=' + TL.takeCode(take1));
+    r = await TL.trackRoute(req('https://lhc-prep-tool.vercel.app/p/' + book, 'Mozilla/5.0'), 'p', book, rest);
+    check('...the songbook\'s every recording, in sbPlay=all', r.redirect, 'https://lhc-prep-tool.vercel.app/?sb=order-order_1795792766858&sbPlay=all');
+    r = await TL.trackRoute(req('https://lhc-prep-tool.vercel.app/p/' + book, 'WhatsApp/2.24'), 'p', book, restAll);
+    const bh = r.body || '';
+    const btag = (p) => { const m = new RegExp('<meta property="' + p + '" content="([^"]*)">').exec(bh); return m ? m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"') : null; };
+    check('...and WhatsApp is told the songbook and its songs, in sung order', [btag('og:title'), btag('og:description')],
+      ['Practice tracks — Service - 25 Dec 2026', '2 recordings of 2 songs: O Come All Ye Faithful, Mary\'s Boy Child. Tap to play them in the Songbook.']);
+    check('...its picture named by the songbook alone', /\/api\/og\?tr=p\.o[0-9a-z]+&v=[0-9a-z]+$/.test(btag('og:image') || ''), true);
     r = await TL.trackRoute(req('https://lhc-prep-tool.vercel.app/p/junk', 'Mozilla/5.0'), 'p', 'junk', rest);
     check('...a link that names nothing goes to the app', r.redirect, 'https://lhc-prep-tool.vercel.app/');
     r = await TL.trackRoute(req('https://lhc-prep-tool.vercel.app/p/' + pcode, 'WhatsApp/2.24.25.78 A'), 'p', pcode, rest);
@@ -564,6 +608,14 @@ function rest8() {
         const t2 = C.textsOf(C.tracksCard(many, 1080, 1350, {}));
         const shown = t2.filter((t) => /^Song \d+$/.test(t)).length;
         check('a long list is cut to what fits, and says how many more', [shown > 3 && shown < 30, t2.indexOf('+ ' + (30 - shown) + ' more tracks') >= 0], [true, true]);
+        global.fetch = async (u) => {
+          const m = /\/rest\/v1\/(.*)$/.exec(String(u));
+          if (m) return { ok: true, status: 200, json: async () => restAll(m[1]), headers: { get: () => 'application/json' } };
+          return { ok: false, status: 404, headers: { get: () => '' }, text: async () => '' };
+        };
+        const allImg = await OG.GET({ url: 'https://lhc-prep-tool.vercel.app/api/og?tr=p.' + book + '&v=1' });
+        const at = C.textsOf(allImg.el);
+        check('the songbook\'s picture lists its songs in sung order, each with how many recordings', [at.indexOf('O Come All Ye Faithful') >= 0 && at.indexOf('O Come All Ye Faithful') < at.indexOf('Mary\'s Boy Child'), at.indexOf('1 recording  ·  1:01') >= 0], [true, true]);
         const bad = await OG.GET({ url: 'https://lhc-prep-tool.vercel.app/api/og?tr=p.' + book + '~AAAAAA' });
         check('tracks that cannot be read draw the app\'s card, asked for again soon', [C.textsOf(bad.el).indexOf('LHC Worship Prep') >= 0, bad.opts.headers['Cache-Control']], [true, 'public, max-age=60, s-maxage=60']);
       } finally { global.fetch = was; }

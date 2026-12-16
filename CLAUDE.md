@@ -55,7 +55,7 @@ The ones worth knowing; there are around 29 in all.
 | `roster_changes` | Change log behind the sidebar updates and cell history |
 | `songbooks`, `songbook_entries` | Songbook documents and their pages |
 | `song_voice_lines` | A choir arrangement's words. One row per part per passage. A LAYER over an ordinary song -- `songs.lyrics` is the song's own and is never generated from these |
-| `song_recordings` | Practice takes. `line_id` attaches one to a `song_voice_lines` row; `section` (added 2026-10-30, `migrations/2026-10-30_song_recordings_section.sql`) names the whole section a take is of; both null means a run-through of the whole song. The part or category is the slot in the file name (`melody__<ts>.wav`), not a column; an instrument is a slot too (`instrumental` is Instrument 1, then `instrument-2`...), and how many a song offers is `songs.display_style.recInstruments` (default 3, up to 30), each named in `display_style.recInstrumentNames` (by slot: Piano, Guitar...). Written by TWO recorders -- see gotcha 21. `order_id` is the service (or songbook) a take was made for, written by every recorder since 2026-11-08: plain text, NO foreign key, so deleting a service leaves its takes (gotcha 72) |
+| `song_recordings` | Practice takes. `line_id` attaches one to a `song_voice_lines` row; `section` (added 2026-10-30, `migrations/2026-10-30_song_recordings_section.sql`) names the whole section a take is of; both null means a run-through of the whole song. The part or category is the slot in the file name (`melody__<ts>.wav`), not a column; an instrument is a slot too (`instrumental` is Instrument 1, then `instrument-2`...), and how many a song offers is `songs.display_style.recInstruments` (default 3, up to 30), each named in `display_style.recInstrumentNames` (by slot: Piano, Guitar...). Written by TWO recorders -- see gotcha 21. `order_id` is the service (or songbook) a take was made for, written by every recorder since 2026-11-08: plain text, NO foreign key, so deleting a service leaves its takes (gotcha 72). A take is shown only in that songbook, and a version used from another songbook copies its takes in as rows naming the SAME file, so a file is removed only when no row names it (gotcha 184) |
 | `song_marks` | Remarks DRAWN on a song in the reading view (added 2026-10-30, `migrations/2026-10-30_song_marks.sql`). One row per stroke, kept against an anchor -- a moment of the score or a line of the lyrics -- as fractions of that anchor's box. See gotcha 31. `version_id` (added by `migrations/2026-11-01_song_versions.sql`) says which version of the song a remark is on; null is Standard. `owner`, `owner_name`, `part`, `shared` (`migrations/2026-11-01_song_marks_layers.sql`) say whose it is and whether others see it; see gotcha 50 |
 | `song_versions` | Versions of a song: a name, a key (`transpose_steps`), the words exactly as the service that saved it had them (`lyrics`, `rich_lyrics`). A service's copy of a song names the one it sings in `order_items.customizations.versionId`. `made_from = 'library'` marks an EARLIER MAIN VERSION: the library song as it was before it was replaced, restorable. See gotcha 46 |
 | `liturgy_items`, `liturgy_folders`, `liturgy_occasion_data` | Liturgy library, its folders, per-occasion notes |
@@ -9075,6 +9075,8 @@ the anon key -- verify as `postgres`, not as the app.
       began) is not.
     - **The row** (`_sbmRecRowHtml`): play, the name, its part and service,
       the length, then WhatsApp, the cutter (a run-through only), Delete and ⋮.
+      Since 2026-12-16 (gotcha 184) it is a tick, the name, the length, then
+      Play, Stop, Delete and ⋮, with WhatsApp and the cutter in the menu.
       The name is a button of its own (`WO.sbmRecRenameStart(id, this)`): a
       tap makes it a field (`window.lhcRenameInPlace`, the name selected);
       Enter or one tap elsewhere keeps it, Escape puts it back, empty or
@@ -10216,7 +10218,8 @@ the anon key -- verify as `postgres`, not as the app.
       the player changed -- mounted over the player in `#sbmPlayerScreen`,
       with a full-screen button (`sbmVideoFull`); a tap on it plays and
       pauses. A video's row says Video.
-    - **Share a playlist on WhatsApp** (`sbmShareTracks`, the sheet
+    - **Share a playlist on WhatsApp** (REPLACED 2026-12-16 by one `/p/<book>`
+      link and the songs listed, gotcha 184; as first built:) (`sbmShareTracks`, the sheet
       `_sbmTsDraw`): every song of the book with takes, every take ticked,
       All / none a song, Select all / none, a Send that counts what is ticked
       and is off with none; over 3,500 characters the share sheet takes it;
@@ -11093,6 +11096,102 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/songbook-link-view-harness.js` checks it (61 checks, running the
     placing, the bar, what goes in it, what closes it and the three ways in
     against stand-ins), with 14 mutation cases.
+
+184. **A practice take is its songbook's; Practice Tracks is the songbook's
+    playlist; WhatsApp gets one short link.** From the operator (2026-12-16),
+    a WhatsApp screenshot with the long `/p/<book>~<takes>` link circled
+    ("Shorter link") and a drawing of Practice Tracks -- songs numbered, each
+    opening and closing, its recordings each ticked, played, stopped and
+    deleted, and "Play All -- Play only ticked selected recordings (By default
+    select all)" -- for "hearing in the car through bluetooth ... in a loop";
+    and: "The First Noel in the 24 Dec service can also see the Christmas
+    Luncheon recording of the First Noel. They should be separated." Asked,
+    they chose: the link opens the whole songbook; the takes from before
+    songbooks were noted filed with LHC Caroling 2026; a version used from
+    another songbook copying its recordings in.
+    - **A take is the songbook's it was recorded in**: `song_recordings.order_id`
+      (a service's order id, or `standalone_<sb id>`), written by every
+      recorder since 2026-11-08 (gotcha 72). Every reader keeps to the songbook
+      in front: `_sbmLoadRecs` and `_sbmPlLoad` (`_sbmBookNow`), the line and
+      section recorder (`lhcVoiceRec.load` over `R.orderId`, its stores let go
+      by `_bookFresh` when the songbook changes, `loaded()` false for another
+      songbook, a late read for the old one not taken), the Record sheet's
+      list (`sbLoadRecordings`), and a take waiting on the device
+      (`lhcTakeWait.rows(song, book)`). `_sbmRecs` holds ONE songbook's
+      (`_sbmRecsBook`, `_sbmRecsScope` lets it go). The Versions sheet still
+      reads every songbook's -- it counts what each earlier service recorded --
+      into a store of its own, `_sbEvAll`, never `_sbmRecs`.
+      `migrations/2026-12-16_song_recordings_per_songbook.sql` files the 18
+      takes with no songbook (17 of Make Room, 1 of Joy to the World, before
+      2026-11-08) with LHC Caroling 2026 and indexes `order_id`. Until it is
+      run those 18 show in no songbook.
+    - **A version used brings its recordings** (`_sbArrBringTakes`): Use on
+      an earlier service's copy (`sbArrCopy`), or a saved version whose
+      `made_from` is a service (`sbVerUse`), copies that songbook's takes of
+      the song as rows of THIS songbook naming the SAME files, `created_at`
+      kept (`_sbArrTakeCopies`, pure: a file the songbook has already is not
+      brought twice). A line take goes to this songbook's line of the same
+      section, part and words (`_sbArrLineMap`; choir parts are a songbook's,
+      gotcha 179), or is left behind and the toast says how many. Undo deletes
+      the rows only (`_sbArrDropTakes`).
+    - **So a file may be named by several rows, and is removed only when none
+      does** (`window.lhcRecFileFree`, before `lhcVoiceRec`: the row first,
+      then a read of `storage_path`; a read that fails keeps the file). Every
+      delete goes through it -- Practice Tracks (`_sbmRecDeleteNow`), a line's
+      takes (`lhcVoiceRec`), the Record sheet (`_sbDeleteRecordingNow`, which
+      deleted row and file AT ONCE before) -- and so does a take moved to
+      another slot (`sbmRecMoveTo`), which re-uploads under a new path.
+    - **Practice Tracks** (`sbmPractice`, the Playback tile) is the songbook's:
+      named for it, every song's takes read at once (`_sbmPlLoad`), the songs in
+      sung order, once each, numbered as the song list numbers them
+      (`_sbmPlGroups`), each opening and closing (`_sbmPlSongHtml`; the song in
+      front open to start, `_sbmPlIsOpen`), its takes oldest first then those
+      waiting to upload. A take's row (`_sbmRecRowHtml`): its tick, the name
+      (tap to rename), who and when, the length; Play, Stop, Delete, and ⋮ --
+      WhatsApp and the cutter moved into the menu (`sbmRecMenu`); a phone keeps
+      the four buttons beside the name, its length under it, a line of their own
+      only under 360px. Each open song has its own Record a take / Record video
+      / Import audio / Import video (`sbmPlAdd`: it becomes the song in front,
+      since the recorders record the song in front). The part chips went.
+    - **The playlist** is the ticked takes in the page's order (`_sbmPlOrder`).
+      Ticks are this device's, kept per songbook as the UNTICKED ids
+      (`lhc_sbm_pl_off:<book>`), so a new take starts ticked; a song's tick
+      ticks all of it, or none when all were. **Play all** starts at the first
+      ticked; each take ending goes on to the next ticked (`_sbmPlEnded` over
+      `_sbmPlStep`, pure); **Repeat** off / all / one (`lhc_sbm_pl_loop`, all to
+      start) -- all goes round, the only ticked take round to itself; one plays
+      it again. A take's own play plays it alone, unless the playlist is
+      playing and it is ticked -- then the playlist carries on from it. Next and
+      back go through the ticked takes; back, past 3 seconds, is the take's
+      start. **Stop** rewinds and ends the playlist. A file that fails is passed
+      over, not round a list where none will play (`errs`).
+    - **One audio element plays every sound take** (`_sbmPlEl`), and a video in
+      the playlist (heard, not seen): a phone with its screen locked plays on
+      through the same element, where a new one waits for a tap. Its events are
+      wired once (`_sbmWire`) and answer the take it holds now (`audio.__p`,
+      only while it is `_sbmPlayer`). A video played by itself keeps a video
+      element of its own. The lock screen and a car's buttons reach it through
+      the **Media Session** (`_sbmMs`: the take, its song, the songbook; play,
+      pause, stop, next, back, seeking), told on every `_sbmPaintPlayer` --
+      before its box check, so with the page shut too -- and let go when the
+      page closes. Closing Practice Tracks still stops the sound.
+    - **WhatsApp**: `_sbTracksMessage` is the songbook, one link, and the songs
+      with recordings in sung order with how many each -- no take's link (LHC
+      Caroling 2026's 21 recordings are six lines). The link
+      is `/p/<book>` (`lhcTrackLink.bookUrl`; `parse` takes a `p` with no
+      takes), read as `?sb=<book>&sbPlay=all`: Practice Tracks opens with
+      every recording ticked and Play all pulsing (`_sbmOpenTracksPlaylist`); a
+      first-version link with take codes still opens, those ticked. The server
+      (`trackLinks.ts`) reads `/p/<book>` too: `bookOrderId`, the book's takes
+      by `order_id`, its songs in sung order by `loadTarget(..., { lite })`
+      (`songsOf`, pure), and the picture lists songs, not takes. Share sends
+      from the tap when the takes are read; otherwise a sheet with its own Send
+      (a window opened after a wait is blocked). One take is still shared from
+      its menu (`/t/`).
+    `tools/practice-tracks-playlist-harness.js` checks it (79 checks, the
+    songbook filters, the playlist, the element, the Media Session, Use's copy
+    and the file guard run against stand-ins), with 41 mutation cases;
+    `tools/practice-video-playlist-harness.js` the message, links and server.
 
 ## Quick Commands for Claude Code
 

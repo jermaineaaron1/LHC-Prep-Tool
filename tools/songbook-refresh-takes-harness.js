@@ -86,6 +86,8 @@ function store() {
     _takes: { S: { L1: [{ id: 't1', line_id: 'L1' }, { id: 't2', line_id: 'L1' }] } },
     _drafts: { S: [{ id: 'd1', line_id: null }] },
     _loaded: {},
+    // A songbook's takes (gotcha 180): none here, so every take, as before.
+    _book: null, _bookFresh: () => null,
     _sb: () => ({ from: () => ({ select: () => ({ eq: () => ({ order: () => { reads++; return new Promise((res, rej) => { answer = res; fail = rej; }); } }) }) }) })
   };
   const ctx = run('var load = ' + loadSrc + ';', { window: { lhcVoiceRec: R }, Promise });
@@ -165,7 +167,7 @@ function partQuiet() {
     const said = [];
     const R = { _loaded: { A: true }, load: () => Promise.resolve({}), paintAll: () => {}, _changed: b => said.push(b) };
     const ctx = run(src, { window: { lhcVoiceRec: R }, _sbmRecsAt: { A: 1 }, document: { querySelectorAll: () => [] },
-      _sbmSong: () => null, _sbmLoadRecs: () => {}, _sbRecCurrentSongId: null, Promise });
+      _sbmSong: () => null, _sbmSongs: () => [], _sbBaseSongId: x => x.songId, _sbmLoadRecs: () => {}, _sbRecCurrentSongId: null, Promise });
     ctx._sbmRecRefresh('A', quiet);
     return said;
   }

@@ -145,8 +145,10 @@ function fakeSup(tables, log) {
   // The row is drawn by _sbmRecRowHtml since 2026-12-11 (rename, WhatsApp
   // and Delete on each row); Tracks hands it where each take came from.
   const prac = fn('_sbmPaintPractice'), recRow = fn('_sbmRecRowHtml');
-  check('Tracks: every take says which service it was made for; another service\'s is marked',
-    /_sbmRecRowHtml\(r, song, all, _sbRecFromNow\(r\) \|\| \{ kind: 'none', text: '' \}\)/.test(prac) && /'<div class="sbm-rec sbm-rec--' \+ from\.kind \+ /.test(recRow) &&
+  // Since 2026-12-16 a songbook lists its own takes (gotcha 180), so only one
+  // from somewhere else -- before songbooks were noted, or outside one -- says so.
+  check('Tracks: a take made for another service, or none noted, says so and is marked',
+    /from = from \|\| _sbRecFromNow\(r\);/.test(recRow) && /var away = !!\(from && from\.kind !== 'here' && from\.text\);/.test(recRow) && /\(away \? ' sbm-rec--' \+ from\.kind : ''\)/.test(recRow) &&
     /'<div class="sbm-rec__from">/.test(recRow) && has(/\.sbm-rec--other, \.vl-pop-take--other \{ background: #fffbeb; box-shadow: inset 4px 0 0 #f59e0b;/));
   check('a line\'s takes say it too, and are marked the same way',
     has(/var from = R\.fromLabel \? R\.fromLabel\(t\) : null;/) && has(/'<div class="vl-pop-take' \+ \(on \? ' is-playing' : ''\) \+ \(from \? ' vl-pop-take--' \+ from\.kind : ''\) \+ '">'/) &&
