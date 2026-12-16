@@ -360,7 +360,7 @@ check('the Liturgy Book\'s contents: a grip on each part (not a reading in its s
   /if \(!p\.slot\) rightHtml \+= '<span class="lb2-idx-pgrip"/.test(SRC) && /class="lb2-idx-addpart" data-sec="/.test(SRC));
 check('...the grip starts a part\'s drag, its drop is the Builder\'s own move',
   /var pgrip = t\.closest && t\.closest\('\.lb2-idx-pgrip'\);\s*if \(pgrip && !_lb2Locked\) \{ _lb2PDown\(e, pgrip\); return; \}/.test(fn('_lb2OnDown')) &&
-  /if \(toSec === d\.sec\) moved = _lbdElMoveMixed\(d\.sec, d\.refs0, refs, d\.key\);/.test(fn('_lb2PEnd')) &&
+  /if \(toSec === d\.sec\) \{ moved = _lbdElMoveMixed\(d\.sec, d\.refs0, refs, d\.key\); if \(moved\) _lbdPartMoved\(d\.key\); \}/.test(fn('_lb2PEnd')) &&
   /moved = !!\(song \? _lbdElSongAcross\(id, d\.sec, toSec, refs\) : _lbdElItemAcross\(id, toSec, refs\)\);/.test(fn('_lb2PEnd')));
 check('...the click a drag ends in is not a click, and + Add adds last in that section',
   /if \(_lb2PSup && Date\.now\(\) - _lb2PSup < 500\) \{ _lb2PSup = 0; return; \}/.test(fn('_lb2OnClick')) &&

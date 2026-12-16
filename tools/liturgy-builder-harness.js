@@ -1265,7 +1265,7 @@ console.log('\nA song taken out of its section');
 // at the foot of the page, in no section, and was still in the Songbook.
 console.log('\nTaking a song out of a section removes it');
 (function() {
-  const src = ['lbdUnplaceSong', '_lbdUnplaceSong', '_woSongSectionIds', '_lbdRemovedToast'].map(n => extractFn(n)).join('\n');
+  const src = ['lbdUnplaceSong', '_lbdUnplaceSong', '_woSongSectionIds', '_lbdRemovedToast', '_lbdUndoBanner'].map(n => extractFn(n)).join('\n');
   function run(songs, songId, secId, answer) {
     const toasts = [], cleared = {}, taken = {}, asked = [];
     const list = [{ id: 's0', title: 'Invocation' }, { id: 's3', title: 'Praise & Worship' }];

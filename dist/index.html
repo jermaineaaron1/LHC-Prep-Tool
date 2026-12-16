@@ -11218,7 +11218,7 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
 .lb2-idx-adds { display: flex; flex-wrap: wrap; gap: 6px; }
 .lb2-idx-adds:empty { display: none; }
 .lb2-idx-addpart {
-  display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 11px;
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 10px;
   border: 1.5px dashed #d9c89a; border-radius: 999px; background: #fffdf6; color: #6b5414; font: 700 0.74rem 'Poppins', sans-serif; cursor: pointer;
 }
 .lb2-idx-addpart:hover { background: #fbf3dc; }
@@ -11231,8 +11231,8 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
 .lb2-idx-item[data-part] > .lb2-idx-iren { position: absolute; right: 26px; top: 0; margin: 0; }
 @media (hover: hover) { .lb2-idx-pgrip { opacity: .45; } }
 .lb2-idx-pdel {
-  position: absolute; right: 0; top: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 1.5em; min-height: 22px; margin: 0; padding: 0;
-  border: 0; border-radius: 5px; background: none; color: #a8986a; font-size: 0.68rem; cursor: pointer; opacity: .55;
+  position: absolute; right: 0; top: 0; display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 1.5em; min-height: 23px; margin: 0; padding: 0;
+  border: 0; border-radius: 5px; background: none; color: #a8986a; font-size: calc(0.68rem + 1px); cursor: pointer; opacity: .55;
 }
 .lb2-idx-item:hover .lb2-idx-pdel, .lb2-idx-pdel:focus-visible { opacity: 1; }
 .lb2-idx-pdel:hover, .lb2-idx-pdel:focus-visible { background: #fdecea; color: #b91c1c; }
@@ -92722,6 +92722,7 @@ var WO = (function() {
   }
 
   function _lbdPushUndo(snap) {
+    _lbdBannerGone();
     _lbdUndoStack.push(snap || _lbdSnapshot());
     if (_lbdUndoStack.length > 60) _lbdUndoStack.shift();
     _lbdRedoStack = [];
@@ -93016,9 +93017,36 @@ var WO = (function() {
     _lbdFsAdopt(document.getElementById('lhcAsk'));
     return ask;
   }
-  function _lbdRemovedToast(msg) {
-    showToast(msg, 'info', { action: 'Undo', duration: 10000, onAction: lbdUndo, close: true });
+  function _lbdRemovedToast(msg) { _lbdUndoBanner(msg, 'info'); }
+  // The banner after a change the user may want back: Undo for ten seconds,
+  // with an x. Another change takes it away at once (_lbdBannerGone, from
+  // _lbdPushUndo), so its Undo is always for the latest change (the
+  // operator, 2026-12-16: "if another change happens then that banner will
+  // disappear immediately and the undo will apply for the latest action only").
+  function _lbdUndoBanner(msg, type) {
+    showToast(msg, type || 'info', { action: 'Undo', duration: 10000, onAction: lbdUndo, close: true });
     _lbdFsAdopt(document.getElementById('toastNotification'));
+  }
+  function _lbdBannerGone() {
+    var st = window.showToast;
+    if (!st || st._actionCb !== lbdUndo) return;
+    st._actionCb = null;
+    clearTimeout(st._timer);
+    var el = document.getElementById('toastNotification');
+    if (el) el.classList.remove('show');
+  }
+  // A drag that moved something: the banner asks whether to put it back
+  // (the operator, 2026-12-16: "please also ask the user if they would want
+  // to undo the change (in case they accidentally change it to the wrong
+  // place)"), in the Builder's overview and page and the Liturgy Book alike.
+  function _lbdPartMoved(key) {
+    key = String(key || '');
+    var id = key.slice(key.indexOf(':') + 1), x = key.indexOf('song:') === 0 ? _lbdSong(id) : _lbdItem(id);
+    var name = x && x.title ? x.title : (x && x.itemType === 'content' ? 'The text' : 'The part');
+    _lbdUndoBanner('“' + name + '” moved. Undo if it went to the wrong place.', 'success');
+  }
+  function _lbdSecMoved(secId) {
+    _lbdUndoBanner('“' + (_lbdSecTitle(secId) || 'The section') + '” moved. Undo if it went to the wrong place.', 'success');
   }
   function _lbdFsAdopt(el) {
     var fs = document.fullscreenElement || document.webkitFullscreenElement;
@@ -95451,6 +95479,7 @@ var WO = (function() {
       moved = next ? _lbdMoveSectionTo(d.id, next.getAttribute('data-ov-li'), false)
         : prev ? _lbdMoveSectionTo(d.id, prev.getAttribute('data-ov-li'), true) : false;
     }
+    if (moved) _lbdSecMoved(d.id);
     if (!moved) lbdRender();
   }
   // A part of a section moved by its grip in the overview (the operator,
@@ -95561,7 +95590,11 @@ var WO = (function() {
   function _lbdOvpDrop(key, from, to, shown0, shown1) {
     if (!key || !from || !to) return false;
     var id = key.slice(key.indexOf(':') + 1);
-    if (to === from) return _lbdElMoveMixed(from, _lbdOvpRefs(from, shown0), _lbdOvpRefs(from, shown1), key);
+    if (to === from) {
+      var mv = _lbdElMoveMixed(from, _lbdOvpRefs(from, shown0), _lbdOvpRefs(from, shown1), key);
+      if (mv) _lbdPartMoved(key);
+      return mv;
+    }
     var there = _lbdOvpRefs(to, shown1);
     return !!(key.indexOf('song:') === 0 ? _lbdElSongAcross(id, from, to, there) : _lbdElItemAcross(id, to, there));
   }
@@ -102287,6 +102320,7 @@ var WO = (function() {
       moved = next ? _lbdMoveSectionTo(d.id, next.getAttribute('data-sec'), false)
         : prev ? _lbdMoveSectionTo(d.id, prev.getAttribute('data-sec'), true) : false;
     }
+    if (moved) _lbdSecMoved(d.id);
     // Nothing changed: draw the page as it was (unfolded, its own numbers).
     if (!moved) lbdRender();
     if (y == null) return;
@@ -102549,6 +102583,7 @@ var WO = (function() {
         // Its own heading: last in its own section.
         var order = d.dropSec ? d.refs0.filter(function(x) { return x !== d.key; }).concat([d.key]) : refs1;
         moved = _lbdElMoveMixed(d.sec, d.refs0, order, d.key);
+        if (moved) _lbdPartMoved(d.key);
       } else {
         // Let go on a heading: last there (null); else where it was let go.
         var there = d.dropSec ? null : refs1;
@@ -102602,7 +102637,7 @@ var WO = (function() {
       if (_woSecMix(fromSec)) _woSecKeep(fromSec, _lbdSeqOf(fromSec));
     });
     if (!ok) return null;
-    showToast((md ? 'The medley moved' : '“' + (s.title || 'The song') + '” moved') + ' to ' + title, 'success', { action: 'Undo', duration: 6000, onAction: lbdUndo });
+    _lbdUndoBanner((md ? 'The medley moved' : '“' + (s.title || 'The song') + '” moved') + ' to ' + title + '. Undo if it went to the wrong place.', 'success');
     return { id: id };
   }
 
@@ -102639,7 +102674,7 @@ var WO = (function() {
       if (_woSecMix(from)) _woSecKeep(from, _lbdSeqOf(from));
     });
     if (!ok) return null;
-    showToast('“' + name + '” moved to ' + title, 'success', { action: 'Undo', duration: 6000, onAction: lbdUndo });
+    _lbdUndoBanner('“' + name + '” moved to ' + title + '. Undo if it went to the wrong place.', 'success');
     return { id: newId };
   }
 
@@ -104960,7 +104995,7 @@ var WO = (function() {
     var tr = d.row.closest('tr.lb2-idx-row[data-sec]'), toSec = tr ? tr.getAttribute('data-sec') : '';
     var refs = _lb2PartKeys(d.row.parentNode), moved = false;
     if (drop && toSec) {
-      if (toSec === d.sec) moved = _lbdElMoveMixed(d.sec, d.refs0, refs, d.key);
+      if (toSec === d.sec) { moved = _lbdElMoveMixed(d.sec, d.refs0, refs, d.key); if (moved) _lbdPartMoved(d.key); }
       else {
         var song = d.key.indexOf('song:') === 0, id = d.key.slice(d.key.indexOf(':') + 1);
         moved = !!(song ? _lbdElSongAcross(id, d.sec, toSec, refs) : _lbdElItemAcross(id, toSec, refs));
@@ -105049,6 +105084,7 @@ var WO = (function() {
       moved = next ? _lbdMoveSectionTo(d.id, next.getAttribute('data-sec'), false)
         : prev ? _lbdMoveSectionTo(d.id, prev.getAttribute('data-sec'), true) : false;
     }
+    if (moved) _lbdSecMoved(d.id);
     if (!moved) _lb2Rerender(true);
   }
 
