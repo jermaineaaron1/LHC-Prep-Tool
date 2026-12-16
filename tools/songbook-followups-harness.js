@@ -70,10 +70,12 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the fixes 
   check('the save reads what is stored and writes the merge', row.template.sectionLayout.length === 2 && J(w.taken) === J(['sectionLayout']) && !('_inbox' in w.template));
   const row2 = { template: { a: 1 } };
   const w2 = await SBQ._tplWithStored(fake({ error: { message: 'offline' } }), 'o1', row2);
-  check('...and with nothing read, writes its own as before', row2.template.a === 1 && J(w2.taken) === J([]));
+  // Gotcha 181: a template that could not be read is not written over; it is
+  // left out of this save, which writes the rest.
+  check('...and with nothing read, the template is left out of the save', !('template' in row2) && w2.skipped === true && J(w2.taken) === J([]));
   const save = meth('saveOrder');
   check('an order\'s save goes through it, and what it wrote becomes what it compares with',
-    /: SBQ\._tplWithStored\(sb, id, orderRow\)\.then\(function\(m\) \{/.test(save) && /if \(ok\) SBQ\._tplNote\(id, orderRow\.template\);/.test(save) && /template: _tplMerged, tplTaken: _tplTaken/.test(save));
+    /: SBQ\._tplWithStored\(sb, id, orderRow\)\.then\(function\(m\) \{/.test(save) && /if \(ok && orderRow\.template\) SBQ\._tplNote\(id, orderRow\.template\);/.test(save) && /template: _tplMerged, tplTaken: _tplTaken/.test(save));
   check('what each device loads is noted: the editor\'s open and the shared-link Songbook',
     /_tplLoadedForOrder = result\.order\.id;[^\n]*\n\s*SBQ\._tplNote\(result\.order\.id, result\.order\.template\);/.test(SRC) &&
     /_tplLoadedForOrder = orderMeta\.id;[^\n]*\n\s*SBQ\._tplNote\(orderMeta\.id, orderMeta\.template\);/.test(fn('openSongbookByOrderId')));
