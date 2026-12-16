@@ -32096,14 +32096,21 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       };
 
       var allItems = existingItems.concat([newItem]);
+      // The order as just read, never the orders list's entry: the list is
+      // read without the template, and {} saved over it took the sections,
+      // backgrounds, liturgy and deck with it, and the inbox (gotcha 181).
+      var stored = result.order;
+      if (!stored || !stored.template) throw new Error('The order could not be read, so nothing was added.');
       var orderPayload = {
         id: order.id,
-        title: order.title,
-        type: order.type || 'traditional',
-        serviceDate: order.serviceDate || '',
-        template: order.template || {},
-        createdDate: order.createdDate || new Date().toISOString(),
-        createdBy: order.createdBy || '',
+        title: stored.title || order.title,
+        type: stored.type || order.type || 'traditional',
+        serviceDate: stored.serviceDate || order.serviceDate || '',
+        occasion: stored.occasion || '',
+        template: stored.template,
+        mediaLinks: Array.isArray(stored.mediaLinks) ? stored.mediaLinks : [],
+        createdDate: stored.createdDate || order.createdDate || new Date().toISOString(),
+        createdBy: stored.createdBy || order.createdBy || '',
         items: allItems
       };
 
@@ -39166,7 +39173,10 @@ var SBQ = {
   },
   _tplWithStored: function(sb, id, row) {
     var local = row.template || {};
-    var plain = function() { return { template: SBQ._tplPlain(local), taken: [] }; };
+    // The stored template could not be read (gotcha 181): written whole, this
+    // device's copy -- {} from a list entry, or an hour old -- took every key
+    // it lacked. Left out of this save instead; what is stored stays.
+    var plain = function() { delete row.template; return { template: null, taken: [], skipped: true }; };
     var q;
     try { q = sb.from('orders').select('template').eq('id', id).maybeSingle(); } catch (e) { return Promise.resolve(plain()); }
     return Promise.resolve(q).then(function(r) {
@@ -39336,6 +39346,16 @@ var SBQ = {
     SBQ._noteOwnEdit(id, now);
     // Add optional fields only when the table has them (avoids "column does not exist" errors)
     if (payload.occasion) orderRow.occasion = payload.occasion;
+    // An update never writes a blank over what is saved (gotcha 181): a save
+    // whose payload lacks the title wrote "Untitled Order" over the order's
+    // name, and every save from the editor blanked created_by.
+    if (!_isNewOrder) {
+      if (!payload.title) delete orderRow.title;
+      if (!payload.type) delete orderRow.type;
+      if (!payload.serviceDate) delete orderRow.service_date;
+      if (!payload.createdDate) delete orderRow.created_date;
+      if (!payload.createdBy) delete orderRow.created_by;
+    }
     function sbqError(e, context) {
       var msg = (e && e.message) || String(e);
       var detail = (e && e.details) ? ' | details: ' + e.details : '';
@@ -39360,7 +39380,7 @@ var SBQ = {
         }).then(function(r) {
           if (r.error) sbqError(r.error, 'saveOrder/orders-update');
           var ok = !!(r.data && r.data.length);
-          if (ok) SBQ._tplNote(id, orderRow.template);   // what is stored now is what this device has
+          if (ok && orderRow.template) SBQ._tplNote(id, orderRow.template);   // what is stored now is what this device has
           return ok;
         });
     return _orderRowWritten
@@ -39386,7 +39406,13 @@ var SBQ = {
         if (!items.length && !payload.allowEmptyItems) {
           return sb.from('order_items').select('id', { count: 'exact', head: true }).eq('order_id', id)
             .then(function(cr) {
-              var existing = (cr && cr.count) || 0;
+              // A count that could not be read is not "none" (gotcha 181):
+              // read as 0, it went straight on to delete every stored item.
+              if (!cr || cr.error || typeof cr.count !== 'number') {
+                console.warn('[SBQ.saveOrder] Could not count the stored items for ' + id + '; none were deleted.');
+                return { __itemsPreserved: -1 };
+              }
+              var existing = cr.count;
               if (existing > 0) {
                 console.warn('[SBQ.saveOrder] Refusing to clear ' + existing + ' stored item(s) for ' +
                   id + ' — the payload carried none and allowEmptyItems was not set. ' +
@@ -41658,9 +41684,12 @@ var SBQ_VOICE_LINES = {
   // Scoped to one song, so the 1000-row cap is not in play for any plausible
   // arrangement -- paged anyway, because the failure if it ever were would be
   // the last verse of a carol silently missing.
-  forSong: function(songId, book) {
+  forSong: function(songId, book, strict) {
     var sb = SBQ_VOICE_LINES._sb();
-    if (!sb || !songId) return Promise.resolve([]);
+    // strict (gotcha 181): a read that failed rejects, never "no parts" --
+    // the write's checks (has parts? changed since?) asked a failed read and
+    // went ahead.
+    if (!sb || !songId) return strict ? Promise.reject(new Error('the choir parts could not be read')) : Promise.resolve([]);
     if (book === undefined) book = SBQ_VOICE_LINES.bookNow();
     var out = [];
     var page = function(from) {
@@ -41681,13 +41710,13 @@ var SBQ_VOICE_LINES = {
           // A table that has not been migrated yet, or one carrying RLS with
           // no policy, must leave the song rendering the way it does today
           // rather than blanking it.
-          if (r.error) return out;
+          if (r.error) { if (strict) throw new Error(r.error.message); return out; }
           var rows = r.data || [];
           out = out.concat(rows.map(SBQ_VOICE_LINES._fromRow));
           return rows.length < 1000 ? out : page(from + 1000);
         });
     };
-    return SBQ_VOICE_LINES.bookSupport().then(function() { return page(0); }).catch(function() { return []; });
+    return SBQ_VOICE_LINES.bookSupport().then(function() { return page(0); }).catch(function(e) { if (strict) throw e; return []; });
   },
 
   // Replace every line of a song in one go.
@@ -41722,29 +41751,44 @@ var SBQ_VOICE_LINES = {
       if (scoped) row.book = book;
       return row;
     });
-    // What is there now, and which takes hang off it. Read BEFORE the
-    // delete: the foreign key nulls line_id on the way out, so afterwards
-    // there is nothing left to say where a take belonged.
-    var oldRows = [], oldTakes = [];
+    // What is there now, and which takes hang off it -- both read, or nothing
+    // is changed (gotcha 181): a read that failed was taken for "none", the
+    // delete went ahead and the takes came loose. Then the NEW lines go in
+    // first, the takes are moved onto them, and only then are the old lines
+    // deleted, by their ids: it deleted first, so an insert that failed after
+    // it lost the arrangement. A delete that fails now leaves both, which
+    // the next save tidies; nothing is lost.
+    var oldRows = [], oldTakes = [], made = null;
     return SBQ_VOICE_LINES._scope(sb.from('song_voice_lines').select('id,part,sort_order,text,section').eq('song_id', songId), book)
       .then(function(r) {
-        if (!r.error) oldRows = r.data || [];
+        if (!r || r.error) throw new Error('the choir parts could not be read, so nothing was changed' + (r && r.error ? ' (' + r.error.message + ')' : ''));
+        oldRows = r.data || [];
         return sb.from('song_recordings').select('id,line_id').eq('song_id', songId);
       })
       .then(function(r) {
+        if (!r || r.error) throw new Error('the takes could not be read, so nothing was changed' + (r && r.error ? ' (' + r.error.message + ')' : ''));
         // Only the takes of THIS songbook's lines: another's are not touched.
         var mine = {};
         oldRows.forEach(function(x) { mine[x.id] = true; });
-        if (!r.error) oldTakes = (r.data || []).filter(function(t) { return t.line_id != null && (!scoped || mine[t.line_id]); });
-        return SBQ_VOICE_LINES._scope(sb.from('song_voice_lines').delete().eq('song_id', songId), book);
-      })
-      .then(function(r) {
-        if (r.error) throw new Error(r.error.message);
-        if (!rows.length) return null;
+        oldTakes = (r.data || []).filter(function(t) { return t.line_id != null && (!scoped || mine[t.line_id]); });
+        if (!rows.length) return { data: [] };
         return sb.from('song_voice_lines').insert(rows).select();
       })
       .then(function(r) {
-        return SBQ_VOICE_LINES._carryTakes(oldRows, (r && r.data) || [], oldTakes)
+        if (!r || r.error) throw new Error((r && r.error && r.error.message) || 'the new lines were not saved');
+        made = r;
+        return SBQ_VOICE_LINES._carryTakes(oldRows, r.data || [], oldTakes);
+      })
+      .then(function() {
+        var oldIds = oldRows.map(function(x) { return x.id; });
+        if (!oldIds.length) return made;
+        return Promise.resolve(sb.from('song_voice_lines').delete().in('id', oldIds)).then(function(d) {
+          if (d && d.error) console.warn('[SBQ_VOICE_LINES] The old lines were not taken out (' + d.error.message + '); the new ones are in.');
+          return made;
+        });
+      })
+      .then(function(r) {
+        return Promise.resolve()
           .then(function() { return SBQ_VOICE_LINES._carrySections(oldRows, rows, songId); })
           .then(function() {
             // Every line id just changed. lhcVoiceRec keys its takes by
@@ -42247,9 +42291,9 @@ var SBQ_PRAYERS = {
   // Every prayer in [fromIso, toIso], evening services included, as
   // { key: row }. Keys sort as dates do, so the range is a plain text range;
   // '|~' sorts after '|pm', so the last day's evening service is inside it.
-  getRange: function(fromIso, toIso) {
+  getRange: function(fromIso, toIso, strict) {
     var sb = SBQ_PRAYERS._sb();
-    if (!sb) return Promise.resolve({});
+    if (!sb) return strict ? Promise.reject(new Error('Supabase not ready')) : Promise.resolve({});
     return Promise.resolve(
       sb.from('day_prayers').select('*')
         .gte('service_key', String(fromIso)).lte('service_key', String(toIso) + '|~')
@@ -42264,7 +42308,7 @@ var SBQ_PRAYERS = {
         SBQ_PRAYERS._put(p.key, p);
       });
       return out;
-    }).catch(function(e) { return SBQ_PRAYERS._soften(e, {}); });
+    }).catch(function(e) { if (strict) throw e; return SBQ_PRAYERS._soften(e, {}); });
   },
 
   // One service's prayer, or null. An evening key with no prayer of its own
@@ -42277,7 +42321,7 @@ var SBQ_PRAYERS = {
       if (hit.row || key.length === 10) return Promise.resolve(hit.row);
     }
     var day = key.slice(0, 10);
-    return SBQ_PRAYERS.getRange(day, day).then(function(rows) {
+    return SBQ_PRAYERS.getRange(day, day, !!(opts && opts.strict)).then(function(rows) {
       if (!rows[key]) SBQ_PRAYERS._put(key, null);
       return rows[key] || rows[day] || null;
     });
@@ -46064,6 +46108,7 @@ var WO = (function() {
     // Standalone songbooks — save song ID list + full item data (transpositions, custom lyrics, etc.)
     // Never write to the orders table or they'll appear as phantom blue orders.
     if (_sbStandaloneId) {
+      if (_sbStandaloneHeld()) { sbSetSaveStatus(''); return; }
       var songIds = songOrderSections
         .map(function(s) { return s.songId; })
         .filter(function(id) { return id && typeof id === 'string'; });
@@ -60691,6 +60736,7 @@ var WO = (function() {
       // opened with none. The projection rows are keyed by songbook and do not
       // need that row to exist.
       setTimeout(function() { _sbProjHydrate('standalone_' + sbId); }, 0);
+      _sbStandaloneUnread = !!_sbListFromDevice;
       currentOrderData = {
         id: 'standalone_' + sbId, title: sb.name || 'Songbook',
         type: 'traditional', serviceDate: '', occasion: '', template: {},
@@ -60762,6 +60808,10 @@ var WO = (function() {
         }
       }).catch(function(e) {
         console.warn('openSongbookStandalone: could not fetch latest customizations, using songbook snapshot:', e);
+        // A row not made yet is the truth (it is made lazily); anything else
+        // is a read that failed, and this copy must not be saved over the
+        // stored one (gotcha 181).
+        if (!/^Order not found/.test(String((e && e.message) || e))) _sbStandaloneUnread = true;
       }).finally(function() {
         // Seed sbPaths/sbImgPaths/sbTextAnnots from song.annotations -- this
         // is the step that actually feeds the redraw loop in
@@ -60791,6 +60841,7 @@ var WO = (function() {
       });
     }
     // Try Supabase first, fall back to localStorage
+    _sbListFromDevice = false;
     SBQ_SONGBOOKS.loadAll().then(function(sbList) {
       var sb = sbList.find(function(s) { return s.id === sbId; });
       if (!sb) throw new Error('not found');
@@ -60800,6 +60851,8 @@ var WO = (function() {
         var standalone = JSON.parse(localStorage.getItem('lhc_standalone_songbooks') || '[]');
         var sb = standalone.find(function(s) { return s.id === sbId; });
         if (!sb) { showToast('Songbook not found', 'error'); return; }
+        // This device's copy, not the stored one: shown, never saved back.
+        _sbListFromDevice = true;
         _doOpen(sb);
       } catch(e) {
         showToast('Could not open songbook', 'error');
@@ -73593,7 +73646,7 @@ var WO = (function() {
   // their new moments (_sbmRekeyMarks).
   function _sbVoiceWrite(base, sid, rows, opts) {
     var o = opts || {}, before = [];
-    return window.SBQ_VOICE_LINES.forSong(base).then(function(stored) {
+    return window.SBQ_VOICE_LINES.forSong(base, undefined, true).then(function(stored) {
       before = stored || [];
       if (o.onlyIfEmpty && before.length) {
         var e1 = new Error('this song already has choir parts'); e1.code = 'has-parts'; e1.rows = before; throw e1;
@@ -78032,14 +78085,16 @@ var WO = (function() {
     var lib = (window.STATE && STATE.songs) ? STATE.songs.find(function(x) { return x && x.id === base; }) : null;
     var sup = window._supabase;
     if (!lib || !sup || !base) return Promise.resolve(lib);
+    // A read that failed is not the cache (gotcha 181): display_style is
+    // written whole, and the cache put back what other devices had set since
+    // -- chord cards, the cover, choir chords, instrument names.
     return sup.from('songs').select('display_style').eq('id', base).maybeSingle().then(function(r) {
-      if (r && !r.error && r.data) {
-        var ds = r.data.display_style;
-        if (typeof ds === 'string') { try { ds = JSON.parse(ds); } catch (e) { ds = null; } }
-        lib.display_style = (ds && typeof ds === 'object') ? ds : {};
-      }
+      if (!r || r.error || !r.data) throw new Error('the song\'s settings could not be read, so nothing was saved');
+      var ds = r.data.display_style;
+      if (typeof ds === 'string') { try { ds = JSON.parse(ds); } catch (e) { ds = null; } }
+      lib.display_style = (ds && typeof ds === 'object') ? ds : {};
       return lib;
-    }, function() { return lib; });
+    });
   }
   function _sbRecDsWrite(base, change) {
     return _sbDsFresh(base).then(function() { return _sbRecDsWriteNow(base, change); });
@@ -80431,6 +80486,7 @@ var WO = (function() {
     _sbSyncWriteTimer = setTimeout(function() {
       _sbSyncWritePending = false;
       if (!currentOrderData || !currentOrderData.id) { sbSetSaveStatus(null); return; }
+      if (_sbStandaloneHeld()) { sbSetSaveStatus(null); return; }
       var snapshots = songOrderSections
         .filter(function(s) { return !!s.id; })
         .map(function(s, idx) { return sbBuildSongSnapshot(s, idx); });
@@ -84883,8 +84939,22 @@ var WO = (function() {
   //
   // The row is only created once there is something worth keeping: a songbook
   // that never uses Project mode writes nothing.
+  // A standalone songbook opened from a read that failed (gotcha 181): its
+  // template is {} and its songs the list's older snapshot, and saving either
+  // wrote that over what is stored. It is shown, and saves nothing, until it
+  // is opened again from a read that lands.
+  var _sbStandaloneUnread = false, _sbListFromDevice = false, _sbUnreadSaidAt = 0;
+  function _sbStandaloneHeld() {
+    if (!_sbStandaloneId || !_sbStandaloneUnread) return false;
+    if (Date.now() - _sbUnreadSaidAt > 60000) {
+      _sbUnreadSaidAt = Date.now();
+      showToast('This songbook could not be read in full, so changes here are not being saved. Close it and open it again.', 'warning', { duration: 8000 });
+    }
+    return true;
+  }
   function _sbPersistStandaloneTemplate() {
     if (!_sbStandaloneId || typeof currentOrderData === 'undefined' || !currentOrderData) return;
+    if (_sbStandaloneHeld()) return;
     var id = 'standalone_' + _sbStandaloneId;
     var tpl = currentOrderData.template || {};
     // Saved versions count as worth keeping too: a songbook can have an empty
@@ -84978,6 +85048,10 @@ var WO = (function() {
     ownerId = ownerId || _sbProjOwnerId();
     var t = _sbProjTpl();
     if (!ownerId || !t || typeof SBQ_PROJECTION === 'undefined') return;
+    // Not before the stored settings were read (gotcha 181): until then this
+    // device's draft is the template's mirror -- {} on a songbook -- and it
+    // went over the stored draft deck.
+    if (_sbProjHydratedFor !== ownerId) return;
     clearTimeout(_sbSettingsTimer);
     _sbSettingsTimer = setTimeout(function() {
       var payload = {
@@ -85008,6 +85082,7 @@ var WO = (function() {
     var ownerId = _sbProjOwnerId();
     var t = _sbProjTpl();
     if (!ownerId || !t || typeof SBQ_PROJECTION === 'undefined') return;
+    if (_sbProjHydratedFor !== ownerId) return;   // gotcha 181, as above
     SBQ_PROJECTION.saveSettings(ownerId, {
       source:    t.projectionSource || null,
       lcdSource: t.lcdProjectionSource || null,
@@ -97713,7 +97788,7 @@ var WO = (function() {
         roster: useRec.roster == null ? null : String(useRec.roster),
         readings: (useRec.readings || []).map(function(r) { return { role: r.role, was: String(r.was || ''), ref: String(r.ref || '') }; }),
         prayer: useRec.prayer ? { text: String(useRec.prayer.text || ''), was: useRec.prayer.was == null ? null : String(useRec.prayer.was),
-          wasFile: useRec.prayer.wasFile || null, wasOcc: useRec.prayer.wasOcc || null } : null,
+          wasFile: useRec.prayer.wasFile || null, wasOcc: useRec.prayer.wasOcc || null, unknown: useRec.prayer.unknown ? true : undefined } : null,
         songs: addedIds.slice() };
       // What came from the other files: noted as a blend is, so the page
       // says "With parts of ..." and Sources lists them.
@@ -122626,6 +122701,40 @@ var LiturgyModule = (function() {
 
   var LIBRARY_KIND_CHIPS = ['liturgies', 'scripture-readings', 'meditations', 'exegesis', 'decor', 'presentation', 'links'];
   var liturgyFolders = {};
+  // What was stored when this device last read or wrote the folders and the
+  // items (gotcha 181): id -> the row as JSON. A save writes the rows that
+  // differ from it and deletes the ids it had that are gone, and nothing
+  // else -- the folders were deleted whole and written back from memory, so
+  // a device that never loaded them (a failed read leaves the list empty)
+  // took every folder with it; every item was written back on any change,
+  // putting back another device's edit. null = never read: nothing deleted.
+  var _litFolderSnap = null, _litItemSnap = null;
+  function _litFolderRows(obj) {
+    var rows = [];
+    Object.keys(obj || {}).forEach(function(cat) {
+      (obj[cat] || []).forEach(function(f, i) {
+        rows.push({ id: f.id, category: cat, name: f.name, parent_id: f.parentId || null, sort_order: i });
+      });
+    });
+    return rows;
+  }
+  function _litNoteFolders() {
+    var snap = {};
+    _litFolderRows(liturgyFolders).forEach(function(r) { snap[r.id] = JSON.stringify(r); });
+    _litFolderSnap = snap;
+  }
+  function _litItemJson(item) {
+    var clean = {};
+    for (var k in item) { if (k !== 'fileData' && Object.prototype.hasOwnProperty.call(item, k)) clean[k] = item[k]; }
+    var row = SBQ_LITURGY._itemToRow(clean);
+    delete row.last_modified;   // stamped with the time: never a difference
+    return JSON.stringify(row);
+  }
+  function _litNoteItems(items) {
+    var snap = _litItemSnap || {};
+    (items || []).forEach(function(it) { if (it && it.id) snap[it.id] = _litItemJson(it); });
+    _litItemSnap = snap;
+  }
 
   // General Library — 6 fixed folders (separate from season storage)
   var GENERAL_FOLDERS = [
@@ -122808,25 +122917,25 @@ var LiturgyModule = (function() {
         });
     },
 
-    // Save all folders (delete-all then re-insert)
-    saveFolders: function(foldersObj) {
+    // The folders that changed here, written; the ones removed here, deleted
+    // (gotcha 181). `snap` is what this device last read or wrote, id -> row
+    // JSON; null (never read) deletes nothing. It deleted every folder and
+    // inserted what memory held, which was nothing after a failed read.
+    saveFolders: function(foldersObj, snap) {
       var sb = SBQ_LITURGY._sb();
       if (!sb) return Promise.reject(new Error('Supabase not ready'));
-      var rows = [];
-      Object.keys(foldersObj).forEach(function(cat) {
-        (foldersObj[cat] || []).forEach(function(f, i) {
-          rows.push({ id: f.id, category: cat, name: f.name, parent_id: f.parentId || null, sort_order: i });
-        });
-      });
-      return sb.from('liturgy_folders').delete().neq('id', '')
-        .then(function(r) {
-          if (r.error) throw new Error(r.error.message);
-          if (!rows.length) return { success: true };
-          return sb.from('liturgy_folders').insert(rows).then(function(ir) {
-            if (ir.error) throw new Error(ir.error.message);
-            return { success: true, count: rows.length };
-          });
-        });
+      var rows = _litFolderRows(foldersObj);
+      var have = {};
+      rows.forEach(function(r) { have[r.id] = true; });
+      var changed = rows.filter(function(r) { return !snap || snap[r.id] !== JSON.stringify(r); });
+      var gone = snap ? Object.keys(snap).filter(function(id) { return !have[id]; }) : [];
+      var p = changed.length
+        ? Promise.resolve(sb.from('liturgy_folders').upsert(changed, { onConflict: 'id' })).then(function(r) { if (r.error) throw new Error(r.error.message); })
+        : Promise.resolve();
+      return p.then(function() {
+        if (!gone.length) return null;
+        return Promise.resolve(sb.from('liturgy_folders').delete().in('id', gone)).then(function(r) { if (r.error) throw new Error(r.error.message); });
+      }).then(function() { return { success: true, count: changed.length, removed: gone.length }; });
     }
   };
 
@@ -122858,6 +122967,53 @@ var LiturgyModule = (function() {
   };
 
   var _saveOccasionTimers = {};
+  // What this device last read or wrote of each occasion's data (gotcha 181),
+  // the base _occMerge compares with. None until a read lands.
+  var _occCloudBase = {};
+
+  // Three-way merge of an occasion's data (gotcha 181), pure: what changed
+  // here wins, what changed there is kept, and with no base (this device never
+  // read it) an empty value never replaces a stored one and lists by id are
+  // joined. The whole object used to be written from localStorage, which on a
+  // new device, or after the cloud read failed, is the defaults: the first
+  // sticky note typed wiped every planning note, team row and guide stored.
+  function _occMerge(L, S, B, hasBase) {
+    var J = function(x) { return JSON.stringify(x === undefined ? null : x); };
+    var isObj = function(x) { return !!x && typeof x === 'object' && !Array.isArray(x); };
+    var idList = function(x) { return Array.isArray(x) && x.length > 0 && x.every(function(e) { return isObj(e) && e.id != null; }); };
+    var empty = function(x) {
+      return x == null || x === '' || (Array.isArray(x) && (!x.length || x.every(function(e) { return isObj(e) && e.checked === false && !e.custom && e.id != null && Object.keys(e).length <= 6 && e.label != null; }))) || (isObj(x) && !Object.keys(x).length);
+    };
+    if (J(L) === J(S)) return L;
+    if (hasBase && J(L) === J(B)) return S;
+    if (hasBase && J(S) === J(B)) return L;
+    if (isObj(L) && isObj(S)) {
+      var out = {}, keys = {};
+      Object.keys(L).forEach(function(k) { keys[k] = 1; });
+      Object.keys(S).forEach(function(k) { keys[k] = 1; });
+      Object.keys(keys).forEach(function(k) {
+        var v = _occMerge(L[k], S[k], isObj(B) ? B[k] : undefined, hasBase && isObj(B));
+        if (v !== undefined) out[k] = v;
+      });
+      return out;
+    }
+    if ((idList(L) || (Array.isArray(L) && !L.length)) && idList(S)) {
+      var byId = function(a) { var m = {}; (a || []).forEach(function(e) { m[e.id] = e; }); return m; };
+      var Lm = byId(L), Sm = byId(S), Bm = byId(Array.isArray(B) ? B : []);
+      var res = [], seen = {};
+      S.concat(L || []).forEach(function(e) {
+        var id = e.id; if (seen[id]) return; seen[id] = 1;
+        var l = Lm[id], st = Sm[id], b = Bm[id];
+        if (hasBase && b && !l) { if (st && J(st) !== J(b)) res.push(st); return; }   // taken out here, unless changed there since
+        if (hasBase && b && !st) { if (l && J(l) !== J(b)) res.push(l); return; }     // taken out there, unless changed here since
+        if (l && st) res.push(_occMerge(l, st, b, hasBase && !!b));
+        else res.push(l || st);
+      });
+      return res;
+    }
+    if (!hasBase && empty(L) && !empty(S)) return S;
+    return L === undefined ? (hasBase ? undefined : S) : L;
+  }
 
   function syncOccasionDataFromSupabase() {
     var sb = getSupabaseClient();
@@ -122867,7 +123023,7 @@ var LiturgyModule = (function() {
         if (!cloudData || !Object.keys(cloudData).length) return;
         try {
           var local = JSON.parse(localStorage.getItem(OCCASION_DATA_KEY) || '{}');
-          Object.keys(cloudData).forEach(function(id) { local[id] = cloudData[id]; });
+          Object.keys(cloudData).forEach(function(id) { local[id] = cloudData[id]; _occCloudBase[id] = JSON.parse(JSON.stringify(cloudData[id])); });
           localStorage.setItem(OCCASION_DATA_KEY, JSON.stringify(local));
         } catch(e) {}
         if (_currentOccasion) {
@@ -122927,6 +123083,7 @@ var LiturgyModule = (function() {
         }
       });
       liturgyItems = backendItems;
+      _litItemSnap = null; _litNoteItems(liturgyItems);
       updateCategoryCounts();
       renderSidebarFolderTree();
       if (_currentOccasion) renderOccasionItems('');
@@ -122948,6 +123105,7 @@ var LiturgyModule = (function() {
         ['prayer','scripture','liturgy','media','documents'].forEach(function(cat) {
           if (!liturgyFolders[cat]) liturgyFolders[cat] = [];
         });
+        _litNoteFolders();
         renderSidebarFolderTree();
       }
     }).catch(function(e) {
@@ -122970,6 +123128,7 @@ var LiturgyModule = (function() {
     SBQ_LITURGY.loadItems().then(function(backendItems) {
       if (_initialized) return; // init() ran while we were fetching — don't overwrite
       liturgyItems = backendItems || [];
+      _litItemSnap = null; _litNoteItems(liturgyItems);
       console.log('LiturgyModule: pre-loaded', liturgyItems.length, 'items for service orders');
     }).catch(function(e) {
       console.warn('LiturgyModule: preload failed:', e);
@@ -122981,11 +123140,13 @@ var LiturgyModule = (function() {
     var sb = SBQ_LITURGY._sb();
     if (!sb) { showToast('Supabase not connected', 'error'); return; }
     showToast('Syncing to cloud…', 'info');
-    var cleanItems = stripItemsForBackend(liturgyItems);
+    // What changed here, as every save writes it (gotcha 181): a "sync"
+    // that wrote every item put back older copies of what others had changed.
+    var cleanItems = _litItemsChanged(stripItemsForBackend(liturgyItems));
     var p1 = cleanItems.length
-      ? SBQ_LITURGY.saveAllItems(cleanItems)
+      ? SBQ_LITURGY.saveAllItems(cleanItems).then(function(r) { _litNoteItems(cleanItems); return r; })
       : Promise.resolve({ success: true, count: 0 });
-    var p2 = SBQ_LITURGY.saveFolders(liturgyFolders);
+    var p2 = SBQ_LITURGY.saveFolders(liturgyFolders, _litFolderSnap).then(function(r) { _litNoteFolders(); return r; });
     Promise.all([p1, p2])
       .then(function(results) {
         var count = results[0].count || 0;
@@ -123012,15 +123173,24 @@ var LiturgyModule = (function() {
     });
   }
 
+  // Only the items that differ from what was last read or written (gotcha
+  // 181). Before any read, every item in memory -- which is then only what
+  // was made here.
+  function _litItemsChanged(items) {
+    return (items || []).filter(function(it) { return !_litItemSnap || _litItemSnap[it.id] !== _litItemJson(it); });
+  }
+
   // Push items to Supabase immediately (no debounce)
   function saveItemsToBackendNow() {
     var sb = SBQ_LITURGY._sb();
     if (!sb) { console.warn('LiturgyModule: Supabase not ready, items not saved to cloud'); return; }
     _savePending = true;
-    var cleanItems = stripItemsForBackend(liturgyItems);
-    console.log('LiturgyModule: saving', cleanItems.length, 'items to Supabase NOW');
+    var cleanItems = _litItemsChanged(stripItemsForBackend(liturgyItems));
+    if (!cleanItems.length) { _savePending = false; return; }
+    console.log('LiturgyModule: saving', cleanItems.length, 'changed item(s) to Supabase NOW');
     SBQ_LITURGY.saveAllItems(cleanItems).then(function(r) {
       console.log('Items saved to Supabase:', r);
+      _litNoteItems(cleanItems);
       _savePending = false;
     }).catch(function(e) {
       console.error('Supabase save failed:', e);
@@ -123049,8 +123219,8 @@ var LiturgyModule = (function() {
     // Supabase only — no localStorage
     if (saveFoldersTimer) clearTimeout(saveFoldersTimer);
     saveFoldersTimer = setTimeout(function() {
-      SBQ_LITURGY.saveFolders(liturgyFolders)
-        .then(function(r) { console.log('Folders saved to Supabase:', r); })
+      SBQ_LITURGY.saveFolders(liturgyFolders, _litFolderSnap)
+        .then(function(r) { _litNoteFolders(); console.log('Folders saved to Supabase:', r); })
         .catch(function(e) { console.error('Folder Supabase save failed:', e); });
     }, 2000);
   }
@@ -123509,8 +123679,11 @@ var LiturgyModule = (function() {
       SBQ_LITURGY.deleteItem(id).catch(function(e) {
         console.error('LiturgyModule: Supabase row delete failed for', id, e);
       });
-      // Clean up Supabase file storage if applicable
-      if (item.storagePath && (item.storageProvider === 'supabase' || (item.fileUrl && item.fileUrl.indexOf('supabase.co') !== -1))) {
+      // Clean up Supabase file storage if applicable -- unless another item
+      // still uses the file: Duplicate copies the item and its storagePath,
+      // so deleting either copy took the file from under the other (gotcha 181).
+      var _shared = !!item.storagePath && liturgyItems.some(function(o) { return o && o.id !== id && o.storagePath === item.storagePath; });
+      if (!_shared && item.storagePath && (item.storageProvider === 'supabase' || (item.fileUrl && item.fileUrl.indexOf('supabase.co') !== -1))) {
         deleteFromSupabase(item.storagePath);
       }
       liturgyItems.splice(index, 1);
@@ -123976,6 +124149,7 @@ var LiturgyModule = (function() {
         ['prayer','scripture','liturgy','media','documents'].forEach(function(cat) {
           if (!liturgyFolders[cat]) liturgyFolders[cat] = [];
         });
+        _litNoteFolders();
         renderSidebarFolderTree();
       }
       populateFolderSelect(currentType);
@@ -126101,15 +126275,34 @@ var LiturgyModule = (function() {
       all[occasionId] = data;
       localStorage.setItem(OCCASION_DATA_KEY, JSON.stringify(all));
     } catch(e) {}
-    // Debounced Supabase sync (1s after last change)
+    // Debounced Supabase sync (1s after last change): what is stored is read
+    // first and merged with this (gotcha 181), never written over whole.
     clearTimeout(_saveOccasionTimers[occasionId]);
-    _saveOccasionTimers[occasionId] = setTimeout(function() {
-      SBQ_OCC_DATA.save(occasionId, data)
-        .then(function(r) {
-          if (r && r.error) console.warn('Occasion data save failed:', r.error.message);
-        })
-        .catch(function(e) { console.warn('Occasion data Supabase save failed:', e); });
-    }, 1000);
+    _saveOccasionTimers[occasionId] = setTimeout(function() { _occSaveMerged(occasionId, data, 0); }, 1000);
+  }
+  function _occSaveMerged(occasionId, data, tries) {
+    var sb = getSupabaseClient();
+    if (!sb) return;
+    var again = function(why) {
+      if (tries < 3) { _saveOccasionTimers[occasionId] = setTimeout(function() { _occSaveMerged(occasionId, data, tries + 1); }, 4000); return; }
+      console.warn('Occasion data not saved: what is stored could not be read (' + why + '), so nothing was written over it.');
+    };
+    Promise.resolve(sb.from('liturgy_occasion_data').select('data').eq('occasion_id', occasionId).maybeSingle()).then(function(r) {
+      if (!r || r.error) { again(r && r.error ? r.error.message : 'no answer'); return; }
+      var stored = (r.data && r.data.data) || null;
+      var base = _occCloudBase[occasionId];
+      var merged = stored ? _occMerge(data, stored, base, base !== undefined) : data;
+      var write = (stored && JSON.stringify(merged) === JSON.stringify(stored)) ? Promise.resolve({}) : SBQ_OCC_DATA.save(occasionId, merged);
+      return write.then(function(w) {
+        if (w && w.error) { console.warn('Occasion data save failed:', w.error.message); return; }
+        _occCloudBase[occasionId] = JSON.parse(JSON.stringify(merged));
+        // What another device had is this device's now too.
+        try {
+          var all = JSON.parse(localStorage.getItem(OCCASION_DATA_KEY) || '{}');
+          if (JSON.stringify(all[occasionId]) === JSON.stringify(data)) { all[occasionId] = merged; localStorage.setItem(OCCASION_DATA_KEY, JSON.stringify(all)); }
+        } catch (e) {}
+      });
+    }, function(e) { again((e && e.message) || String(e)); });
   }
 
   /* ===== OCCASION YEAR / FOLDER SYSTEM (434) ===== */
@@ -128781,9 +128974,10 @@ var LiturgyModule = (function() {
     // The prayer Use put on the Readings page goes back while it is still the
     // liturgy's; one changed there since stays.
     var pr = rec.prayer, norm = function(t) { return String(t || '').replace(/\s+/g, ' ').trim().toLowerCase(); };
-    var pray = pr && pr.text && norm(prayNow) === norm(pr.text) ? pr : null;
+    // What was there before is not known (gotcha 181): left as it is.
+    var pray = pr && pr.text && !pr.unknown && norm(prayNow) === norm(pr.text) ? pr : null;
     return { made: rec.made, back: rec.back, roster: back ? rec.roster : null, reads: reads, kept: kept, songs: rec.songs || 0,
-             pray: pray, prayKept: !!(pr && pr.text && !pray) };
+             pray: pray, prayKept: !!(pr && pr.text && !pray && !pr.unknown), prayUnknown: !!(pr && pr.unknown) };
   }
   var _spRm = null;
   function spoRemove() {
@@ -128830,6 +129024,7 @@ var LiturgyModule = (function() {
       pl.kept.forEach(function(x) { li.push(['fa-circle-info', 'The Roster’s ' + nm(x.role) + ' stays as it is: it was changed after this liturgy came in.']); });
       if (pl.pray) li.push(['fa-hands-praying', pl.pray.was ? 'The Prayer of the Day on the Readings page: back to the one it had before.' : 'The Prayer of the Day this liturgy put on the Readings page is taken off (there was none before).']);
       if (pl.prayKept) li.push(['fa-circle-info', 'The Prayer of the Day on the Readings page stays as it is: it was changed after this liturgy came in.']);
+      if (pl.prayUnknown) li.push(['fa-circle-info', 'The Prayer of the Day on the Readings page stays as it is: what was there before could not be read when this liturgy came in.']);
     }
     var body = !pl ? '<p class="lf-muted"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Looking at what it changed…</p>'
       : pl.none ? '<p class="spr-msg">This liturgy came in before the app kept a record of what the service was like before, so it cannot be taken off here. Use another Liturgy App File in its place, or change it in the Liturgy Builder.</p>'
@@ -132500,11 +132695,16 @@ var LiturgyModule = (function() {
     // that was chosen; what it replaced is noted, so Remove can put it back.
     var prayRec = null, fp = _spFilePrayer(f.data), D = window.lhcDayPrayer;
     if (fp && u.prayFrom !== 'readings' && typeof SBQ_PRAYERS !== 'undefined') p = p.then(function() {
-      return SBQ_PRAYERS.get(row.key, { fresh: true }).catch(function() { return null; }).then(function(cur) {
+      // Read strictly (gotcha 181): a failed read is not "there was none", or
+      // Remove would delete the prayer that was there.
+      return SBQ_PRAYERS.get(row.key, { fresh: true, strict: true }).catch(function() { return { __unread: true }; }).then(function(cur) {
+        var unknown = !!(cur && cur.__unread);
+        if (unknown) cur = null;
         if (cur && D && D.norm(cur.prayer) === D.norm(fp)) return;
         say('Putting the prayer on the Readings page…', 'put the prayer on the Readings page');
         return SBQ_PRAYERS.set(row.key, fp, { occasion: row.day || null, sourceFile: f.title || 'Liturgy App File' }).then(function() {
           prayRec = { text: fp, was: cur ? cur.prayer : null, wasFile: cur ? (cur.sourceFile || null) : null, wasOcc: cur ? (cur.occasion || null) : null };
+          if (unknown) prayRec.unknown = true;
         });
       });
     });

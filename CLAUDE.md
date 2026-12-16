@@ -10962,6 +10962,66 @@ the anon key -- verify as `postgres`, not as the app.
     Songs': the box's own handler stands down while `#addSongsModalOverlay` is
     there. `tools/songbooks-box-closes-harness.js` checks it.
 
+181. **Nothing saves "empty" over saved material: a read that failed, or
+    never happened, is never taken for "nothing".** From the operator
+    (2026-12-16), after the 25 Dec liturgy was emptied and restored from the
+    change log (gotcha 169): "make sure the whole deleting out of nowhere
+    never happens again. Make sure over LCD, Liturgy library, Songbook
+    doesn't ever override saved material with empty." A sweep of every write
+    found the same shape in a dozen places; each now refuses, merges, or
+    writes only what changed here. `tools/never-save-empty-harness.js` runs
+    them against a stand-in database that fails on cue.
+    - **Orders.** `SBQ._tplWithStored`: a stored template that could not be
+      read is left OUT of the save (`delete row.template`, `skipped`) -- it was
+      written whole, and the local copy could be `{}`. Song Finder's Add to
+      order (`addSongToOrderFromFinder`) saves the order as `loadOrder` read
+      it, template and inbox: it saved the orders LIST entry, which is read
+      without `template`, and on an order opened earlier in the session the
+      merge took every missing key for "taken out here" -- sections,
+      backgrounds, liturgy, deck. An update never writes a blank title, kind,
+      date, made-date or maker (`!_isNewOrder` deletes those keys; every
+      editor save blanked `created_by`). A count of the stored items that
+      could not be read deletes none (`__itemsPreserved: -1`).
+    - **Liturgy Library.** The folders were DELETED WHOLE and written back from
+      memory -- empty after a failed read -- on any folder change, even
+      expanding one; the items were written back whole on any change, putting
+      back other devices' edits. Both now compare with what this device last
+      read or wrote (`_litFolderSnap`, `_litItemSnap`, id -> row JSON,
+      `last_modified` left out): only changed rows are written, only ids
+      removed here deleted (`SBQ_LITURGY.saveFolders(obj, snap)`,
+      `_litItemsChanged`); null (never read) deletes nothing. Occasion data
+      (planning notes, team, guide, folders) was upserted whole from
+      localStorage, which on a new device or after a failed cloud read is the
+      defaults: `_occSaveMerged` reads what is stored, merges three ways with
+      what this device last read (`_occCloudBase`, `_occMerge`, pure:
+      changed here wins, changed there is kept, no base -> an empty value
+      never replaces a stored one and lists by id are joined), writes the
+      merge, and writes nothing when the read fails (tried 3 more times).
+      Deleting a duplicated item keeps the file while the copy uses it.
+    - **Songbook.** A standalone songbook whose order read failed (not
+      "Order not found": its row is made lazily), or whose list came from the
+      device's fallback, opens but holds every save (`_sbStandaloneUnread`,
+      `_sbStandaloneHeld`: the template, the full save, the songs' quick save)
+      with a toast saying to reopen it. The projection's settings are pushed
+      only once the stored ones were read (`_sbProjHydratedFor`): `draft_deck:
+      {}` went over the stored draft. `_sbDsFresh` rejects when the fresh read
+      of `display_style` fails -- the cache was written back whole, over chord
+      cards, the cover, choir chords. Choir lines: `forSong(song, book,
+      strict)` rejects on a failed read and `_sbVoiceWrite`'s checks use it
+      (a failed read passed "has no parts"); `_replaceIn` reads the lines and
+      takes or stops, INSERTS the new lines, moves the takes, and only then
+      deletes the old lines by id -- it deleted first, so an insert that failed
+      lost the arrangement.
+    - **Prayer of the Day.** Use reads the date's prayer strictly
+      (`SBQ_PRAYERS.get(key, { strict: true })`, `getRange(.., strict)`); a
+      failed read is recorded `unknown` on the order and Remove leaves the
+      prayer (`_spUnusePlan`'s `prayUnknown`) -- it recorded "none" and Remove
+      deleted the prayer that was there.
+    Left as they were, by size: a stale tab still writes its order's title
+    and date over a newer rename (not empty), the full `syncItems` writes a
+    song's `slides` whole, and `_deleteUnreferencedUploads` does not read the
+    newer tables (service_liturgies, order_logs, plans, memories).
+
 ## Quick Commands for Claude Code
 
 ```bash
