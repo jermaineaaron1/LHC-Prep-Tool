@@ -139,6 +139,7 @@ try {
     'function _lb2DragMove() {} function _lb2DragUp() {} function _lb2DragCancel() {}' +
     'function _lb2Rows() { return rows; }' +
     'function _lbdMoveSectionTo(id, to, after) { calls.push(id + (after ? " after " : " before ") + to); return true; }' +
+    'function _lbdSecMoved(id) { calls.banners = (calls.banners || []).concat([id]); }' +
     'function _lb2Rerender() { calls.push("redraw"); }' +
     fn('_lb2DragEnd') + '\nreturn { set: function(d) { _lb2Drag = d; }, end: _lb2DragEnd };');
 } catch (e) { drag = null; }
@@ -149,10 +150,11 @@ if (drag && /_lb2DragEnd/.test(fn('_lb2DragEnd'))) {
   let calls = [];
   let D = drag(calls, [b, c, a]); D.set({ row: a, tb: tb, id: 'a', from: 0, timer: 0 }); D.end(true);
   check('let go last, a section goes after the one before it -- the builder\'s own move', calls.join('|') === 'a after c', calls.join('|'));
+  check('...and the banner asks whether to put it back (2026-12-16)', JSON.stringify(calls.banners) === '["a"]', JSON.stringify(calls.banners));
   calls = []; D = drag(calls, [b, a, c]); D.set({ row: a, tb: tb, id: 'a', from: 0, timer: 0 }); D.end(true);
   check('...in the middle, before the one after it', calls.join('|') === 'a before c', calls.join('|'));
   calls = []; D = drag(calls, [a, b, c]); D.set({ row: a, tb: tb, id: 'a', from: 0, timer: 0 }); D.end(true);
-  check('...let go where it was, or cancelled, it is only drawn again', calls.join('|') === 'redraw', calls.join('|'));
+  check('...let go where it was, or cancelled, it is only drawn again', calls.join('|') === 'redraw' && !calls.banners, calls.join('|'));
 } else check('the drag could be built', false);
 check('rows trade places under the finger by elementFromPoint (a box\'s measured top is wrong in Safari\'s CSS zoom)',
   /document\.elementFromPoint\(e\.clientX, e\.clientY\)/.test(fn('_lb2DragMove')) && !/getBoundingClientRect/.test(fn('_lb2DragMove')) &&

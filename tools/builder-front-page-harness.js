@@ -22,6 +22,8 @@
 //   7. Wired in.
 //   9. Every removal asks first, its Undo stays ten seconds with an x;
 //      a title held drags, or swiped left removes (the operator, 2026-12-16).
+//  10. A drag that moves something asks whether to put it back; another
+//      change takes that banner away (the operator, 2026-12-16).
 //   8. A part's bin, in the overview and the Liturgy Book's contents (the
 //      operator, 2026-12-16: "I want to be able to delete, reorder from
 //      both inside the liturgy book and the builder").
@@ -139,6 +141,7 @@ run('drop', () => {
     function _lbdElMoveMixed(sec, a, b, key) { calls.push(['mix', sec, a.join(' '), b.join(' '), key]); return a.join() !== b.join(); }
     function _lbdElSongAcross(id, from, to, there) { calls.push(['song', id, from, to, there.join(' ')]); return { id: id }; }
     function _lbdElItemAcross(id, to, there) { calls.push(['item', id, to, there.join(' ')]); return null; }
+    function _lbdPartMoved(k) { calls.banners = (calls.banners || []).concat([k]); }
     ${fns(['_lbdOvpMerge', '_lbdOvpRefs', '_lbdOvpDrop'])}
     return _lbdOvpDrop;`)(calls);
   let r = D('item:i1', 's1', 's1', ['song:e1', 'item:i1'], ['item:i1', 'song:e1']);
@@ -149,6 +152,7 @@ run('drop', () => {
   r = D('item:i1', 's1', 's2', ['song:e1', 'item:i1'], ['item:i2', 'item:i1']);
   check('...any other part: the builder\'s own rules, and a refusal moves nothing', r === false && calls[2][0] === 'item' && calls[2][1] === 'i1' && calls[2][3] === 'item:i2 item:i1', JSON.stringify(calls[2]));
   check('...nothing to go on, nothing done', D('', 's1', 's1', [], []) === false && D('item:x', 's1', '', [], []) === false && calls.length === 3);
+  check('a part moved in its section: the banner asks whether to put it back (2026-12-16)', JSON.stringify(calls.banners) === '["item:i1"]', JSON.stringify(calls.banners));
 });
 const endFn = fn('_lbdOvpEnd');
 check('the drop is let go of as a drag: its click swallowed, the overview drawn again when nothing moved',
@@ -739,7 +743,7 @@ run('the question, and the Undo banner', () => {
       addEventListener: function(t, f) { (fsL[t] = fsL[t] || []).push(f); }, removeEventListener: function(t, f) { fsL[t] = (fsL[t] || []).filter(function(x) { return x !== f; }); } };
     function showToast(m, t, o) { toasts.push({ m: m, o: o }); }
     function lbdUndo() {}
-    ${fns(['_lbdAskRemove', '_lbdRemovedToast', '_lbdFsAdopt'])}
+    ${fns(['_lbdAskRemove', '_lbdRemovedToast', '_lbdUndoBanner', '_lbdFsAdopt'])}
     return { ask: _lbdAskRemove, toast: _lbdRemovedToast, asks: asks, toasts: toasts, askEl: askEl, toastEl: toastEl, body: body,
       full: function(on) { fs = on ? { contains: function(x) { return x.parentNode === fs; }, appendChild: function(x) { x.parentNode = fs; } } : null; return fs; },
       fsDone: function() { fs = null; (fsL.fullscreenchange || []).slice().forEach(function(f) { f(); }); } };`);
@@ -816,6 +820,62 @@ check('the look: held lifts gold; the red behind a swipe, deep red past its mark
 check('every removal\'s banner is the ten-second one: no six-second Undo left on a section or a part',
   !/duration: 6000, onAction: lbdUndo/.test(fn('lbdRemoveSection') + fn('lbdUnplaceSong') + fn('_lbdRemoveItemNow')) &&
   /_lbdRemovedToast\(/.test(fn('lbdRemoveSection')) && /_lbdRemovedToast\(/.test(fn('_lbdRemoveItemNow')) && !/customConfirm|window\.confirm/.test(fn('lbdRemoveSection')));
+
+// ------------------------------------------------------------ 10. the Undo banner after a drag
+console.log('\n10. A drag asks whether to put it back; another change takes the banner away');
+run('the banner: one at a time, for the latest change', () => {
+  const env = new Function(`
+    var log = [], _lbdUndoStack = [], _lbdRedoStack = [], el = { removed: 0, classList: { remove: function(c) { if (c === 'show') el.removed++; } } };
+    function lbdUndo() {}
+    function other() {}
+    var st = function() {}; st._actionCb = null; st._timer = 0;
+    var window = { showToast: st };
+    var document = { getElementById: function(id) { return id === 'toastNotification' ? el : null; } };
+    function clearTimeout() { log.push('clear'); }
+    function _lbdSnapshot() { return { s: 1 }; }
+    ${fns(['_lbdBannerGone', '_lbdPushUndo'])}
+    return { gone: _lbdBannerGone, push: _lbdPushUndo, st: st, el: el, other: other, undo: lbdUndo, stack: function() { return _lbdUndoStack; } };`);
+  const E = env();
+  E.st._actionCb = E.undo;
+  E.push();
+  check('another change takes the Undo banner away at once', E.el.removed === 1 && E.st._actionCb === null && E.stack().length === 1);
+  E.st._actionCb = E.other;
+  E.push();
+  check('...and leaves any other toast alone', E.el.removed === 1 && E.st._actionCb === E.other && E.stack().length === 2);
+  E.st._actionCb = null;
+  E.gone();
+  check('...nothing showing, nothing done', E.el.removed === 1);
+});
+run('the banner\'s words', () => {
+  const env = new Function(`
+    var shown = [];
+    var songs = { e1: { title: 'Rose of Bethlehem' } }, items = { i1: { title: 'Kyrie', itemType: 'liturgy' }, t1: { title: '', itemType: 'content' } };
+    function _lbdSong(id) { return songs[id] || null; }
+    function _lbdItem(id) { return items[id] || null; }
+    function _lbdSecTitle(id) { return id === 's16' ? 'Candle Light Ceremony' : ''; }
+    function _lbdUndoBanner(m, t) { shown.push([m, t]); }
+    ${fns(['_lbdPartMoved', '_lbdSecMoved'])}
+    return { part: _lbdPartMoved, sec: _lbdSecMoved, shown: shown };`);
+  const E = env();
+  E.part('song:e1'); E.part('item:i1'); E.part('item:t1'); E.sec('s16');
+  check('a part by its name, a text part as the text, a section by its name; each asks whether to put it back',
+    JSON.stringify(E.shown.map(x => x[0])) === JSON.stringify(['“Rose of Bethlehem” moved. Undo if it went to the wrong place.', '“Kyrie” moved. Undo if it went to the wrong place.', '“The text” moved. Undo if it went to the wrong place.', '“Candle Light Ceremony” moved. Undo if it went to the wrong place.']) &&
+    E.shown.every(x => x[1] === 'success'), JSON.stringify(E.shown));
+});
+check('the Undo banner is the removals\' and the moves\': ten seconds, an x, Undo',
+  /showToast\(msg, type \|\| 'info', \{ action: 'Undo', duration: 10000, onAction: lbdUndo, close: true \}\);/.test(fn('_lbdUndoBanner')) &&
+  /_lbdUndoBanner\(msg, 'info'\)/.test(fn('_lbdRemovedToast')) && /^\s*_lbdBannerGone\(\);/m.test(fn('_lbdPushUndo').split('\n')[1]));
+check('every drag that moves something says so: a part on the page and in the book, in its own section',
+  /moved = _lbdElMoveMixed\(d\.sec, d\.refs0, order, d\.key\);\r?\n\s*if \(moved\) _lbdPartMoved\(d\.key\);/.test(fn('_lbdElEnd')) &&
+  /if \(toSec === d\.sec\) \{ moved = _lbdElMoveMixed\(d\.sec, d\.refs0, refs, d\.key\); if \(moved\) _lbdPartMoved\(d\.key\); \}/.test(fn('_lb2PEnd')));
+check('...a part into another section, with the same banner (no six-second toast)',
+  /_lbdUndoBanner\(\(md \? 'The medley moved'/.test(fn('_lbdElSongAcross')) && /_lbdUndoBanner\('“' \+ name \+ '” moved to ' \+ title/.test(fn('_lbdElItemAcross')) &&
+  !/duration: 6000/.test(fn('_lbdElSongAcross') + fn('_lbdElItemAcross')));
+check('...a section, in the overview, on the page and in the book', /if \(moved\) _lbdSecMoved\(d\.id\);/.test(fn('_lbdOvEnd')) &&
+  /if \(moved\) _lbdSecMoved\(d\.id\);/.test(fn('_lbdDragEnd')) && /if \(moved\) _lbdSecMoved\(d\.id\);/.test(fn('_lb2DragEnd')));
+check('the book\'s + Add 2px smaller, its bin 1px bigger (2026-12-16)',
+  /\.lb2-idx-addpart \{\r?\n\s*display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 10px;/.test(SRC) &&
+  /\.lb2-idx-pdel \{\r?\n[^}]*width: 25px; height: 1\.5em; min-height: 23px;[^}]*font-size: calc\(0\.68rem \+ 1px\);/.test(SRC));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {

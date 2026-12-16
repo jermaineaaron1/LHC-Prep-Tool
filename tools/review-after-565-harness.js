@@ -70,7 +70,7 @@ function builder(songs) {
     'var currentOrderData = env.order, currentOrderType = "special", songOrderSections = env.songs;\n' +
     'var _woSongsTakenOutOfSections = {}, _lbdUndoStack = [], _lbdRedoStack = [];\n' +
     'var songOriginalLyrics = env.orig, songOriginalRichLyrics = {}, _sbCanonicalText = {};\n' +
-    'function _lbdFlushTyping() {} function _lbdIsActive() { return true; } function snapshotCurrentState() {}\n' +
+    'function _lbdFlushTyping() {} function _lbdIsActive() { return true; } function snapshotCurrentState() {} function _lbdBannerGone() {}\n' +
     'function _woEnsureLayout() {} function _lbdCommit() { env.commits++; } function showToast(m) { env.toasts.push(m); }\n' +
     'function _sbSlidesFollow(s, before) { env.follow.push(s.id + ":" + before + ">" + s.lyrics); }\n' +
     'function sbAutoSave() { env.saves++; } function _sbmLiveSend() {} function _sbmBookOpen() { return false; } function renderSongbookLive() {}\n' +

@@ -206,7 +206,8 @@ than a bash heredoc, which quietly eats a level of backslashes.
      its grip -- or its title, held -- moves it within its section or into
      another, its bin or a swipe left takes it out (in the Liturgy Book's
      contents too; every removal asked first, its Undo ten seconds with an
-     x), and a + on each row adds to that section (gotcha 178).
+     x, as every drag that moves something offers), and a + on each row adds
+     to that section (gotcha 178).
      On a desk, three columns: the Order Outline (numbered sections, drag
      to reorder), the page under a formatting bar (Speaker L:/P:/C:/All:,
      size, bold, italic, underline, colour), and Add to Order (the library by
@@ -10962,10 +10963,31 @@ the anon key -- verify as `postgres`, not as the app.
       list** (`_ovHSEatClick`): the question comes up at once, and a quick tap
       on its Keep it was swallowed as the swipe's click, leaving the dialog
       open over everything.
-    `tools/builder-front-page-harness.js` checks it (146 checks, running the
+    - **A drag that moves something offers its Undo the same way** (the
+      operator, 2026-12-16: "When the user drags to reorder subsections,
+      please also ask the user if they would want to undo the change ...
+      But if another change happens then that banner will disappear
+      immediately and the undo will apply for the latest action only. Do the
+      same for the liturgy book too"). One banner, `_lbdUndoBanner` (the
+      removals' too): "“Silent Night” moved. Undo if it went to the wrong
+      place." Sections by `_lbdSecMoved` (the overview's, the page's and the
+      book's drags: `_lbdOvEnd`, `_lbdDragEnd`, `_lb2DragEnd`); a part in its
+      own section by `_lbdPartMoved` (`_lbdOvpDrop`, `_lbdElEnd`,
+      `_lb2PEnd`); a part into another section by `_lbdElSongAcross` /
+      `_lbdElItemAcross` themselves (their six-second toast went). **Every new
+      undo step takes the banner away first** (`_lbdBannerGone`, the first
+      line of `_lbdPushUndo`, which `_lbdChange` and a run of typing both go
+      through), so the banner on screen is always for the latest change --
+      but only a toast whose action is `lbdUndo` (`window.showToast._actionCb`),
+      never another toast. Moves from a menu or the service page's outline
+      show no banner. The book's contents: + Add 2px smaller (padding 4px
+      10px), a part's bin 1px bigger (25 x 23, its icon +1px).
+    `tools/builder-front-page-harness.js` checks it (156 checks, running the
     rows, the merge, the drop, the taps, the window's saves, the paste, the
     key, the arrangement, both bins' clicks, the asking and the banner, the
-    hold, the swipe and the drag handed on), with 65 mutation cases.
+    hold, the swipe, the drag handed on and the banner after a drag), with 74
+    mutation cases; `builder-section-drag`, `library-follow` and
+    `liturgy-book-doc` run the drags' banners.
 
 179. **Choir parts are a songbook's own; every songbook opens a song in Words
     unless it has set up parts of its own.** From the operator (2026-12-15):

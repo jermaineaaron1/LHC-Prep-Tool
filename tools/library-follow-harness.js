@@ -195,12 +195,13 @@ run('the drag', () => {
     var _lbdOvD = null, document = ctx.document, window = ctx.window;
     function setInterval() { return 7; } function clearInterval() {}
     function _lbdMoveSectionTo(a, b, after) { ctx.moves.push([a, b, after]); return true; }
+    function _lbdSecMoved(id) { ctx.banners.push(id); }
     function lbdRender() { ctx.renders++; }
     ${names.map(fn).join('\n')}
     return { down: _lbdOvDown, move: _lbdOvMove, end: _lbdOvEnd, up: _lbdOvUp, cancel: _lbdOvCancel, held: function() { return _lbdOvD; } };`);
   const mk = (ids) => {
     const ol = mkList(ids);
-    const ctx = { moves: [], renders: 0, listeners: [], under: null,
+    const ctx = { moves: [], banners: [], renders: 0, listeners: [], under: null,
       document: { addEventListener: (t) => ctx.listeners.push('+' + t), removeEventListener: (t) => ctx.listeners.push('-' + t), elementFromPoint: () => ctx.under },
       window: { innerHeight: 800, scrollBy: () => {} } };
     return { ol, ctx, E: env(ctx) };
@@ -216,6 +217,7 @@ run('the drag', () => {
   t.E.move(ev(300));
   check('...past a row it goes after it, every row numbered as it now stands', t.ol.order() === 'BCAD' && t.ol.nums() === '1. 2. 3. 4.', t.ol.order() + ' ' + t.ol.nums());
   t.E.up();
+  check('...let go, the banner asks whether to put it back (2026-12-16)', JSON.stringify(t.ctx.banners) === '["A"]', JSON.stringify(t.ctx.banners));
   check('...let go: one move, before the row now after it', JSON.stringify(t.ctx.moves) === '[["A","D",false]]' && t.ctx.renders === 0 &&
     !t.ol.classList.has('is-sorting') && t.E.held() === null, JSON.stringify(t.ctx.moves));
 
@@ -236,7 +238,7 @@ run('the drag', () => {
   t = mk(['A', 'B', 'C']);
   t.E.down(ev(100), grip(t.ol.children[1]));
   t.E.end(true);
-  check('a row let go where it was moves nothing, and the overview is drawn as it was', t.ctx.moves.length === 0 && t.ctx.renders === 1);
+  check('a row let go where it was moves nothing, and the overview is drawn as it was', t.ctx.moves.length === 0 && t.ctx.renders === 1 && t.ctx.banners.length === 0);
 
   t = mk(['A', 'B', 'C']);
   t.E.down(ev(100), grip(t.ol.children[0]));

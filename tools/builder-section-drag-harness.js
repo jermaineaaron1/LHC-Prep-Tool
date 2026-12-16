@@ -220,6 +220,7 @@ run('drag end', () => {
     function _lbdSetCur(a, b) { ctx.log.push('cur:' + a); }
     function _lbdOpenSecMenu(at, id) { ctx.log.push('menu:' + id); }
     function _lbdMoveSectionTo(id, t, after) { ctx.log.push('move:' + id + '>' + t + ':' + after); return ctx.moved; }
+    function _lbdSecMoved(id) { ctx.banners.push(id); }
     function lbdRender() { ctx.log.push('render'); }
     function _lbdCssId(s) { return s; }
     function _lbdKeepInView() { ctx.log.push('keep'); }
@@ -230,7 +231,7 @@ run('drag end', () => {
   const mk = (moved) => {
     const flash = { classList: cls(), offsetWidth: 1 };
     const ctx = {
-      log: [], moved, scrolled: [], lifted: { classList: cls() },
+      log: [], banners: [], moved, scrolled: [], lifted: { classList: cls() },
       document: { removeEventListener() {}, documentElement: { classList: cls() } },
       window: { scrollBy(x, y) { ctx.scrolled.push(y); } },
       host: { querySelector: () => ({ getBoundingClientRect: () => ({ top: 500 }), parentNode: flash }) },
@@ -250,12 +251,14 @@ run('drag end', () => {
   check('let go in the middle: it goes before the section under it', ctx.log[0] === 'move:b>c:false' && E.pd() === null, ctx.log.join());
   check('...the page unfolds round it, the heading kept where it was let go', ctx.scrolled[0] === 180 && ctx.flash.classList.contains('is-flash'), JSON.stringify(ctx.scrolled));
   check('...and its touchend clicks nothing', Date.now() - E.held() < 1000);
+  check('...and the banner asks whether to put it back (2026-12-16)', JSON.stringify(ctx.banners) === '["b"]', JSON.stringify(ctx.banners));
   ctx = mk(true); E = env(ctx);
   E.set(drag(ctx, 2)); E.end(true);
   check('let go last: it goes after the one before it', ctx.log[0] === 'move:c>b:true', ctx.log.join());
   ctx = mk(false); E = env(ctx);
   E.set(drag(ctx, 1)); E.end(true);
   check('let go where it started: nothing recorded, the page drawn as it was', ctx.log.join().indexOf('render') !== -1 && !ctx.flash.classList.contains('is-flash'), ctx.log.join());
+  check('...and no banner', ctx.banners.length === 0);
   ctx = mk(true); E = env(ctx);
   E.set(drag(ctx, 1)); E.end(false);
   check('Escape or a cancelled touch: no move, the page as it was', !ctx.log.some(x => /^move/.test(x)) && ctx.log.indexOf('render') !== -1, ctx.log.join());
@@ -445,6 +448,7 @@ try {
     'function _woSongCopyIn(lib, sec) { return songOrderSections.filter(function(s) { return s.songId === lib && secOf[s.id] === sec; })[0] || null; }\n' +
     'function _lbdSecTitle(id) { return id; }\n' +
     'function showToast(m) { log.toasts.push(m); }\n' +
+    'function _lbdUndoBanner(m) { log.toasts.push("BANNER " + m); }\n' +
     'function lbdUndo() {}\n' +
     'function _lbdChange(f) { log.changes++; return f() !== false; }\n' +
     ['_woUnits', '_woFlatUnits', '_woDropInSeq', '_woWriteSeq', '_lbdElSongAcross'].map(fn).join('\n') + '\nreturn _lbdElSongAcross;');
@@ -455,6 +459,7 @@ try {
   check('a song dropped into another section lands where it was let go -- above m1 here -- in one Undo step',
     !!r && changes === 1 && secOf.b === 'S2' && songs.map(x => x.id).join() === 'a,b,m1,m2,x,dup', songs.map(x => x.id + ':' + secOf[x.id]).join());
   r = A('m2', 'S2', 'S1', null);
+  check('...and the banner asks whether to put it back (2026-12-16)', /^BANNER “b” moved to S2\. Undo if it went to the wrong place\.$/.test(toasts[0]), JSON.stringify(toasts));
   check('...a song of a medley takes its medley with it, last in the section it goes to',
     !!r && secOf.m1 === 'S1' && secOf.m2 === 'S1' && songs.map(x => x.id).join() === 'a,m1,m2,b,x,dup', songs.map(x => x.id + ':' + secOf[x.id]).join());
   const c0 = changes;
@@ -485,6 +490,7 @@ try {
     'function _lbdNoteCleared(sec, src) { log.noted.push(sec + ":" + src); }\n' +
     'function _lbdClearClearedFor(sec) { log.cleared.push(sec); }\n' +
     'function showToast(m) { log.toasts.push(m); }\n' +
+    'function _lbdUndoBanner(m) { log.toasts.push("BANNER " + m); }\n' +
     'function lbdUndo() {}\n' +
     'function _lbdChange(f) { log.changes++; return f() !== false; }\n' +
     fn('_lbdElItemAcross') + '\nreturn _lbdElItemAcross;')({ allItems: items, sectionLayout: [{ id: 'S1' }, { id: 'S2' }, { id: 'S3' }] }, ilog);
@@ -493,6 +499,7 @@ try {
     res && res.id === 'o__liturgy_pod_S1' && items.filter(x => x.sectionId === 'S1').map(x => x.id).join() === 'o__liturgy_inv_S1,o__liturgy_pod_S1,o__liturgy_conf_S1' &&
     items.filter(x => x.sectionId !== 'S1').map(x => x.id).join() === 'o__liturgy_pod_S3,t1' && ilog.changes === 1,
     items.map(x => x.id).join());
+  check('...the Undo banner says it moved', /^BANNER “Prayer of the Day” moved to S1\. Undo if it went to the wrong place\.$/.test(ilog.toasts[0]), JSON.stringify(ilog.toasts));
   check('...the section it left noted as emptied of it, the one it joined let go, one Undo step',
     ilog.noted.join() === 'S2:pod' && ilog.cleared.join() === 'S1');
   const tx = B('t1', 'S3', null);
