@@ -11312,7 +11312,161 @@ the anon key -- verify as `postgres`, not as the app.
     and the file guard run against stand-ins), with 41 mutation cases;
     `tools/practice-video-playlist-harness.js` the message, links and server.
 
-185. **The Program/Live preview is the wall at a smaller size, so its words
+185. **A songbook phone sends only what it changed, and an older copy never
+    wins.** From the operator (2026-12-16): "when a user is editing something,
+    but another user exits (which initiates the save) will that nullify the
+    input of the other user?" The full save on leaving was already careful
+    (only rows this device changed, by fingerprint; nothing deleted it never
+    read; the template merged key by key). The Songbook's LIVE layer was not:
+    every change sent the whole state of every song -- `sbBroadcastPatch` to
+    the other phones, `sbBroadcastChange` to this browser's tabs, the typing
+    broadcast, and two seconds later `SBQ.syncItems` into the database -- and
+    nothing asked whether this phone's copy was the older one. A phone woken
+    from sleep, on weak Wi-Fi or just reconnected put back the links, files,
+    key, notes, drawings and slides it last knew, over what somebody had added
+    since, on songs its owner never touched; the others' screens took the old
+    values too, and saved them.
+    - **What this phone last knew was shared** is `_sbLive.base` (song id ->
+      field -> value as text, `_sbLiveJson`: objects' keys sorted, gotcha 120),
+      for the fields in `_SB_LIVE_FIELDS`. It is noted when the songbook opens
+      (`sbStartFastSync`), connects (`sbStartRealtimeSync`) and renders
+      (`_sbmRender`, and `renderSongbookLive` AFTER `_woSyncLibLinks`, so the
+      library's own changes are not this phone's), for a song not seen before
+      or whose OBJECT was replaced (`_sbLive.obj`: read again from the
+      database). Noting never sends anything.
+    - **Sent** (`_sbLiveSend`, the one send for all three channels): only the
+      fields that differ from it (`_sbLiveTake` over `_sbLiveDiff`), as `{ id,
+      field... }`, in a payload `{ v: 2, at, cid }` (`_edClientId`); each is
+      then noted as shared and as PENDING (`_sbLive.pend`, the time taken).
+      The "transposing" / "drawing" word comes from the fields touched
+      (`_sbEditKindOf`).
+    - **Written** (`sbAutoSave`'s quick save): every song's snapshot carries
+      `__fields`, the quick-save fields (`_SB_LIVE_DB`) pending here
+      (`_sbLiveDbSnaps`); `syncItems` merges ONLY those into a stored row, and
+      writes a row not stored yet whole, as before (a standalone songbook's rows
+      are made so). A snapshot with no `__fields` is merged whole. It answers
+      `{ ok }` -- `{ ok: true, written: 0 }` when nothing differed, null when
+      its read failed, `{ ok: false }` when refused -- and only an ok clears the
+      pending fields (`_sbLiveWrote`); a full save that landed clears what was
+      taken before it began (`_sbLiveSaved(_sbLiveMark)`, not on
+      `itemsPreserved`). It writes the ROWS FIRST, then the order's
+      `last_edited`: the other way round a poll could see the time move, read
+      the rows before they landed, take the time as seen and keep the old
+      values.
+    - **Received** (`sbApplyBroadcast`): from another phone or tab only in the
+      new shape (`v: 2`); an old copy of the app's every-song-whole news is
+      left to the database checks, which follow within seconds. Both checks
+      against the database (the 2-second poll and the one on waking) read rows
+      through `_sbIncomingOf` and say `src: 'db'`. Each field goes through
+      `_sbLiveVerdict` (pure): the same as shown -> 'same'; changed here and
+      not yet sent -> 'keep'; pending here -> 'keep' against the database (this
+      phone's save answers it), and against another phone 'take' only when
+      that change is LATER (`at`; a tie by device id, so two phones whose
+      changes crossed agree on the winner); otherwise 'take'. After the
+      existing per-field apply, whatever the news MOVED here -- the words a
+      version brings, `song.lyrics` from `customLyrics` -- is noted as shared
+      (`_sbLiveAfter`), so it is never echoed back as this phone's change. The
+      version block now leaves the words alone when the news carries none
+      (`inc.richLyrics !== undefined`). The old guard on `p.key` went: a 0
+      arriving for a copy never moved is the same as its snapshot's 0 and never
+      reaches it.
+    - **Not covered here, stated rather than discovered:** the FULL save still
+      writes a changed row whole, so two phones changing the same song at once
+      can still lose one field to the other there (field-by-field saving of
+      rows is the next step); two people retyping the same line is last writer
+      wins, as it always was (the words editor's lock covers that); and phones
+      still running the old copy send and save as before until they reload.
+    Measured in the read-only preview on the 20 Dec songbook (5 songs): a key
+    change sent `{ transposeSteps }` for one song and the quick save tried one
+    row; an every-song-whole patch with the old key changed nothing; a later
+    v2 patch was taken, and nothing was sent back.
+    `tools/songbook-live-changed-only-harness.js` runs two phones against one
+    stand-in database and
+    a channel that delivers only when told (58 checks: the asleep phone, a
+    pending change against an older read, crossed changes, the old shape, the
+    echo, the verdict, `syncItems`' fields and order, a full save, a song read
+    again, the wiring), with 16 mutation cases.
+
+186. **Two people in one order: the sections merge one by one, a part's row
+    field by field, and an idle Builder takes the other's change in.** From
+    the operator (2026-12-16): a user's edits in the Songbook and the Liturgy
+    Builder "doesn't seem to stick. It reverts back to original", and
+    sometimes doubled. The change log of the 20 Dec order showed why: from
+    11:09 to 11:16 that morning (UTC+8) two people had it open in the Builder
+    and saved in turn every 20-40 seconds. One added Holy Communion and
+    Post-Communion; the other's next save took them out; four times over. A
+    song's title went "GonTell" / "Go Tell" on alternate saves. Three causes,
+    each fixed:
+    - **The section list was ONE template key.** `_tplMerge` (gotcha 94) keeps
+      a key this device did not change as stored, but a key BOTH devices had
+      changed went to the last saver whole -- the other's sections out with
+      it. Now such a key is put together by its shape (`SBQ._TPL_MERGE`,
+      `_tplMergeValue`): `sectionLayout`, `medleys`, `docFloats` and `docPics`
+      entry by entry by id (`_tplListMerge`: added on either side kept; taken
+      out on one side gone, unless the other side CHANGED it since -- a change
+      beats a removal; an entry changed on both merged field by field, this
+      device winning a field both changed; the order the one that moved -- this
+      device's when it moved entries, else as stored -- with the other side's
+      new entries after the entry they follow there), `clearedSections` as a
+      set (`_tplSetMerge`), and `docText`, `docDesign`, `sectionBackgrounds`,
+      `rosterReadings` and `rosterReadingTitles` name by name
+      (`_tplMapMerge`). Any other key: this device's, as before. A merged key
+      is returned as taken, so `_woTplAdopt` puts it on this screen at once --
+      and, for the sections or medleys, ends the Builder's Undo history: an
+      Undo from before would put back a list without the other's sections.
+    - **A changed row was written whole.** The full save's change-only filter
+      (fingerprints, `_lastWritten`) sends only rows this device changed, but
+      sent each WHOLE, its stale columns too. Now every row read or written is
+      also kept as this device's copy (`SBQ._baseRows`, by `_noteStored`,
+      `_rowCopy`), and a changed row that exists is read again
+      (`SBQ._readRows`, only those ids; a read that fails fails the save, never
+      merges against nothing) and merged (`SBQ._rowMerge`, pure): a column not
+      changed here since (`item_type`, `section_id`, `sort_order`,
+      `source_id`, `title`, `slides`) taken as stored, and `content`,
+      `customizations` and `backgrounds` key by key the same way. The base
+      noted after a write is THIS DEVICE'S row, not the merged one -- noted as
+      merged, the stale columns would read as changed here on the next save
+      and be written back. The result counts `itemsMerged`. Taking a part out
+      still takes it out (deletion wins over another's edit, so no part is
+      left in a section that went), and a part this device never read is
+      still never deleted (gotcha 40's rails).
+    - **The Builder never took another device's change** (`_orderSyncScreenBusy`
+      is true while it is open, so the change was announced and left until
+      Reload). Now `_orderSyncTick` asks `_orderSyncBuilderCatchUp` both when
+      a part changed elsewhere (before the notice) and when nothing but the
+      template did (a section added, renamed or moved changes no row, and was
+      never noticed at all): compared with `SBQ._tplBase`, the inbox and the
+      typing mark aside (`_orderSyncTplOf`). Once the Builder is QUIET
+      (`_lbdQuietForSync`: no field focused, nothing dragged, no window, sheet
+      or menu, nothing waiting or failing to save, no pointer or key for 4
+      seconds, not read again in the last 10), the order is read again where it
+      stands through Reload's own path (`_orderSyncReload`, flagged by
+      `_orderSyncQuietNext`), saying "Updated with changes from another device"
+      once it lands (`_orderSyncQuietLoad`, read and cleared by `loadOrder`,
+      which then shows neither "Loading order..." nor "Order loaded!").
+    **With the Songbook's quick save** (gotcha 185, `syncItems`): it writes a
+    few fields of a row into what is stored, and its record of the row was
+    that stored row -- another device's newer title and key included -- so as
+    the BASE it made the phone's next full save (closing the book) take them
+    for changes made here and write the old ones back. The fingerprint is
+    still the row as stored; the base is put back as the phone has the row:
+    the copy it had, with the keys and slides it wrote (`_baseWithOwn`, pure,
+    from `ownOf`).
+    Not covered, said rather than discovered: two people changing the same
+    field of the same part, or the same section's name, at once is last
+    writer wins; a quiet reload ends the Builder's Undo history (it always did
+    on a reload); and phones still on the old copy write rows whole until they
+    reload. Measured in the read-only preview on the 20 Dec order: with a
+    stand-in read giving the order a section "added on another device", the
+    Builder left the page alone for 14 seconds while the cursor was in a
+    slide, and took the section in about 11 seconds after it went idle, with
+    that one toast. `tools/builder-two-editors-harness.js` replays the
+    morning with two devices through the real `SBQ.saveOrder` against one
+    stand-in database, then the merges' rules, the catch-up's conditions and a
+    Songbook phone's quick save then full save (54 checks), with 19 mutation
+    cases.
+
+187. **The Program/Live preview is the wall at a smaller size, so its words
     are the same fraction of it.** From the operator (2026-12-15), on a
     screenshot of the console with the Media Tray open: "the words in the
     projection window preview gets cutoff ... I want the words to be shrinked
@@ -11359,7 +11513,7 @@ the anon key -- verify as `postgres`, not as the app.
     - Measured after: tray open 10.00px, tray collapsed 11.52px, a 375px phone
       7.64px, nothing clipped in any of the three.
 
-186. **Every projected word is bold with a shadow, and one value says what
+188. **Every projected word is bold with a shadow, and one value says what
     the shadow is.** From the operator (2026-12-15): "can you make all the
     letters bold and have a shadow to give the texts a more pop out effect".
     - **Three surfaces showed the same words three ways**: the wall had a px
@@ -11385,9 +11539,9 @@ the anon key -- verify as `postgres`, not as the app.
       the overlay -- which IS the output where the projection window cannot be
       opened (gotcha 75) -- had neither either. Both take the family, colour,
       weight and style; the preview does NOT take the size, which is the fit's
-      (gotcha 185), and the overlay keeps its own fixed 2.8rem.
+      (gotcha 187), and the overlay keeps its own fixed 2.8rem.
 
-187. **The order poll compares the items and, now, the half of an order that
+189. **The order poll compares the items and, now, the half of an order that
     is not an item.** From the operator (2026-12-15): "When multiple users are
     in the same LCD projection order, the other devices don't see the change
     unless they refresh the whole entire app ... a banner refresh will appear
@@ -11403,12 +11557,18 @@ the anon key -- verify as `postgres`, not as the app.
       a section's part order from a poll (gotcha 154). Measured on the live 29
       Nov order: `res.template` undefined, `res.order.template` carrying
       twelve keys.
-      **TWO harnesses were holding it dead**: `live-projection-harness` pinned
-      `_lbdTypingHeld(res.template && ...)` and `section-part-order-harness`
-      pinned `_orderSyncAdoptParts(oid, res.template)`, so each was checking
-      that the broken line stayed broken. A wiring check must pin where the
-      value COMES FROM as well as that the call is made -- `res.order.template`
-      here -- or it guards the bug.
+      **THREE harnesses were holding it dead**: `live-projection-harness`
+      pinned `_lbdTypingHeld(res.template && ...)`, `section-part-order-
+      harness` pinned `_orderSyncAdoptParts(oid, res.template)`, and
+      `builder-two-editors-harness` pinned `_orderSyncBuilderCatchUp(oid,
+      res.template, ...)` -- each checking that the broken line stayed
+      broken. A wiring check must pin where the value COMES FROM as well as
+      that the call is made -- `res.order.template` here -- or it guards the
+      bug. **And the third was not harmless**: handed undefined,
+      `_orderSyncTplOf` gives `{}` and `SBQ._tplJson` gives `""`, against an
+      87KB base for the live 29 Nov order, so `tplMoved` was TRUE on every
+      tick and a quiet builder read the whole order again every ten seconds.
+      Measured in the browser on a freshly loaded page, both ways round.
     - **A TEXT change already arrived** and was applied in place with a toast.
       A BACKGROUND change produced nothing at all -- four ticks, no toast, no
       notice, nothing pending -- and so did a section renamed, added, removed

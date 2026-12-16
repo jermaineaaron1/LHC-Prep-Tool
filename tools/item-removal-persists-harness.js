@@ -322,7 +322,7 @@ const ALIGN = [
   ["the setting itself", /var _currentSlideAlign = 'left';/],
   ["the Program preview's fallback", /contentEl\.style\.textAlign = data\.align \|\| 'left';/],
   ["the projector document's stylesheet",
-    // NOT [^']*: the rule splices LCD_PROJ_SHADOW in (gotcha 186), so a
+    // NOT [^']*: the rule splices LCD_PROJ_SHADOW in (gotcha 188), so a
     // slice that stops at the first quote never reaches text-align.
     /\.projection-text \{[^\r\n]*text-align: left; \}/],
   ["the projector's last-resort fallback",

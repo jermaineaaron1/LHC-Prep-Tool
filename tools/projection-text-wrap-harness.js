@@ -151,7 +151,7 @@ if (projFitSrc) {
 // The CSS that makes wrapping possible
 // ---------------------------------------------------------------------------
 console.log('\nThe cap that gives overflow-wrap something to break against');
-// NOT [^']*: the rule now splices LCD_PROJ_SHADOW in (gotcha 186), so a
+// NOT [^']*: the rule now splices LCD_PROJ_SHADOW in (gotcha 188), so a
 // slice that stops at the first quote came back empty and every check
 // below it read ''. The rule is one line in the source, so take the line.
 const projCss = (SRC.match(/'\.projection-text \{[^\r\n]*\}' \+/) || [''])[0];
