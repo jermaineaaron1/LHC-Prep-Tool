@@ -11387,6 +11387,85 @@ the anon key -- verify as `postgres`, not as the app.
     echo, the verdict, `syncItems`' fields and order, a full save, a song read
     again, the wiring), with 16 mutation cases.
 
+186. **Two people in one order: the sections merge one by one, a part's row
+    field by field, and an idle Builder takes the other's change in.** From
+    the operator (2026-12-16): a user's edits in the Songbook and the Liturgy
+    Builder "doesn't seem to stick. It reverts back to original", and
+    sometimes doubled. The change log of the 20 Dec order showed why: from
+    11:09 to 11:16 that morning (UTC+8) two people had it open in the Builder
+    and saved in turn every 20-40 seconds. One added Holy Communion and
+    Post-Communion; the other's next save took them out; four times over. A
+    song's title went "GonTell" / "Go Tell" on alternate saves. Three causes,
+    each fixed:
+    - **The section list was ONE template key.** `_tplMerge` (gotcha 94) keeps
+      a key this device did not change as stored, but a key BOTH devices had
+      changed went to the last saver whole -- the other's sections out with
+      it. Now such a key is put together by its shape (`SBQ._TPL_MERGE`,
+      `_tplMergeValue`): `sectionLayout`, `medleys`, `docFloats` and `docPics`
+      entry by entry by id (`_tplListMerge`: added on either side kept; taken
+      out on one side gone, unless the other side CHANGED it since -- a change
+      beats a removal; an entry changed on both merged field by field, this
+      device winning a field both changed; the order the one that moved -- this
+      device's when it moved entries, else as stored -- with the other side's
+      new entries after the entry they follow there), `clearedSections` as a
+      set (`_tplSetMerge`), and `docText`, `docDesign`, `sectionBackgrounds`,
+      `rosterReadings` and `rosterReadingTitles` name by name
+      (`_tplMapMerge`). Any other key: this device's, as before. A merged key
+      is returned as taken, so `_woTplAdopt` puts it on this screen at once --
+      and, for the sections or medleys, ends the Builder's Undo history: an
+      Undo from before would put back a list without the other's sections.
+    - **A changed row was written whole.** The full save's change-only filter
+      (fingerprints, `_lastWritten`) sends only rows this device changed, but
+      sent each WHOLE, its stale columns too. Now every row read or written is
+      also kept as this device's copy (`SBQ._baseRows`, by `_noteStored`,
+      `_rowCopy`), and a changed row that exists is read again
+      (`SBQ._readRows`, only those ids; a read that fails fails the save, never
+      merges against nothing) and merged (`SBQ._rowMerge`, pure): a column not
+      changed here since (`item_type`, `section_id`, `sort_order`,
+      `source_id`, `title`, `slides`) taken as stored, and `content`,
+      `customizations` and `backgrounds` key by key the same way. The base
+      noted after a write is THIS DEVICE'S row, not the merged one -- noted as
+      merged, the stale columns would read as changed here on the next save
+      and be written back. The result counts `itemsMerged`. Taking a part out
+      still takes it out (deletion wins over another's edit, so no part is
+      left in a section that went), and a part this device never read is
+      still never deleted (gotcha 40's rails).
+    - **The Builder never took another device's change** (`_orderSyncScreenBusy`
+      is true while it is open, so the change was announced and left until
+      Reload). Now `_orderSyncTick` asks `_orderSyncBuilderCatchUp` both when
+      a part changed elsewhere (before the notice) and when nothing but the
+      template did (a section added, renamed or moved changes no row, and was
+      never noticed at all): compared with `SBQ._tplBase`, the inbox and the
+      typing mark aside (`_orderSyncTplOf`). Once the Builder is QUIET
+      (`_lbdQuietForSync`: no field focused, nothing dragged, no window, sheet
+      or menu, nothing waiting or failing to save, no pointer or key for 4
+      seconds, not read again in the last 10), the order is read again where it
+      stands through Reload's own path (`_orderSyncReload`, flagged by
+      `_orderSyncQuietNext`), saying "Updated with changes from another device"
+      once it lands (`_orderSyncQuietLoad`, read and cleared by `loadOrder`,
+      which then shows neither "Loading order..." nor "Order loaded!").
+    **With the Songbook's quick save** (gotcha 185, `syncItems`): it writes a
+    few fields of a row into what is stored, and its record of the row was
+    that stored row -- another device's newer title and key included -- so as
+    the BASE it made the phone's next full save (closing the book) take them
+    for changes made here and write the old ones back. The fingerprint is
+    still the row as stored; the base is put back as the phone has the row:
+    the copy it had, with the keys and slides it wrote (`_baseWithOwn`, pure,
+    from `ownOf`).
+    Not covered, said rather than discovered: two people changing the same
+    field of the same part, or the same section's name, at once is last
+    writer wins; a quiet reload ends the Builder's Undo history (it always did
+    on a reload); and phones still on the old copy write rows whole until they
+    reload. Measured in the read-only preview on the 20 Dec order: with a
+    stand-in read giving the order a section "added on another device", the
+    Builder left the page alone for 14 seconds while the cursor was in a
+    slide, and took the section in about 11 seconds after it went idle, with
+    that one toast. `tools/builder-two-editors-harness.js` replays the
+    morning with two devices through the real `SBQ.saveOrder` against one
+    stand-in database, then the merges' rules, the catch-up's conditions and a
+    Songbook phone's quick save then full save (54 checks), with 19 mutation
+    cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

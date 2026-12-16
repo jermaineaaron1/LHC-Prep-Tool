@@ -107,9 +107,18 @@ function makeDb(rows) {
 // The SBQ methods the quick save stands on, sliced from the page.
 const SBQ_SRC = ['_stableKeys', '_rowFingerprint', '_noteStored', '_noteOwnEdit', 'syncItems'].map(method);
 if (SBQ_SRC.some(s => !s)) { console.log('FAIL  an SBQ method is missing'); process.exit(1); }
+// Since gotcha 186 a row written is also noted as this device's copy, the
+// base of the full save's merge (_noteStored -> _baseRows, _rowCopy); the
+// quick save notes the copy as the phone has it (_baseWithOwn). Optional, so
+// the harness still runs on source from before.
+const ROW_SRC = ['_rowCopy', '_baseWithOwn'].map(method).filter(Boolean)
+  .concat(['_ROW_COLS', '_ROW_MAPS'].map(name => {
+    const l = LINES.find(x => new RegExp('^\\s*' + name + ':\\s*\\[').test(x));
+    return l ? l.trim().replace(/,\s*$/, '') : null;
+  }).filter(Boolean));
 function makeSBQ(db) {
   return new Function('db', 'Date',
-    'var SBQ = {' + SBQ_SRC.join(',\n') + ',\n_lastWritten: {}, _ownEdits: {},\n' +
+    'var SBQ = {' + SBQ_SRC.concat(ROW_SRC).join(',\n') + ',\n_lastWritten: {}, _ownEdits: {}, _baseRows: {},\n' +
     '_sb: function() { return db.client; }, invalidateUsageIndex: function() {} };\nreturn SBQ;')(db, FakeDate);
 }
 
