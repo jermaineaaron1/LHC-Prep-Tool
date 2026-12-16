@@ -3708,7 +3708,7 @@ const CASES = [
   ['liturgy-book-doc-harness.js', 'a save from the book draws the Songbook while it is hidden',
     s => s.replace("    // and a book drawn while hidden measures every page as nothing.\r\n    if (_sbmBookOpen()) renderSongbookLive();", "    // and a book drawn while hidden measures every page as nothing.\r\n    renderSongbookLive();")],
   ['liturgy-book-doc-harness.js', 'a dragged section goes before the one it was dropped after',
-    s => s.replace("        : prev ? _lbdMoveSectionTo(d.id, prev.getAttribute('data-sec'), true) : false;\r\n    }\r\n    if (!moved) _lb2Rerender(true);", "        : prev ? _lbdMoveSectionTo(d.id, prev.getAttribute('data-sec'), false) : false;\r\n    }\r\n    if (!moved) _lb2Rerender(true);")],
+    s => s.replace("        : prev ? _lbdMoveSectionTo(d.id, prev.getAttribute('data-sec'), true) : false;\r\n    }\r\n    if (moved) _lbdSecMoved(d.id);\r\n    if (!moved) _lb2Rerender(true);", "        : prev ? _lbdMoveSectionTo(d.id, prev.getAttribute('data-sec'), false) : false;\r\n    }\r\n    if (moved) _lbdSecMoved(d.id);\r\n    if (!moved) _lb2Rerender(true);")],
   ['liturgy-book-doc-harness.js', 'full screen leaves the words open to a stray tap',
     s => s.replace("      document.addEventListener('mousemove', _lb2FsMouseHandler);\r\n      _lb2Lock(true);", "      document.addEventListener('mousemove', _lb2FsMouseHandler);\r\n      _lb2Lock(false);")],
   ['builder-word-bar-harness.js', 'a double-tap on a heading no longer renames it',
