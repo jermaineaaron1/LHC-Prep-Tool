@@ -3705,7 +3705,7 @@ const CASES = [
   ['svl-year-folder-harness.js', 'a folder removed here is never deleted',
     s => s.replace("    _occFoldersGone[folderId] = true;\r\n", '')],
   ['svl-year-folder-harness.js', 'removing one folder deletes every folder',
-    s => s.replace(".delete().in('id', gone)", ".delete().neq('id', 'x')")],
+    s => s.replace("sb.from('liturgy_occ_folders').delete().in('id', gone)", "sb.from('liturgy_occ_folders').delete().neq('id', 'x')")],
   // Reading a part's words in the load window (2026-11-08): one part open
   // at a time, a reading's verse numbers raised, the words escaped.
   ['svl-item-text-harness.js', 'a second part opens beside the first instead of in its place',
