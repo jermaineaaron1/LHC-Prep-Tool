@@ -427,7 +427,7 @@ run('sbmSelectSong', () => {
   const log = [];
   const f = new Function('ctx', 'var _sbmSid, _sbmIndexOpen, _sbStandaloneId = "", currentOrderData = { id: "o" }; var localStorage = { setItem() {} };' +
     'var document = { getElementById: function() { return { scrollTo: function(o) { ctx.push("scroll " + o.top); } }; } };' +
-    'function _sbmNoteLastSong() {} function _sbmCloseSheet() {} function _sbmRender() { ctx.push("render"); }\n' + fn('sbmSelectSong') + '\nreturn sbmSelectSong;')(log);
+    'function _sbmNoteLastSong() {} function _sbmCloseSheet() {} function _sbmViewClose() {} function _sbmRender() { ctx.push("render"); }\n' + fn('sbmSelectSong') + '\nreturn sbmSelectSong;')(log);
   f('B'); f('C', true);
   check('a song chosen goes to its top; one brought forward by its lines stays where the screen is', JSON.stringify(log) === '["render","scroll 0","render"]');
 });
