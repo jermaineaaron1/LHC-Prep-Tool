@@ -3,9 +3,12 @@
 // takes React elements, so the harness can walk them without React.
 //
 //   liturgyCard   the Liturgy Book's first page: ORDER OF WORSHIP, the
-//                 service, its date and day, and the numbered overview
-//   songbookCard  navy and gold, the songs in sung order each with its key,
-//                 under a chord sheet's chords
+//                 service, its date and day, and every section numbered --
+//                 two columns, or one with its parts where the height allows
+//   songbookCard  the songbook open at its first song (or the one the link
+//                 names): its chords over its words in the key sung, on a
+//                 white sheet, and the rest of the songs under it, each with
+//                 its key
 //   tracksCard    practice tracks (gotcha 167): a big play button and the
 //                 tracks, numbered, each with its song, take and length
 //   appCard       the app's own card, for every other link and for an order
@@ -16,7 +19,7 @@
 // also wants display:flex on any div holding more than one child: el() sets
 // it unless told otherwise.
 
-import { LiturgyModel, SongbookModel, Target, linesFor, rowsThatFit, plain, sungKey } from './linkPreview';
+import { LiturgyModel, SongbookModel, Target, linesFor, rowsThatFit, plain, altarHex } from './linkPreview';
 import { TracksModel } from './trackLinks';
 
 export type El = { type: string; props: { [k: string]: any } };
@@ -59,223 +62,271 @@ const MONO = 'Roboto Mono';
 
 const INK = '#1f2933', GREEN = '#14532d', GOLD = '#b88e2f', GREY = '#6b7280', RULE = 'rgb(176,166,140)';
 
-// ---------------------------------------------------------------- icons
-function bookIcon(size: number, color: string): El {
-  return el('svg', {}, [
-    el('path', {}, null, { d: 'M2 5.5C2 4.7 2.7 4 3.5 4H10c1.1 0 2 .9 2 2v14c0-1.1-.9-2-2-2H3.5C2.7 18 2 17.3 2 16.5v-11z', fill: color }),
-    el('path', {}, null, { d: 'M22 5.5C22 4.7 21.3 4 20.5 4H14c-1.1 0-2 .9-2 2v14c0-1.1.9-2 2-2h6.5c.8 0 1.5-.7 1.5-1.5v-11z', fill: color, opacity: 0.75 }),
-  ], { width: size, height: size, viewBox: '0 0 24 24' });
+// ---------------------------------------------------------------- pieces
+// WhatsApp Web shows the square about 275px a side, a quarter of its size, so
+// every word is set large: 36px on the card is 9px in the chat.
+//
+// The scale: the width's on an upright card, the height's on a wide one (a
+// landscape card is as wide as a square and half as tall).
+function scaleOf(W: number, H: number): { wide: boolean; u: (n: number) => number } {
+  const wide = W > H * 1.4;
+  const k = wide ? H / 760 : W / 1080;
+  return { wide, u: (n: number) => Math.round(n * k) };
+}
+// A row of dots from a name to what is beside it, as a contents page has.
+// Satori draws no dotted border, so the dots are a repeated gradient.
+function leader(u: (n: number) => number, color: string, fontPx: number): El {
+  return el('div', { flexGrow: 1, minWidth: u(20), height: u(5), marginLeft: u(10), marginRight: u(12), marginBottom: Math.round(fontPx * 0.26),
+    backgroundImage: 'radial-gradient(circle, ' + color + ' 0%, ' + color + ' 40%, transparent 55%)',
+    backgroundSize: u(12) + 'px ' + u(5) + 'px', backgroundRepeat: 'repeat-x' });
 }
 function noteIcon(size: number, color: string): El {
   return el('svg', {}, [
     el('path', {}, null, { d: 'M9 4.5l11-2.5v13.2a3.3 3.3 0 1 1-2-3V6.9L11 8.5v9.2a3.3 3.3 0 1 1-2-3V4.5z', fill: color }),
   ], { width: size, height: size, viewBox: '0 0 24 24' });
 }
-function arrowIcon(size: number, color: string): El {
-  return el('svg', {}, [
-    el('path', {}, null, { d: 'M4 11h12.2l-4.6-4.6L13 5l7 7-7 7-1.4-1.4 4.6-4.6H4z', fill: color }),
-  ], { width: size, height: size, viewBox: '0 0 24 24' });
-}
 
 // ---------------------------------------------------------------- the liturgy
-// The Liturgy Book's first page, on a parchment desk, under a bookmark in
-// the day's altar colour. What matters -- the service, its date and the
-// overview -- is in the middle of the picture: an app that cuts a tall
-// picture to a square in its middle keeps it.
+// The Liturgy Book's first page, whole, on a parchment desk, under a bookmark
+// in the day's altar colour (white drawn as gold). Every section by the number
+// the pages after give it: in one column, each with its parts beside it,
+// where the height has room for all of them; else in two (three on a wide
+// card), down one and then the next; else as many as fit, and how many more.
+// Under them, how many songs and the Gospel.
 export function liturgyCard(m: LiturgyModel, W: number, H: number, opts: { rose?: string } = {}): El {
-  const k = W / 1080, u = (n: number) => Math.round(n * k);
-  const TOP = u(112), FOOT = u(104), SIDE = u(44), PADX = u(64), PADT = u(52), PADB = u(30);
-  const inner = W - 2 * SIDE - 2 * PADX;
-  const ribbon = m.color ? m.color : GOLD;
-
-  const titleF = u(H < 800 ? 50 : 58), subF = u(28), rowF = u(27), partF = u(25);
+  const { wide, u } = scaleOf(W, H);
+  const INSET = u(28), PADT = u(50), PADX = u(56);
+  const inner = W - 2 * INSET - 2 * PADX;
+  const kickF = u(26), titleF = u(76), subF = u(34), rowF = u(36), partF = u(28), footF = u(30), moreF = u(28);
   const subText = [m.date, m.occasion].filter(Boolean).join('  ·  ');
-  const titleLines = Math.min(2, linesFor(m.service, inner - u(70), titleF, emOf(m.service, 0.52)));
-  const subLines = subText ? Math.min(2, linesFor(subText, inner, subF, 0.46)) : 0;
-  const head = u(22) * 1.3 + u(12) + titleLines * titleF * 1.12 + (subLines ? u(10) + subLines * subF * 1.3 : 0) +
-    u(22) + 2 + u(18) + u(34) * 1.25 + u(10) + 1;
-  const room = H - TOP - FOOT - PADT - PADB - head;
+  const titleLines = Math.min(2, linesFor(m.service, inner - u(80), titleF, emOf(m.service, 0.5)));
+  const head = PADT + kickF * 1.3 + u(10) + titleLines * titleF * 1.08 + (subText ? u(8) + subF * 1.3 : 0) + u(20) + u(3) + u(10);
+  const gospel = m.readings.filter((r) => /^gospel/i.test(r))[0] || m.readings[0] || '';
+  const songsText = m.songs ? m.songs + (m.songs === 1 ? ' song' : ' songs') : '';
+  const foot = songsText || gospel ? u(40) + footF * 1.3 + u(16) : u(40);
+  const room = H - 2 * INSET - head - foot;
 
-  const NUMW = u(58), nameW = Math.round((inner - NUMW) * 0.44), partsW = inner - NUMW - nameW - u(18);
-  const rowPad = u(11) * 2 + u(1.5);
-  // A part on one line each, three at most (the third says how many more);
-  // a section of one part lets it take two.
-  const plan = m.sections.map((s) => {
-    const shown = s.parts.length > 3 ? s.parts.slice(0, 2) : s.parts.slice();
-    const more = s.parts.length - shown.length;
-    const single = shown.length === 1 && !more;
-    const pl = !shown.length ? 1 : single ? Math.min(2, linesFor(shown[0], partsW, partF, emOf(shown[0], 0.48))) : shown.length + (more ? 1 : 0);
-    const nl = Math.min(2, linesFor(s.title, nameW - u(18), rowF, emOf(s.title, 0.53)));
-    return { s, shown, more, single, h: Math.max(nl * rowF * 1.25, pl * partF * 1.28) + rowPad };
-  });
-  const moreH = u(24) * 1.3 + u(14);
-  const n = rowsThatFit(plan.map((p) => p.h), room, moreH);
-  const left = m.sections.length - n;
+  const n = m.sections.length, ROW = u(64), MORE = u(10) + moreF * 1.3;
+  const one = n * ROW <= room;
+  const cols = one ? 1 : wide ? 3 : 2;
+  const per = Math.ceil(n / cols);
+  let cap = per, rowH = ROW;
+  if (per * ROW > room) cap = Math.max(1, Math.floor((room - MORE) / ROW));
+  else rowH = Math.min(u(one ? 84 : 104), Math.floor(room / Math.max(1, per)));
+  const shown = m.sections.slice(0, cap * cols), left = n - shown.length;
+  const GAP = u(40), colW = Math.floor((inner - GAP * (cols - 1)) / cols);
+  // In columns, a section's parts go under its name when the rows are tall
+  // enough for a second line (an upright card taller than a square).
+  const under = !one && rowH >= u(92);
+  // A part that only says the section's name again ("Absolution" under
+  // Absolution) is left out.
+  const key = (t: string) => plain(t).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const partsOf = (s: LiturgyModel['sections'][number]) => s.parts.filter((t) => key(t) !== key(s.title)).join('  ·  ');
 
-  const row = (p: typeof plan[number]) => el('div', { flexDirection: 'row', alignItems: 'flex-start', padding: u(11) + 'px 0', borderBottom: u(1.5) + 'px solid ' + RULE }, [
-    el('div', { width: NUMW, fontFamily: SERIF, fontWeight: 700, fontSize: rowF, lineHeight: 1.25, color: GREEN }, p.s.num + '.'),
-    el('div', { width: nameW, paddingRight: u(18), fontFamily: SERIF, fontWeight: 700, fontSize: rowF, lineHeight: 1.25, color: INK, display: 'block', lineClamp: 2 }, p.s.title),
-    el('div', { flexDirection: 'column', width: partsW, fontFamily: SERIF, fontSize: partF, lineHeight: 1.28, color: INK },
-      !p.shown.length ? [el('div', { fontStyle: 'italic', color: '#9ca3af' }, 'Empty')] :
-        p.shown.map((t) => el('div', { display: 'block', lineClamp: p.single ? 2 : 1 }, t))
-          .concat(p.more ? [el('div', { fontStyle: 'italic', color: GREY }, '+ ' + p.more + ' more')] : [])),
+  const row = (s: LiturgyModel['sections'][number]) => el('div', { flexDirection: 'row', alignItems: 'center', height: rowH, borderBottom: u(1.5) + 'px solid ' + RULE }, [
+    el('div', { width: u(62), flexShrink: 0, fontFamily: SERIF, fontWeight: 700, fontSize: rowF, color: GREEN }, s.num + '.'),
+    under ? el('div', { flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 }, [
+      el('div', { display: 'block', lineClamp: 1, fontFamily: SERIF, fontWeight: 700, fontSize: rowF, lineHeight: 1.2, color: INK }, s.title),
+      el('div', { display: 'block', lineClamp: 1, marginTop: u(2), fontFamily: SERIF, fontStyle: 'italic', fontSize: partF, lineHeight: 1.25, color: GREY }, partsOf(s) || ' '),
+    ]) : el('div', { display: 'block', lineClamp: 1, flexGrow: 1, flexShrink: 1, fontFamily: SERIF, fontWeight: 700, fontSize: rowF, color: INK }, s.title),
+    one && partsOf(s) ? el('div', { display: 'block', lineClamp: 1, flexShrink: 1, maxWidth: Math.round(colW * 0.46), marginLeft: u(20),
+      fontFamily: SERIF, fontStyle: 'italic', fontSize: partF, color: GREY, textAlign: 'right' }, partsOf(s)) : null,
   ]);
+  const columns: El[] = [];
+  for (let c = 0; c < cols; c++) {
+    const list = shown.slice(c * cap, (c + 1) * cap);
+    if (list.length) columns.push(el('div', { flexDirection: 'column', width: colW }, list.map(row)));
+  }
 
-  const counts = [m.sections.length + (m.sections.length === 1 ? ' section' : ' sections'),
-    m.songs ? m.songs + (m.songs === 1 ? ' song' : ' songs') : '',
-    m.readings.length ? m.readings.length + (m.readings.length === 1 ? ' reading' : ' readings') : ''].filter(Boolean).join('  ·  ');
-
-  return el('div', { width: W, height: H, flexDirection: 'column', fontFamily: SERIF, color: INK,
+  return el('div', { width: W, height: H, position: 'relative', fontFamily: SERIF, color: INK,
     backgroundImage: 'linear-gradient(170deg, #f5efe1 0%, #ece2cd 55%, #e3d6b9 100%)' }, [
-    // The book's spine: who it is from, and what it is.
-    el('div', { height: TOP, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '0 ' + u(52) + 'px' }, [
-      el('div', { flexDirection: 'row', alignItems: 'center' }, [
-        opts.rose ? el('img', { width: u(62), height: u(62), marginRight: u(16) }, null, { src: opts.rose, width: u(62), height: u(62) }) : null,
-        el('div', { flexDirection: 'column' }, [
-          el('div', { fontFamily: SANS, fontWeight: 900, fontSize: u(21), letterSpacing: u(4.5), color: GREEN }, 'LHC WORSHIP PREP'),
-          el('div', { fontFamily: SERIF, fontStyle: 'italic', fontSize: u(20), color: '#6b5b3a', marginTop: u(2) }, 'Luther House Chapel'),
-        ]),
-      ]),
-      el('div', { flexDirection: 'row', alignItems: 'center', backgroundColor: GREEN, color: '#f6e7b8', borderRadius: 999,
-        padding: u(11) + 'px ' + u(22) + 'px', fontFamily: SANS, fontWeight: 900, fontSize: u(20), letterSpacing: u(3.5) }, [
-        bookIcon(u(26), '#f6e7b8'),
-        el('div', { marginLeft: u(10) }, m.view === 'builder' ? 'LITURGY BUILDER' : 'LITURGY BOOK'),
-      ]),
-    ]),
-    // The page.
-    el('div', { flexGrow: 1, flexDirection: 'column', position: 'relative', overflow: 'hidden', margin: '0 ' + SIDE + 'px',
-      backgroundColor: '#ffffff', borderRadius: u(10), border: '1px solid #e2d6bb',
-      boxShadow: '0 ' + u(8) + 'px ' + u(12) + 'px rgba(80,58,18,0.25)', padding: PADT + 'px ' + PADX + 'px ' + PADB + 'px' }, [
-      // A bookmark in the day's colour, hanging from the top of the page.
-      el('svg', { position: 'absolute', top: 0, right: u(64) }, [
-        el('path', {}, null, { d: 'M0 0H44V118L22 100L0 118Z', fill: ribbon }),
-      ], { width: u(44), height: u(118), viewBox: '0 0 44 118' }),
-      el('div', { fontFamily: SANS, fontWeight: 700, fontSize: u(22), letterSpacing: u(6), color: GOLD, lineHeight: 1.3 }, 'ORDER OF WORSHIP'),
-      el('div', { display: 'block', lineClamp: 2, marginTop: u(12), paddingRight: u(70), fontFamily: SERIF, fontWeight: 700, fontSize: titleF, lineHeight: 1.12, color: INK }, m.service),
-      subText ? el('div', { display: 'block', lineClamp: 2, marginTop: u(10), fontFamily: SERIF, fontStyle: 'italic', fontSize: subF, lineHeight: 1.3, color: GREY }, subText) : null,
-      el('div', { height: 2, marginTop: u(22), backgroundColor: '#c9a24a' }),
-      el('div', { marginTop: u(18), fontFamily: SERIF, fontWeight: 700, fontSize: u(34), lineHeight: 1.25, color: GREEN }, 'Overview'),
-      el('div', { height: 1, marginTop: u(10), backgroundColor: RULE }),
-      el('div', { flexDirection: 'column' }, plan.slice(0, n).map(row).concat(left > 0 ? [
-        el('div', { marginTop: u(14), fontFamily: SERIF, fontStyle: 'italic', fontSize: u(24), lineHeight: 1.3, color: '#8a7a55' },
-          '+ ' + left + ' more ' + (left === 1 ? 'section' : 'sections') + ' in the book'),
-      ] : [])),
-    ]),
-    // The way in.
-    el('div', { height: FOOT, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '0 ' + u(52) + 'px' }, [
-      el('div', { flexDirection: 'row', alignItems: 'center', backgroundColor: GREEN, color: '#ffffff', borderRadius: 999,
-        padding: u(12) + 'px ' + u(24) + 'px', fontFamily: SANS, fontWeight: 900, fontSize: u(23) }, [
-        el('div', { marginRight: u(10) }, m.view === 'builder' ? 'Open in the Liturgy Builder' : 'Open the Liturgy Book'),
-        arrowIcon(u(26), '#ffffff'),
-      ]),
-      el('div', { fontFamily: SANS, fontWeight: 700, fontSize: u(20), color: '#6b5b3a' }, counts),
+    el('div', { position: 'absolute', left: INSET, top: INSET, right: INSET, bottom: INSET, flexDirection: 'column',
+      backgroundColor: '#ffffff', borderRadius: u(12), border: '1px solid #e2d6bb',
+      boxShadow: '0 ' + u(6) + 'px ' + u(10) + 'px rgba(80,58,18,0.22)', padding: PADT + 'px ' + PADX + 'px 0' }, [
+      // The bookmark, hanging from the top of the page.
+      el('svg', { position: 'absolute', top: 0, right: u(56) }, [
+        el('path', {}, null, { d: 'M0 0H44V118L22 100L0 118Z', fill: altarHex(m.color) }),
+      ], { width: u(52), height: u(130), viewBox: '0 0 44 118', preserveAspectRatio: 'none' }),
+      el('div', { fontFamily: SANS, fontWeight: 900, fontSize: kickF, lineHeight: 1.3, letterSpacing: u(7), color: GOLD }, 'ORDER OF WORSHIP'),
+      el('div', { display: 'block', lineClamp: 2, marginTop: u(10), paddingRight: u(80), fontFamily: SERIF, fontWeight: 700, fontSize: titleF, lineHeight: 1.08, color: INK }, m.service),
+      subText ? el('div', { display: 'block', lineClamp: 1, marginTop: u(8), fontFamily: SERIF, fontStyle: 'italic', fontSize: subF, lineHeight: 1.3, color: GREY }, subText) : null,
+      el('div', { height: u(3), marginTop: u(20), marginBottom: u(10), backgroundColor: '#c9a24a' }),
+      columns.length ? el('div', { flexDirection: 'row', justifyContent: 'space-between' }, columns)
+        : el('div', { fontStyle: 'italic', fontSize: rowF, color: GREY, marginTop: u(20) }, 'No sections yet'),
+      left > 0 ? el('div', { marginTop: u(10), fontFamily: SERIF, fontStyle: 'italic', fontSize: moreF, lineHeight: 1.3, color: '#8a7a55' },
+        '+ ' + left + ' more ' + (left === 1 ? 'section' : 'sections') + ' in the book') : null,
+      songsText || gospel ? el('div', { position: 'absolute', left: PADX, right: PADX, bottom: u(40), flexDirection: 'row', justifyContent: 'space-between',
+        fontFamily: SERIF, fontStyle: 'italic', fontSize: footF, lineHeight: 1.3, color: '#6b5b3a' }, [
+        el('div', {}, songsText),
+        gospel ? el('div', { display: 'block', lineClamp: 1, maxWidth: Math.round(inner * (songsText ? 0.7 : 1)), textAlign: 'right' }, gospel) : null,
+      ]) : null,
     ]),
   ]);
 }
 
 // ---------------------------------------------------------------- the songbook
-// The chords of a song in its key, for the chord sheet across the card:
-// I, V, vi and IV of the first song's key (G when it has none).
-// A flat key's chords are written with flats, as its players write them
-// (F's IV is Bb, not A#).
-const FLAT_KEYS = /^(F|Bb|Eb|Ab|Db|Gb|Cb|Dm|Gm|Cm|Fm|Bbm|Ebm|Abm)$/;
-const AS_FLAT: { [k: string]: string } = { 'C#': 'Db', 'D#': 'Eb', 'F#': 'Gb', 'G#': 'Ab', 'A#': 'Bb' };
-export function progressionOf(key: string): string[] {
-  const k = String(key || '').trim().replace(/♯/g, '#').replace(/♭/g, 'b');
-  const root = (k.match(/^[A-G][#b]?/) || ['G'])[0];
-  const minor = /^[A-G][#b]?m(?!aj)/.test(k);
-  const flat = FLAT_KEYS.test(root + (minor ? 'm' : ''));
-  const sp = (c: string) => flat ? c.replace(/^[A-G]#/, (r) => AS_FLAT[r] || r) : c;
-  if (minor) return [root + 'm', sp(sungKey(root, 8)), sp(sungKey(root, 3)), sp(sungKey(root, 10))];
-  return [root, sp(sungKey(root, 7)), sp(sungKey(root, 9)) + 'm', sp(sungKey(root, 5))];
-}
-
+// The songbook open at its first song (or the one the link names): its
+// chords over its words, in the key it is sung in, on a white sheet, as the
+// Songbook shows them -- so it reads as the book with every song's chords in
+// it. Then the other songs in sung order, each with its key. A song with no
+// words to show opens nothing: the sheet is the book's contents instead.
+type Line = { tag?: string; chords?: string; words?: string; h: number };
 export function songbookCard(m: SongbookModel, W: number, H: number, opts: { rose?: string } = {}): El {
-  const k = W / 1080, u = (n: number) => Math.round(n * k);
-  const PADX = u(56), FOOT = u(176);
-  const titleF = u(H < 800 ? 50 : 58);
-  const titleLines = Math.min(2, linesFor(m.title, W - 2 * PADX, titleF, emOf(m.title, 0.55)));
-  const lead = m.focus ? 'Opens at “' + m.focus + '”' : m.songs.length + (m.songs.length === 1 ? ' song' : ' songs') + ', in the order they are sung';
-  const head = u(52) + u(44) + u(24) + titleLines * titleF * 1.12 + (m.sub ? u(10) + u(26) * 1.3 : 0) + u(14) + u(24) * 1.3 + u(26);
-  const room = H - head - FOOT - u(12);
-  const ROWH = u(86), GAP = u(10), moreH = u(22) * 1.3 + u(6);
-  // A row shows its section's name only where the section changes.
-  const heights = m.songs.map(() => ROWH + GAP);
-  const n = rowsThatFit(heights, room, moreH);
-  const left = m.songs.length - n;
-  const chords = progressionOf((m.songs[0] && m.songs[0].key) || 'G');
+  const { wide, u } = scaleOf(W, H);
+  const PADX = u(48), NAVY = '#0b1730', GOLDL = '#f2d27a';
+  const op = m.opening && m.opening.blocks.length ? m.opening : null;
+  const titleF = u(50), subF = u(30);
+  const headH = u(40) + Math.max(u(48), titleF * 1.25) + (m.sub ? u(8) + subF * 1.3 : 0);
+  const BOTTOM = u(32), SHEET_TOP = u(26), LIST_TOP = u(18);
+  const ROWH = u(54), rowF = u(34), MOREH = u(4) + u(28) * 1.3;
+  const avail = H - headH - BOTTOM;
 
-  const row = (s: SongbookModel['songs'][number], i: number) => {
-    const sec = !m.standalone && s.section && (i === 0 || m.songs[i - 1].section !== s.section) ? s.section : '';
-    const tag = s.medley ? 'Medley' : '';
-    return el('div', { flexDirection: 'row', alignItems: 'center', height: ROWH, marginBottom: GAP, padding: '0 ' + u(18) + 'px',
-      borderRadius: u(16), backgroundColor: s.focus ? 'rgba(242,210,122,0.16)' : 'rgba(255,255,255,0.06)',
-      border: (s.focus ? u(3) : 1) + 'px solid ' + (s.focus ? '#f2d27a' : 'rgba(255,255,255,0.10)') }, [
-      el('div', { width: u(48), height: u(48), borderRadius: 999, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: '#d4af37', color: '#0b1730', fontFamily: SANS, fontWeight: 900, fontSize: u(22) }, String(i + 1)),
-      el('div', { flexGrow: 1, flexShrink: 1, flexDirection: 'column', marginLeft: u(18), marginRight: u(14), overflow: 'hidden' }, [
-        el('div', { display: 'block', lineClamp: 1, fontFamily: SANS, fontWeight: 700, fontSize: u(29), lineHeight: 1.2, color: '#ffffff' }, s.title),
-        sec || tag ? el('div', { flexDirection: 'row', marginTop: u(3), fontFamily: SANS, fontSize: u(19), color: '#9fb0c8', letterSpacing: u(0.5) }, [
-          tag ? el('div', { color: '#f2d27a', fontWeight: 700, marginRight: sec ? u(10) : 0 }, tag) : null,
-          sec ? el('div', { display: 'block', lineClamp: 1 }, sec) : null,
-        ]) : null,
-      ]),
-      el('div', { flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minWidth: u(104), height: u(66),
-        padding: '0 ' + u(12) + 'px', borderRadius: u(12), border: u(2) + 'px solid rgba(242,210,122,0.55)', backgroundColor: 'rgba(11,23,48,0.55)' }, [
-        el('div', { fontFamily: SANS, fontWeight: 900, fontSize: u(13), letterSpacing: u(3), color: '#9fb0c8' }, 'KEY'),
-        el('div', { fontFamily: MONO, fontWeight: 700, fontSize: u(30), lineHeight: 1.05, color: '#f2d27a' }, s.key || '–'),
-      ]),
-    ]);
+  // Where the sheet and the list go: one above the other, or side by side on
+  // a wide card.
+  const sheetW = wide ? Math.round((W - 2 * PADX - u(30)) * 0.56) : W - 2 * u(36);
+  const listW = wide ? W - 2 * PADX - u(30) - sheetW : W - 2 * PADX;
+  const SPAD = u(30), CHROME = u(24) + u(52) + u(24);
+  // Room for the next line to show under the fade when there is more of the
+  // song than the sheet holds: the page goes on.
+  const PEEK = u(40);
+  const others = m.songs.map((s, i) => ({ s, i })).filter((x) => !op || x.i !== op.num - 1);
+
+  // The opening song's lines, each with its height at a font size.
+  const lineOf = (fontPx: number): Line[] => {
+    const out: Line[] = [];
+    if (!op) return out;
+    const tagH = u(14) + u(24) * 1.3 + u(8) + u(10);
+    op.blocks.forEach((b, j) => {
+      if (b.section) out.push({ tag: b.section, h: tagH });
+      else if (j) out.push({ tag: '', h: u(18) });
+      b.pairs.forEach((p) => out.push({ chords: p.chords, words: p.words, h: (p.chords ? fontPx * 1.12 : 0) + fontPx * 1.2 + u(6) }));
+    });
+    return out;
+  };
+  // How many lines a height holds: never ending on a section's name.
+  const take = (lines: Line[], room: number, upTo: number): number => {
+    let used = 0, k = 0, pairs = 0;
+    while (k < lines.length && pairs < upTo) {
+      const l = lines[k];
+      const need = l.tag !== undefined ? l.h + (lines[k + 1] ? lines[k + 1].h : 0) : l.h;
+      if (used + need > room) break;
+      used += l.h; k++;
+      if (l.tag === undefined) pairs++;
+    }
+    while (k && lines[k - 1].tag !== undefined) k--;
+    return k;
+  };
+  const heightOf = (lines: Line[], k: number) => lines.slice(0, k).reduce((a, l) => a + l.h, 0);
+  // The chords' face is a grid (gotcha 38): set as large as the longest line
+  // shown allows, never under 22px.
+  const fit = (lines: Line[]) => {
+    const most = lines.reduce((a, l) => Math.max(a, (l.chords || '').length, (l.words || '').length), 1);
+    return Math.max(u(22), Math.min(u(33), Math.floor((sheetW - 2 * SPAD) / (most * 0.61))));
   };
 
-  // A chord sheet's two rows, faint, across the head of the card.
-  // Two rows only, at the top right, clear of the title under them.
-  const sheet = el('div', { position: 'absolute', top: u(4), right: u(-96), flexDirection: 'column' },
-    [0, 1].map((r) => el('div', { flexDirection: 'column', marginBottom: u(6) }, [
-      el('div', { flexDirection: 'row', fontFamily: MONO, fontWeight: 700, fontSize: u(26), color: 'rgba(94,234,212,0.20)' },
-        chords.map((c, j) => el('div', { width: u(118) }, chords[(j + r) % 4]))),
-      el('div', { flexDirection: 'row', marginTop: u(6) }, [u(150), u(90), u(170), u(60)].map((w, j) =>
-        el('div', { width: w, height: u(10), marginRight: u(16), borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.07)' }))),
-    ])));
+  let fontPx = u(33), lines = lineOf(fontPx), shownLines = 0, listRows = 0, sheetH = 0;
+  if (op) {
+    const sheetRoom = wide ? avail - SHEET_TOP : 0;
+    for (let pass = 0; pass < 2; pass++) {
+      if (wide) {
+        shownLines = take(lines, sheetRoom - CHROME - PEEK, 99);
+      } else {
+        // Four lines of words first; the songs under them; then more lines
+        // if every song is listed and there is room left.
+        const base = Math.max(1, take(lines, avail, 4));
+        const listRoom = avail - SHEET_TOP - CHROME - heightOf(lines, base) - PEEK - LIST_TOP;
+        listRows = rowsThatFit(others.map(() => ROWH), listRoom, MOREH);
+        shownLines = base;
+        if (listRows === others.length) {
+          const spare = listRoom - listRows * ROWH;
+          shownLines = take(lines, heightOf(lines, base) + spare, 99);
+        }
+      }
+      const next = fit(lines.slice(0, Math.max(1, shownLines)));
+      if (next === fontPx) break;
+      fontPx = next;
+      lines = lineOf(fontPx);
+    }
+    sheetH = wide ? avail - SHEET_TOP : CHROME + heightOf(lines, shownLines) + (shownLines < lines.length ? PEEK : 0);
+    if (wide) listRows = rowsThatFit(others.map(() => ROWH), avail - SHEET_TOP, MOREH);
+  } else {
+    sheetH = avail - SHEET_TOP;
+  }
 
-  return el('div', { width: W, height: H, flexDirection: 'column', position: 'relative', overflow: 'hidden', color: '#ffffff', fontFamily: SANS,
+  // A song in the list: its number, its name, dots and its key. A medley is
+  // marked where it starts.
+  const listRow = (x: { s: SongbookModel['songs'][number]; i: number }, dark: boolean, w: number) => el('div', { flexDirection: 'row', alignItems: 'flex-end', height: ROWH }, [
+    el('div', { width: u(50), flexShrink: 0, fontFamily: SANS, fontWeight: 900, fontSize: u(32), color: dark ? '#9b7a22' : GOLDL }, String(x.i + 1)),
+    el('div', { display: 'block', lineClamp: 1, flexShrink: 1, maxWidth: Math.round(w * 0.72), fontFamily: SANS, fontWeight: 700, fontSize: rowF, color: dark ? NAVY : '#ffffff' }, x.s.title),
+    x.s.medley === 'start' ? el('div', { flexShrink: 0, marginLeft: u(12), marginBottom: Math.round(rowF * 0.18), padding: u(2) + 'px ' + u(10) + 'px', borderRadius: u(6),
+      border: u(2) + 'px solid ' + (dark ? '#9b7a22' : GOLDL), fontFamily: SANS, fontWeight: 900, fontSize: u(16), letterSpacing: u(2), color: dark ? '#9b7a22' : GOLDL }, 'MEDLEY') : null,
+    leader(u, dark ? 'rgba(11,23,48,0.35)' : 'rgba(255,255,255,0.25)', rowF),
+    el('div', { minWidth: u(64), flexShrink: 0, justifyContent: 'flex-end', fontFamily: MONO, fontWeight: 700, fontSize: rowF, color: dark ? '#04756f' : '#f0cf72' }, x.s.key || ''),
+  ]);
+
+  // The sheet: the opening song's page, or the book's contents.
+  let sheetKids: (El | null)[];
+  if (op) {
+    // One line more than it holds, cut off under the fade.
+    const sheetLines = lines.slice(0, shownLines + 1);
+    sheetKids = [
+      el('div', { flexDirection: 'row', alignItems: 'center', height: u(52) }, [
+        el('div', { width: u(52), height: u(52), flexShrink: 0, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: NAVY, color: GOLDL, fontFamily: SANS, fontWeight: 900, fontSize: u(op.num > 9 ? 22 : 26) }, String(op.num)),
+        el('div', { display: 'block', lineClamp: 1, flexGrow: 1, flexShrink: 1, marginLeft: u(16), fontFamily: SANS, fontWeight: 900, fontSize: u(38), color: NAVY }, op.title),
+        op.key ? el('div', { flexDirection: 'row', alignItems: 'center', flexShrink: 0, marginLeft: u(12), padding: u(6) + 'px ' + u(16) + 'px', borderRadius: u(10), backgroundColor: NAVY }, [
+          el('div', { fontFamily: SANS, fontWeight: 900, fontSize: u(16), letterSpacing: u(3), color: '#9fb0c8', marginRight: u(10) }, 'KEY'),
+          el('div', { fontFamily: MONO, fontWeight: 700, fontSize: u(34), color: GOLDL }, op.key),
+        ]) : null,
+      ]),
+      el('div', { flexDirection: 'column' }, sheetLines.map((l) => l.tag !== undefined
+        ? (l.tag ? el('div', { alignSelf: 'flex-start', marginTop: u(14), marginBottom: u(10), padding: u(4) + 'px ' + u(14) + 'px', border: u(2) + 'px solid #d4a853', borderRadius: u(6),
+          fontFamily: SERIF, fontWeight: 700, fontSize: u(24), lineHeight: 1.3, letterSpacing: u(2), color: '#7f5d20' }, l.tag.toUpperCase()) : el('div', { height: l.h }))
+        : el('div', { flexDirection: 'column', marginBottom: u(6) }, [
+          l.chords ? el('div', { whiteSpace: 'pre', fontFamily: MONO, fontWeight: 700, fontSize: fontPx, lineHeight: 1.12, color: '#04756f' }, l.chords) : null,
+          el('div', { whiteSpace: 'pre', fontFamily: MONO, fontWeight: 700, fontSize: fontPx, lineHeight: 1.2, color: '#111111' }, l.words || ' '),
+        ]))),
+      // More of it in the book: the sheet fades out at its foot.
+      shownLines < lines.length ? el('div', { position: 'absolute', left: 0, right: 0, bottom: 0, height: u(24) + PEEK, backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.2) 0%, #ffffff 75%)' }) : null,
+    ];
+  } else {
+    // The book's contents on the sheet.
+    const n = rowsThatFit(m.songs.map(() => ROWH), sheetH - u(24) - u(48) - u(14), MOREH);
+    const cl = m.songs.length - n;
+    sheetKids = [
+      el('div', { fontFamily: SANS, fontWeight: 900, fontSize: u(24), letterSpacing: u(6), color: '#9b7a22', marginBottom: u(14) }, 'CONTENTS'),
+      el('div', { flexDirection: 'column' }, m.songs.length
+        ? m.songs.slice(0, n).map((s, i) => listRow({ s, i }, true, sheetW - 2 * SPAD))
+          .concat(cl > 0 ? [el('div', { marginTop: u(4), fontStyle: 'italic', fontSize: u(28), color: GREY }, '+ ' + cl + ' more ' + (cl === 1 ? 'song' : 'songs') + ', each with its chords')] : [])
+        : [el('div', { fontStyle: 'italic', fontSize: u(30), color: GREY }, 'No songs in it yet')]),
+    ];
+  }
+  const sheet = el('div', { position: 'relative', width: sheetW, height: sheetH, flexShrink: 0 }, [
+    el('div', { position: 'absolute', left: u(14), right: u(-6), top: u(-10), bottom: u(10), borderRadius: u(14), backgroundColor: '#e9e3d4', transform: 'rotate(1.6deg)' }),
+    el('div', { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: u(14), backgroundColor: '#ffffff', flexDirection: 'column',
+      padding: u(24) + 'px ' + SPAD + 'px', overflow: 'hidden' }, sheetKids),
+  ]);
+
+  const restLeft = others.length - listRows;
+  const list = op && others.length ? el('div', { flexDirection: 'column', width: listW }, others.slice(0, listRows).map((x) => listRow(x, false, listW))
+    .concat(restLeft > 0 ? [el('div', { marginTop: u(4), fontStyle: 'italic', fontSize: u(28), lineHeight: 1.3, color: '#cbd5e1' },
+      '+ ' + restLeft + ' more ' + (restLeft === 1 ? 'song' : 'songs') + ', each with its chords')] : [])) : null;
+
+  return el('div', { width: W, height: H, position: 'relative', flexDirection: 'column', overflow: 'hidden', fontFamily: SANS, color: '#ffffff',
     backgroundImage: 'linear-gradient(165deg, #0b1730 0%, #13294f 55%, #0c1b38 100%)' }, [
-    sheet,
-    el('div', { flexDirection: 'column', padding: u(52) + 'px ' + PADX + 'px 0' }, [
-      el('div', { flexDirection: 'row', alignItems: 'center' }, [
-        el('div', { flexDirection: 'row', alignItems: 'center', height: u(44), padding: '0 ' + u(20) + 'px', borderRadius: 999,
-          backgroundColor: '#d4af37', color: '#0b1730', fontFamily: SANS, fontWeight: 900, fontSize: u(21), letterSpacing: u(4) }, [
-          noteIcon(u(24), '#0b1730'),
-          el('div', { marginLeft: u(8) }, 'SONGBOOK'),
-        ]),
-        el('div', { marginLeft: u(18), fontFamily: SANS, fontWeight: 700, fontSize: u(20), letterSpacing: u(2.5), color: '#cbd5e1' }, 'SONGS  ·  KEYS  ·  CHORDS'),
+    el('div', { flexDirection: 'row', alignItems: 'center', padding: u(40) + 'px ' + PADX + 'px 0' }, [
+      el('div', { flexDirection: 'row', alignItems: 'center', flexShrink: 0, height: u(48), padding: '0 ' + u(20) + 'px', borderRadius: 999, backgroundColor: '#d4af37', color: NAVY,
+        fontFamily: SANS, fontWeight: 900, fontSize: u(24), letterSpacing: u(4) }, [
+        noteIcon(u(26), NAVY),
+        el('div', { marginLeft: u(8) }, 'SONGBOOK'),
       ]),
-      el('div', { display: 'block', lineClamp: 2, marginTop: u(24), fontFamily: DISPLAY, fontWeight: 700, fontSize: titleF, lineHeight: 1.12, color: '#ffffff' }, m.title),
-      m.sub ? el('div', { display: 'block', lineClamp: 1, marginTop: u(10), fontSize: u(26), lineHeight: 1.3, color: '#cbd5e1' }, m.sub) : null,
-      el('div', { marginTop: u(14), fontWeight: 700, fontSize: u(24), lineHeight: 1.3, color: '#f2d27a' }, lead),
+      el('div', { display: 'block', lineClamp: 1, flexShrink: 1, marginLeft: u(20), fontFamily: DISPLAY, fontWeight: 700, fontSize: titleF, lineHeight: 1.25, color: '#ffffff' }, m.title),
     ]),
-    el('div', { flexDirection: 'column', marginTop: u(26), padding: '0 ' + u(40) + 'px' },
-      m.songs.length ? m.songs.slice(0, n).map(row).concat(left > 0 ? [
-        el('div', { marginTop: u(2), paddingLeft: u(18), fontStyle: 'italic', fontSize: u(22), lineHeight: 1.3, color: '#cbd5e1' },
-          '+ ' + left + ' more ' + (left === 1 ? 'song' : 'songs') + ' in the book'),
-      ] : []) : [el('div', { fontStyle: 'italic', fontSize: u(26), color: '#cbd5e1', paddingLeft: u(18) }, 'No songs in it yet')]),
-    // The foot: a line of chords over a line of words, as every page inside is.
-    el('div', { position: 'absolute', left: 0, right: 0, bottom: 0, height: FOOT, flexDirection: 'row', alignItems: 'center',
-      justifyContent: 'space-between', padding: '0 ' + PADX + 'px', borderTop: u(2) + 'px solid rgba(212,175,55,0.45)',
-      backgroundColor: 'rgba(5,12,28,0.55)' }, [
-      el('div', { flexDirection: 'column' }, [
-        el('div', { flexDirection: 'row', fontFamily: MONO, fontWeight: 700, fontSize: u(24), color: '#5eead4' },
-          chords.map((c, j) => el('div', { width: j === 0 ? u(150) : u(120) }, c))),
-        el('div', { marginTop: u(2), fontFamily: SANS, fontWeight: 900, fontSize: u(30), color: '#ffffff' }, 'Open the Songbook'),
-        el('div', { marginTop: u(4), fontFamily: SANS, fontSize: u(20), color: '#9fb0c8' }, 'Every song, in its key, with its chords'),
-      ]),
-      el('div', { flexDirection: 'row', alignItems: 'center' }, [
-        opts.rose ? el('img', { width: u(64), height: u(64), marginRight: u(18), opacity: 0.95 }, null, { src: opts.rose, width: u(64), height: u(64) }) : null,
-        el('div', { width: u(92), height: u(92), borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#d4af37' }, [
-          noteIcon(u(52), '#0b1730'),
-        ]),
-      ]),
-    ]),
+    m.sub ? el('div', { display: 'block', lineClamp: 1, padding: u(8) + 'px ' + PADX + 'px 0', fontSize: subF, lineHeight: 1.3, color: '#cbd5e1' }, m.sub) : null,
+    wide
+      ? el('div', { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', margin: SHEET_TOP + 'px ' + PADX + 'px 0' }, [sheet, list])
+      : el('div', { flexDirection: 'column', margin: SHEET_TOP + 'px ' + u(36) + 'px 0' }, [sheet,
+        list ? el('div', { marginTop: LIST_TOP, padding: '0 ' + (PADX - u(36)) + 'px' }, list) : null]),
   ]);
 }
 

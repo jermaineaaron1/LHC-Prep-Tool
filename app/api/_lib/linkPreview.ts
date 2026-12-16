@@ -13,8 +13,11 @@
 // card has room for. The cards themselves are app/api/_lib/previewCards.ts.
 
 // ---------------------------------------------------------------- the size
-// What WhatsApp really shows for a picture of each shape is in the gotcha
-// and the PR. The default is the one it showed biggest and tallest.
+// WhatsApp Web shows a link's picture in a square frame about 275px a side
+// and cuts a taller picture to that square (measured from the operator's
+// screenshot, 2026-12-16), so the default is the square: the whole card is
+// seen. The others stay, for &ogshape= on a link, to see what an app makes
+// of each.
 export const SIZES = {
   landscape: [1200, 630],
   square: [1080, 1080],
@@ -23,7 +26,7 @@ export const SIZES = {
   story: [1080, 1920],
 } as const;
 export type Shape = keyof typeof SIZES;
-export const DEFAULT_SHAPE: Shape = 'portrait';
+export const DEFAULT_SHAPE: Shape = 'square';
 
 export function shapeOf(v: string | null | undefined): Shape {
   const s = String(v || '').trim() as Shape;
@@ -417,7 +420,91 @@ export type SongbookModel = {
   title: string; sub: string;
   songs: { title: string; key: string; section: string; medley: '' | 'start' | 'in'; focus: boolean }[];
   focus: string;
+  // The song the picture opens at (the one the link names, else the first
+  // sung), with its first lines: null when its words were not read, or hold
+  // no line to show.
+  opening: Opening | null;
 };
+
+// ---------------------------------------------------------------- the opening song
+// The songbook's picture opens at a song as the Songbook shows it: its words
+// with the chords over them, in the key it is sung in.
+export type Pair = { chords: string; words: string };
+export type Opening = { num: number; title: string; key: string; blocks: { section: string; pairs: Pair[] }[] };
+// Index.html's CHORD_TOKEN_RE, held to one rule stricter than the app's
+// isChordLineGlobal: a line is chords only when every token on it is one, so
+// a line of words is never taken for chords ("Am I not", "I Am").
+const CHORD_RE = /^[A-G][#b]?(?:(?:m(?:aj|in|M)?|M(?:aj)?|dim|aug|sus|add|dom|no|alt)(?:[0-9]{0,2})?|[0-9]{1,2})?(?:[#b][0-9]{0,2})?(?:sus[24]?)?(?:\/[A-G][#b]?(?:m(?:aj)?)?[0-9]{0,2})?$/;
+// What a chord line carries that is not a chord: bars, dashes, repeats, N.C.
+const NOT_A_CHORD = /^(?:[|\-–—/().:%~*]+|\(?x?\d+x?\)?|N\.?C\.?)$/i;
+export function isChordLine(line: string): boolean {
+  const toks = String(line || '').replace(/♯/g, '#').replace(/♭/g, 'b').trim().split(/\s+/)
+    .filter((x) => x && !NOT_A_CHORD.test(x));
+  return toks.length > 0 && toks.every((x) => CHORD_RE.test(x.replace(/^\(/, '').replace(/\)$/, '')));
+}
+// A chord line moved by the copy's steps, each chord where it stood (or just
+// past the one before, if that one grew): its column is what places it over
+// its word (gotcha 38).
+export function moveChordLine(line: string, steps: unknown): string {
+  const n = parseInt(String(steps == null ? '' : steps), 10) || 0;
+  if (!n) return line;
+  let out = '';
+  line.replace(/\S+/g, (tok: string, at: number) => {
+    const t = NOT_A_CHORD.test(tok) ? tok
+      : tok.replace(/^(\(?)([A-G][#b♯♭]?)/, (x: string, p: string, r: string) => p + sungKey(r, n))
+        .replace(/\/([A-G][#b♯♭]?)/, (x: string, r: string) => '/' + sungKey(r, n));
+    out = out.padEnd(Math.max(at, out.length ? out.length + 1 : 0), ' ') + t;
+    return tok;
+  });
+  return out;
+}
+// A section's name on a line of its own: "[Verse 1]", or written bare as
+// older songs have it ("Verse 1:", "CHORUS").
+const SECTION_LINE = /^(?:verse|chorus|refrain|bridge|pre-?chorus|intro|outro|tag|ending|interlude|coda|instrumental|vamp|hook)(?:\s*\d+)?\s*[:.]?$/i;
+// The first lines of a song's words: stanza by stanza, each a chord line
+// over a line of words, up to max lines of words in all. A section with no
+// words (an intro's chords) is passed over; so is a line with no letters.
+// The indent every line shares is taken off.
+export function openingLines(words: string, steps: unknown, max: number): { section: string; pairs: Pair[] }[] {
+  const blocks: { section: string; pairs: Pair[] }[] = [];
+  let section = '', pend: string | null = null, cur: { section: string; pairs: Pair[] } | null = null, count = 0;
+  const lines = String(words || '').replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length && count < max; i++) {
+    const line = lines[i].replace(/\t/g, '    ').replace(/\s+$/, ''), t = line.trim();
+    if (!t) { cur = null; pend = null; continue; }
+    const h = /^\[([^\[\]]+)\]$/.exec(t);
+    if (h || SECTION_LINE.test(t)) { section = plain(h ? h[1] : t.replace(/\s*[:.]$/, '')); cur = null; pend = null; continue; }
+    if (!/[A-Za-z]/.test(t)) continue;
+    // The sharp and flat signs as # and b: one column each, as the signs
+    // were, and in the mono face the picture sets chords in.
+    if (isChordLine(t)) { pend = moveChordLine(line.replace(/♯/g, '#').replace(/♭/g, 'b'), steps); continue; }
+    if (!cur) { cur = { section, pairs: [] }; blocks.push(cur); section = ''; }
+    cur.pairs.push({ chords: pend || '', words: line });
+    pend = null;
+    count++;
+  }
+  let indent = Infinity;
+  blocks.forEach((b) => b.pairs.forEach((p) => [p.chords, p.words].forEach((l) => {
+    if (l.trim()) indent = Math.min(indent, (/^ */.exec(l) || [''])[0].length);
+  })));
+  if (indent > 0 && indent < Infinity) {
+    blocks.forEach((b) => b.pairs.forEach((p) => { p.chords = p.chords.slice(indent); p.words = p.words.slice(indent); }));
+  }
+  return blocks;
+}
+function openingOf(num: number, title: string, key: string, words: string, steps: unknown): Opening | null {
+  const blocks = openingLines(words, steps, 16);
+  return blocks.length ? { num, title, key, blocks } : null;
+}
+// A copy's words as the Songbook takes them (Index.html's _absorbOrderItem):
+// its own, else the words it was added with, else the song library's.
+export type WordsRow = { custom?: string | null; master?: string | null; cmaster?: string | null; clyrics?: string | null };
+export const WORDS_SELECT = 'custom:customizations->>customLyrics,master:customizations->>masterLyrics,' +
+  'cmaster:content->>masterLyrics,clyrics:content->>lyrics';
+export function copyWords(row: WordsRow | null | undefined, libLyrics: string | null | undefined): string {
+  const r = row || {};
+  return String(r.custom || r.master || r.cmaster || r.clyrics || libLyrics || '');
+}
 function libOf(lib: LibSong[]): Record<string, LibSong> {
   const o: Record<string, LibSong> = {};
   (lib || []).forEach((s) => { if (s && s.id) o[String(s.id)] = s; });
@@ -427,8 +514,8 @@ function libOf(lib: LibSong[]): Record<string, LibSong> {
 // section it is first sung in, a medley together, in the key it is sung in
 // (Index.html's _sbmSongs and _sbSungKey). A song in no section waits at the
 // end, "Not decided yet" (gotcha 130).
-export function songbookFromOrder(o: OrderRow, items: ItemRow[], lib: LibSong[], lit: { day: string; color: string } | null, focusId: string, now?: Date): SongbookModel {
-  const L = libOf(lib), list = sectionsOf(o), pos: Record<string, number> = {};
+function sungSongs(o: OrderRow, items: ItemRow[]) {
+  const list = sectionsOf(o), pos: Record<string, number> = {};
   list.forEach((s, i) => { pos[s.id] = i; });
   const songs = (items || []).filter((it) => it && it.item_type === 'song')
     .map((it, i) => {
@@ -437,9 +524,21 @@ export function songbookFromOrder(o: OrderRow, items: ItemRow[], lib: LibSong[],
       return { it, at, i, so: Number(it.sort_order) || 0 };
     })
     .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? -1 : 1) : (a.so !== b.so ? a.so - b.so : a.i - b.i)));
+  return { list, rows: withMedleys(songs.map((x) => Object.assign({ id: String(x.it.id) }, x)), (o.template || {}).medleys) };
+}
+// The copy a service's songbook picture opens at: the one the link names,
+// else the first sung.
+export function openingItem(o: OrderRow, items: ItemRow[], focusId: string): ItemRow | null {
+  const rows = sungSongs(o, items).rows;
+  const u = (focusId && rows.filter((r) => String(r.it.it.id) === focusId)[0]) || rows[0];
+  return u ? u.it.it : null;
+}
+// words: the opening song's (copyWords), when they were read.
+export function songbookFromOrder(o: OrderRow, items: ItemRow[], lib: LibSong[], lit: { day: string; color: string } | null, focusId: string, now?: Date, words?: string): SongbookModel {
+  const L = libOf(lib), sung = sungSongs(o, items), list = sung.list;
   const day = serviceDay(o, now), byDate = dayByDate(day);
   const occasion = plain(o.occasion) || (lit && lit.day) || (byDate ? byDate.day : '');
-  const rows = withMedleys(songs.map((x) => Object.assign({ id: String(x.it.id) }, x)), (o.template || {}).medleys).map((u) => {
+  const rows = sung.rows.map((u) => {
     const it = u.it.it, lb = L[String(it.source_id || '')];
     return {
       title: plain(it.title) || plain(lb && lb.title) || 'Untitled',
@@ -451,22 +550,35 @@ export function songbookFromOrder(o: OrderRow, items: ItemRow[], lib: LibSong[],
     };
   });
   const f = rows.filter((r) => r.focus)[0];
+  const at = f ? rows.indexOf(f) : 0;
   return {
     kind: 'songbook', standalone: false,
     title: plain(o.title) || 'Songbook',
     sub: [longDate(day), occasion].filter(Boolean).join(' · '),
     songs: rows, focus: f ? f.title : '',
+    opening: rows[at] && words ? openingOf(at + 1, rows[at].title, rows[at].key, words, sung.rows[at].it.it.steps) : null,
   };
 }
 // A standalone songbook: its songs in the book's order, each in the key its
 // saved item moved it to. An entry's id is sbsong_<song>_<n> (gotcha 20).
-export function songbookFromBook(b: BookRow, lib: LibSong[], focusId: string): SongbookModel {
+// The song a standalone book's picture opens at: its index in song_ids.
+export function openingIndex(b: BookRow, focusId: string): number {
+  const ids = Array.isArray(b.song_ids) ? b.song_ids : [];
+  const fm = /^sbsong_(.+)_(\d+)$/.exec(String(focusId || ''));
+  const n = fm ? +fm[2] : -1;
+  return fm && String(ids[n]) === fm[1] ? n : (ids.length ? 0 : -1);
+}
+// words: the opening song's, from the song library (a standalone book's own
+// copies are not read for the picture).
+export function songbookFromBook(b: BookRow, lib: LibSong[], focusId: string, words?: string): SongbookModel {
   const L = libOf(lib);
   const saved = Array.isArray(b.items) ? b.items : [];
   const fm = /^sbsong_(.+)_(\d+)$/.exec(String(focusId || ''));
+  const steps: unknown[] = [];
   const rows = (Array.isArray(b.song_ids) ? b.song_ids : []).map((sid, n) => {
     const lb = L[String(sid)];
     const it = saved.filter((x: any) => x && x.songId === sid)[0] || {};
+    steps.push(it.transposeSteps);
     return {
       title: plain(lb && lb.title) || plain(it.title) || 'A song removed from the song library',
       key: sungKey(String((lb && lb.key) || ''), it.transposeSteps),
@@ -475,7 +587,11 @@ export function songbookFromBook(b: BookRow, lib: LibSong[], focusId: string): S
     };
   });
   const f = rows.filter((r) => r.focus)[0];
-  return { kind: 'songbook', standalone: true, title: plain(b.name) || 'Songbook', sub: '', songs: rows, focus: f ? f.title : '' };
+  const at = openingIndex(b, focusId);
+  return {
+    kind: 'songbook', standalone: true, title: plain(b.name) || 'Songbook', sub: '', songs: rows, focus: f ? f.title : '',
+    opening: at >= 0 && rows[at] && words ? openingOf(at + 1, rows[at].title, rows[at].key, words, steps[at]) : null,
+  };
 }
 export function songbookMeta(m: SongbookModel): { title: string; description: string; alt: string } {
   const n = m.songs.length;
@@ -539,6 +655,19 @@ async function libFor(rest: Rest, ids: string[]): Promise<LibSong[]> {
   if (!u.length) return [];
   try { return await rest('songs?select=id,title,key&id=' + enc(inList(u))); } catch (e) { return []; }
 }
+// The opening song's words: the copy's own (an order's songbook) and the
+// song library's, read beside the keys, in the same round. Words that cannot
+// be read are none: the picture shows the songs without them.
+async function wordsFor(rest: Rest, orderId: string, itemId: string, songId: string): Promise<string> {
+  const copy = orderId && ID_RE.test(itemId)
+    ? rest('order_items?select=' + WORDS_SELECT + '&order_id=eq.' + enc(orderId) + '&id=eq.' + enc(itemId) + '&limit=1').catch(() => [])
+    : Promise.resolve([]);
+  const libw = ID_RE.test(songId)
+    ? rest('songs?select=lyrics&id=eq.' + enc(songId) + '&limit=1').catch(() => [])
+    : Promise.resolve([]);
+  const [c, l] = await Promise.all([copy, libw]);
+  return copyWords(c[0] as WordsRow, l[0] && l[0].lyrics);
+}
 
 export type Loaded =
   | { kind: 'liturgy'; model: LiturgyModel; version: string }
@@ -566,20 +695,25 @@ export async function loadTarget(rest: Rest, t: Target, now?: Date, opts: { lite
       // overview names songs alone.
       const songIds = t.kind === 'songbook' && !opts.lite ? (items as ItemRow[]).filter((it) => it.item_type === 'song').map((it) => String(it.source_id || '')).filter(Boolean) : [];
       const needDay = !opts.lite || !plain(o.occasion);
-      const [lit, lib] = await Promise.all([needDay ? litFor(rest, o, now) : Promise.resolve(null), libFor(rest, songIds)]);
+      // The picture opens at a song with its words; the page's tags do not.
+      const first = t.kind === 'songbook' && !opts.lite ? openingItem(o, items as ItemRow[], t.song) : null;
+      const [lit, lib, words] = await Promise.all([needDay ? litFor(rest, o, now) : Promise.resolve(null), libFor(rest, songIds),
+        first ? wordsFor(rest, o.id, String(first.id), String(first.source_id || '')) : Promise.resolve('')]);
       const version = String(Date.parse(String(o.last_edited || '')) || '');
       if (t.kind === 'liturgy') return { kind: 'liturgy', model: liturgyModel(o, items as ItemRow[], lit, t.view, now), version };
-      return { kind: 'songbook', model: songbookFromOrder(o, items as ItemRow[], lib, lit, t.song, now), version };
+      return { kind: 'songbook', model: songbookFromOrder(o, items as ItemRow[], lib, lit, t.song, now, words), version };
     }
     const books = await rest('songbooks?select=id,name,song_ids,items,created_date&id=eq.' + enc(t.id) + '&limit=1');
     const b = books[0] as BookRow | undefined;
     if (!b) return null;
     // A standalone book's song names are the library's: read even when lite.
-    const lib = await libFor(rest, (b.song_ids || []).map(String));
+    const at = opts.lite ? -1 : openingIndex(b, t.song);
+    const [lib, words] = await Promise.all([libFor(rest, (b.song_ids || []).map(String)),
+      at >= 0 ? wordsFor(rest, '', '', String((b.song_ids || [])[at])) : Promise.resolve('')]);
     const sig = (b.song_ids || []).join(',') + '|' + (b.items || []).map((x: any) => (x && x.songId) + ':' + (x && x.transposeSteps)).join(',');
     let h = 0;
     for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
-    return { kind: 'songbook', model: songbookFromBook(b, lib, t.song), version: (h >>> 0).toString(36) };
+    return { kind: 'songbook', model: songbookFromBook(b, lib, t.song, words), version: (h >>> 0).toString(36) };
   } catch (e) {
     return null;
   }
