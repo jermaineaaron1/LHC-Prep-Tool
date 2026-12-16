@@ -203,9 +203,10 @@ than a bash heredoc, which quietly eats a level of backslashes.
      Its overview's parts are lines of their own: a double-tap (on the page
      too) opens one in a window of its own to edit and Save or Cancel -- a
      song's with a paste from any website, tidied, and its arrangement --
-     its grip moves it within its section or into another, its bin takes
-     it out (in the Liturgy Book's contents too), and a + on each row adds
-     to that section (gotcha 178).
+     its grip -- or its title, held -- moves it within its section or into
+     another, its bin or a swipe left takes it out (in the Liturgy Book's
+     contents too; every removal asked first, its Undo ten seconds with an
+     x), and a + on each row adds to that section (gotcha 178).
      On a desk, three columns: the Order Outline (numbered sections, drag
      to reorder), the page under a formatting bar (Speaker L:/P:/C:/All:,
      size, bold, italic, underline, colour), and Add to Order (the library by
@@ -10913,9 +10914,58 @@ the anon key -- verify as `postgres`, not as the app.
       desk (the screenshots showed neither: they were hover only), the book's
       faint rule inside `@media (hover: hover)` so a touch screen's 0.8 still
       wins.
-    `tools/builder-front-page-harness.js` checks it (101 checks, running the
+    - **Every removal asks; its Undo stays ten seconds, with an x** (the
+      operator, 2026-12-16: "When deleting, always ask the user whether to
+      confirm. After confirm deleting, give the user 10 seconds or so to
+      undo ... hit the x button on the top right hand corner of the banner
+      to close it"). The asking is INSIDE `lbdRemoveSection`, `lbdUnplaceSong`
+      and `lbdRemoveItem` (`_lbdAskRemove`: `lhcAskDelete`, Remove / Keep it;
+      an empty section is asked about too), so the page's menus, both bins and
+      a swipe all ask. What is removed is checked again after the answer (the
+      item may have gone meanwhile). The banner is `_lbdRemovedToast`:
+      `showToast(..., { action: 'Undo', duration: 10000, close: true })`.
+      `showToast` takes `opts.close` (a `.toast-close-btn` at its top right,
+      `has-close` for its room) and its bar now drains over the toast's own
+      duration, not always 3.5s. After it, Undo is the Builder's or the book's
+      own button. In the book's real full screen the question and the banner
+      are moved inside it (`_lbdFsAdopt`; the banner goes back to `<body>`
+      when full screen ends), or they would be drawn where nobody sees them.
+      **The read-only preview hides every toast**
+      (`html.sbm-preview #toastNotification`): to see one there, inject a
+      style that shows it.
+    - **A title held drags it; held and swiped left removes it** (the same
+      day, on the overview with "Drag" and "swipe left to remove" drawn on
+      it). One engine for the Builder's overview (a section's `.lbw-ov-go`, a
+      part's `[data-ov-part]`, `_lbdOvHold`, from `_lbdOnPointerDown`) and the
+      book's contents (a section's `td.lb2-idx-left`, a part's line,
+      `_lb2TitleHold`, from `_lb2OnDown`; not while the book is read only or
+      a name is typed). `_ovHSDown`: a mouse moves at once; a finger holds
+      `_OVHS_HOLD_MS` (380) first -- one that moves 10px before then is
+      scrolling, and is let go. Held, the first move past 8px decides
+      (`_ovHSMode`, pure): left and mostly sideways (|dx| > 1.3|dy|) is a
+      swipe, anything else is the drag the row's GRIP starts, handed the
+      press's own place (`_lbdOvpDown` / `_lbdOvDown` / `_lb2PDown` /
+      `_lb2DragStart`, then their move) -- one drag system, not two; a part
+      with no grip (a reading in its template slot) is only swiped. A swipe
+      slides the row (the book's by the finger's pixels over its CSS zoom)
+      and fills the room it leaves with red (`.lhc-swipe-back`, inside the
+      row, or a book section's last cell, at `right: -px`); past its mark
+      (`_ovHSMark`: 30% of the row, 72-160px on the screen) it goes deep red,
+      and let go there it calls the row's own remove, which asks. Short of it
+      the row slides back. The page does not scroll under a held title
+      because each list carries a BLOCKING touchmove listener bound before
+      any touch (`_ovHSTouchMove`: the overview's `ol` in `_lbdBindHeads`,
+      the book's `.ldoc-ovt` after each draw), which also covers the drags
+      handed on; a long press gives no phone menu (`_ovHSNoMenu`) or
+      selection (`-webkit-touch-callout`, `user-select` on the titles). The
+      click a swipe or a drag ends in is swallowed -- **only a click on the
+      list** (`_ovHSEatClick`): the question comes up at once, and a quick tap
+      on its Keep it was swallowed as the swipe's click, leaving the dialog
+      open over everything.
+    `tools/builder-front-page-harness.js` checks it (146 checks, running the
     rows, the merge, the drop, the taps, the window's saves, the paste, the
-    key, the arrangement and both bins' clicks), with 41 mutation cases.
+    key, the arrangement, both bins' clicks, the asking and the banner, the
+    hold, the swipe and the drag handed on), with 65 mutation cases.
 
 179. **Choir parts are a songbook's own; every songbook opens a song in Words
     unless it has set up parts of its own.** From the operator (2026-12-15):

@@ -1265,21 +1265,23 @@ console.log('\nA song taken out of its section');
 // at the foot of the page, in no section, and was still in the Songbook.
 console.log('\nTaking a song out of a section removes it');
 (function() {
-  const src = ['lbdUnplaceSong', '_lbdUnplaceSong', '_woSongSectionIds'].map(n => extractFn(n)).join('\n');
-  function run(songs, songId, secId) {
-    const toasts = [], cleared = {}, taken = {};
+  const src = ['lbdUnplaceSong', '_lbdUnplaceSong', '_woSongSectionIds', '_lbdRemovedToast'].map(n => extractFn(n)).join('\n');
+  function run(songs, songId, secId, answer) {
+    const toasts = [], cleared = {}, taken = {}, asked = [];
     const list = [{ id: 's0', title: 'Invocation' }, { id: 's3', title: 'Praise & Worship' }];
-    const fn = new Function('songs', 'toasts', 'cleared', 'taken', 'list',
+    const fn = new Function('songs', 'toasts', 'cleared', 'taken', 'list', 'asked', 'answer',
       'var songOrderSections = songs; var _woUserClearedTypes = cleared; var _woSongsTakenOutOfSections = taken; var changes = 0;' +
+      'function _lbdAskRemove(t, m) { asked.push(t + " | " + m); return { then: function(f) { f(answer !== false); } }; }' +
+      'function _lbdFsAdopt() {} var document = { getElementById: function() { return null; } };' +
       'function _woSectionList() { return list; }' +
       'function _lbdSong(id) { for (var i = 0; i < songOrderSections.length; i++) if (songOrderSections[i].id === id) return songOrderSections[i]; return null; }' +
       'function _lbdChange(f) { changes++; f(); return true; }' +
-      'function showToast(m, t, o) { toasts.push({ m: m, undo: !!(o && o.action === "Undo") }); }' +
+      'function showToast(m, t, o) { toasts.push({ m: m, undo: !!(o && o.action === "Undo"), ms: o && o.duration, close: !!(o && o.close) }); }' +
       'function lbdUndo() {}' + src +
       '\nlbdUnplaceSong(' + JSON.stringify(songId) + ', ' + JSON.stringify(secId) + ');' +
       'return { songs: songOrderSections, changes: changes };');
-    const r = fn(songs, toasts, cleared, taken, list);
-    return Object.assign(r, { toasts, cleared });
+    const r = fn(songs, toasts, cleared, taken, list, asked, answer);
+    return Object.assign(r, { toasts, cleared, asked });
   }
   const one = run([{ id: 'a', title: 'Crown Him With Many Crowns', serviceSections: ['s3'], sectionId: 's3' },
                    { id: 'b', title: 'Make A Joyful Noise', serviceSections: ['s3'], sectionId: 's3' }], 'a', 's3');
@@ -1288,6 +1290,11 @@ console.log('\nTaking a song out of a section removes it');
   check('...in one step with Undo, and a save may clear the last song',
     one.toasts.length === 1 && one.toasts[0].undo && /^Removed “Crown Him With Many Crowns” from the order$/.test(one.toasts[0].m) && one.cleared.song === true,
     JSON.stringify(one.toasts));
+  check('...asked first, by name (2026-12-16: "always ask the user whether to confirm")',
+    one.asked.length === 1 && /^Remove “Crown Him With Many Crowns” from the order\? \| /.test(one.asked[0]), JSON.stringify(one.asked));
+  check('...its Undo stays ten seconds, with an x to close it sooner', one.toasts[0].ms === 10000 && one.toasts[0].close === true, JSON.stringify(one.toasts));
+  const kept = run([{ id: 'a', title: 'Crown Him', serviceSections: ['s3'], sectionId: 's3' }], 'a', 's3', false);
+  check('...Keep it removes nothing and says nothing', kept.songs.length === 1 && kept.changes === 0 && kept.toasts.length === 0 && !kept.cleared.song);
   const old = run([{ id: 'a', title: 'Crown Him', serviceSections: ['s0', 's3'], sectionId: 's0' }], 'a', 's3');
   check('an entry stored the old way, in two sections at once, only leaves this one',
     old.songs.length === 1 && JSON.stringify(old.songs[0].serviceSections) === '["s0"]' && /taken out of this section/.test(old.toasts[0].m) && !old.cleared.song);

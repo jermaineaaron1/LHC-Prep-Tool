@@ -20,6 +20,8 @@
 //   5. A part's window: split, join, save, a reading's new reference.
 //   6. A song's window: the paste, the key, the arrangement, the save.
 //   7. Wired in.
+//   9. Every removal asks first, its Undo stays ten seconds with an x;
+//      a title held drags, or swiped left removes (the operator, 2026-12-16).
 //   8. A part's bin, in the overview and the Liturgy Book's contents (the
 //      operator, 2026-12-16: "I want to be able to delete, reorder from
 //      both inside the liturgy book and the builder").
@@ -399,7 +401,7 @@ check('a part\'s grip in the overview picks it up, before anything else does',
 check('...nothing redraws under it; Escape lets it go; a part renamed waits',
   /\|\| \(_lbdOvP && _lbdOvP\.on\) \|\| _lbdOvD\) return;/.test(fn('lbdRender')) &&
   /if \(e\.key === 'Escape' && _lbdOvP && _lbdOvP\.on\) \{ e\.preventDefault\(\); _lbdOvpEnd\(false\); return; \}/.test(fn('_lbdOnDocKey')) &&
-  /&& !_lbdOvP\) ol\.innerHTML = _lbdOvRowsHtml\(\);/.test(fn('_lbdOvSoon')));
+  /&& !_lbdOvP && !_ovHS\) ol\.innerHTML = _lbdOvRowsHtml\(\);/.test(fn('_lbdOvSoon')));
 check('the window counts as a dialog: the builder\'s Ctrl+Z and Escape leave it be', /\|\| _lbdSheetState \|\| _lbdMenu \|\| _lbf\);/.test(fn('_lbdModalOpen')) &&
   /!_lbdSheetState && !_lbf\) \{ _lbdCloseDrawer\(\); return; \}/.test(fn('_lbdOnDocKey')));
 check('...Escape asks to close it, Ctrl+S saves; not under the lent editor or a question',
@@ -527,6 +529,293 @@ check('...a part\'s grip seen at rest, so a desk can tell it moves (after the ru
 check('the book: its bins and grips seen at rest, gone while it is read only',
   /\.lb2-locked \.lb2-idx-pdel \{ display: none; \}/.test(SRC) && /@media \(hover: hover\) \{ \.lb2-idx-pgrip \{ opacity: \.45; \} \}/.test(SRC) &&
   SRC.search(/@media \(hover: hover\) \{ \.lb2-idx-pgrip \{ opacity: \.45; \} \}/) > SRC.search(/@media \(hover: none\) \{ \.lb2-idx-pgrip \{ opacity: 0\.8; \} \}/));
+
+// ------------------------------------------------------------ 9. ask, hold, swipe
+console.log('\n9. Removing asks first; a title held drags, swiped left removes');
+run('the swipe and the drag decided', () => {
+  const env = new Function(`${fns(['_ovHSMode', '_ovHSMark'])} return { mode: _ovHSMode, mark: _ovHSMark };`);
+  const E = env();
+  const m = (dx, dy, a) => E.mode(dx, dy, a);
+  check('held, a small wobble decides nothing', m(0, 0, true) === '' && m(-5, 6, true) === '');
+  check('held, left and mostly sideways is a swipe', m(-20, 3, true) === 'swipe' && m(-30, -18, true) === 'swipe');
+  check('held, up, down or right is the drag; left as much as down is the drag', m(3, -20, true) === 'drag' && m(20, 2, true) === 'drag' && m(-12, -12, true) === 'drag');
+  check('a finger that moves before the hold is scrolling, and is let go', m(-15, 0, false) === 'let' && m(0, 14, false) === 'let' && m(4, 5, false) === '');
+  check('the mark: 30% of the row, 72 to 160 pixels', E.mark(100) === 72 && E.mark(400) === 120 && E.mark(1000) === 160 && E.mark(0) === 72);
+});
+
+function hsEnv() {
+  return new Function(`
+    var L = {}, T = [], now = 1000;
+    var document = {
+      addEventListener: function(t, f) { (L[t] = L[t] || []).push(f); },
+      removeEventListener: function(t, f) { L[t] = (L[t] || []).filter(function(x) { return x !== f; }); },
+      createElement: function() { return { style: {}, setAttribute: function() {}, parentNode: null }; }
+    };
+    var navigator = {};
+    function setTimeout(f) { T.push(f); return T.length; }
+    function clearTimeout(id) { if (id) T[id - 1] = null; }
+    var Date = { now: function() { return now; } };
+    var _lbdOvD = null, _lbdOvP = null, _lb2Drag = null, _lb2PD = null;
+    ${fns(['_ovHSMode', '_ovHSMark', '_ovHSDown', '_ovHSMine', '_ovHSMove', '_ovHSSwipeOn', '_ovHSSwipe', '_ovHSUp', '_ovHSCancel', '_ovHSStop', '_ovHSEatNext', '_ovHSEatClick', '_ovHSNoMenu', '_ovHSTouchMove'])}
+    var _OVHS_HOLD_MS = 380, _ovHS = null, _ovHSEatUntil = 0, _ovHSWired = false;
+    return {
+      down: _ovHSDown, touchmove: _ovHSTouchMove,
+      fire: function(t, e) { (L[t] || []).slice().forEach(function(f) { f(e); }); },
+      timers: function() { var a = T.slice(); T.length = 0; a.forEach(function(f) { if (f) f(); }); },
+      state: function() { return _ovHS; }, eat: function() { return _ovHSEatUntil; },
+      setDrag: function(v) { _lbdOvD = v; }, later: function(ms) { now += ms; }
+    };`)();
+}
+function hsRow(w) {
+  const cls = new Set();
+  const row = { offsetWidth: w || 300, style: {}, kids: [],
+    classList: { add: (...a) => a.forEach(x => cls.add(x)), remove: (...a) => a.forEach(x => cls.delete(x)), toggle: (x, on) => on ? cls.add(x) : cls.delete(x), contains: x => cls.has(x) },
+    appendChild(p) { p.parentNode = row; row.kids.push(p); },
+    removeChild(p) { p.parentNode = null; row.kids = row.kids.filter(x => x !== p); } };
+  return row;
+}
+const pev = (x, y, type, more) => Object.assign({ clientX: x, clientY: y, pointerId: 1, pointerType: type || 'touch', cancelable: true, dp: false, preventDefault() { this.dp = true; } }, more || {});
+
+run('a finger held, then swiped left past its mark, removes', () => {
+  const E = hsEnv(), row = hsRow(300), calls = [];
+  E.down(pev(100, 100), { row, drag: () => calls.push('drag'), remove: () => calls.push('remove') });
+  E.fire('pointermove', pev(97, 101));
+  check('before the hold nothing moves', !row.style.transform && !row.classList.contains('is-ovheld'));
+  const tm0 = { cancelable: true, dp: false, preventDefault() { this.dp = true; } };
+  E.touchmove(tm0);
+  check('...and the page still scrolls', tm0.dp === false);
+  E.timers();
+  check('held, it lifts', row.classList.contains('is-ovheld') && E.state().armed === true);
+  const tm1 = { cancelable: true, dp: false, preventDefault() { this.dp = true; } };
+  E.touchmove(tm1);
+  check('...and the page does not scroll under it', tm1.dp === true);
+  E.fire('pointermove', pev(40, 102));
+  check('swiped left: the row slides by the finger, the red fills the room it leaves',
+    row.style.transform === 'translateX(-60px)' && row.kids.length === 1 && row.kids[0].style.width === '60px' && row.kids[0].style.right === '-60px' &&
+    row.classList.contains('is-ovswipe') && !row.classList.contains('is-ovheld') && !row.classList.contains('is-ovswipe-go'));
+  E.fire('pointermove', pev(0, 104));
+  check('...past its mark it says so', row.classList.contains('is-ovswipe-go'));
+  E.fire('pointerup', pev(0, 104));
+  check('let go there: it removes, once -- through the row\'s own remove, which asks', JSON.stringify(calls) === '["remove"]');
+  check('...the row slides back, and the click its let-go makes is not a click', row.style.transform === '' && !row.classList.contains('is-ovswipe') && E.eat() > 0 && E.state() === null);
+});
+run('the click a swipe ends in, and only that one', () => {
+  const env = new Function(`var _ovHSEatUntil = 2000; var Date = { now: function() { return 1500; } };
+    ${fns(['_ovHSEatClick'])} return { eat: _ovHSEatClick, left: function() { return _ovHSEatUntil; }, set: function(v) { _ovHSEatUntil = v; } };`);
+  const E = env();
+  const ck = inList => ({ target: { closest: s => (inList && s === '.lbw-ov, .ldoc-ovt' ? {} : null) }, stopped: false, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() {}, preventDefault() {} });
+  const onAsk = ck(false);
+  E.eat(onAsk);
+  check('a quick tap on the question it asks is not swallowed', onAsk.stopped === false && E.left() === 2000);
+  const onRow = ck(true);
+  E.eat(onRow);
+  check('...the click on the list is, once', onRow.stopped === true && E.left() === 0);
+  const again = ck(true);
+  E.eat(again);
+  check('...and no click after it', again.stopped === false);
+});
+run('short of its mark, a swipe changes nothing', () => {
+  const E = hsEnv(), row = hsRow(300), calls = [];
+  E.down(pev(100, 100), { row, drag: () => calls.push('drag'), remove: () => calls.push('remove') });
+  E.timers();
+  E.fire('pointermove', pev(50, 100));
+  E.fire('pointerup', pev(50, 100));
+  check('let go short of the mark, nothing is removed', calls.length === 0 && row.style.transform === '');
+});
+run('a finger that scrolls is let go', () => {
+  const E = hsEnv(), row = hsRow(300), calls = [];
+  E.down(pev(100, 100), { row, drag: () => calls.push('drag'), remove: () => calls.push('remove') });
+  E.fire('pointermove', pev(100, 140));
+  E.timers();
+  E.fire('pointermove', pev(20, 140));
+  E.fire('pointerup', pev(20, 140));
+  check('it neither lifts nor drags nor removes', calls.length === 0 && !row.classList.contains('is-ovheld') && E.state() === null && E.eat() === 0);
+});
+run('held, then moved up or down: the grip\'s own drag, from where the press began', () => {
+  const E = hsEnv(), row = hsRow(300), got = [];
+  E.down(pev(100, 100), { row, drag: (s, e) => got.push([s.clientX, s.clientY, e.clientY]), remove: () => got.push('remove') });
+  E.timers();
+  E.fire('pointermove', pev(103, 130));
+  check('the drag is handed on with the press\'s own place and the move that started it', JSON.stringify(got) === '[[100,100,130]]' && E.state() === null);
+  E.fire('pointerup', pev(103, 160));
+  check('...and its let-go is not a click', E.eat() > 0);
+  const tm = { cancelable: true, dp: false, preventDefault() { this.dp = true; } };
+  E.setDrag({ on: true });
+  E.touchmove(tm);
+  check('...nor does the page scroll under the drag', tm.dp === true);
+});
+run('a mouse needs no hold', () => {
+  const E = hsEnv(), row = hsRow(300), got = [];
+  E.down(pev(100, 100, 'mouse'), { row, drag: () => got.push('drag'), remove: () => got.push('remove') });
+  E.fire('pointermove', pev(101, 125, 'mouse'));
+  check('a mouse pressed and moved drags at once', JSON.stringify(got) === '["drag"]');
+  const E2 = hsEnv(), row2 = hsRow(300), got2 = [];
+  E2.down(pev(100, 100, 'mouse'), { row: row2, remove: () => got2.push('remove') });
+  E2.fire('pointerup', pev(100, 100, 'mouse'));
+  check('...a mouse click that does not move is still a click', E2.eat() === 0 && got2.length === 0);
+});
+run('a part that keeps its place is only swiped; a book row moves under its zoom', () => {
+  const E = hsEnv(), row = hsRow(300), got = [];
+  E.down(pev(100, 100), { row, drag: null, remove: () => got.push('remove') });
+  E.timers();
+  E.fire('pointermove', pev(100, 140));
+  check('with no drag, up or down does nothing', got.length === 0 && E.state() === null);
+  const Z = hsEnv(), zr = hsRow(200);
+  Z.down(pev(300, 100), { row: zr, zoom: () => 2, remove: () => {} });
+  Z.timers();
+  Z.fire('pointermove', pev(200, 100));
+  check('at 200% the row moves 50 of its own pixels for 100 of the finger\'s, and the mark counts on the screen',
+    zr.style.transform === 'translateX(-50px)' && Z.state().mark === 120);
+});
+
+run('_lbdOvHold: a part, a part in its slot, a section', () => {
+  const env = new Function(`
+    var got = [], held = [];
+    function _ovHSDown(e, o) { held.push(o); }
+    function _lbdOvpDown(s, el) { got.push(['ovpDown', s.clientY, el.id]); }
+    function _lbdOvpMove(e) { got.push(['ovpMove', e.clientY]); }
+    function _lbdOvDown(s, el) { got.push(['ovDown', s.clientY, el.id]); }
+    function _lbdOvMove(e) { got.push(['ovMove', e.clientY]); }
+    function _lbdRemovePartKey(k, s) { got.push(['part', k, s]); }
+    function lbdRemoveSection(s) { got.push(['sec', s]); }
+    ${fns(['_lbdOvHold'])}
+    return { hold: _lbdOvHold, got: got, held: held };`);
+  const E = env();
+  const li = { getAttribute: k => (k === 'data-ov-li' ? 'sA' : null) };
+  const box = { getAttribute: k => (k === 'data-ov-parts' ? 'sA' : null) };
+  const part = (key, grip) => ({ id: key, getAttribute: k => (k === 'data-ov-part' ? key : null), closest: s => (s === 'li[data-ov-li]' ? li : s === '[data-ov-parts]' ? box : null), querySelector: s => (grip && s === '[data-grip="ovp"]' ? {} : null) });
+  const go = { id: 'go', getAttribute: () => null, closest: s => (s === 'li[data-ov-li]' ? li : null), querySelector: () => null };
+  const p1 = part('song:e1', true);
+  E.hold({}, p1);
+  E.held[0].drag({ clientY: 10 }, { clientY: 40 });
+  E.held[0].remove();
+  check('a part held: it is the row, its grip\'s drag, its own bin\'s remove',
+    E.held[0].row === p1 && JSON.stringify(E.got) === '[["ovpDown",10,"song:e1"],["ovpMove",40],["part","song:e1","sA"]]', JSON.stringify(E.got));
+  E.hold({}, part('item:r1', false));
+  check('a reading in its template slot has no grip, so no drag', E.held[1].drag === null);
+  E.got.length = 0;
+  E.hold({}, go);
+  E.held[2].drag({ clientY: 5 }, { clientY: 50 });
+  E.held[2].remove();
+  check('a section\'s title held: the whole row, the section\'s drag, the section\'s remove',
+    E.held[2].row === li && JSON.stringify(E.got) === '[["ovDown",5,"go"],["ovMove",50],["sec","sA"]]', JSON.stringify(E.got));
+});
+run('_lb2TitleHold: the book\'s contents, under its zoom', () => {
+  const env = new Function(`
+    var got = [], held = [], _lb2Zoom = 1.3;
+    function _ovHSDown(e, o) { held.push(o); }
+    function _lb2PDown(s, el) { got.push(['pDown', s.clientY]); }
+    function _lb2PMove(e) { got.push(['pMove', e.clientY]); }
+    function _lb2DragStart(s, el) { got.push(['secDown', s.clientY]); }
+    function _lb2DragMove(e) { got.push(['secMove', e.clientY]); }
+    function _lbdRemovePartKey(k, s) { got.push(['part', k, s]); }
+    function lbdRemoveSection(s) { got.push(['sec', s]); }
+    ${fns(['_lb2TitleHold'])}
+    return { hold: _lb2TitleHold, got: got, held: held };`);
+  const E = env();
+  const tr = { lastElementChild: { cell: 'right' }, getAttribute: k => (k === 'data-sec' ? 'sB' : null) };
+  const item = { getAttribute: k => (k === 'data-part' ? 'item:i1' : null), closest: s => (s === 'tr.lb2-idx-row[data-sec]' ? tr : null), querySelector: s => (s === '.lb2-idx-pgrip' ? {} : null) };
+  const left = { getAttribute: () => null, closest: s => (s === 'tr.lb2-idx-row[data-sec]' ? tr : null), querySelector: () => null };
+  E.hold({}, item);
+  E.held[0].drag({ clientY: 1 }, { clientY: 2 });
+  E.held[0].remove();
+  check('a part\'s line: its grip\'s drag, its bin\'s remove, the book\'s zoom', E.held[0].row === item && E.held[0].zoom() === 1.3 &&
+    JSON.stringify(E.got) === '[["pDown",1],["pMove",2],["part","item:i1","sB"]]', JSON.stringify(E.got));
+  E.got.length = 0;
+  E.hold({}, left);
+  E.held[1].drag({ clientY: 3 }, { clientY: 4 });
+  E.held[1].remove();
+  check('a section\'s name: the whole row, the red in its last cell, the section\'s drag and remove', E.held[1].row === tr && E.held[1].panelIn(tr) === tr.lastElementChild &&
+    JSON.stringify(E.got) === '[["secDown",3],["secMove",4],["sec","sB"]]', JSON.stringify(E.got));
+});
+
+run('the question, and the Undo banner', () => {
+  const env = new Function(`
+    var asks = [], toasts = [], fs = null, body = { kids: [], appendChild: function(x) { x.parentNode = body; } }, fsL = {};
+    var askEl = { id: 'lhcAsk', parentNode: body }, toastEl = { id: 'toastNotification', parentNode: body };
+    var window = { lhcAskDelete: function(o) { asks.push(o); return 'asked'; } };
+    var document = { body: body, get fullscreenElement() { return fs; },
+      getElementById: function(id) { return id === 'lhcAsk' ? askEl : id === 'toastNotification' ? toastEl : null; },
+      addEventListener: function(t, f) { (fsL[t] = fsL[t] || []).push(f); }, removeEventListener: function(t, f) { fsL[t] = (fsL[t] || []).filter(function(x) { return x !== f; }); } };
+    function showToast(m, t, o) { toasts.push({ m: m, o: o }); }
+    function lbdUndo() {}
+    ${fns(['_lbdAskRemove', '_lbdRemovedToast', '_lbdFsAdopt'])}
+    return { ask: _lbdAskRemove, toast: _lbdRemovedToast, asks: asks, toasts: toasts, askEl: askEl, toastEl: toastEl, body: body,
+      full: function(on) { fs = on ? { contains: function(x) { return x.parentNode === fs; }, appendChild: function(x) { x.parentNode = fs; } } : null; return fs; },
+      fsDone: function() { fs = null; (fsL.fullscreenchange || []).slice().forEach(function(f) { f(); }); } };`);
+  const E = env();
+  const r = E.ask('Remove “Kyrie”?', 'It goes from this service.');
+  check('it asks in the app\'s own look: Remove or Keep it', r === 'asked' && E.asks[0].title === 'Remove “Kyrie”?' && E.asks[0].okLabel === 'Remove' && E.asks[0].cancelLabel === 'Keep it' && /goes from this service/.test(E.asks[0].message));
+  E.toast('Removed “Kyrie”');
+  const o = E.toasts[0].o;
+  check('the Undo stays ten seconds, with an x', o.action === 'Undo' && o.duration === 10000 && o.close === true && typeof o.onAction === 'function');
+  const fsEl = E.full(true);
+  E.ask('Remove?', '');
+  E.toast('Removed');
+  check('in the book\'s full screen both are drawn inside it, where they can be seen', E.askEl.parentNode === fsEl && E.toastEl.parentNode === fsEl);
+  E.fsDone();
+  check('...and the banner goes back to the page once full screen ends', E.toastEl.parentNode === E.body);
+});
+run('showToast: the x, and a bar that drains over the toast\'s own time', () => {
+  const env = new Function(`
+    var el = { innerHTML: '', className: '', classList: { remove: function() {} } };
+    function $(id) { return id === 'toastNotification' ? el : null; }
+    function setTimeout() { return 1; } function clearTimeout() {}
+    ${fns(['showToast'])}
+    return { show: showToast, el: el };`);
+  const E = env();
+  E.show('Removed “Kyrie”', 'info', { action: 'Undo', duration: 10000, onAction: () => {}, close: true });
+  check('asked for, a close button at the top right that takes the toast away at once',
+    /<button type="button" class="toast-close-btn" title="Close" aria-label="Close" onclick="clearTimeout\(showToast\._timer\);document\.getElementById\('toastNotification'\)\.classList\.remove\('show'\)">/.test(E.el.innerHTML) && / has-close$/.test(E.el.className), E.el.innerHTML);
+  check('...its bar drains over ten seconds', /class="toast-progress-bar" style="animation-duration:10000ms"/.test(E.el.innerHTML));
+  E.show('Saved', 'success');
+  check('not asked for, no x; the bar over the usual 3.5 seconds', !/toast-close-btn/.test(E.el.innerHTML) && !/has-close/.test(E.el.className) && /animation-duration:3500ms/.test(E.el.innerHTML));
+});
+run('every removal asks first, an empty section too; Keep it changes nothing', () => {
+  const env = new Function(`
+    var asked = [], answer = true, done = [], items = { i1: { id: 'i1', itemType: 'liturgy', title: 'Kyrie' } };
+    function _lbdAskRemove(t, m) { asked.push(t); return { then: function(f) { f(answer); } }; }
+    function _lbdItem(id) { return items[id] || null; }
+    function _lbdRemoveItemNow(it, label) { done.push(['item', it.id, label]); }
+    var currentOrderData = { sectionLayout: [{ id: 'sA' }], allItems: [] }, songOrderSections = [], _woUserClearedTypes = {};
+    function _lbdSecIndex(id) { for (var i = 0; i < currentOrderData.sectionLayout.length; i++) if (currentOrderData.sectionLayout[i].id === id) return i; return -1; }
+    function _woSectionList() { return [{ id: 'sA', title: 'Gathering' }]; }
+    function _woSectionItems() { return []; }
+    function _woSongSectionIds() { return []; }
+    function _lbdUnplaceSong() {}
+    function _lbdChange(f) { f(); done.push('change'); return true; }
+    function _lbdRemovedToast(m) { done.push(['toast', m]); }
+    ${fns(['lbdRemoveItem', 'lbdRemoveSection'])}
+    return { item: lbdRemoveItem, sec: lbdRemoveSection, asked: asked, done: done, set: function(v) { answer = v; }, layout: function() { return currentOrderData.sectionLayout.length; } };`);
+  const E = env();
+  E.set(false);
+  E.item('i1');
+  E.sec('sA');
+  check('Keep it: nothing removed, no banner', E.done.length === 0 && E.layout() === 1 && JSON.stringify(E.asked) === '["Remove “Kyrie”?","Remove “Gathering”?"]', JSON.stringify(E.asked));
+  E.set(true);
+  E.item('i1');
+  E.sec('sA');
+  check('Remove: the part goes; an empty section is asked about too, then goes, with its banner',
+    JSON.stringify(E.done[0]) === '["item","i1","“Kyrie”"]' && E.layout() === 0 && E.done.indexOf('change') > 0 && /Removed “Gathering”/.test(JSON.stringify(E.done)), JSON.stringify(E.done));
+});
+
+const holdCss = SRC.slice(SRC.indexOf('/* A title held to drag, or swiped left'), SRC.indexOf('.is-ovswipe-go .lhc-swipe-back'));
+check('wired in: a title in the overview held, not its bin; before any other press',
+  /var ovt = t\.closest\('\.lbw-ov \.lbw-ov-go, \.lbw-ov \[data-ov-part\]'\);\r?\n\s*if \(ovt && !t\.closest\('\.lbw-ovp-del'\)\) \{ _lbdOvHold\(e, ovt\); return; \}/.test(fn('_lbdOnPointerDown')) &&
+  fn('_lbdOnPointerDown').indexOf('_lbdOvHold(e, ovt)') < fn('_lbdOnPointerDown').indexOf("var eg = t.closest"));
+check('...the book\'s, not while it is read only or a name is being typed',
+  /var btl = !_lb2Locked && t\.closest && t\.closest\('\.ldoc-ovt td\.lb2-idx-left, \.ldoc-ovt \.lb2-idx-item\[data-part\]'\);\r?\n\s*if \(btl && !t\.closest\('button, input, textarea, \.is-editing, \[contenteditable="true"\], \[contenteditable="plaintext-only"\]'\)\) \{ _lb2TitleHold\(e, btl\); return; \}/.test(fn('_lb2OnDown')));
+check('...each list blocks the page\'s scroll under a held title, bound before any touch',
+  /ol\.addEventListener\('touchmove', _ovHSTouchMove, \{ passive: false \}\);/.test(fn('_lbdBindHeads')) &&
+  /if \(_ovt\) _ovt\.addEventListener\('touchmove', _ovHSTouchMove, \{ passive: false \}\);/.test(fn('renderLiturgyBookLive')));
+check('...a held title is not long-pressed into a menu or a selection, and the overview waits for it',
+  /function _ovHSNoMenu\(e\) \{ if \(_ovHS && _ovHS\.touch\) e\.preventDefault\(\); \}/.test(SRC) && /-webkit-touch-callout: none; -webkit-user-select: none; user-select: none;/.test(holdCss) &&
+  /&& !_ovHS\) ol\.innerHTML = _lbdOvRowsHtml\(\);/.test(fn('_lbdOvSoon')));
+check('the look: held lifts gold; the red behind a swipe, deep red past its mark', /\.is-ovheld \{ background: #fff6d6 !important;/.test(holdCss) &&
+  /\.lhc-swipe-back \{[^}]*position: absolute;[^}]*background: #fecaca;/.test(holdCss) && /\.is-ovswipe-go \.lhc-swipe-back \{ background: #dc2626; color: #fff; \}/.test(SRC));
+check('every removal\'s banner is the ten-second one: no six-second Undo left on a section or a part',
+  !/duration: 6000, onAction: lbdUndo/.test(fn('lbdRemoveSection') + fn('lbdUnplaceSong') + fn('_lbdRemoveItemNow')) &&
+  /_lbdRemovedToast\(/.test(fn('lbdRemoveSection')) && /_lbdRemovedToast\(/.test(fn('_lbdRemoveItemNow')) && !/customConfirm|window\.confirm/.test(fn('lbdRemoveSection')));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {

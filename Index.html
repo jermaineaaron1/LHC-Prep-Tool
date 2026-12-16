@@ -2254,6 +2254,13 @@
       white-space: nowrap; flex-shrink: 0; transition: background 0.15s;
     }
     .toast-action-btn:hover { background: rgba(255,255,255,0.35); }
+    .toast-notification.has-close { padding-right: 40px; }
+    .toast-close-btn {
+      position: absolute; top: 5px; right: 5px; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
+      border: 0; border-radius: 8px; background: rgba(255,255,255,0.12); color: #fff; font-size: 0.85rem; cursor: pointer;
+    }
+    .toast-close-btn:hover, .toast-close-btn:focus-visible { background: rgba(255,255,255,0.3); }
+    @media (pointer: coarse) { .toast-close-btn { width: 32px; height: 32px; top: 3px; right: 3px; } .toast-notification.has-close { padding-right: 44px; } }
     /* A toast's action is sometimes the only way out of the situation that
        raised it -- "Save as a new order", offered when the order underneath an
        edit has been deleted, is the one that matters. At 25px tall it was a
@@ -11231,6 +11238,21 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
 .lb2-idx-pdel:hover, .lb2-idx-pdel:focus-visible { background: #fdecea; color: #b91c1c; }
 @media (hover: none) { .lb2-idx-pdel { opacity: 0.85; } }
 .lb2-locked .lb2-idx-pdel { display: none; }
+/* A title held to drag, or swiped left to remove, in the Builder's overview
+   and the book's contents (the operator, 2026-12-16). */
+.lbw-ov-li, .lbw-ovp, tr.lb2-idx-row, .lb2-idx-item[data-part] { transition: transform .18s ease; }
+.lbw .lbw-ov-go, .lbw-ovp, .ldoc-ovt td.lb2-idx-left, .ldoc-ovt .lb2-idx-item[data-part] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.ldoc-ovt .is-editing { -webkit-user-select: text; user-select: text; }
+.lbw-ov-li.is-ovheld, .lbw-ovp.is-ovheld, tr.lb2-idx-row.is-ovheld, .lb2-idx-item.is-ovheld { background: #fff6d6 !important; box-shadow: 0 4px 14px rgba(20, 40, 28, 0.16); border-radius: 4px; }
+.is-ovswipe { transition: none !important; background: #fff; position: relative; z-index: 2; }
+tr.is-ovswipe > td:last-child { position: relative; }
+.lhc-swipe-back {
+  position: absolute; top: 0; bottom: 0; right: 0; width: 0; display: flex; align-items: center; gap: 6px; padding-left: 12px; box-sizing: border-box;
+  overflow: hidden; white-space: nowrap; border-radius: 6px; background: #fecaca; color: #991b1b; font: 700 12px/1 'Poppins', sans-serif;
+  pointer-events: none; transition: width .18s ease, right .18s ease;
+}
+.is-ovswipe .lhc-swipe-back { transition: none; }
+.is-ovswipe-go .lhc-swipe-back { background: #dc2626; color: #fff; }
 .lb2-idx-item.is-lifted .lb2-idx-pdel { visibility: hidden; }
 
 /* The change log (2026-12-09): every saved version of a liturgy */
@@ -29601,6 +29623,12 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     var safeMsg = message ? String(message).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') : '';
     var duration = (opts && opts.duration) || 3500;
     var actionBtn = '';
+    // opts.close: an x at the top right that takes the toast away at once
+    // (the operator, 2026-12-16: an Undo banner the user is sure about need
+    // not sit over the page until it goes by itself).
+    var closeBtn = (opts && opts.close)
+      ? '<button type="button" class="toast-close-btn" title="Close" aria-label="Close" onclick="clearTimeout(showToast._timer);document.getElementById(\'toastNotification\').classList.remove(\'show\')"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>'
+      : '';
     if (opts && opts.action && opts.onAction) {
       showToast._actionCb = opts.onAction;
       actionBtn = '<button class="toast-action-btn" onclick="showToast._actionCb&&showToast._actionCb();document.getElementById(\'toastNotification\').classList.remove(\'show\')">'
@@ -29610,9 +29638,9 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     }
     el.innerHTML = '<span class="toast-icon">' + icon + '</span>'
                  + '<span class="toast-body">' + safeMsg + '</span>'
-                 + actionBtn
-                 + '<span class="toast-progress-bar"></span>';
-    el.className = 'toast-notification show ' + (type || '');
+                 + actionBtn + closeBtn
+                 + '<span class="toast-progress-bar" style="animation-duration:' + duration + 'ms"></span>';
+    el.className = 'toast-notification show ' + (type || '') + (closeBtn ? ' has-close' : '');
     clearTimeout(showToast._timer);
     showToast._timer = setTimeout(function() { el.classList.remove('show'); }, duration);
   }
@@ -92975,6 +93003,38 @@ var WO = (function() {
     });
   }
 
+  // Every removal of a section or a part asks first, in the app's own look,
+  // and its Undo then stays ten seconds, with an x to take it away sooner
+  // (the operator, 2026-12-16: "When deleting, always ask the user whether to
+  // confirm. After confirm deleting, give the user 10 seconds or so to undo").
+  // Shown inside the device's full screen when there is one (the Liturgy
+  // Book's), or it would be drawn where nobody can see it.
+  function _lbdAskRemove(title, message) {
+    var ask = typeof window.lhcAskDelete === 'function'
+      ? window.lhcAskDelete({ title: title, message: message, okLabel: 'Remove', cancelLabel: 'Keep it' })
+      : Promise.resolve(false);
+    _lbdFsAdopt(document.getElementById('lhcAsk'));
+    return ask;
+  }
+  function _lbdRemovedToast(msg) {
+    showToast(msg, 'info', { action: 'Undo', duration: 10000, onAction: lbdUndo, close: true });
+    _lbdFsAdopt(document.getElementById('toastNotification'));
+  }
+  function _lbdFsAdopt(el) {
+    var fs = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!el || !fs || fs.contains(el)) return;
+    fs.appendChild(el);
+    if (el.id !== 'toastNotification') return;
+    var back = function() {
+      if (document.fullscreenElement || document.webkitFullscreenElement) return;
+      document.removeEventListener('fullscreenchange', back);
+      document.removeEventListener('webkitfullscreenchange', back);
+      if (el.parentNode !== document.body) document.body.appendChild(el);
+    };
+    document.addEventListener('fullscreenchange', back);
+    document.addEventListener('webkitfullscreenchange', back);
+  }
+
   function lbdRemoveSection(secId) {
     var i = _lbdSecIndex(secId);
     if (i < 0) return;
@@ -92983,6 +93043,7 @@ var WO = (function() {
     var items = _woSectionItems(secId);
     var songs = songOrderSections.filter(function(s) { return _woSongSectionIds(s, list).indexOf(secId) !== -1; });
     function doIt() {
+      if (_lbdSecIndex(secId) < 0) return;
       _lbdChange(function() {
         currentOrderData.sectionLayout.splice(_lbdSecIndex(secId), 1);
         items.forEach(function(it) { _woUserClearedTypes[it.itemType] = true; });
@@ -92991,10 +93052,12 @@ var WO = (function() {
         });
         songs.forEach(function(s) { _lbdUnplaceSong(s, secId, list); });
       });
-      showToast('Removed “' + title + '”' + (songs.length ? ' — its songs stay in the order, at the foot of the page' : ''), 'info',
-        { action: 'Undo', duration: 6000, onAction: lbdUndo });
+      _lbdRemovedToast('Removed “' + title + '”' + (songs.length ? ' — its songs stay in the order, at the foot of the page' : ''));
     }
-    if (!items.length && !songs.length) { doIt(); return; }
+    if (!items.length && !songs.length) {
+      _lbdAskRemove('Remove “' + title + '”?', 'It is empty. You can undo this.').then(function(ok) { if (ok) doIt(); });
+      return;
+    }
     var count = function(n, one, many) { return n + ' ' + (n === 1 ? one : many); };
     var nLit = items.filter(function(it) { return it.itemType === 'liturgy'; }).length;
     var nRead = items.filter(function(it) { return it.itemType === 'scripture'; }).length;
@@ -93007,10 +93070,7 @@ var WO = (function() {
     if (songs.length) {
       msg += (msg ? ' ' : '') + 'Its ' + count(songs.length, 'song stays', 'songs stay') + ' in the order, without a section, at the foot of the page.';
     }
-    var ask = (typeof window.customConfirm === 'function')
-      ? window.customConfirm('Remove “' + title + '”?', msg)
-      : Promise.resolve(window.confirm('Remove ' + title + '? ' + msg));
-    ask.then(function(ok) { if (ok) doIt(); });
+    _lbdAskRemove('Remove “' + title + '”?', msg).then(function(ok) { if (ok) doIt(); });
   }
 
   function lbdSetSectionNotes(secId, text) {
@@ -93087,16 +93147,23 @@ var WO = (function() {
     if (!s) return;
     var list = _woSectionList();
     var others = _woSongSectionIds(s, list).filter(function(x) { return x !== secId; });
+    var name = s.title || 'Song';
     if (others.length) {
-      _lbdChange(function() { _lbdUnplaceSong(s, secId, list); });
-      showToast('“' + (s.title || 'Song') + '” taken out of this section', 'info', { action: 'Undo', duration: 6000, onAction: lbdUndo });
+      _lbdAskRemove('Take “' + name + '” out of this section?', 'It stays in its other section. You can undo this.').then(function(ok) {
+        if (!ok || _lbdSong(songId) !== s) return;
+        _lbdChange(function() { _lbdUnplaceSong(s, secId, _woSectionList()); });
+        _lbdRemovedToast('“' + name + '” taken out of this section');
+      });
       return;
     }
-    _lbdChange(function() {
-      songOrderSections = songOrderSections.filter(function(x) { return x && x.id !== songId; });
-      _woUserClearedTypes.song = true;
+    _lbdAskRemove('Remove “' + name + '” from the order?', 'It goes from this service: the Liturgy Builder, the Songbook and LCD Projection. The song stays in the song library. You can undo this.').then(function(ok) {
+      if (!ok || _lbdSong(songId) !== s) return;
+      _lbdChange(function() {
+        songOrderSections = songOrderSections.filter(function(x) { return x && x.id !== songId; });
+        _woUserClearedTypes.song = true;
+      });
+      _lbdRemovedToast('Removed “' + name + '” from the order');
     });
-    showToast('Removed “' + (s.title || 'Song') + '” from the order', 'info', { action: 'Undo', duration: 6000, onAction: lbdUndo });
   }
 
   // From a song's menu: Not decided yet -- out of its section, with its
@@ -93247,6 +93314,12 @@ var WO = (function() {
     var it = _lbdItem(itemId);
     if (!it) return;
     var label = it.itemType === 'content' ? 'the text' : '“' + (it.title || 'item') + '”';
+    _lbdAskRemove('Remove ' + label + '?', 'It goes from this service: the Liturgy Builder, the Liturgy Book and LCD Projection. You can undo this.').then(function(ok) {
+      if (ok && _lbdItem(itemId) === it) _lbdRemoveItemNow(it, label);
+    });
+  }
+  function _lbdRemoveItemNow(it, label) {
+    var itemId = it.id;
     _lbdChange(function() {
       currentOrderData.allItems = currentOrderData.allItems.filter(function(x) {
         if (!x) return false;
@@ -93259,7 +93332,7 @@ var WO = (function() {
       if (it.itemType === 'liturgy') _lbdNoteCleared(it.sectionId, it.sourceId);
     });
     delete _lbdOpen['item:' + itemId];
-    showToast('Removed ' + label, 'info', { action: 'Undo', duration: 6000, onAction: lbdUndo });
+    _lbdRemovedToast('Removed ' + label);
   }
 
   function lbdMoveItemToSection(itemId, toSec) {
@@ -95492,12 +95565,175 @@ var WO = (function() {
     var there = _lbdOvpRefs(to, shown1);
     return !!(key.indexOf('song:') === 0 ? _lbdElSongAcross(id, from, to, there) : _lbdElItemAcross(id, to, there));
   }
+  // ── A title held: dragged to move it, swiped left to remove it ──
+  // (the operator, 2026-12-16, over the builder's overview: "Drag" on a
+  // section's title and a part's, and "swipe left to remove"). In the
+  // Builder's overview and the Liturgy Book's contents alike. A mouse moves
+  // at once; a finger holds first (_OVHS_HOLD_MS) -- one that moves before
+  // then is scrolling, and is let go. Held, the first real move decides
+  // (_ovHSMode): left and mostly sideways is a swipe, anything else the drag
+  // the row's grip starts (o.drag, given where the press began). A swipe let
+  // go past its mark (_ovHSMark) removes through the row's own remove
+  // (o.remove), which asks first; short of it the row slides back. The page
+  // does not scroll under a held finger: each list carries a blocking
+  // touchmove listener (_ovHSTouchMove), bound before any touch starts.
+  var _OVHS_HOLD_MS = 380, _ovHS = null, _ovHSEatUntil = 0, _ovHSWired = false;
+  function _ovHSMode(dx, dy, armed) {
+    var ax = Math.abs(dx), ay = Math.abs(dy);
+    if (!armed) return ax > 10 || ay > 10 ? 'let' : '';
+    if (ax < 8 && ay < 8) return '';
+    if (dx <= -8 && ax > ay * 1.3) return 'swipe';
+    return 'drag';
+  }
+  // How far left a row is swiped to remove it, in screen pixels: 30% of
+  // the row, never under 72 or over 160.
+  function _ovHSMark(w) { return Math.min(160, Math.max(72, (w || 0) * 0.3)); }
+  function _ovHSDown(e, o) {
+    if (_ovHS) _ovHSStop();
+    if (!_ovHSWired) {
+      _ovHSWired = true;
+      document.addEventListener('click', _ovHSEatClick, true);
+      document.addEventListener('contextmenu', _ovHSNoMenu, true);
+    }
+    var touch = e.pointerType !== 'mouse';
+    var s = _ovHS = { o: o, touch: touch, id: e.pointerId, x0: e.clientX, y0: e.clientY, armed: !touch, mode: '', timer: 0, go: false, z: 1, mark: 72 };
+    if (touch) s.timer = setTimeout(function() {
+      if (_ovHS !== s || s.mode) return;
+      s.armed = true;
+      o.row.classList.add('is-ovheld');
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) {}
+    }, _OVHS_HOLD_MS);
+    document.addEventListener('pointermove', _ovHSMove, true);
+    document.addEventListener('pointerup', _ovHSUp, true);
+    document.addEventListener('pointercancel', _ovHSCancel, true);
+  }
+  function _ovHSMine(s, e) { return !!s && (s.id == null || e.pointerId == null || e.pointerId === s.id); }
+  function _ovHSMove(e) {
+    var s = _ovHS;
+    if (!_ovHSMine(s, e)) return;
+    var dx = e.clientX - s.x0, dy = e.clientY - s.y0;
+    if (!s.mode) {
+      var m = _ovHSMode(dx, dy, s.armed);
+      if (!m) return;
+      if (m === 'let') { _ovHSStop(); return; }
+      if (m === 'drag') {
+        var o = s.o;
+        _ovHSStop();
+        if (!o.drag) return;
+        _ovHSEatNext();
+        o.drag({ clientX: s.x0, clientY: s.y0, pointerId: s.id, pointerType: e.pointerType, button: 0, preventDefault: function() {} }, e);
+        return;
+      }
+      s.mode = 'swipe';
+      _ovHSSwipeOn(s);
+    }
+    if (e.cancelable) e.preventDefault();
+    _ovHSSwipe(s, dx);
+  }
+  function _ovHSSwipeOn(s) {
+    var row = s.o.row, host = s.o.panelIn ? s.o.panelIn(row) : row;
+    row.classList.remove('is-ovheld');
+    row.classList.add('is-ovswipe');
+    var p = document.createElement('span');
+    p.className = 'lhc-swipe-back';
+    p.setAttribute('aria-hidden', 'true');
+    p.innerHTML = '<i class="fa-regular fa-trash-can"></i><span>Remove</span>';
+    host.appendChild(p);
+    s.panel = p;
+    s.z = (s.o.zoom && s.o.zoom()) || 1;
+    s.mark = _ovHSMark((row.offsetWidth || 0) * s.z);
+  }
+  // The row slid left by the finger; the red behind it fills the room it
+  // leaves (inside the row, beyond its right edge, so it moves with it).
+  // A row in the Liturgy Book is under its CSS zoom, so it moves by the
+  // finger's pixels over the zoom.
+  function _ovHSSwipe(s, dx) {
+    var w = Math.max(0, -dx), px = Math.round(w / s.z);
+    s.o.row.style.transform = 'translateX(' + (-px) + 'px)';
+    if (s.panel) { s.panel.style.width = px + 'px'; s.panel.style.right = (-px) + 'px'; }
+    s.go = w >= s.mark;
+    s.o.row.classList.toggle('is-ovswipe-go', s.go);
+  }
+  function _ovHSUp(e) {
+    var s = _ovHS;
+    if (!_ovHSMine(s, e)) return;
+    var go = s.mode === 'swipe' && s.go, o = s.o;
+    // A swipe, or a finger held and let go, is not a tap on what it held.
+    if (s.mode || (s.touch && s.armed)) _ovHSEatUntil = Date.now() + 600;
+    _ovHSStop();
+    if (go) o.remove();
+  }
+  function _ovHSCancel(e) { if (_ovHSMine(_ovHS, e)) _ovHSStop(); }
+  function _ovHSStop() {
+    var s = _ovHS;
+    _ovHS = null;
+    document.removeEventListener('pointermove', _ovHSMove, true);
+    document.removeEventListener('pointerup', _ovHSUp, true);
+    document.removeEventListener('pointercancel', _ovHSCancel, true);
+    if (!s) return;
+    clearTimeout(s.timer);
+    var row = s.o.row, p = s.panel;
+    row.classList.remove('is-ovheld', 'is-ovswipe', 'is-ovswipe-go');
+    row.style.transform = '';
+    if (p) {
+      p.style.width = '0px'; p.style.right = '0px';
+      setTimeout(function() { if (p.parentNode) p.parentNode.removeChild(p); }, 220);
+    }
+  }
+  // A drag handed on: the click its let-go makes is not a click.
+  function _ovHSEatNext() {
+    var up = function() {
+      document.removeEventListener('pointerup', up, true);
+      document.removeEventListener('pointercancel', up, true);
+      _ovHSEatUntil = Date.now() + 600;
+    };
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
+  }
+  // Only a click on the list itself: the question a swipe asks comes up at
+  // once, and a quick tap on its Keep it is not the swipe's.
+  function _ovHSEatClick(e) {
+    if (!_ovHSEatUntil || Date.now() > _ovHSEatUntil) return;
+    var t = e.target;
+    if (!(t && t.closest && t.closest('.lbw-ov, .ldoc-ovt'))) return;
+    _ovHSEatUntil = 0;
+    e.stopPropagation();
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    e.preventDefault();
+  }
+  function _ovHSNoMenu(e) { if (_ovHS && _ovHS.touch) e.preventDefault(); }
+  function _ovHSTouchMove(e) {
+    if (!e.cancelable) return;
+    if ((_ovHS && _ovHS.armed) || _lbdOvD || (_lbdOvP && _lbdOvP.on) || _lb2Drag || (_lb2PD && _lb2PD.on)) e.preventDefault();
+  }
+  // The Builder's overview: a section's number and name, or a part's line.
+  // A part without a grip (a reading in its template slot) keeps its place
+  // and is only swiped.
+  function _lbdOvHold(e, ht) {
+    var li = ht.closest('li[data-ov-li]');
+    if (!li) return;
+    var sec = li.getAttribute('data-ov-li'), part = ht.getAttribute('data-ov-part');
+    if (part) {
+      var box = ht.closest('[data-ov-parts]');
+      _ovHSDown(e, {
+        row: ht,
+        drag: ht.querySelector('[data-grip="ovp"]') ? function(start, ev) { _lbdOvpDown(start, ht); _lbdOvpMove(ev); } : null,
+        remove: function() { _lbdRemovePartKey(part, box ? box.getAttribute('data-ov-parts') : sec); }
+      });
+      return;
+    }
+    _ovHSDown(e, {
+      row: li,
+      drag: function(start, ev) { _lbdOvDown(start, ht); _lbdOvMove(ev); },
+      remove: function() { lbdRemoveSection(sec); }
+    });
+  }
   // A part renamed: the overview again, a moment after the typing stops.
   function _lbdOvSoon() {
     clearTimeout(_lbdOvTimer);
     _lbdOvTimer = setTimeout(function() {
       var host = $('woLiturgyBuilder'), ol = host && host.querySelector('.lbw-ov-rows');
-      if (ol && _lbdOvOn && _lbdIsActive() && !_lbdOvP) ol.innerHTML = _lbdOvRowsHtml();
+      if (ol && _lbdOvOn && _lbdIsActive() && !_lbdOvP && !_ovHS) ol.innerHTML = _lbdOvRowsHtml();
     }, 400);
   }
 
@@ -101852,6 +102088,12 @@ var WO = (function() {
       h.addEventListener('touchmove', _lbdHeadTouchMove, { passive: false });
       h.addEventListener('touchend', _lbdHeadTouchEnd, { passive: false });
     });
+    // The overview's rows: a title held does not scroll the page (_ovHS).
+    Array.prototype.forEach.call(host.querySelectorAll('.lbw-ov-rows'), function(ol) {
+      if (ol.__ovhs) return;
+      ol.__ovhs = true;
+      ol.addEventListener('touchmove', _ovHSTouchMove, { passive: false });
+    });
   }
 
   function _lbdOnPointerDown(e) {
@@ -101867,6 +102109,10 @@ var WO = (function() {
     if (opg) { _lbdOvpDown(e, opg); return; }
     var og = t.closest('.lbw-ov [data-grip="ov"]');
     if (og) { _lbdOvDown(e, og); return; }
+    // A section's title or a part's line held: dragged, or swiped left to
+    // remove (_lbdOvHold). Not its bin.
+    var ovt = t.closest('.lbw-ov .lbw-ov-go, .lbw-ov [data-ov-part]');
+    if (ovt && !t.closest('.lbw-ovp-del')) { _lbdOvHold(e, ovt); return; }
     var eg = t.closest('.lbw-page [data-grip="el"]');
     if (eg) { _lbdElDown(e, eg); return; }
     var grip = t.closest('[data-grip], .lbw-page .lbw-h-num');
@@ -104633,6 +104879,27 @@ var WO = (function() {
   function _lb2PartKeys(cell) {
     return Array.prototype.map.call(cell.querySelectorAll('.lb2-idx-item[data-part]'), function(r) { return r.getAttribute('data-part'); });
   }
+  // The book's contents: a section's number and name, or a part's line,
+  // held to drag or swiped left to remove (_ovHSDown, as the Builder's).
+  function _lb2TitleHold(e, bt) {
+    var tr = bt.closest('tr.lb2-idx-row[data-sec]');
+    if (!tr) return;
+    var sec = tr.getAttribute('data-sec'), part = bt.getAttribute('data-part');
+    var zoom = function() { return _lb2Zoom || 1; };
+    if (part) {
+      _ovHSDown(e, {
+        row: bt, zoom: zoom,
+        drag: bt.querySelector('.lb2-idx-pgrip') ? function(start, ev) { _lb2PDown(start, bt); _lb2PMove(ev); } : null,
+        remove: function() { _lbdRemovePartKey(part, sec); }
+      });
+      return;
+    }
+    _ovHSDown(e, {
+      row: tr, zoom: zoom, panelIn: function(r) { return r.lastElementChild || r; },
+      drag: function(start, ev) { _lb2DragStart(start, bt); _lb2DragMove(ev); },
+      remove: function() { lbdRemoveSection(sec); }
+    });
+  }
   function _lb2PDown(e, grip) {
     var row = grip.closest('.lb2-idx-item[data-part]'), tr = row && row.closest('tr.lb2-idx-row[data-sec]');
     if (!row || !tr) return;
@@ -104725,6 +104992,8 @@ var WO = (function() {
     if (pgrip && !_lb2Locked) { _lb2PDown(e, pgrip); return; }
     var grip = t.closest && t.closest('.lb2-idx-grip');
     if (grip && !_lb2Locked) { _lb2DragStart(e, grip); return; }
+    var btl = !_lb2Locked && t.closest && t.closest('.ldoc-ovt td.lb2-idx-left, .ldoc-ovt .lb2-idx-item[data-part]');
+    if (btl && !t.closest('button, input, textarea, .is-editing, [contenteditable="true"], [contenteditable="plaintext-only"]')) { _lb2TitleHold(e, btl); return; }
     if (_lb2Locked) {
       var box = t.closest && t.closest('.lb2-slide-edit, .lb2-song-slide-edit, .lb2-song-lyrics, .lb2-song-choir');
       if (box) _lb2HoldStart(e, box);
@@ -107441,6 +107710,9 @@ var WO = (function() {
     var page = '<div class="lb2-page lb2-doc ldoc ldoc--edit' + (m.sections.length > 9 ? ' ldoc--n10' : '') + '" style="' + _ldocVars(D) + '">' +
       _ldocBgHtml(D) + _ldocFrameHtml(D) + '<div class="ldoc-in">' + _ldocHeadHtml(m, D, fl.h) + html + '</div></div>';
     body.innerHTML = '<div id="lb2ZoomWrap" style="display:flex;flex-direction:column;align-items:center;gap:0;transform-origin:top center;width:100%;">' + page + '</div>';
+    // The contents: a title held does not scroll the page (_ovHS).
+    var _ovt = body.querySelector('.ldoc-ovt');
+    if (_ovt) _ovt.addEventListener('touchmove', _ovHSTouchMove, { passive: false });
     // Reapply persistent display state
     body.classList.toggle('lb2-two-col', !!_lb2TwoCol);
     _lb2ApplyZoom();
