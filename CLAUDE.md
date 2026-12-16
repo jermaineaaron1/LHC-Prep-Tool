@@ -11022,6 +11022,31 @@ the anon key -- verify as `postgres`, not as the app.
     song's `slides` whole, and `_deleteUnreferencedUploads` does not read the
     newer tables (service_liturgies, order_logs, plans, memories).
 
+182. **A chord chart drawn in segments is pasted as chord over words.** From
+    the operator (2026-12-16), pasting a song from worshiptogether.com into the
+    Lyrics & Chords editor on a phone: every chord came on a line of its own
+    over a chunk of words ("O / Eb / come, all ye / Bbsus / faithful"). That
+    site draws a line as segments -- `.chord-pro-line > .chord-pro-segment >
+    .chord-pro-note + .chord-pro-lyric` -- and a copy gives one segment a
+    line. Measured on the site, desk and a 375px frame alike: a line of spaces
+    starts a line with no chord at its start, a chord AFTER A SPACE starts a
+    line on that chord, every other chord comes before its chunk.
+    `lhcChartFromHtml(html)` rebuilds it exactly from the copied HTML (the
+    editor's paste, the Add Song box and the Builder's song form read it
+    first); `lhcChartFromSegments(text)` from the plain text by its shape
+    (six lone chords at least, 60% of the chord lines, chunks of 24 letters
+    at most on average), run first by both tidiers -- `_lyrPasteTidy` and
+    `lhcPasteSong` -- so the Paste button and a phone keyboard's paste get it
+    too. Anything else is returned untouched. The plain text is read by a
+    state machine, never by what a line looks like: the line after a line of
+    spaces is words whatever it is ("Em" of "Em-manuel" is not a chord).
+    `_lhcSegRow` puts each chord over its chunk's first letter; one that would
+    touch the chord before moves right, and the words are padded to meet it
+    only at a word's end, never inside a word. A heading is a one-chunk line
+    with no chord and comes out as itself; the tidy brackets it (gotcha 123).
+    `tools/paste-chord-chart-harness.js` checks it on public-domain hymns set
+    out in that shape -- never the site's own songs.
+
 ## Quick Commands for Claude Code
 
 ```bash

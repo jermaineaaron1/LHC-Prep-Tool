@@ -313,7 +313,7 @@ run('the key', () => {
 check('Move the chords to the key sung: the pasted chord lines moved by those steps, as the Songbook shows a key',
   /moved = _sbLyrShown\(lines, steps\)\.join\('\\n'\);/.test(fn('_lbfPasteToKey')) && /steps = p \? _lbfKeySteps\(p\.info\.key, st\.w\.key\) : 0;/.test(fn('_lbfPasteToKey')));
 check('a paste of more than a line is the window\'s own; a word or a line the browser\'s',
-  /if \(raw\.replace\(\/\\r\/g, ''\)\.replace\(\/\\n\+\$\/, ''\)\.indexOf\('\\n'\) < 0\) return;/.test(fn('_lbfPaste')) && /e\.preventDefault\(\);\r?\n\s*_lbfSongPaste\(raw, ta\.selectionStart, ta\.selectionEnd\);/.test(fn('_lbfPaste')));
+  /if \(raw\.replace\(\/\\r\/g, ''\)\.replace\(\/\\n\+\$\/, ''\)\.indexOf\('\\n'\) < 0\) return;/.test(fn('_lbfPaste')) && /e\.preventDefault\(\);[\s\S]{0,260}_lbfSongPaste\(_h \|\| raw, ta\.selectionStart, ta\.selectionEnd\);/.test(fn('_lbfPaste')));
 run('the arrangement', () => {
   const A = new Function(`
     function isChordLineGlobal(l) { var t = String(l || '').trim().split(/\\s+/); return !!t[0] && t.every(function(x) { return /^[A-G][#b]?m?7?$/.test(x); }); }

@@ -182,6 +182,22 @@ const SHUFFLE_HASH = 'var h = 2166136261 ^ Math.floor(_shuffleSalt * 4294967295)
 const PAIRING_ANSWERED = '      if (answered) return;';
 
 const CASES = [
+  ["paste-chord-chart-harness.js", "a line of spaces no longer starts a new line",
+    s => s.replace("    if (!t) { flush(); expect = 'lyric'; continue; }", "    if (!t) { expect = 'lyric'; continue; }")],
+  ["paste-chord-chart-harness.js", "a chord after a space no longer starts a line",
+    s => s.replace("      if (/^\\s/.test(raw)) flush();\r\n", "")],
+  ["paste-chord-chart-harness.js", "the first chunk of a line is read as a chord when it looks like one",
+    s => s.replace("      seg(pend, raw.replace(/^\\s+/, '')); pend = ''; expect = 'note';\r\n      continue;\r\n    }\r\n    if (!t) { flush(); expect = 'lyric'; continue; }", "      if (_lhcSegChord(t)) { pend = t; continue; }\r\n      seg(pend, raw.replace(/^\\s+/, '')); pend = ''; expect = 'note';\r\n      continue;\r\n    }\r\n    if (!t) { flush(); expect = 'lyric'; continue; }")],
+  ["paste-chord-chart-harness.js", "a word split across chords is padded apart",
+    s => s.replace("      if (at > wd.length && (!wd || /[\\s-]$/.test(wd))) wd +=", "      if (at > wd.length) wd +=")],
+  ["paste-chord-chart-harness.js", "a chord is put at the line's start, not over its chunk",
+    s => s.replace("      var at = Math.max(wd.length, ch.length ? ch.length + 1 : 0);", "      var at = ch.length ? ch.length + 1 : 0;")],
+  ["paste-chord-chart-harness.js", "any short chord sheet is taken for a chart in segments",
+    s => s.replace("  if (lone < 6 || lone < 0.6 * chordLines || !frag || fragLen / frag > 24) return null;", "  if (!lone) return null;")],
+  ["paste-chord-chart-harness.js", "the editor's tidy does not rebuild the chart",
+    s => s.replace("  var _seg = typeof lhcChartFromSegments === 'function' ? lhcChartFromSegments(raw) : null;\r\n  if (_seg != null) raw = _seg;\r\n", "  var _seg = null;\r\n")],
+  ["paste-chord-chart-harness.js", "the editor's paste ignores the copied HTML",
+    s => s.replace("    _lyrPasteInsert(_h || text, _lyrSelOffsets(richEditor));", "    _lyrPasteInsert(text, _lyrSelOffsets(richEditor));")],
   ["songbooks-box-closes-harness.js", "a service chosen from the box leaves it open",
     s => s.replace("  function openSongbookFromOrder(orderId) {\r\n    if (window.sfSongbooksChosen) window.sfSongbooksChosen();\r\n", "  function openSongbookFromOrder(orderId) {\r\n")],
   ["songbooks-box-closes-harness.js", "a My Songbooks row chosen leaves it open",
