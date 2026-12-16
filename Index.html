@@ -28394,6 +28394,26 @@ window.lhcChords = (function() {
     });
     return out;
   }
+  // A chord line over its words, cut where each chord comes, for showing a
+  // chord with the words it is played on: [{ t, chord, spot, text, join }].
+  // tokens are a line's from spots (their columns are the chord line's);
+  // t -1 is words before the first chord; join: the words run on into the
+  // next piece mid-word ("Beth" + "lehem"). A chord past the words' end
+  // has no words.
+  function segments(tokens, lyric) {
+    var w = String(lyric == null ? '' : lyric).replace(/\s+$/, '');
+    var toks = (tokens || []).slice().sort(function(a, b) { return a.col - b.col; }), out = [];
+    var lead = w.slice(0, toks.length ? Math.min(toks[0].col, w.length) : w.length).replace(/^\s+/, '');
+    if (lead) out.push({ t: -1, chord: '', spot: '', text: lead });
+    toks.forEach(function(k, i) {
+      var a = k.col, b = i + 1 < toks.length ? toks[i + 1].col : w.length;
+      var text = a < w.length ? w.slice(a, Math.max(a, b)) : '';
+      if (!out.length) text = text.replace(/^\s+/, '');
+      out.push({ t: k.t, chord: k.chord, spot: k.spot || '', text: text });
+    });
+    out.forEach(function(sg, i) { sg.join = i + 1 < out.length && /\S$/.test(sg.text) && /^\S/.test(out[i + 1].text); });
+    return out;
+  }
   // A sheet's lines as rows, read as the song view reads them
   // (formatLyricsWithHighlights): a section's name, bracketed or bare; a
   // chord line; words; an empty line.
@@ -28540,7 +28560,7 @@ window.lhcChords = (function() {
     clean: clean, parse: parse, intervals: intervals, tones: tones, flatsFor: flatsFor, noteName: noteName,
     voicing: voicing, same: same, guitarShape: guitarShape, okFrets: okFrets, fretNotes: fretNotes,
     shiftFrets: shiftFrets, shiftNotes: shiftNotes, cardNotes: cardNotes, cardFrets: cardFrets,
-    wordsKey: wordsKey, secKey: secKey, rowsOf: rowsOf, spots: spots, cardFor: cardFor,
+    wordsKey: wordsKey, secKey: secKey, rowsOf: rowsOf, spots: spots, segments: segments, cardFor: cardFor,
     book: book, put: put, drop: drop, newId: newId, takeKey: takeKey, takeOf: takeOf,
     pattern: pattern, chordSecs: chordSecs, piano: piano, guitar: guitar
   };
@@ -66195,7 +66215,7 @@ var WO = (function() {
   // every service), the pure work is window.lhcChords, and a card's take is a
   // practice take tagged "cc:<id> (voicing)" (gotcha 174).
   var _ccS = null;
-  var _ccTapT = 0, _ccTapAt = 0, _ccHeldAt = 0, _ccTickT = 0, _ccTickSig = '';
+  var _ccTapT = 0, _ccTapAt = 0, _ccHeldAt = 0, _ccTickT = 0, _ccTickSig = '', _ccChipAt = null;
   var _ccAC = null, _ccOut = null, _ccBufs = {}, _ccVoices = [], _ccTimers = [], _ccNow = '';
   var _CC_TEMPI = { slow: { bpm: 60, beats: 2, label: 'Slow' }, medium: { bpm: 80, beats: 2, label: 'Medium' }, fast: { bpm: 104, beats: 2, label: 'Fast' } };
   function _ccL() { return window.lhcChords; }
@@ -66234,12 +66254,14 @@ var WO = (function() {
       return { kind: kind, text: t };
     });
   }
-  // Every chord spot of a song: off the card in front when it is shown, else
-  // off its words.
-  function _ccSpotsOf(song) {
+  // Every chord spot of a song, with the rows they were read from: off the
+  // card in front when it is shown, else off its words.
+  function _ccSheetOf(song) {
     var ly = (song && song.id === _sbmSid) ? document.getElementById('sbmLyrics') : null;
-    return _ccL().spots(_ccRows(song, ly));
+    var rows = song ? _ccRows(song, ly) : [];
+    return { rows: rows, spots: _ccL().spots(rows) };
   }
+  function _ccSpotsOf(song) { return _ccSheetOf(song).spots; }
   function _ccFind(spots, spot) {
     for (var i = 0; i < spots.length; i++) {
       for (var j = 0; j < spots[i].tokens.length; j++) if (spots[i].tokens[j].spot === spot) return { line: spots[i], tok: spots[i].tokens[j] };
@@ -66556,7 +66578,8 @@ var WO = (function() {
     root.innerHTML = _ccS.view === 'book' ? _ccBookHtml() : _ccS.view === 'seq' ? _ccSeqHtml() : _ccS.view === 'edit' ? _ccEditHtml() : _ccCardHtml();
     var rec = document.getElementById('ccRec');
     if (rec && window.lhcVoiceRec) { _sbRecHooks(); window.lhcVoiceRec.bind(rec, _ccS.base); }
-    if (sheet) sheet.scrollTop = top;
+    if (sheet) sheet.scrollTop = _ccS.toTop ? 0 : top;
+    _ccS.toTop = false;
     var kb2 = root.querySelector('.cc-kbwrap');
     if (kb2) {
       if (kbx != null && !_ccS.kbCenter) kb2.scrollLeft = kbx;
@@ -66647,7 +66670,7 @@ var WO = (function() {
   function _ccCardHtml() {
     var S = _ccS, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song);
     var now = _ccCardNow(), card = now.card, shown = _ccShown(S.chord, steps), flats = L.flatsFor(shown);
-    var spots = song ? _ccSpotsOf(song) : [], here = S.spot ? _ccFind(spots, S.spot) : null;
+    var sheet = _ccSheetOf(song), spots = sheet.spots, here = S.spot ? _ccFind(spots, S.spot) : null;
     var whereTxt = here ? _ccWhere(here) : '';
     var html = '<div class="cc-head"><div class="cc-name">' + escapeHtml(shown) + '</div><div class="cc-where">' +
       (whereTxt ? escapeHtml(whereTxt) : (card && card.all ? 'Every ' + escapeHtml(shown) + ' in this song' : '')) + '</div></div>';
@@ -66687,17 +66710,19 @@ var WO = (function() {
     html += '<button type="button" class="cc-btn cc-btn--primary cc-btn--block" data-cc-act="edit"><i class="fa-solid fa-' + (card ? 'pen' : 'plus') + '"></i>' +
       (card ? 'Change how it is played' : 'Write how this ' + escapeHtml(shown) + ' is played') + '</button>';
     html += _ccRecHtml('cards', card ? card.id : '', shown + ' chord');
-    // In context: the line, and the section.
+    // In context: the line and its section, each chord over the words it is
+    // played on; a tap on one hears it, a double tap writes how it is played.
     if (here) {
-      var cards = now.book.cards, lineToks = here.line.tokens;
+      var o = { cards: now.book.cards, steps: steps, here: S.spot }, secToks = _ccSecToks(spots, here.line), secIdx = {};
+      secToks.forEach(function(t, k) { secIdx[t.spot] = k; });
+      var secName = (here.line.secName || 'This part') + (here.line.run > 1 ? ' (' + _ccOrd(here.line.run) + ' time)' : '');
       html += '<div class="cc-sec"><div class="cc-sec__h">In context</div>' +
-        '<div class="cc-ctx"><button type="button" class="cc-run" data-cc-run="line" data-cc-act="line"><i class="fa-solid fa-play"></i>This line</button><div class="cc-chips">' +
-        lineToks.map(function(t, i) {
-          var c = _ccL().cardFor(cards, t.spot, t.chord);
-          return '<span class="cc-chip' + (t.spot === S.spot ? ' is-here' : '') + (c ? ' has-card' : '') + '" data-cc-step="line:' + i + '">' + escapeHtml(_ccShown(t.chord, steps)) + '</span>';
-        }).join('') + '</div></div>' +
-        '<div class="cc-ctx"><button type="button" class="cc-run" data-cc-run="sec" data-cc-act="sec"><i class="fa-solid fa-play"></i>' + escapeHtml(here.line.secName || 'This part') + '</button>' +
-        '<span class="cc-ctx__n">' + _ccSecToks(spots, here.line).length + ' chords in order</span></div>' +
+        '<p class="cc-hint cc-hint--tap"><i class="fa-solid fa-hand-pointer" aria-hidden="true"></i>Tap a chord to hear it · double-tap it to write how it is played</p>' +
+        '<div class="cc-ctx"><button type="button" class="cc-run" data-cc-run="line" data-cc-act="line"><i class="fa-solid fa-play"></i>This line</button></div>' +
+        _ccLineHtml(here.line, _ccLyricOf(sheet.rows, here.line.row), Object.assign({ cls: 'cc-ln--one', step: function(sg) { return 'line:' + sg.t; } }, o)) +
+        '<div class="cc-ctx"><button type="button" class="cc-run" data-cc-run="sec" data-cc-act="sec"><i class="fa-solid fa-play"></i>' + escapeHtml(secName) + '</button>' +
+        '<span class="cc-ctx__n">' + secToks.length + ' chord' + (secToks.length === 1 ? '' : 's') + ' in order</span></div>' +
+        '<div class="cc-lines">' + _ccSecHtml(sheet, here.line, Object.assign({ step: function(sg) { return 'sec:' + (sg.spot in secIdx ? secIdx[sg.spot] : 'x'); } }, o)) + '</div>' +
         _ccTempoHtml() + '</div>';
     }
     html += '<div class="cc-foot"><button type="button" class="cc-btn" data-cc-act="book"><i class="fa-solid fa-book-open"></i>All chord cards in this song</button>' +
@@ -66708,6 +66733,55 @@ var WO = (function() {
     var out = [];
     spots.forEach(function(s) { if (s.section === line.section && s.run === line.run) out = out.concat(s.tokens); });
     return out;
+  }
+  // The words under a chord line's row, or none.
+  function _ccLyricOf(rows, row) { var nx = rows[row + 1]; return nx && nx.kind === 'lyric' ? String(nx.text || '') : ''; }
+  // One line of the sheet, each chord over the words it comes on. line: a
+  // spot line (its chords), or null for words with no chords over them.
+  // o: { cards, steps, here (the card's spot), step(piece) -> the name the
+  // lights go by as it plays, cls }.
+  function _ccLineHtml(line, lyric, o) {
+    var L = _ccL(), segs = L.segments(line ? line.tokens : [], lyric);
+    if (!segs.length) return '';
+    var chorded = segs.some(function(sg) { return sg.t > -1; });
+    return '<div class="cc-ln' + (o.cls ? ' ' + o.cls : '') + (chorded ? '' : ' cc-ln--plain') + '">' + segs.map(function(sg) {
+      var ch = '';
+      if (sg.t > -1) {
+        var shown = _ccShown(sg.chord, o.steps), has = !!L.cardFor(o.cards, sg.spot, sg.chord);
+        ch = '<button type="button" class="cc-sc' + (sg.spot === o.here ? ' is-here' : '') + (has ? ' has-card' : '') + '" data-cc-act="chip" data-spot="' + escapeHtml(sg.spot) + '"' +
+          ' data-cc-step="' + escapeHtml(o.step(sg)) + '" title="Tap to hear it · double-tap to write how it is played"' +
+          ' aria-label="' + escapeHtml(shown) + '. Tap to hear it; double-tap, or Shift and Enter, to write how it is played">' + escapeHtml(shown) + '</button>';
+      } else if (chorded) ch = '<span class="cc-sc cc-sc--none" aria-hidden="true">&nbsp;</span>';
+      return '<span class="cc-seg' + (sg.join ? ' is-join' : '') + '">' + ch + (sg.text ? '<span class="cc-sw">' + escapeHtml(sg.text) + '</span>' : '') + '</span>';
+    }).join('') + '</div>';
+  }
+  // Every line of the section a line is in, from its heading to the next:
+  // chords over words, words alone, a gap for a blank line; the line itself
+  // marked.
+  function _ccSecHtml(sheet, line, o) {
+    var rows = sheet.rows, a = line.row, b = line.row, byRow = {}, html = '', gap = false, n = 0;
+    while (a > 0 && rows[a - 1] && rows[a - 1].kind !== 'section') a--;
+    while (b + 1 < rows.length && rows[b + 1] && rows[b + 1].kind !== 'section') b++;
+    sheet.spots.forEach(function(s) { byRow[s.row] = s; });
+    for (var i = a; i <= b && n < 60; i++) {
+      var r = rows[i]; if (!r) continue;
+      if (r.kind === 'chord' && byRow[i]) {
+        var words = _ccLyricOf(rows, i);
+        html += _ccLineHtml(byRow[i], words, Object.assign({}, o, { cls: i === line.row ? 'is-this' : '' }));
+        if (words) i++;
+        gap = false; n++;
+      } else if (r.kind === 'lyric') { html += _ccLineHtml(null, r.text, o); gap = false; n++; }
+      else if (r.kind === 'empty' && !gap && html) { html += '<div class="cc-gap"></div>'; gap = true; }
+    }
+    return html.replace(/<div class="cc-gap"><\/div>$/, '');
+  }
+  // A double tap on a chord in the card: write how that one is played.
+  function _ccCustomise(tok) {
+    var S = _ccS; if (!S || !tok) return;
+    _ccStop();
+    _ccChipAt = null;
+    S.view = 'card'; S.spot = tok.spot; S.chord = tok.chord; S.cardId = ''; S.toTop = true;
+    _ccEditStart();
   }
   function _ccTempoHtml() {
     var cur = _ccTempo();
@@ -66786,7 +66860,10 @@ var WO = (function() {
     var S = _ccS, D = S.draft, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song);
     var shown = _ccShown(S.chord, steps), flats = L.flatsFor(shown);
     var tab = function(k, icon, label) { return '<button type="button" class="cc-tab' + (D.tab === k ? ' is-on' : '') + '" data-cc-act="tab" data-v="' + k + '" aria-pressed="' + (D.tab === k) + '"><i class="fa-solid ' + icon + '"></i>' + label + '</button>'; };
-    var html = '<div class="cc-tabs" role="group">' + tab('keys', 'fa-keyboard', 'Keyboard') + tab('guitar', 'fa-guitar', 'Guitar') + '</div>';
+    var f0 = S.spot && song ? _ccFind(_ccSpotsOf(song), S.spot) : null;
+    var html = '<div class="cc-head cc-head--edit"><div class="cc-name">' + escapeHtml(shown) + '</div><div class="cc-where">' +
+      escapeHtml(f0 ? _ccWhere(f0) : 'Every ' + shown + ' in this song') + '</div></div>' +
+      '<div class="cc-tabs" role="group">' + tab('keys', 'fa-keyboard', 'Keyboard') + tab('guitar', 'fa-guitar', 'Guitar') + '</div>';
     if (D.tab === 'keys') {
       html += '<p class="cc-hint">Tap the keys it is played with. Scroll sideways for more of the keyboard.</p>' +
         '<div class="cc-kbwrap">' + _ccKeysHtml(D.notes, _ccL().LO, _ccL().HI, flats, true) + '</div>' + _ccNotesLine(D.notes, flats) +
@@ -66908,7 +66985,7 @@ var WO = (function() {
       var label = s.name + (s.run > 1 ? ' (' + _ccOrd(s.run) + ' time)' : '');
       return '<div class="cc-ctx"><button type="button" class="cc-run" data-cc-run="bsec' + i + '" data-cc-act="bsec" data-i="' + i + '"><i class="fa-solid fa-play"></i>' + escapeHtml(label) + '</button>' +
         '<div class="cc-chips">' + s.toks.slice(0, 40).map(function(t, j) {
-          return '<span class="cc-chip' + (L.cardFor(book.cards, t.spot, t.chord) ? ' has-card' : '') + '" data-cc-step="bsec' + i + ':' + j + '">' + escapeHtml(_ccShown(t.chord, steps)) + '</span>';
+          return '<button type="button" class="cc-chip cc-chip--tap' + (L.cardFor(book.cards, t.spot, t.chord) ? ' has-card' : '') + '" data-cc-act="chip" data-spot="' + escapeHtml(t.spot) + '" data-cc-step="bsec' + i + ':' + j + '" title="Tap to hear it · double-tap to write how it is played">' + escapeHtml(_ccShown(t.chord, steps)) + '</button>';
         }).join('') + '</div></div>';
     }).join('');
     html += _ccTempoHtml() + '</div>';
@@ -67013,6 +67090,15 @@ var WO = (function() {
     } else if (act === 'dplay') {
       var w = b.getAttribute('data-which');
       _ccPlayNotes(w === 'guitar' ? L.fretNotes(D.frets) : D.notes, w === 'guitar' ? 'guitar' : 'piano', D.style);
+    } else if (act === 'chip') {
+      var cs = b.getAttribute('data-spot'), cf = song ? _ccFind(_ccSpotsOf(song), cs) : null, tnow = Date.now();
+      if (!cf) return;
+      if (_ccChipAt && _ccChipAt.spot === cs && tnow - _ccChipAt.t < 450) { _ccCustomise(cf.tok); return; }
+      _ccChipAt = { spot: cs, t: tnow };
+      var ci = _ccItemFor(_ccBook(S.base).cards, cf.tok, steps);
+      _ccPlayNotes(ci.notes, ci.kind, ci.style);
+      b.classList.add('is-now');
+      _ccTimers.push(setTimeout(function() { b.classList.remove('is-now'); }, 900));
     } else if (act === 'edit') _ccEditStart();
     else if (act === 'tab') { D.tab = b.getAttribute('data-v'); S.kbCenter = true; _ccPaint(); }
     else if (act === 'key') {
@@ -67111,6 +67197,11 @@ var WO = (function() {
   function _ccOnKey(e) {
     var t = e.target;
     if (e.key === 'Enter' && t && t.getAttribute && t.getAttribute('data-cc-in') === 'typed') { e.preventDefault(); _ccSeqTyped(); }
+    else if (e.key === 'Enter' && e.shiftKey && t && t.getAttribute && t.getAttribute('data-cc-act') === 'chip' && _ccS) {
+      e.preventDefault();
+      var song = _ccSongOf(_ccS.sid), f = song ? _ccFind(_ccSpotsOf(song), t.getAttribute('data-spot')) : null;
+      if (f) _ccCustomise(f.tok);
+    }
   }
   // Recording a card or a sequence: a section take under its own tag, made
   // by the line and section recorder (music mode, waiting offline).
@@ -93966,18 +94057,30 @@ var WO = (function() {
     if (t) t.textContent = occ;
   }
 
-  function _lbdLongDate(o) {
+  function _lbdServiceDay(o) {
     var d = String((o && o.serviceDate) || '').trim();
-    if (!d) return '';
+    if (!d) return null;
     var dt = null, iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
     if (iso) dt = new Date(+iso[1], +iso[2] - 1, +iso[3]);
     else {
       var m = _monthFromDateStr(d), day = /\b(\d{1,2})\b/.exec(d);
       if (m >= 0 && day) dt = new Date(_yearForOrder(o), m, +day[1]);
     }
-    if (!dt || isNaN(dt.getTime())) return d;
+    return dt && !isNaN(dt.getTime()) ? dt : null;
+  }
+  function _lbdLongDate(o) {
+    var d = String((o && o.serviceDate) || '').trim();
+    if (!d) return '';
+    var dt = _lbdServiceDay(o);
+    if (!dt) return d;
     try { return dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); }
     catch (e) { return d; }
+  }
+  // "24 Dec 2026", written out by hand: engines punctuate a date their own way.
+  var _LBD_MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function _lbdShortDate(o) {
+    var dt = _lbdServiceDay(o);
+    return dt ? dt.getDate() + ' ' + _LBD_MON3[dt.getMonth()] + ' ' + dt.getFullYear() : String((o && o.serviceDate) || '').trim();
   }
 
   // An icon for a section, from what it is called.
@@ -98034,16 +98137,35 @@ var WO = (function() {
       return { title: (i + 1) + '. ' + sec.title, lines: lines };
     });
   }
-  // The message, from those sections. Pure, for the harness.
+  // Whether a service's name already carries its date: "Service - 24 Dec
+  // 2026", "Service - Nov 8", "Carols 24/12".
+  function _lbdTitleHasDate(t) {
+    var mon = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+    t = String(t || '');
+    return new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+' + mon + '(?![a-z])', 'i').test(t) ||
+           new RegExp('\\b' + mon + '\\s+\\d{1,2}(?:st|nd|rd|th)?\\b', 'i').test(t) ||
+           /\b\d{4}-\d{2}-\d{2}\b/.test(t) || /\b\d{1,2}[\/.]\d{1,2}(?:[\/.]\d{2,4})?\b/.test(t);
+  }
+  // "Service - 24 Dec 2026 - Christmas Eve": the name, then the date and the
+  // day where the name does not already say them.
+  function _lbdShareHead(title, date, occasion) {
+    var t = String(title || '').replace(/\*/g, '').replace(/\s+/g, ' ').trim().replace(/[\s.]+$/, '') || 'Order of Worship';
+    var parts = [t], occ = String(occasion || '').replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+    if (date && !_lbdTitleHasDate(t)) parts.push(String(date).trim());
+    if (occ && t.toLowerCase().indexOf(occ.toLowerCase()) < 0) parts.push(occ);
+    return parts.join(' - ');
+  }
+  // The message, from those sections. Pure, for the harness. A link alone
+  // is one bold line and the link: WhatsApp draws the picture and the
+  // service's name and date under it from the link itself (gotcha 148).
   function _lbdShareMessage(o) {
+    if (!o.words) {
+      var lk = ['*The Liturgy for ' + _lbdShareHead(o.title, o.date, o.occasion) + '.*', 'Click link to open full'];
+      if (o.link) lk.push(o.link);
+      return lk.join('\n');
+    }
     var out = ['*' + (o.title || 'Order of Worship') + '*'];
     if (o.sub) out.push('_' + o.sub + '_');
-    if (!o.words) {
-      out.push('', 'The order of service, in the Liturgy Builder:');
-      if (o.link) out.push(o.link);
-      out.push('', '_LHC Worship Prep_');
-      return out.join('\n');
-    }
     (o.sections || []).forEach(function(sec) {
       out.push('', '*' + sec.title + '*');
       (sec.lines || []).forEach(function(l) {
@@ -98067,8 +98189,8 @@ var WO = (function() {
     // The link opens what is saved: a change still waiting goes now.
     if (_autoSaveTimer) { clearTimeout(_autoSaveTimer); _autoSaveTimer = null; try { saveCurrentOrder(true); } catch (e) {} }
     var o = currentOrderData;
-    var sub = [_lbdLongDate(o), _lbdOccasion()].filter(Boolean).join(' · ');
-    var text = _lbdShareMessage({ title: o.orderName || o.title || 'Order of Worship', sub: sub, words: !!words,
+    var occ = _lbdOccasion(), sub = [_lbdLongDate(o), occ].filter(Boolean).join(' · ');
+    var text = _lbdShareMessage({ title: o.orderName || o.title || 'Order of Worship', sub: sub, date: _lbdShortDate(o), occasion: occ, words: !!words,
                                   sections: words ? _lbdShareSections() : [], link: _lbdShareUrl(words ? 'liturgy' : 'builder') });
     _lbdSendWhatsApp(text);
   }
@@ -173166,7 +173288,9 @@ body.sbm-drawing #sbmRoot .sbv-book { display: none; }
 #sbmRoot .sbv-serif .wo-lyrics-chord-line .sbv-ch::before { content: ''; position: absolute; inset: -4px -6px; }
 
 /* The sheet */
-.cc-sheet .sbm-sheet { max-width: 640px; margin: 0 auto; }
+.cc-sheet .sbm-sheet { max-width: 640px; margin: 0 auto; max-height: 94vh; max-height: 94dvh; }
+/* On a wide screen the card takes the screen's height, a 16px edge above and below. */
+@media (min-width: 821px) { .cc-sheet .sbm-sheet { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); } }
 .cc { display: flex; flex-direction: column; gap: 12px; padding: 2px 0 8px; font-size: 15px; line-height: 1.4; color: #1c1a16; }
 .cc button { font-family: inherit; }
 .cc-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
@@ -173239,6 +173363,30 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-sec__h { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8a6d1f; }
 .cc-ctx { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cc-ctx__n { font-size: 13px; color: #8a8270; }
+.cc-hint--tap { display: flex; align-items: center; gap: 7px; margin: -2px 0 0; }
+.cc-hint--tap i { color: #b8862f; }
+/* A line in the card: each chord over the words it is played on. */
+.cc-lines { display: flex; flex-direction: column; gap: 2px; }
+.cc-ln { display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: 6px; padding: 4px 8px; border-radius: 10px; font: 400 17px/1.3 'Source Serif 4', Georgia, serif; color: #1c1a16; }
+.cc-ln--one { border: 1.5px solid #e3ddcf; background: #fff; padding: 8px 10px; }
+.cc-ln--plain { color: #4d4a42; }
+.cc-ln.is-this { background: #fbf3df; box-shadow: inset 3px 0 0 #b8862f; }
+.cc-gap { height: 8px; }
+.cc-seg { display: inline-flex; flex-direction: column; align-items: stretch; min-width: 0; max-width: 100%; }
+.cc-sw { white-space: pre-wrap; }
+/* Words cut mid-word: a line runs on to the rest of the word when the chord is wider. */
+.cc-seg.is-join .cc-sw { display: flex; }
+.cc-seg.is-join .cc-sw::after { content: ''; flex: 1 1 auto; min-width: 0; border-bottom: 1.5px solid #cfc7b3; margin-bottom: .42em; -webkit-clip-path: inset(0 3px); clip-path: inset(0 3px); }
+.cc .cc-sc { align-self: flex-start; display: inline-flex; align-items: center; min-height: 28px; padding: 0 7px; margin: 0 6px 2px 0; border-radius: 7px; border: 1.5px solid transparent; background: #f3efe4; color: #04756f;
+  font: 700 14px/1 Lato, system-ui, sans-serif; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: background .12s, color .12s, transform .12s; }
+.cc-sc:hover { background: #e3f1ee; }
+.cc-sc:focus-visible { outline: 2px solid #04756f; outline-offset: 2px; }
+.cc .cc-sc--none { visibility: hidden; padding: 0; margin-right: 0; min-width: 1px; }
+.cc-sc.has-card { text-decoration: underline dotted #b8862f; text-underline-offset: 3px; }
+.cc-sc.is-here { border-color: #b8862f; }
+.cc-sc.is-now { background: #04756f; color: #fff; transform: scale(1.08); }
+.cc-chip--tap { cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.cc-head--edit .cc-name { font-size: 28px; }
 .cc-run { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #04756f; background: #fff; color: #04756f; font-weight: 700; cursor: pointer; touch-action: manipulation; }
 .cc-run.is-playing { background: #04756f; color: #fff; }
 .cc-run--big { min-height: 44px; padding: 0 20px; }
@@ -173301,7 +173449,8 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 @media (prefers-reduced-motion: reduce) {
   .cc .cc-mic.is-recording { animation: none; }
   .cc-chip, .cc-step { transition: none; }
-  .cc-chip.is-now { transform: none; }
+  .cc-chip.is-now, .cc-sc.is-now { transform: none; }
+  .cc-sc { transition: none; }
 }
 </style>
 

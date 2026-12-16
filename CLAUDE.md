@@ -270,9 +270,13 @@ than a bash heredoc, which quietly eats a level of backslashes.
      `deleteContentBackward` at a slide's start joins it), never twice for
      one key (`_lbdKeyDoneAt`). **WhatsApp** (ribbon, after Save and Load; a
      phone's More; the Liturgy Book's Share) sends a link to the order of
-     service -- the title, the date and a link that opens the order in the
-     Liturgy Builder (`?order=<id>&view=builder`), so whoever opens it sees
-     the order as it is then, not as it was sent -- or every word of the
+     service -- one bold line, `*The Liturgy for <service - date -
+     occasion>.*` (`_lbdShareHead`: the date only when the title has none,
+     `_lbdTitleHasDate`, the occasion only when the title does not name
+     it), then "Click link to open full" and a link that opens the order in
+     the Liturgy Builder (`?order=<id>&view=builder`), nothing else (the
+     operator, 2026-12-16), so whoever opens it sees the order as it is
+     then, not as it was sent -- or every word of the
      liturgy: each section with its songs in the key sung, its readings by
      reference and its liturgy word for word, built by the pure
      `_lbdShareMessage` from `_lbdShareSections` (the page's order), with a
@@ -8719,8 +8723,14 @@ the anon key -- verify as `postgres`, not as the app.
       and `order_items` with the JSON it needs picked out
       (`sections:customizations->serviceSections`, `sub:content->>subLabel`:
       `ITEM_SELECT`), the roster's liturgical cell for the date (JSON as a
-      string, gotcha 77), and for a songbook the library's keys. The order
-      or book must answer; the roster and the library may fail alone.
+      string, gotcha 77), and for a songbook the library's keys and the
+      words of the song its picture opens at (`openingItem`: the one the link
+      names, else the first sung): the copy's own, else the words it was
+      added with, else the library's (`WORDS_SELECT`, `copyWords` --
+      `_absorbOrderItem`'s order), one row each, in the same round as the
+      keys, and never for the page's own (lite) read. A standalone book's is
+      the library's, in the key its saved item moved it to. The order or book
+      must answer; the roster, the library and the words may fail alone.
       `last_edited` goes in the picture's address as `v`, so a changed order
       is a new picture and an old one may be cached a day. It is ported, not
       shared, from Index.html: sections are the layout or the type's
@@ -8731,32 +8741,66 @@ the anon key -- verify as `postgres`, not as the app.
       `_sbSungKey`'s (sharps), a reading `_lbdOvLabel`'s ("Gospel: John
       1:1-14"). The day is the order's `occasion`, else the roster's, else
       the date's (Christmas Eve, gotcha 135); its altar colour is the
-      bookmark on the page, white drawn as gold. A name is NFKC-normalised: a
+      bookmark on the page, white drawn as gold (`altarHex` -- until
+      2026-12-16 the card filled it with the colour's NAME, so a white day's
+      bookmark was white on the white page). A name is NFKC-normalised: a
       converted liturgy's "Preparatory Hymn：" has no glyph in the serif.
     - **Satori cannot say what did not fit.** `linesFor` estimates how many
       lines a name wraps to from the face's average letter width (wide on
       purpose, wider for capitals), and `rowsThatFit` keeps room for the
       "+ n more sections in the book" line. Every `div` with more than one
       child needs `display: flex` (`el()` sets it), and `lineClamp` needs
-      `display: block`. A wide `boxShadow` blur doubled the time to draw the
-      page (about 2 s now, cold); Vercel's cache keeps the picture after.
+      `display: block`. It draws no dotted border (`borderStyle` is solid or
+      dashed, and "dotted" THROWS), so a contents page's dot leaders are a
+      repeated radial gradient (`leader`). A wide `boxShadow` blur doubled
+      the time to draw the page (about 2 s now, cold); Vercel's cache keeps
+      the picture after.
     - **The faces** (`ogFonts.ts`) come from Google Fonts as TrueType, asked
       for as an old Safari (Satori cannot read WOFF2), kept for the life of
       the server: Tinos (the book's Times, metric for metric), Lato, Playfair
       Display, Roboto Mono. A face that does not come is asked for again
       next time; with none, next/og's own. CJK and symbols are fetched by
       next/og itself. The Luther rose is fetched from the app's own origin.
-    - **The size.** `SIZES` holds five; `DEFAULT_SHAPE` is `portrait`, 1080
-      x 1350 (4:5), under 200 KB (WhatsApp's limit is 600 KB by its docs,
-      300 KB by others' reports). What WhatsApp does with a tall picture is
-      documented nowhere and disputed: most reports say it cuts a centre
-      square, one that it shows the picture's own shape. So the cards keep
-      what matters in the middle: cut to a square, a 4:5 card loses only the
-      band above the page and the button below it; a 2:3 one would lose the
-      service's name. `&ogshape=square|portrait|tall|story|landscape` on any
-      link asks for another, to see on a phone what WhatsApp makes of each;
-      `og:url` leaves it off. The landscape card has no room for the
-      overview: do not make it the default without a layout of its own.
+    - **The size is the square.** `SIZES` holds five; `DEFAULT_SHAPE` is
+      `square`, 1080 x 1080, about 120-140 KB (WhatsApp's limit is 600 KB by
+      its docs, 300 KB by others' reports). It was `portrait` (4:5) until
+      2026-12-16, when the operator's screenshot of WhatsApp Web, measured,
+      showed the picture in a square frame about 275px a side with the 4:5
+      card cut to its middle square: the band above the page and the foot
+      went. The frame's width and the bubble's are WhatsApp's own ("make the
+      message box wider by 6px" is not ours to do); a picture the frame's
+      shape is the most of it there is. At 275px a 1080 card is shown at a
+      quarter, so its words are big: 36px on the card is 9px in the chat.
+      `&ogshape=square|portrait|tall|story|landscape` on any link asks for
+      another, to see what an app makes of each; `og:url` leaves it off.
+      Every card lays itself out for every shape (`scaleOf`: the width's
+      scale on an upright card, the height's on a wide one). The practice
+      tracks card (gotcha 167) takes the square too.
+    - **The cards, as the operator chose them** (2026-12-16, from three of
+      each drawn from the 24 Dec order: "Liturgy 1, Songbook B"). The
+      liturgy is the Liturgy Book's first page whole: ORDER OF WORSHIP, the
+      service, its date and day, a gold rule, and every section by its
+      number -- in one column with its parts beside it when all fit, else in
+      two (three on a wide card) read down one and then the next, the parts
+      under each name when the rows are tall enough (an upright card taller
+      than the square), else as many as fit and "+ n more sections in the
+      book"; a part that only repeats its section's name is left out; at the
+      foot how many songs and the Gospel. The songbook opens at its first
+      song (or the one `&sbSong=` names) on a white sheet: its number, name
+      and key, its sections' names, its chords over its words in the key
+      sung (`openingLines` over the words: an intro's chords alone and a
+      line with no letters passed over, a bare "Chorus" a section's name,
+      the shared indent taken off; `moveChordLine` moves each chord by the
+      steps and keeps its column; the music signs written # and b, one
+      column each, for the mono face), set as one grid (gotcha 38: Roboto
+      Mono, `whiteSpace: pre`, as large as the longest line allows, never
+      under 22px), as many lines as the height holds with the next cut off
+      under a fade -- then the other songs in sung order, each with its key
+      (none when it has none, never a dash) and MEDLEY where one starts. A
+      book whose song has no words to show opens at its contents instead.
+      A chord line is one where EVERY token is a chord, bars and repeats
+      aside: stricter than the app's `isChordLineGlobal`, so a line of words
+      is never set as chords.
     - **Testing.** A preview deployment is behind Vercel's protection: a
       link carrying `&x-vercel-protection-bypass=<token>` hands it on to the
       picture's address (`vercel curl --debug` shows the project's token).
@@ -8764,8 +8808,13 @@ the anon key -- verify as `postgres`, not as the app.
       address (`&x=2`). `tools/link-preview-harness.js` runs both routes and
       the library against stubs (`--root` for a copy; `--expect-broken`
       against master's route), and `tools/link-preview-mutations.js` breaks
-      35 things in a copy of the five files, every one caught; its case 0
-      checks that the harness reads the copy at all.
+      61 things in a copy of the six files, every one caught; its case 0
+      checks that the harness reads the copy at all, and its CONTROL that
+      the copy, unbroken, passes. From #609 to 2026-12-16 it copied five:
+      the picture's route had begun to import `trackLinks.ts`, every copy
+      failed to load it, and every case read as caught whatever the harness
+      saw. A file the routes import goes in `FILES`, or the control stops
+      the run.
 
 149. **A copy follows its library song in what the service never made its
     own; the builder's overview is edited where it stands; a double rule
@@ -10598,7 +10647,27 @@ the anon key -- verify as `postgres`, not as the app.
       `_sbmCloseSheet` calls `_ccClosed` for it: the sound stops and the card
       is let go. Its takes follow the recorder by a 400ms check of what is
       listed (`_ccTick`), not by events alone: a take waiting offline, played
-      to its end or renamed tells nothing else.
+      to its end or renamed tells nothing else. It is taller than the
+      songbook's other sheets (the operator, 2026-12-16): 94% of a phone's
+      screen, the screen less 32px on a desk, where the others stop at 84vh.
+    - **In context** (the operator, 2026-12-16: show the line's and the
+      section's words, and let a chord there be changed by a double tap):
+      the card's line, then every line of its section -- from its heading to
+      the next, the line itself tinted -- each chord over the words it is
+      played on (`_ccLineHtml`, `_ccSecHtml`). `lhcChords.segments(tokens,
+      lyric)` (pure) cuts the words at each chord's column: words before the
+      first chord are a piece with no chord, a chord past the words' end has
+      none, and a piece cut mid-word (`join`) draws a line on to the rest of
+      the word when its chord is wider than its syllable. The pieces wrap
+      between chords, never through one. Each chord there is a button: one
+      tap hears it (by its card, else plainly) and lights it; a second tap
+      on the SAME chord within 450ms (`_ccChipAt`) -- or Shift and Enter --
+      opens the editor for that chord at its spot (`_ccCustomise`), at the
+      top of the sheet (`S.toTop`), the editor saying which chord and where.
+      The book's section chips take the same taps. A tap is counted by its
+      CLICK, so a mouse's double-click and two finger taps are one rule; in
+      a hidden browser pane the timers between two scripted clicks can run
+      past 450ms, so test the double tap with the clicks back to back.
     - **Marked on the sheet**: a chord with a card is underlined, dotted, gold
       (`_ccDecorate`, 30ms after every `_sbmRender`): a serif chord span takes
       `cc-has`; a fixed-width line's marked chord is wrapped in `.cc-mk`, its
@@ -10612,7 +10681,8 @@ the anon key -- verify as `postgres`, not as the app.
       being written there.
     `tools/chord-cards-harness.js` runs the engine, the spots against the
     song view's own formatter, the tap's timing, the draft, the save over a
-    stand-in store and the takes' names (105 checks), with 20 mutation cases.
+    stand-in store, the takes' names, and In context's lines and taps (137
+    checks), with 33 mutation cases.
 
 175. **A paste into the Lyrics & Chords editor is placed, not dropped where the
     cursor happens to be; the editor's words are read one way.** From the
