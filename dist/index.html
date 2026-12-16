@@ -39335,9 +39335,73 @@ var SBQ = {
   _noteStored: function(orderId, rows) {
     if (!orderId || !rows) return;
     var m = SBQ._lastWritten[orderId] || (SBQ._lastWritten[orderId] = {});
+    var b = SBQ._baseRows[orderId] || (SBQ._baseRows[orderId] = {});
     for (var i = 0; i < rows.length; i++) {
-      if (rows[i] && rows[i].id) m[rows[i].id] = SBQ._rowFingerprint(rows[i]);
+      if (rows[i] && rows[i].id) {
+        m[rows[i].id] = SBQ._rowFingerprint(rows[i]);
+        b[rows[i].id] = SBQ._rowCopy(rows[i]);
+      }
     }
+  },
+
+  // -- Two people in one order (2026-12-16, gotcha 186) ----------------------
+  // A row as this device last had it -- read, or written from its own copy --
+  // is the BASE of a three-way merge: what it holds now against that is what
+  // it changed; anything else in the row is taken as stored, so another
+  // device's newer title, words or placement are never written back over.
+  _baseRows: {},
+  _ROW_COLS: ['item_type', 'section_id', 'sort_order', 'source_id', 'title', 'slides'],
+  _ROW_MAPS: ['content', 'customizations', 'backgrounds'],
+  _rowCopy: function(r) {
+    var o = { id: r.id };
+    SBQ._ROW_COLS.concat(SBQ._ROW_MAPS).forEach(function(c) {
+      if (r[c] !== undefined) o[c] = JSON.parse(JSON.stringify(r[c]));
+    });
+    return o;
+  },
+  // (pure) One row: this device's copy, what is stored now, and its base.
+  // A column this device did not change is taken as stored; content,
+  // customizations and backgrounds key by key the same way. -> { row, taken:
+  // the columns and keys taken from what is stored }.
+  _rowMerge: function(local, stored, base) {
+    if (!base || !stored) return { row: local, taken: [] };
+    var J = function(v) { return JSON.stringify(v === undefined ? null : v, SBQ._stableKeys); };
+    var out = Object.assign({}, local), taken = [];
+    SBQ._ROW_COLS.forEach(function(c) {
+      if (J(local[c]) === J(base[c]) && J(stored[c]) !== J(local[c])) { out[c] = stored[c]; taken.push(c); }
+    });
+    SBQ._ROW_MAPS.forEach(function(c) {
+      var L = local[c] || {}, S = stored[c] || {}, B = base[c] || {}, o = {}, keys = {};
+      [L, S, B].forEach(function(x) { Object.keys(x).forEach(function(k) { keys[k] = 1; }); });
+      Object.keys(keys).forEach(function(k) {
+        var v;
+        if (J(L[k]) !== J(B[k])) v = L[k];                     // changed (or taken out) here
+        else { v = S[k]; if (J(S[k]) !== J(L[k])) taken.push(c + '.' + k); }
+        if (v !== undefined) o[k] = v;
+      });
+      out[c] = o;
+    });
+    return { row: out, taken: taken };
+  },
+  // The stored rows of these ids, whole, as { id: row }. A read that fails
+  // throws: a merge is never made against nothing (gotcha 181).
+  _readRows: function(sb, orderId, ids) {
+    if (!ids || !ids.length) return Promise.resolve({});
+    var out = {}, chain = Promise.resolve(), i;
+    for (i = 0; i < ids.length; i += 100) {
+      chain = chain.then((function(part) {
+        return function() {
+          return sb.from('order_items')
+            .select('id,item_type,section_id,sort_order,source_id,title,content,customizations,slides,backgrounds')
+            .eq('order_id', orderId).in('id', part)
+            .then(function(r) {
+              if (!r || r.error) throw new Error('Could not read the stored rows to merge into' + (r && r.error ? ': ' + r.error.message : ''));
+              (r.data || []).forEach(function(x) { out[x.id] = x; });
+            });
+        };
+      })(ids.slice(i, i + 100)));
+    }
+    return chain.then(function() { return out; });
   },
 
   // \u2500\u2500 The order's template, merged with what is stored (review, 2026-11-12)
@@ -39429,11 +39493,116 @@ var SBQ = {
       var v;
       if (k === '_inbox' || k === '_inboxPresent') v = (k in L) ? L[k] : S[k];   // the inbox keeps its own rules
       else if (!base) v = (k in L) ? L[k] : S[k];                                // nothing loaded to compare: as before, keys it lacks kept
-      else if (J(L[k]) !== J(base[k])) v = L[k];                                 // changed here: written (or taken out)
+      else if (J(L[k]) !== J(base[k])) {                                         // changed here: written (or taken out)
+        v = L[k];
+        // ...and changed elsewhere too since: put the two together where the
+        // key's shape allows -- the sections one by one -- rather than one
+        // device's whole list over the other's (gotcha 186).
+        var how = SBQ._TPL_MERGE && SBQ._TPL_MERGE[k];
+        if (how && typeof SBQ._tplMergeValue === 'function' && J(S[k]) !== J(base[k]) && J(S[k]) !== J(L[k])) {
+          var mv = SBQ._tplMergeValue(how, L[k], S[k], base[k]);
+          if (mv !== null) { v = mv; if (J(mv) !== J(L[k])) taken.push(k); }
+        }
+      }
       else { v = S[k]; if (J(S[k]) !== J(L[k])) taken.push(k); }                 // not changed here: as stored
       if (v !== undefined) out[k] = v;
     });
     return { template: out, taken: taken };
+  },
+  // Template keys two devices may both change at once, and how the two are
+  // put together (gotcha 186). Any other key: this device's change is written.
+  //   list  entries with an id (sections, medleys, floating objects, pictures)
+  //   set   entries without one (clearedSections)
+  //   map   an object keyed by name (a design, backgrounds, the Roster's readings)
+  _TPL_MERGE: { sectionLayout: 'list', medleys: 'list', docFloats: 'list', docPics: 'list',
+    clearedSections: 'set', docText: 'map', docDesign: 'map', sectionBackgrounds: 'map',
+    rosterReadings: 'map', rosterReadingTitles: 'map' },
+  // (pure) -> the merged value, or null when the shapes do not allow it.
+  _tplMergeValue: function(how, l, s, b) {
+    if (how === 'list') return SBQ._tplListMerge(l, s, b);
+    if (how === 'set') return SBQ._tplSetMerge(l, s, b);
+    if (how === 'map') return SBQ._tplMapMerge(l, s, b);
+    return null;
+  },
+  // (pure) Entries with ids. An entry added on either side is kept; one taken
+  // out on one side goes, unless the other side changed it since (a change
+  // beats a removal); one changed on both sides is merged field by field,
+  // this device's change winning a field both changed. The order is the one
+  // that was changed -- this device's when it moved entries, else as stored --
+  // with the other side's new entries after the entry they follow there.
+  _tplListMerge: function(L, S, B) {
+    var J = SBQ._tplJson;
+    L = L || []; S = S || []; B = B || [];
+    if (!Array.isArray(L) || !Array.isArray(S) || !Array.isArray(B)) return null;
+    var ok = function(a) { return a.every(function(x) { return x && typeof x === 'object' && x.id != null; }); };
+    if (!ok(L) || !ok(S) || !ok(B)) return null;
+    var by = function(a) { var m = {}; a.forEach(function(x) { m[x.id] = x; }); return m; };
+    var Lm = by(L), Sm = by(S), Bm = by(B);
+    var entry = function(k) {
+      var l = Lm[k], s = Sm[k], b = Bm[k];
+      if (l && s) {
+        if (!b) return l;
+        var o = {}, fs = {};
+        [l, s, b].forEach(function(x) { Object.keys(x).forEach(function(f) { fs[f] = 1; }); });
+        Object.keys(fs).forEach(function(f) {
+          var v = J(l[f]) !== J(b[f]) ? l[f] : s[f];
+          if (v !== undefined) o[f] = v;
+        });
+        return o;
+      }
+      if (l) return (b && J(l) === J(b)) ? null : l;
+      if (s) return (b && J(s) === J(b)) ? null : s;
+      return null;
+    };
+    var ids = function(a) { return a.map(function(x) { return x.id; }); };
+    var Li = ids(L), Si = ids(S), Bi = ids(B);
+    var common = Li.filter(function(k) { return Bi.indexOf(k) !== -1; });
+    var movedHere = J(common) !== J(Bi.filter(function(k) { return common.indexOf(k) !== -1; }));
+    var first = movedHere ? Li : Si, second = movedHere ? Si : Li;
+    var seq = first.slice();
+    second.forEach(function(k, i) {
+      if (seq.indexOf(k) !== -1) return;
+      var at = -1;
+      for (var j = i - 1; j >= 0 && at === -1; j--) at = seq.indexOf(second[j]);
+      seq.splice(at + 1, 0, k);
+    });
+    var out = [];
+    seq.forEach(function(k) { var e = entry(k); if (e) out.push(e); });
+    return out;
+  },
+  // (pure) Entries without ids, each by what it is: kept unless taken out on
+  // one side; this device's order, then the other side's new ones.
+  _tplSetMerge: function(L, S, B) {
+    var J = SBQ._tplJson;
+    L = L || []; S = S || []; B = B || [];
+    if (!Array.isArray(L) || !Array.isArray(S) || !Array.isArray(B)) return null;
+    var keys = function(a) { return a.map(function(x) { return J(x); }); };
+    var Lk = keys(L), Sk = keys(S), Bk = keys(B), out = [], had = {};
+    var keep = function(k) {
+      var inL = Lk.indexOf(k) !== -1, inS = Sk.indexOf(k) !== -1, inB = Bk.indexOf(k) !== -1;
+      return (inL && inS) || (!inB && (inL || inS));
+    };
+    L.concat(S).forEach(function(x) {
+      var k = J(x);
+      if (had[k] || !keep(k)) return;
+      had[k] = 1; out.push(x);
+    });
+    return out;
+  },
+  // (pure) An object by name: a name this device changed is its own, every
+  // other name as stored.
+  _tplMapMerge: function(L, S, B) {
+    var J = SBQ._tplJson;
+    var isMap = function(x) { return x == null || (typeof x === 'object' && !Array.isArray(x)); };
+    if (!isMap(L) || !isMap(S) || !isMap(B)) return null;
+    L = L || {}; S = S || {}; B = B || {};
+    var out = {}, ks = {};
+    [L, S, B].forEach(function(x) { Object.keys(x).forEach(function(k) { ks[k] = 1; }); });
+    Object.keys(ks).forEach(function(k) {
+      var v = J(L[k]) !== J(B[k]) ? L[k] : S[k];
+      if (v !== undefined) out[k] = v;
+    });
+    return out;
   },
   _tplWithStored: function(sb, id, row) {
     var local = row.template || {};
@@ -39568,6 +39737,7 @@ var SBQ = {
     var _echoCount = 0;
     var _writtenCount = 0;    // rows actually sent
     var _unchangedCount = 0;  // rows the database already holds as they are
+    var _mergedCount = 0;     // rows written with another device's newer fields kept (gotcha 186)
     var _storedIds = null;    // the ids this order ends up with
     var id = payload.id || ('order_' + Date.now());
     // Is this save meant to bring an order into being, or to write to one
@@ -39844,21 +40014,44 @@ var SBQ = {
                 ' item(s) changed; the rest are already stored as they are.');
             }
 
+            // A row this device changed is put together with what is stored
+            // NOW (gotcha 186): a column, or a key of content / customizations
+            // / backgrounds, that this device did not change since it last read
+            // or wrote the row is taken as stored -- so a device that has not
+            // seen another's change since cannot write its older title, words
+            // or placement back over it. The rows are read again only for this.
+            var _bases = SBQ._baseRows && SBQ._baseRows[id];
+            var _localOf = {};
+            toWrite.forEach(function(row) { _localOf[row.id] = row; });
+            var _mergeIds = _bases ? toWrite.filter(function(row) {
+              return existsNow[row.id] && _bases[row.id];
+            }).map(function(row) { return row.id; }) : [];
             // Batched to stay inside Supabase payload and URL limits.
             var batchSize = 50;
-            var chain = Promise.resolve();
+            var chain = (_mergeIds.length ? SBQ._readRows(sb, id, _mergeIds) : Promise.resolve({}))
+              .then(function(storedNow) {
+                toWrite = toWrite.map(function(row) {
+                  if (!storedNow[row.id] || !_bases || !_bases[row.id]) return row;
+                  var m = SBQ._rowMerge(row, storedNow[row.id], _bases[row.id]);
+                  if (m.taken.length) _mergedCount++;
+                  return m.row;
+                });
+                var inner = Promise.resolve(), bi2;
+                for (bi2 = 0; bi2 < toWrite.length; bi2 += batchSize) {
+                  inner = inner.then((function(batch) {
+                    return function() {
+                      return sb.from('order_items').upsert(batch, { onConflict: 'id' }).then(function(ir) {
+                        if (ir.error) sbqError(ir.error, 'saveOrder/order_items-upsert');
+                        // Only once the write has landed -- and as THIS device's
+                        // copy, the base its next change is measured from.
+                        SBQ._noteStored(id, batch.map(function(r) { return _localOf[r.id] || r; }));
+                      });
+                    };
+                  })(toWrite.slice(bi2, bi2 + batchSize)));
+                }
+                return inner;
+              });
             var bi;
-            for (bi = 0; bi < toWrite.length; bi += batchSize) {
-              chain = chain.then((function(batch) {
-                return function() {
-                  return sb.from('order_items').upsert(batch, { onConflict: 'id' }).then(function(ir) {
-                    if (ir.error) sbqError(ir.error, 'saveOrder/order_items-upsert');
-                    // Only once the write has landed.
-                    SBQ._noteStored(id, batch);
-                  });
-                };
-              })(toWrite.slice(bi, bi + batchSize)));
-            }
             _writtenCount = toWrite.length;
             for (bi = 0; bi < stale.length; bi += batchSize) {
               chain = chain.then((function(batch) {
@@ -39896,7 +40089,8 @@ var SBQ = {
                  itemsSaved: _storedIds ? _storedIds.length : (payload.items || []).length,
                  itemIds: _storedIds,
                  itemsSpared: _sparedCount, itemsSkipped: _echoCount,
-                 itemsWritten: _writtenCount, itemsUnchanged: _unchangedCount };
+                 itemsWritten: _writtenCount, itemsUnchanged: _unchangedCount,
+                 itemsMerged: _mergedCount };
       });
   },
 
@@ -44060,6 +44254,8 @@ var WO = (function() {
   var _woOpenedSeq = 0;
 
   function loadOrder(idxOrId) {
+    // Asked for by the builder catching up by itself (gotcha 186)?
+    var _quietLoad = _orderSyncQuietLoad; _orderSyncQuietLoad = false;
     // Words held in the Slide Editor are asked about before the order is
     // reloaded or replaced: the schedule they belong to is about to go.
     if (!_lcdDraftGuard(function() { loadOrder(idxOrId); })) return;
@@ -44079,7 +44275,7 @@ var WO = (function() {
     // If not found in savedOrders (e.g. deep-link before sync), fetch directly
     if (!order && typeof idxOrId === 'string') {
       console.log('Order not in savedOrders, fetching directly from backend:', idxOrId);
-      showToast('Loading order...', 'info');
+      if (!_quietLoad) showToast('Loading order...', 'info');
       SBQ.loadOrder(idxOrId).then(function(result) {
         if (result && result.order) {
           var tempOrder = {
@@ -44136,7 +44332,7 @@ var WO = (function() {
     // so that all devices see the same data regardless of local cache state.
     if (order.id) {
       _loadingOrder = true;
-      showToast('Loading order...', 'info');
+      if (!_quietLoad) showToast('Loading order...', 'info');
       SBQ.loadOrder(order.id).then(function(result) {
           console.log('=== LOAD ORDER DEBUG (Supabase) ===');
           console.log('getOrderFromSupabase result - items:', result && result.items ? result.items.length : 0);
@@ -44190,7 +44386,9 @@ var WO = (function() {
 
             _loadingOrder = false;
             openOrderInEditor(completeOrder);
-            showToast('Order loaded!', 'success');
+            // The builder read it again by itself (gotcha 186): say why.
+            if (_quietLoad) showToast('Updated with changes from another device', 'info');
+            else showToast('Order loaded!', 'success');
 
           } else if (result && result.error) {
             showToast('Error: ' + result.error, 'error');
@@ -44897,6 +45095,53 @@ var WO = (function() {
     busy: function() { return _orderSyncScreenBusy(); }
   };
 
+  // -- The Liturgy Builder takes another device's change (gotcha 186) -------
+  // The builder edits the order's data and redraws from it, so a change from
+  // another device cannot be patched in under somebody's hands; it used to be
+  // announced and left until Reload was pressed -- while both people went on
+  // working on their own older copies. Now, once this screen is QUIET -- no
+  // field being typed in, nothing held or dragged, no window or menu open,
+  // nothing waiting to save, nobody's hand on it for four seconds -- the order
+  // is read again where it stands, the same way Reload does. Not more than
+  // once in ten seconds.
+  var _orderSyncQuietAt = 0, _orderSyncLastInput = 0, _orderSyncQuietNext = false, _orderSyncQuietLoad = false;
+  try {
+    document.addEventListener('pointerdown', function() { _orderSyncLastInput = Date.now(); }, true);
+    document.addEventListener('keydown', function() { _orderSyncLastInput = Date.now(); }, true);
+  } catch (e) {}
+  function _lbdQuietForSync(now) {
+    if (!_lbdIsActive() || _woLcdInPage()) return false;
+    if (_lbdModalOpen()) return false;
+    if ((_lbdPD && _lbdPD.on) || (_lbdED && _lbdED.on) || (_lbdOvP && _lbdOvP.on) || _lbdOvD) return false;
+    var a = document.activeElement;
+    if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName || ''))) return false;
+    if (_autoSaveTimer || _soUnsaved || _soState === 'saving' || _soState === 'pending') return false;
+    if (now - _orderSyncLastInput < 4000) return false;
+    if (now - _orderSyncQuietAt < 10000) return false;
+    return true;
+  }
+  // What of a template counts as a change worth reading again for: not the
+  // inbox's bookkeeping, nor the mark of somebody typing.
+  function _orderSyncTplOf(t) {
+    var o = Object.assign({}, t || {});
+    delete o._inbox; delete o._inboxPresent; delete o.lbdTyping;
+    return o;
+  }
+  // The builder open here and another device's change in what was read: the
+  // order is read again now when the screen is quiet. -> true when it was.
+  function _orderSyncBuilderCatchUp(oid, tpl, rowsMoved) {
+    if (!_lbdIsActive() || _woLcdInPage()) return false;
+    var base = SBQ._tplBase && SBQ._tplBase[oid];
+    var tplMoved = !!base && SBQ._tplJson(_orderSyncTplOf(tpl)) !== SBQ._tplJson(_orderSyncTplOf(base));
+    if (!rowsMoved && !tplMoved) return false;
+    var now = Date.now();
+    if (!_lbdQuietForSync(now)) return false;
+    _orderSyncQuietAt = now;
+    _orderSyncQuietNext = true;
+    _orderSyncReload();
+    return true;
+  }
+
   function _orderSyncNote(orderId, items) {
     if (!orderId || !items) return;
     _orderSyncSeen[orderId] = _orderSyncFingerprint(items);
@@ -45013,6 +45258,10 @@ var WO = (function() {
         _orderSyncPending = null;
         _orderSyncDismissed = null;
         _orderSyncClearBanner();
+        // No part changed, but another device may have changed the order's
+        // sections or settings: the builder reads the order again once it is
+        // quiet (gotcha 186). Checked every tick until it is.
+        _orderSyncBuilderCatchUp(oid, res.template, false);
         return;
       }
       var sig = added.join(',') + '|' + removed.join(',') +
@@ -45053,6 +45302,9 @@ var WO = (function() {
         if (applied.desc) showToast('Updated from another device — ' + applied.desc, 'info');
         return;
       }
+      // The builder could not take it in place: read again if it is quiet,
+      // and only otherwise announced (gotcha 186).
+      if (_orderSyncBuilderCatchUp(oid, res.template, true)) return;
       _orderSyncShowBanner(added.length, edited.length, moved.length, removed.length, sig,
                            _orderSyncTargetFor(res.items, added, edited, moved, seen));
     }).catch(function() { _orderSyncBusy = false; });
@@ -45273,6 +45525,8 @@ var WO = (function() {
   }
 
   function _orderSyncReload() {
+    // Asked for by the builder catching up by itself (gotcha 186), not by a press.
+    var quiet = _orderSyncQuietNext; _orderSyncQuietNext = false;
     // The banner floats, so pressing it is not a click away: ask here, and
     // leave the banner up if the answer is Keep editing.
     if (!_lcdDraftGuard(_orderSyncReload)) return;
@@ -45295,7 +45549,10 @@ var WO = (function() {
     _orderSyncPending = null;
     _orderSyncDismissed = null;
     delete _orderSyncSeen[oid];   // the reload re-seeds it
-    showToast('Reloading order\u2026', 'info');
+    // Read again by itself, the builder being quiet (gotcha 186): nothing is
+    // said until it lands, and then that it was another device's change.
+    if (quiet) _orderSyncQuietLoad = true;
+    else showToast('Reloading order\u2026', 'info');
     loadOrder(oid);
   }
 
@@ -51497,6 +51754,12 @@ var WO = (function() {
       }
     });
     if (!redraw) return;
+    // Another device's sections or medleys are now this order's: an Undo from
+    // before them would put back a list without them, so the history goes
+    // (gotcha 186).
+    if (_lbdIsActive() && (keys.indexOf('sectionLayout') !== -1 || keys.indexOf('medleys') !== -1)) {
+      _lbdUndoStack = []; _lbdRedoStack = [];
+    }
     if (_lbdIsActive() && !_woLcdInPage()) lbdRender();
     if (_woLcdInPage()) _lcdApplyMixAll();
     if (typeof _sbmBookOpen === 'function' && _sbmBookOpen()) renderSongbookLive();
