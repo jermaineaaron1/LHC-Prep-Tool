@@ -61229,6 +61229,7 @@ var WO = (function() {
 
   function closeSongbook() {
     _sbmCoachClose();
+    _sbmViewClose();   // an attachment open where the words are (gotcha 183)
     var vw = document.getElementById('sbVerWarn'); if (vw && vw.__done) vw.__done(false);
     if (typeof _sbmDrawEnd === 'function' && _sbmDraw) _sbmDrawEnd();
     if (typeof _sbmPhoneClose === 'function') _sbmPhoneClose();
@@ -65067,6 +65068,7 @@ var WO = (function() {
 
   // stay: the caller places the screen itself (_sbmXpToFront).
   function sbmSelectSong(sid, stay) {
+    _sbmViewClose();   // another song: the words (gotcha 183)
     _sbmSid = sid;
     _sbmIndexOpen = false;
     _sbmNoteLastSong(sid);
@@ -67588,6 +67590,162 @@ var WO = (function() {
     return body + open + (extraHtml || '');
   }
 
+  // ---- A file or a link, opened where the words are (gotcha 183) ----
+  // The operator (2026-12-16): open what is attached to a song "in the
+  // songbook area where the chords and lyrics are shown ... instead of
+  // opening a new tab and moving away from the app". A layer laid over the
+  // song's column, from under the songbook's top bar to just above the
+  // pinned tiles: the song list beside it and the tiles stay in reach. It is
+  // NOT inside #sbmRoot, which redraws itself (twice in 20 seconds measured,
+  // with nobody touching it) -- a frame taken out of the page and put back
+  // reloads, and a video playing would start again. What can be shown inside
+  // a page is decided as before (_sbmLinkView, gotcha 172); a PDF is the
+  // score reader, drawn into the layer.
+  var _sbmView = null;
+  function _sbmViewKindLabel(r) {
+    var k = r && r.kind;
+    return { pdf: 'PDF', doc: 'Document', yt: 'YouTube', link: 'Link', file: 'File', img: 'Picture' }[k] || (r && r.ytId ? 'YouTube' : 'Link');
+  }
+  function _sbmViewSite(url) { return String(url || '').replace(/^https?:\/\//, '').split(/[\/?#]/)[0]; }
+  // What the bar says under the name: the kind, and the site it is on --
+  // never our own storage's address, which means nothing to anybody.
+  function _sbmViewSub(r, o) {
+    if (o && o.by) return o.by + ' is showing this';
+    var site = (r && r.url && !r.ytId) ? _sbmViewSite(r.url) : '';
+    if (/\.supabase\.co$/i.test(site)) site = '';
+    return _sbmViewKindLabel(r) + (site ? ' \u00b7 ' + site : '') + (o && o.from ? ' \u00b7 ' + o.from : '');
+  }
+  // r: { url, title, kind, ytId } ; o: { i (its place among the song's
+  // resources, for Show everyone), by (who is showing it), from (its song) }
+  function _sbmViewOpen(r, o) {
+    if (!r || !(r.url || r.ytId)) return;
+    o = o || {};
+    var modal = document.getElementById('songbookLiveModal');
+    if (!modal) return;
+    _sbmCloseSheet();
+    _sbmViewClose();
+    var song = _sbmSong();
+    _sbmLinkCur = r.url || (r.ytId ? 'https://www.youtube.com/watch?v=' + r.ytId : '');
+    var sub = _sbmViewSub(r, o);
+    var host = document.createElement('div');
+    host.id = 'sbmView'; host.className = 'sbm sbm-view';
+    host.setAttribute('role', 'region'); host.setAttribute('aria-label', r.title || 'Attachment');
+    host.innerHTML = '<div class="sbm-view__card"><div class="sbm-view__head">' +
+        '<button type="button" class="sbm-view__back" onclick="WO.sbmViewClose()" aria-label="Back to the words"><i class="fa-solid fa-chevron-left"></i><span>Words</span></button>' +
+        '<div class="sbm-view__t"><div class="sbm-view__title">' + escapeHtml(r.title || 'Attachment') + '</div>' +
+          '<div class="sbm-view__sub">' + escapeHtml(sub) + '</div></div>' +
+        (o.i != null ? '<button type="button" class="sbm-view__btn" onclick="WO.sbmShowEveryone(' + (+o.i) + ')" aria-label="Show this to everyone" title="Show this to everyone"><i class="fa-solid fa-bullhorn"></i></button>' : '') +
+        (_sbmLinkCur ? '<button type="button" class="sbm-view__btn" onclick="WO.sbmLinkOpenCur()" aria-label="Open in a new tab" title="Open in a new tab"><i class="fa-solid fa-arrow-up-right-from-square"></i></button>' : '') +
+      '</div><div class="sbm-view__body"></div></div>';
+    var edge = _sbmViewEdge(document.querySelector('#sbmRoot .sbv-stack'), document.querySelector('#sbmRoot .sbv-tiles'));
+    modal.appendChild(host);
+    modal.classList.add('sbm-viewing');
+    var body = host.querySelector('.sbm-view__body');
+    _sbmView = { host: host, body: body, r: r, songId: song ? song.id : '', timer: null, edge: edge };
+    _sbmViewPlace();
+    _sbmView.timer = setInterval(_sbmViewPlace, 400);   // the column moves: a resize, the list folded
+    window.addEventListener('resize', _sbmViewPlace);
+    document.addEventListener('keydown', _sbmViewKey);
+    modal.addEventListener('click', _sbmViewAway, true);
+    // What goes in it.
+    if (r.kind === 'pdf' && typeof sbmOpenPdf === 'function') { sbmOpenPdf(r, { into: body }); return; }
+    if (r.ytId) { body.innerHTML = '<iframe src="https://www.youtube.com/embed/' + escapeHtml(r.ytId) + '?rel=0&autoplay=1&playsinline=1" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen title="' + escapeHtml(r.title || 'Video') + '"></iframe>'; return; }
+    if (r.kind === 'img') { body.innerHTML = '<div class="sbm-view__pic"><img src="' + escapeHtml(r.url) + '" alt="' + escapeHtml(r.title || '') + '"></div>'; return; }
+    _sbmViewFill(body, r.url, r.title);
+  }
+  function _sbmViewFill(body, url, title) {
+    var f = _sbmLinkView(url);
+    if (f.mode === 'image') { body.innerHTML = '<div class="sbm-view__pic"><img src="' + escapeHtml(f.src) + '" alt=""></div>'; return; }
+    if (f.mode === 'embed') { body.innerHTML = '<iframe src="' + escapeHtml(f.src) + '" allow="autoplay; encrypted-media; fullscreen" allowfullscreen title="' + escapeHtml(title || 'Attachment') + '"></iframe>'; return; }
+    // A site that refuses to be shown inside a page: say so, plainly.
+    body.innerHTML = '<div class="sbm-view__refused"><i class="fa-solid fa-up-right-from-square"></i>' +
+      '<div class="sbm-view__site">' + escapeHtml(_sbmViewSite(url) || String(url || '')) + '</div>' +
+      '<p>' + escapeHtml(f.why || 'That site cannot be shown here.') + '</p>' +
+      '<button type="button" class="sbm-btn sbm-btn--primary" onclick="WO.sbmLinkOpenCur()"><i class="fa-solid fa-arrow-up-right-from-square"></i>Open in a new tab</button></div>';
+  }
+  // Over the song's column: under the top bar, down to the tiles, which
+  // are held at the foot of the screen while it is open (sbm-viewing) --
+  // left in the page, they sit higher once the song is scrolled to its end.
+  function _sbmViewPlace() {
+    var V = _sbmView; if (!V || !V.host) return;
+    var modal = document.getElementById('songbookLiveModal');
+    var g = _sbmViewGeom(
+      document.querySelector('#sbmRoot .sbm-top'),
+      document.querySelector('#sbmRoot .sbv-stack'),
+      document.querySelector('#sbmRoot .sbv-tiles'),
+      window.innerWidth, window.innerHeight, V.edge);
+    if (modal) {
+      modal.style.setProperty('--sbmv-l', g.left + 'px');
+      modal.style.setProperty('--sbmv-w', g.width + 'px');
+    }
+    var st = V.host.style;
+    st.left = g.left + 'px'; st.width = g.width + 'px';
+    st.top = g.top + 'px'; st.height = g.height + 'px';
+    st.paddingBottom = g.foot + 'px';
+  }
+  // Pure but for the boxes it measures: where the layer and the tiles go.
+  // The column is the stack's content box (a phone pads it); `edge` is how
+  // far past it the tiles reach each side, measured where they sat before
+  // they were held (_sbmViewEdge) -- a phone's margin is not a desk's.
+  function _sbmViewCol(stack) {
+    var r = stack && stack.getBoundingClientRect ? stack.getBoundingClientRect() : null;
+    if (!r || !(r.width > 0)) return null;
+    var cs = window.getComputedStyle ? window.getComputedStyle(stack) : null;
+    var pl = cs ? (parseFloat(cs.paddingLeft) || 0) : 0, pr = cs ? (parseFloat(cs.paddingRight) || 0) : 0;
+    return { left: r.left + pl, width: r.width - pl - pr };
+  }
+  function _sbmViewEdge(stack, tiles) {
+    var c = _sbmViewCol(stack), r = tiles && tiles.getBoundingClientRect ? tiles.getBoundingClientRect() : null;
+    if (!c || !r || !(r.width > 0)) return { l: 3, r: 3 };
+    return { l: Math.round(c.left - r.left), r: Math.round((r.left + r.width) - (c.left + c.width)) };
+  }
+  function _sbmViewGeom(topBar, stack, tiles, vw, vh, edge) {
+    var box = function(el) { var r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null; return (r && r.width > 0 && r.height > 0) ? r : null; };
+    var tb = box(topBar), tr = box(tiles), c = _sbmViewCol(stack);
+    var t = tb ? Math.max(0, tb.bottom) : 0;
+    var e = edge || { l: 3, r: 3 };
+    var left = c ? Math.round(c.left - e.l) : 8, width = c ? Math.round(c.width + e.l + e.r) : Math.max(0, vw - 16);
+    // It runs to the foot of the screen on a paper strip, the tiles held
+    // over the strip, so nothing of the song shows round them.
+    var top = Math.round(t + 8);
+    var foot = tr ? Math.max(0, Math.round(vh - tr.top + 8)) : 0;
+    return { left: left, width: width, top: top, height: Math.max(160 + foot, vh - top), foot: foot };
+  }
+  function _sbmViewKey(e) {
+    if (e.key !== 'Escape' || !_sbmView) return;
+    if (document.getElementById('sbmSheet')) return;   // a sheet over it: Escape is the sheet's
+    e.preventDefault(); sbmViewClose();
+  }
+  // Anything else in the song view closes it first: what the tiles and the
+  // top bar do is about the words. Files / Links and YouTube open another
+  // thing in it.
+  function _sbmViewAway(e) {
+    if (!_sbmView) return;
+    var t = e.target;
+    if (!t || !t.closest || t.closest('#sbmView')) return;
+    var b = t.closest('#sbmRoot [onclick], #sbmRoot button, #sbmRoot a');
+    if (!b) return;
+    var oc = String(b.getAttribute && b.getAttribute('onclick') || '');
+    if (/sbmResources|sbmVideos|sbmOpenResource|sbmShowEveryone|sbmLinkOpenCur/.test(oc)) return;
+    sbmViewClose();
+  }
+  function sbmViewClose() { _sbmViewClose(); }
+  function _sbmViewClose() {
+    var V = _sbmView; _sbmView = null;
+    window.removeEventListener('resize', _sbmViewPlace);
+    document.removeEventListener('keydown', _sbmViewKey);
+    var modal = document.getElementById('songbookLiveModal');
+    if (modal) {
+      modal.removeEventListener('click', _sbmViewAway, true);
+      modal.classList.remove('sbm-viewing');
+      modal.style.removeProperty('--sbmv-l'); modal.style.removeProperty('--sbmv-w');
+    }
+    if (!V) return;
+    if (V.timer) clearInterval(V.timer);
+    if (_sbmPdf && _sbmPdf.host && V.host.contains(_sbmPdf.host)) _sbmPdfClose();
+    if (V.host && V.host.parentNode) V.host.parentNode.removeChild(V.host);
+  }
+
   function sbmResources() {
     var song = _sbmSong(); if (!song) return;
     var res = _sbmResources(song);
@@ -67626,7 +67784,7 @@ var WO = (function() {
     var song = _sbmSong(); if (!song) return;
     var r = _sbmResources(song)[i]; if (!r || !r.url) return;
     var sent = _sbmLiveShow(r.url, r.title || '', song.title || '');
-    _sbmShowLink(r.url, r.title || '', song.title || '', '');
+    if (!(_sbmView && _sbmView.r && _sbmView.r.url === r.url)) _sbmShowLink(r.url, r.title || '', song.title || '', '');
     showToast(sent ? 'Sent to everyone with this songbook open'
                    : 'Opened here \u2014 this songbook is not connected right now', 'success');
   }
@@ -67644,6 +67802,11 @@ var WO = (function() {
         actionLabel: 'Open',
         onAction: function() { _sbmShowLink(url, title, from, by, true); }
       });
+      return;
+    }
+    // Where the words are (gotcha 183).
+    if (document.getElementById('songbookLiveModal')) {
+      _sbmViewOpen({ url: url, title: title || 'Shared link', kind: /[.]pdf([?#]|$)/i.test(url) ? 'pdf' : 'link' }, { by: by, from: from });
       return;
     }
     _sbmSheet((title || 'Shared link') + (from ? ' \u00b7 ' + from : ''),
@@ -69524,6 +69687,8 @@ var WO = (function() {
   function sbmOpenResource(i) {
     var song = _sbmSong(); if (!song) return;
     var r = _sbmResources(song)[i]; if (!r) return;
+    // Where the words are, not a sheet or a new tab (gotcha 183).
+    if (document.getElementById('songbookLiveModal')) { _sbmViewOpen(r, { i: i }); return; }
     // Every kind gets the same footer. The three branches below each
     // used to return early, so "Show everyone" reached generic links
     // only -- and a YouTube video is the likeliest thing anyone wants
@@ -74557,13 +74722,14 @@ var WO = (function() {
     return _sbmPdfLib._p;
   }
 
-  function sbmOpenPdf(r) {
+  function sbmOpenPdf(r, opts) {
     if (!r || !r.url) return;
+    var into = opts && opts.into;   // the layer where the words are (gotcha 183)
     _sbmCloseSheet();
     _sbmPdfClose();
     _sbmPdfLastR = r;
     var host = document.createElement('div');
-    host.id = 'sbmPdf'; host.className = 'sbm';
+    host.id = 'sbmPdf'; host.className = 'sbm' + (into ? ' sbm-pdf--inline' : '');
     host.innerHTML = '<div class="sbm-pdf__hero">' +
       '<button class="sbm-ed__back" onclick="WO.sbmPdfClose()" aria-label="Back to the song"><i class="fa-solid fa-chevron-left"></i></button>' +
       '<div style="min-width:0;"><div class="sbm-pdf__title">' + escapeHtml(r.title || 'Score') + '</div><div class="sbm-pdf__sub" id="sbmPdfSub">Opening\u2026</div></div>' +
@@ -74575,8 +74741,8 @@ var WO = (function() {
           '<button class="pct" id="sbmPdfPct" onclick="WO.sbmPdfZoom(0)" title="Fit to the screen">Fit</button>' +
           '<button onclick="WO.sbmPdfZoom(1)" aria-label="Zoom in"><i class="fa-solid fa-plus"></i></button></div>' +
         '<div class="sbm-pdf__thumbs" id="sbmPdfThumbs" aria-label="Pages"></div></div>';
-    document.body.appendChild(host);
-    document.addEventListener('keydown', _sbmPdfKey);
+    (into || document.body).appendChild(host);
+    if (!into) document.addEventListener('keydown', _sbmPdfKey);
     var P = _sbmPdf = { r: r, host: host, doc: null, n: 0, zoom: 1, cur: 1, pages: [], baseW: 612, baseH: 792, stageW: 0, io: null };
     _sbmPdfLib().then(function(lib) {
       return lib.getDocument({ url: r.url, withCredentials: false }).promise;
@@ -74593,6 +74759,8 @@ var WO = (function() {
       console.warn('[songbook] pdf.js could not open the score; showing it in a frame instead', err);
       if (_sbmPdf !== P) return;
       _sbmPdfClose();
+      // In the layer, the frame goes in the layer.
+      if (into && _sbmView && _sbmView.body === into) { _sbmViewFill(into, r.url, r.title); return; }
       _sbmPdfFallback(r);
     });
   }
@@ -122505,7 +122673,7 @@ var WO = (function() {
     sbmView: sbmView, sbmPart: sbmPart, sbmRecord: sbmRecord, sbmEdit: sbmEdit, sbmPageView: sbmPageView,
     sbmReset: sbmReset, sbmContents: sbmContents, sbmMore: sbmMore, sbmChordBook: sbmChordBook, sbmResources: sbmResources, sbmVideos: sbmVideos,
     sbmOpenResource: sbmOpenResource, sbmOpenExternal: sbmOpenExternal, sbmCloseSheet: sbmCloseSheet,
-    sbmShowEveryone: sbmShowEveryone, sbmLinkOpenCur: sbmLinkOpenCur,
+    sbmShowEveryone: sbmShowEveryone, sbmLinkOpenCur: sbmLinkOpenCur, sbmViewClose: sbmViewClose,
     sbmShareAttach: sbmShareAttach,
     sbmBrowse: sbmBrowse, sbmFind: sbmFind, sbmBrowseSave: sbmBrowseSave,
     sbmPasteFound: sbmPasteFound,
@@ -155856,6 +156024,53 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbm-ed__preview .vl-score { font-size: 15px; }
 .sbm-choice { display: flex; flex-direction: column; gap: 6px; }
 .sbm-choice .sbm-btn { justify-content: flex-start; }
+
+/* ---- A file or a link where the words are (gotcha 183) ------------------ */
+#sbmView {
+  position: fixed; z-index: 30; display: flex; flex-direction: column; box-sizing: border-box;
+  background: rgb(243, 236, 225); border-radius: 18px 18px 0 0;
+  font-family: var(--sbm-font-ui);
+}
+.sbm-view__card {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+  background: #fff; border-radius: 16px; overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.10); box-shadow: 0 12px 32px rgba(15, 23, 42, 0.20);
+}
+.sbm-view__head {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  background: linear-gradient(135deg, #0d3b2d, #17573f); color: #fff;
+}
+.sbm-view__back {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px 0 10px;
+  border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.18); color: #fff;
+  font: 700 14px/1 var(--sbm-font-ui); cursor: pointer;
+}
+.sbm-view__back:hover { background: rgba(255, 255, 255, 0.28); }
+.sbm-view__t { flex: 1 1 auto; min-width: 0; }
+.sbm-view__title { font: 700 15px/1.25 var(--sbm-font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sbm-view__sub { font: 500 12px/1.25 var(--sbm-font-ui); opacity: 0.82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.sbm-view__btn {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; border: 0;
+  background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 15px; cursor: pointer;
+}
+.sbm-view__btn:hover { background: rgba(255, 255, 255, 0.26); }
+.sbm-view__body { flex: 1 1 auto; min-height: 0; position: relative; background: #f1f5f9; overflow: auto; -webkit-overflow-scrolling: touch; }
+.sbm-view__body > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+.sbm-view__pic { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 10px; }
+.sbm-view__pic img { display: block; max-width: 100%; height: auto; border-radius: 10px; }
+.sbm-view__refused { max-width: 420px; margin: 0 auto; padding: 36px 18px; text-align: center; color: #334155; }
+.sbm-view__refused > i { font-size: 28px; color: #64748b; }
+.sbm-view__site { margin-top: 10px; font: 700 15px/1.3 var(--sbm-font-ui); color: #0f172a; word-break: break-all; }
+.sbm-view__refused p { margin: 8px 0 16px; font: 500 13.5px/1.5 var(--sbm-font-ui); color: #64748b; }
+#sbmPdf.sbm-pdf--inline { position: absolute; inset: 0; z-index: auto; }
+#songbookLiveModal.sbm-viewing #sbmRoot#sbmRoot .sbv-stack > .sbv-tiles {
+  position: fixed; left: var(--sbmv-l, 8px); width: var(--sbmv-w, calc(100% - 16px)); margin: 0; box-sizing: border-box; z-index: 31;
+}
+#sbmPdf.sbm-pdf--inline .sbm-pdf__hero { display: none; }
+@media (max-width: 600px) {
+  .sbm-view__back span { display: none; }
+  .sbm-view__back { padding: 0 12px; }
+}
 
 /* ---- The score, full screen ------------------------------------------- */
 #sbmPdf {

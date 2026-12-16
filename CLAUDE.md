@@ -55,7 +55,7 @@ The ones worth knowing; there are around 29 in all.
 | `roster_changes` | Change log behind the sidebar updates and cell history |
 | `songbooks`, `songbook_entries` | Songbook documents and their pages |
 | `song_voice_lines` | A choir arrangement's words. One row per part per passage. A LAYER over an ordinary song -- `songs.lyrics` is the song's own and is never generated from these |
-| `song_recordings` | Practice takes. `line_id` attaches one to a `song_voice_lines` row; `section` (added 2026-10-30, `migrations/2026-10-30_song_recordings_section.sql`) names the whole section a take is of; both null means a run-through of the whole song. The part or category is the slot in the file name (`melody__<ts>.wav`), not a column; an instrument is a slot too (`instrumental` is Instrument 1, then `instrument-2`...), and how many a song offers is `songs.display_style.recInstruments` (default 3, up to 30), each named in `display_style.recInstrumentNames` (by slot: Piano, Guitar...). Written by TWO recorders -- see gotcha 21. `order_id` is the service (or songbook) a take was made for, written by every recorder since 2026-11-08: plain text, NO foreign key, so deleting a service leaves its takes (gotcha 72). A take is shown only in that songbook, and a version used from another songbook copies its takes in as rows naming the SAME file, so a file is removed only when no row names it (gotcha 183) |
+| `song_recordings` | Practice takes. `line_id` attaches one to a `song_voice_lines` row; `section` (added 2026-10-30, `migrations/2026-10-30_song_recordings_section.sql`) names the whole section a take is of; both null means a run-through of the whole song. The part or category is the slot in the file name (`melody__<ts>.wav`), not a column; an instrument is a slot too (`instrumental` is Instrument 1, then `instrument-2`...), and how many a song offers is `songs.display_style.recInstruments` (default 3, up to 30), each named in `display_style.recInstrumentNames` (by slot: Piano, Guitar...). Written by TWO recorders -- see gotcha 21. `order_id` is the service (or songbook) a take was made for, written by every recorder since 2026-11-08: plain text, NO foreign key, so deleting a service leaves its takes (gotcha 72). A take is shown only in that songbook, and a version used from another songbook copies its takes in as rows naming the SAME file, so a file is removed only when no row names it (gotcha 184) |
 | `song_marks` | Remarks DRAWN on a song in the reading view (added 2026-10-30, `migrations/2026-10-30_song_marks.sql`). One row per stroke, kept against an anchor -- a moment of the score or a line of the lyrics -- as fractions of that anchor's box. See gotcha 31. `version_id` (added by `migrations/2026-11-01_song_versions.sql`) says which version of the song a remark is on; null is Standard. `owner`, `owner_name`, `part`, `shared` (`migrations/2026-11-01_song_marks_layers.sql`) say whose it is and whether others see it; see gotcha 50 |
 | `song_versions` | Versions of a song: a name, a key (`transpose_steps`), the words exactly as the service that saved it had them (`lyrics`, `rich_lyrics`). A service's copy of a song names the one it sings in `order_items.customizations.versionId`. `made_from = 'library'` marks an EARLIER MAIN VERSION: the library song as it was before it was replaced, restorable. See gotcha 46 |
 | `liturgy_items`, `liturgy_folders`, `liturgy_occasion_data` | Liturgy library, its folders, per-occasion notes |
@@ -319,7 +319,8 @@ than a bash heredoc, which quietly eats a level of backslashes.
      Lyrics switch), the song on WHITE with each chord placed over its letter
      in Source Serif, seven tiles pinned to the foot of the screen (Jam
      Record, Playback, YouTube, Files / Links, Draw, Edit, Save Versions),
-     then Attached Resources and Liturgist Notes.
+     then Attached Resources (each opened where the words are, gotcha 183)
+     and Liturgist Notes.
      **Chord cards** (2026-12-15, gotcha 174): one tap on a chord opens how it
      is played -- its notes on a keyboard and frets on a guitar, heard, with
      recordings of it and its line's chords played in order -- for that spot,
@@ -9074,7 +9075,7 @@ the anon key -- verify as `postgres`, not as the app.
       began) is not.
     - **The row** (`_sbmRecRowHtml`): play, the name, its part and service,
       the length, then WhatsApp, the cutter (a run-through only), Delete and ⋮.
-      Since 2026-12-16 (gotcha 183) it is a tick, the name, the length, then
+      Since 2026-12-16 (gotcha 184) it is a tick, the name, the length, then
       Play, Stop, Delete and ⋮, with WhatsApp and the cutter in the menu.
       The name is a button of its own (`WO.sbmRecRenameStart(id, this)`): a
       tap makes it a field (`window.lhcRenameInPlace`, the name selected);
@@ -10218,7 +10219,7 @@ the anon key -- verify as `postgres`, not as the app.
       with a full-screen button (`sbmVideoFull`); a tap on it plays and
       pauses. A video's row says Video.
     - **Share a playlist on WhatsApp** (REPLACED 2026-12-16 by one `/p/<book>`
-      link and the songs listed, gotcha 183; as first built:) (`sbmShareTracks`, the sheet
+      link and the songs listed, gotcha 184; as first built:) (`sbmShareTracks`, the sheet
       `_sbmTsDraw`): every song of the book with takes, every take ticked,
       All / none a song, Select all / none, a Send that counts what is ticked
       and is off with none; over 3,500 characters the share sheet takes it;
@@ -11050,7 +11051,53 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/paste-chord-chart-harness.js` checks it on public-domain hymns set
     out in that shape -- never the site's own songs.
 
-183. **A practice take is its songbook's; Practice Tracks is the songbook's
+183. **A file or a link attached to a song opens where the words are.**
+    From the operator (2026-12-16), on the Songbook's Attached Resources:
+    open them "in the songbook area where the chords and lyrics are shown ...
+    instead of opening a new tab and moving away from the app". A row opened
+    a sheet from the foot of the screen, a PDF a reader over the whole screen.
+    - **The viewer is a layer over the song's column** (`#sbmView`,
+      `_sbmViewOpen`): from under the top bar (a desk) or the top (a phone)
+      to the foot of the screen, the song list beside it and the tiles held
+      over a paper strip at its foot. Its bar: **Words** (back to the song),
+      the name, its kind and site, Show everyone, Open in a new tab. Opened by
+      a row of Attached Resources (`sbmOpenResource`), the YouTube tile, and a
+      link somebody shows everyone (`_sbmShowLink`, gotcha 173) -- never over
+      a projecting screen, which still gets the toast. Where there is no
+      songbook window, the sheet as before.
+    - **It is on `#songbookLiveModal`, NOT inside `#sbmRoot`.** The song view
+      redraws itself (twice in 20 seconds measured, with nobody touching it),
+      and a frame taken out of the page and put back reloads: a video would
+      start again. Show everyone from inside does not open it again for the
+      same reason.
+    - **The tiles are held at the foot while it is open**
+      (`#songbookLiveModal.sbm-viewing` makes `.sbv-tiles` fixed, at
+      `--sbmv-l` / `--sbmv-w`, z-index 31 over the layer's 30): left sticky,
+      they sit higher once a song is scrolled to its end, and the layer would
+      follow them up. Where they go is measured, not assumed
+      (`_sbmViewEdge`): how far past the column they reach is read once, before
+      they are held -- 2px on a phone, 0 on a desk. The column is the song
+      stack's CONTENT box (`_sbmViewCol`): a phone pads it 14px. Placed again
+      every 400ms and on resize, so a folded song list is followed.
+    - **What can be shown inside a page is `_sbmLinkView`'s decision**
+      (gotcha 172): YouTube in its own player (`playsinline`, or an iPhone
+      takes it full screen), a picture as a picture, a Google or Office
+      document through Google's viewer, a PDF in the score reader drawn into
+      the layer (`sbmOpenPdf(r, { into })`: no title bar of its own, no
+      Escape of its own; one pdf.js cannot open becomes a frame in the
+      layer). Anything else -- worshiptogether.com, Ultimate Guitar -- says
+      plainly that the site does not allow it, with Open in a new tab.
+      Its subtitle never shows our own storage's address.
+    - **What closes it**: Words, Escape (unless a sheet is over it: Escape is
+      the sheet's), another song (`sbmSelectSong`), closing the songbook, and
+      any other press in the song view (`_sbmViewAway`, a capture listener):
+      Edit, Draw, the pager, the top bar's buttons. Files / Links and YouTube
+      open their thing IN it instead.
+    `tools/songbook-link-view-harness.js` checks it (61 checks, running the
+    placing, the bar, what goes in it, what closes it and the three ways in
+    against stand-ins), with 14 mutation cases.
+
+184. **A practice take is its songbook's; Practice Tracks is the songbook's
     playlist; WhatsApp gets one short link.** From the operator (2026-12-16),
     a WhatsApp screenshot with the long `/p/<book>~<takes>` link circled
     ("Shorter link") and a drawing of Practice Tracks -- songs numbered, each
