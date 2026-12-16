@@ -10608,6 +10608,81 @@ the anon key -- verify as `postgres`, not as the app.
     song view's own formatter, the tap's timing, the draft, the save over a
     stand-in store and the takes' names (105 checks), with 20 mutation cases.
 
+175. **A paste into the Lyrics & Chords editor is placed, not dropped where the
+    cursor happens to be; the editor's words are read one way.** From the
+    operator (2026-12-15): on a phone, copying and pasting was "very
+    troublesome as the cursor point keeps moving and the header (e.g.
+    Refrain, Chorus, Verse) goes out of place ... sometimes the user has to
+    double space from where he is to make the paste land nicely". Measured
+    in the code, four causes:
+    - **A paste ignored the selection.** A phone highlights a word under the
+      finger; the paste went in beside it. It now replaces what is selected
+      (`_lyrSelOffsets`).
+    - **A block landed mid-line.** `[Chorus]` pasted at the end of
+      "...joyous strains" was stuck to it, which is what the double Enter
+      was for. `_lyrPastePlace` (pure): one line pasted goes in where the
+      cursor is; several lines -- or one bracketed heading -- start a line of
+      their own, a heading with a blank line above it (never at the top of a
+      song); the words after the cursor go to the next line (their leading
+      space dropped, unless they are chords, whose spaces are their places),
+      with a blank line before them when they are a heading; spaces alone
+      around the cursor go. The cursor ends at the end of the paste, put back
+      by line and column (`_lyrCaretAtLine`: "Verse:" is drawn "[Verse]", so
+      a count of characters drifted), and kept in sight above a phone's
+      keyboard (`_lyrRevealCaret`, `visualViewport`).
+    - **What is pasted is tidied** (`_lyrPasteTidy`): line endings, no-break
+      and zero-width spaces, a tab to the next column of four; a block's
+      section lines written as tags (gotcha 123), trailing spaces and the
+      blank lines at its ends taken off, one blank line at most, one before
+      every heading inside it. One word pasted is words -- "Bridge" into
+      "London " is not a heading.
+    - **A line broken by a phone's keyboard.** Android sends Enter as key 229,
+      so the editor's own Enter handling never runs and the browser splits
+      the line: the new line kept the class of the old -- typed under
+      [CHORUS] it looked like a heading -- and Shift+Enter left a `<br>` in a
+      line, which the old reader (each line's `textContent`) ran into the
+      line before. `_lyrReadText` / `_lyrLineText` (pure over any node tree)
+      read a top-level block as a line and a `<br>` in it as a line, a
+      trailing `<br>` as the browser's placeholder, and a point in the words
+      by reading what lies before it the same way (`_lyrOffsetAt`, a range
+      cloned -- the cut keeps a `<br>` the cursor is just after). Every input
+      gives each line its look from its words (`_lyrReclass`: classes only,
+      never text, so the cursor stays).
+    Every way a paste arrives goes through `_lyrPasteInsert`: the paste event
+    (a clipboard with no plain text left to the browser), a keyboard's paste
+    that comes as input (`beforeinput`: `insertFromPaste`, or several lines
+    of `insertText` / `insertReplacementText`, placed at
+    `getTargetRanges()`), and the green Paste button, whose press took the
+    focus -- the editor now keeps its whole selection when it loses focus
+    (`_savedSel`, beside `_savedCaretPos`). One editor, every way in: the song
+    form's, Add Song's, and the Songbook's Edit, which borrows it.
+    `tools/editor-paste-list-drag-harness.js` runs the reading, the tidy, the
+    placing and the line looks over a small DOM with text nodes.
+
+176. **The Songbook's Song List is dragged by pointer events: a mouse at once,
+    a finger after a hold.** From the operator (2026-12-15), on the Song
+    List: "drag & hold reorder". It was the browser's own drag
+    (`draggable`), which a phone does not have -- a finger on a song only
+    ever scrolled, and the phone list's only way was Reorder's arrows (kept).
+    Rows carry `data-sbm-ld` (not while ticking a medley, in Reorder, or a
+    blank page); `_sbmLDBind` binds each list after every `_sbmRender`. A
+    mouse lifts a song after 6px; a finger or pen holds `_SBM_LD_HOLD`
+    (360ms) first, and moving 10px before that is a scroll and is let go. A
+    lifted song is a copy following the finger (`.sbm-ld-ghost`, on
+    `<body>`), the row it came from dimmed, a teal line before or after the
+    row it would take the place of -- after it going down, before it going
+    up, as `_woDropInSeq` moves it -- red on a song in another section, which
+    refuses with the arrows' own toast (`_sbmSameSection`). The list scrolls
+    at its top and foot (`_sbmLDEdge`, the nearest scrolling box, above a
+    phone's keyboard). The drop is `_sbReorderSongs` (a medley moves as one,
+    one Builder Undo); Escape or a cancelled pointer changes nothing. The page
+    does not scroll under a lifted song because each list has a BLOCKING
+    `touchmove` listener of its own, bound before any touch starts (gotcha
+    85's reason) -- never the whole songbook, whose words scroll freely. No
+    redraw lands while a song is held (`_sbmRender` waits), and the click a
+    drag ends in is swallowed. `tools/editor-paste-list-drag-harness.js`
+    section 6.
+
 177. **A drawing on a song's standard version is its songbook's; a named
     version's is every songbook's that chooses it.** From the operator
     (2026-12-15), on the 24 Dec songbook showing a "2x" and a crossed-out
