@@ -31366,7 +31366,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       _sbFetchOrderItems(data.orderId).then(function(orderItems) {
         var items = _sbOrderItemsToPlaylist(orderItems);
         if (!items.length) { showToast('No YouTube links in this order', 'warning'); return; }
-        window.openPlaylistPlayer(items);
+        if (window.sfSongbooksChosen) window.sfSongbooksChosen(); window.openPlaylistPlayer(items);
       }).catch(function() { showToast('Could not load order playlist', 'error'); });
     } else {
       var rawId = itemId.replace(/^sb-/, '');
@@ -31376,11 +31376,11 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
           showToast('No YouTube links found. Open this songbook and add links to songs.', 'warning');
           return;
         }
-        window.openPlaylistPlayer(items);
+        if (window.sfSongbooksChosen) window.sfSongbooksChosen(); window.openPlaylistPlayer(items);
       }).catch(function() {
         var items = _sbStandaloneToPlaylist(data.songIds, []);
         if (!items.length) { showToast('No YouTube links found. Open this songbook and add links to songs.', 'warning'); return; }
-        window.openPlaylistPlayer(items);
+        if (window.sfSongbooksChosen) window.sfSongbooksChosen(); window.openPlaylistPlayer(items);
       });
     }
   };
@@ -31416,18 +31416,33 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     var m = document.getElementById('sfSongbooksModal');
     if (!m) return;
     m.classList.add('show');
+    // While it is open, what opens FROM it (Add Songs, New songbook, Rename,
+    // the delete confirm) is lifted above it: they sit at 10000-10001 and
+    // the box at 10006, so each opened hidden behind it.
+    if (document.body) document.body.classList.add('sf-sb-open');
     document.addEventListener('keydown', _sfSbKey);
     renderSongbooksList();
   }
   function sfCloseSongbooks() {
     var m = document.getElementById('sfSongbooksModal');
     if (m) m.classList.remove('show');
+    if (document.body) document.body.classList.remove('sf-sb-open');
     document.removeEventListener('keydown', _sfSbKey);
     // A book opened from in here is one of the lately-opened ones now.
     _sfRenderRecentBooks();
   }
+  // A songbook chosen from the box closes it (gotcha 180): the box is
+  // z-index 10006 and the songbook 2200, so it stayed on top of the songbook
+  // it had just opened, and so did the playlist player (9900). Only when it
+  // is open: the openers below are called from elsewhere too.
+  function sfSongbooksChosen() {
+    var m = document.getElementById('sfSongbooksModal');
+    if (m && m.classList.contains('show')) sfCloseSongbooks();
+  }
   function _sfSbKey(e) {
     if (e.key !== 'Escape') return;
+    // Add Songs is no .modal-overlay: Escape is its own while it is up.
+    if (document.getElementById('addSongsModalOverlay')) return;
     // Only when nothing else is over it: Create Songbook, Rename and the
     // delete confirm all open from inside this one, and Escape is theirs
     // while they are up.
@@ -31452,6 +31467,8 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   }
   window.sfOpenSongbooks = sfOpenSongbooks;
   window.sfCloseSongbooks = sfCloseSongbooks;
+  window.sfSongbooksChosen = sfSongbooksChosen;
+  window.sfRecentBooksRedraw = _sfRenderRecentBooks;
   window.sfGoToSongbooks = sfGoToSongbooks;
   window.sfJumpSongbookCol = sfJumpSongbookCol;
 
@@ -31660,6 +31677,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   }
 
   function openSongbookFromOrder(orderId) {
+    if (window.sfSongbooksChosen) window.sfSongbooksChosen();
     if (window.WO && window.WO.openSongbookByOrderId) {
       window.WO.openSongbookByOrderId(orderId);
     } else {
@@ -31743,6 +31761,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   }
 
   function openStandaloneSongbook(sbId) {
+    if (window.sfSongbooksChosen) window.sfSongbooksChosen();
     var id = sbId.replace(/^sb-/, '');
     if (window.WO && window.WO.openSongbookStandalone) {
       window.WO.openSongbookStandalone(id);
@@ -60775,6 +60794,8 @@ var WO = (function() {
     if (!modal) return;
     // My Songbooks open here rather than through openSongbook().
     try { _sbRememberOpened(); } catch (e) {}
+    // The Songbooks box closes over a songbook opened (gotcha 180).
+    try { if (window.sfSongbooksChosen) window.sfSongbooksChosen(); if (window.sfRecentBooksRedraw) window.sfRecentBooksRedraw(); } catch (e) {}
     var orderTitle = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
     var nameEl = $('sbOrderNameDisplay');
     if (nameEl) nameEl.textContent = orderTitle || 'Worship Songbook';
@@ -60844,6 +60865,8 @@ var WO = (function() {
     var modal = $('songbookLiveModal');
     if (!modal) return;
     try { _sbRememberOpened(); } catch (e) {}
+    // The Songbooks box closes over a songbook opened (gotcha 180).
+    try { if (window.sfSongbooksChosen) window.sfSongbooksChosen(); if (window.sfRecentBooksRedraw) window.sfRecentBooksRedraw(); } catch (e) {}
     var orderTitle = currentOrderData ? (currentOrderData.orderName || currentOrderData.title || '') : '';
     var nameEl = $('sbOrderNameDisplay');
     if (nameEl) nameEl.textContent = orderTitle || 'Worship Order';
@@ -172476,6 +172499,10 @@ window.LHC_Offline = (function () {
      anything position:fixed within it -- the trap _lpSyncModalParent portals
      the song workspace out of. The list inside is renderSongbooksList's, and
      every .sb-* rule it uses is global, so the rows look as they always did. */
+  /* Opened from inside the Songbooks box, shown above it (gotcha 180). */
+  body.sf-sb-open #customPromptModal,
+  body.sf-sb-open #customConfirmModal,
+  body.sf-sb-open .add-songs-modal-overlay { z-index: 10008 !important; }
   #sfSongbooksModal .sfsb-content {
     width: min(1040px, 94vw); max-width: min(1040px, 94vw);
     padding: 0; overflow: hidden; display: flex; flex-direction: column;

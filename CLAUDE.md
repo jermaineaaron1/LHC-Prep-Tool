@@ -10872,6 +10872,26 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/choir-parts-per-songbook-harness.js` runs the module against a
     stand-in database, the songbook's answer and Set up's start.
 
+180. **A songbook chosen from the Songbooks box closes it; what opens from
+    the box shows above it.** From the operator (2026-12-16), on a phone with
+    the box still over the songbook it had opened: "Once a user selects a
+    songbook, that box form should automatically close and show the opened
+    songbook". The box (`#sfSongbooksModal`, gotcha 157) is z-index 10006 and
+    the songbook 2200, so it stayed over every songbook opened from it -- on a
+    desk too -- and over the playlist player (9900); users who open songbooks
+    from Home's chips never saw it. `sfSongbooksChosen()` closes it only when
+    it is open: the row and its Open button (`openSongbookFromOrder`,
+    `openStandaloneSongbook`), the playlist once there is something to play,
+    and the songbook itself as it is shown (`openSongbook`,
+    `_openSongbookModal`), after the book is remembered, so it joins the
+    lately-opened chips (`window.sfRecentBooksRedraw`). What opens FROM the
+    box sat under it as well: Add Songs (10000), New songbook and Rename
+    (`customPrompt`, 10001) and the delete confirm (`customConfirm`, 10001).
+    While the box is open the page carries `body.sf-sb-open`, which lifts those
+    three to 10008; nothing else changes. Escape under Add Songs is Add
+    Songs': the box's own handler stands down while `#addSongsModalOverlay` is
+    there. `tools/songbooks-box-closes-harness.js` checks it.
+
 ## Quick Commands for Claude Code
 
 ```bash
