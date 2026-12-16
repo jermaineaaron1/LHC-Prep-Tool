@@ -21778,7 +21778,9 @@ function _asmPasteInit() {
       var raw = cd && cd.getData ? (cd.getData('text/plain') || cd.getData('text') || '') : '';
       if (!raw) return;
       e.preventDefault();
-      _asmPasteHandle(raw);
+      // A chart drawn in segments comes back from its HTML exactly (gotcha 182).
+      var _h = (cd.getData && lhcChartFromHtml(cd.getData('text/html'))) || null;
+      _asmPasteHandle(_h || raw);
     });
     var t = null;
     box.addEventListener('input', function() {
@@ -25374,7 +25376,133 @@ function _lyrSelOffsets(ed) {
 // lines at its ends taken off, no more than one blank line anywhere, and a
 // blank line before every heading inside it. One line pasted is words, as
 // typed: "Chorus" in the middle of a line is a word.
+// A chord chart that sets every chord over its own chunk of words
+// (gotcha 182). worshiptogether.com, and pages like it, draw each line as
+// segments -- a chord, then the words it is played over -- so what a copy
+// gives is one segment a line:
+//
+//     "  "            <- a line of spaces: a new line, no chord at its start
+//     "What "
+//     "C "            <- a chord, then the words under it
+//     "hope we hold this "
+//     " C/E "         <- a chord after a space: a new line that starts on it
+//
+// and the operator found "O / Eb / come, all ye / Bbsus / faithful" in the
+// Lyrics & Chords editor. Put back here as a chord line over a line of words,
+// each chord over the first letter of its chunk. From the copied HTML when
+// the page sent it (.chord-pro-line > .chord-pro-segment > .chord-pro-note
+// + .chord-pro-lyric), which is exact; else from the plain text, by its
+// shape. Anything else is left exactly as it came.
+function _lhcSegChord(t) {
+  var toks = String(t || '').trim().split(/\s+/);
+  if (!toks[0]) return false;
+  return toks.every(function(k) { return /^[\/|\\x%.-]+$/i.test(k) || (typeof isChordToken === 'function' && isChordToken(k)); });
+}
+// Segments [[chord, words], ...] to { chords, words }, pure. A chord goes over
+// the first letter of its chunk; one that would touch the chord before it is
+// moved right, and the words are padded to meet it only at a word's end --
+// never inside a word ("tri", "um-", "phant" stay "trium-phant").
+function _lhcSegRow(segs) {
+  var ch = '', wd = '';
+  (segs || []).forEach(function(sg) {
+    var note = String(sg[0] == null ? '' : sg[0]).replace(/\s+/g, ' ').trim();
+    var ly = String(sg[1] == null ? '' : sg[1]).replace(/[   ]/g, ' ').replace(/\n+/g, ' ');
+    if (note) {
+      var at = Math.max(wd.length, ch.length ? ch.length + 1 : 0);
+      if (at > wd.length && (!wd || /[\s-]$/.test(wd))) wd += new Array(at - wd.length + 1).join(' ');
+      ch += new Array(at - ch.length + 1).join(' ') + note;
+    }
+    wd += ly;
+  });
+  return { chords: ch.replace(/\s+$/, ''), words: wd.replace(/\s+$/, '') };
+}
+function _lhcSegLines(rows) {
+  var out = [];
+  rows.forEach(function(r) {
+    if (r.head != null) { out.push(r.head); return; }
+    var x = _lhcSegRow(r.segs);
+    if (x.chords) out.push(x.chords);
+    if (x.words) out.push(x.words);
+  });
+  return out.join('\n');
+}
+// From the copied HTML (pure but for DOMParser): null when it is not a chart
+// drawn in segments.
+function lhcChartFromHtml(html) {
+  if (!html || String(html).indexOf('chord-pro-') < 0 || typeof DOMParser === 'undefined') return null;
+  var doc;
+  try { doc = new DOMParser().parseFromString(String(html), 'text/html'); } catch (e) { return null; }
+  var lines = doc.querySelectorAll('.chord-pro-line');
+  if (!lines.length) return null;
+  var rows = [];
+  for (var i = 0; i < lines.length; i++) {
+    var segs = [];
+    var ss = lines[i].querySelectorAll('.chord-pro-segment');
+    for (var j = 0; j < ss.length; j++) {
+      var n = ss[j].querySelector('.chord-pro-note'), l = ss[j].querySelector('.chord-pro-lyric');
+      segs.push([n ? n.textContent : '', l ? l.textContent : '']);
+    }
+    // A heading is a line of one chunk and no chord: it comes out as itself.
+    if (segs.length) rows.push({ segs: segs });
+  }
+  return rows.length ? _lhcSegLines(rows) : null;
+}
+// From the plain text, by its shape (pure): many lines that are one chord,
+// each over a short chunk. null when the text is not that shape.
+function lhcChartFromSegments(text) {
+  var src = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+  var L = src.split('\n');
+  var lone = 0, chordLines = 0, frag = 0, fragLen = 0;
+  L.forEach(function(l) {
+    var t = l.trim();
+    if (!t) return;
+    if (_lhcSegChord(t)) { chordLines++; if (t.split(/\s+/).length === 1) lone++; }
+    else { frag++; fragLen += t.length; }
+  });
+  if (lone < 6 || lone < 0.6 * chordLines || !frag || fragLen / frag > 24) return null;
+  var rows = [], cur = null, pend = '', expect = 'note';
+  var flush = function() { if (cur && cur.length) rows.push({ segs: cur }); cur = null; };
+  var seg = function(note, words) { if (!cur) cur = []; cur.push([note, words]); };
+  for (var i = 0; i < L.length; i++) {
+    var raw = L[i], t = raw.trim();
+    var head = t && typeof lhcSectionTag === 'function' && lhcSectionTag(t);
+    if (expect === 'lyric') {
+      if (head) { if (pend) seg(pend, ''); pend = ''; flush(); rows.push({ head: t }); expect = 'note'; continue; }
+      if (!t) { if (pend) seg(pend, ''); pend = ''; flush(); expect = 'lyric'; continue; }
+      // After a line of spaces, words whatever they look like: "Em" of "Em-manuel".
+      seg(pend, raw.replace(/^\s+/, '')); pend = ''; expect = 'note';
+      continue;
+    }
+    if (!t) { flush(); expect = 'lyric'; continue; }
+    if (head) { flush(); rows.push({ head: t }); continue; }
+    if (_lhcSegChord(t)) {
+      if (/^\s/.test(raw)) flush();
+      pend = t; expect = 'lyric';
+      continue;
+    }
+    // Words where a chord was due: carried on, as the page has them.
+    seg('', raw.replace(/^\s+/, ''));
+  }
+  if (pend) seg(pend, '');
+  flush();
+  return rows.length ? _lhcSegLines(rows) : null;
+}
+// What a paste is, chart rebuilt: the HTML first, then the plain text's
+// shape, else the plain text as it came.
+function lhcChartPaste(plain, html) {
+  var h = lhcChartFromHtml(html);
+  if (h) return h;
+  var p = lhcChartFromSegments(plain);
+  return p != null ? p : String(plain == null ? '' : plain);
+}
+window.lhcChartPaste = lhcChartPaste;
+window.lhcChartFromHtml = lhcChartFromHtml;
+window.lhcChartFromSegments = lhcChartFromSegments;
+
 function _lyrPasteTidy(raw) {
+  // A chart drawn in segments, put back as chord over words (gotcha 182).
+  var _seg = typeof lhcChartFromSegments === 'function' ? lhcChartFromSegments(raw) : null;
+  if (_seg != null) raw = _seg;
   var t = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n')
     .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/[\u00A0\u2007\u202F]/g, ' ');
   t = t.split('\n').map(function(l) {
@@ -25983,7 +26111,9 @@ function setupPasteHandler() {
     var text = cd ? cd.getData('text/plain') : '';
     if (!text) return;
     e.preventDefault();
-    _lyrPasteInsert(text, _lyrSelOffsets(richEditor));
+    // A chart drawn in segments comes back from its HTML exactly (gotcha 182).
+    var _h = (cd.getData && lhcChartFromHtml(cd.getData('text/html'))) || null;
+    _lyrPasteInsert(_h || text, _lyrSelOffsets(richEditor));
   });
   // A phone's keyboard can paste without a paste event -- Gboard's clipboard,
   // a keyboard's own Paste -- as an insert of several lines. Caught here and
@@ -26753,6 +26883,8 @@ function _lhcPasteSame(a, b) {
 
 function lhcPasteSong(raw, opts) {
   opts = opts || {};
+  // A chart drawn in segments, put back as chord over words (gotcha 182).
+  if (typeof lhcChartFromSegments === 'function') { var _seg = lhcChartFromSegments(raw); if (_seg != null) raw = _seg; }
   var out = {
     lyrics: '', title: '', artist: '', key: '', bpm: '', time: '', capo: '',
     sections: 0, chordLines: 0, chordPro: false, dropped: { ui: 0, copyright: 0 }, titleFrom: ''
@@ -100422,7 +100554,9 @@ var WO = (function() {
     // A word or a line: the browser's own paste.
     if (raw.replace(/\r/g, '').replace(/\n+$/, '').indexOf('\n') < 0) return;
     e.preventDefault();
-    _lbfSongPaste(raw, ta.selectionStart, ta.selectionEnd);
+    // A chart drawn in segments comes back from its HTML exactly (gotcha 182).
+    var _h = (typeof lhcChartFromHtml === 'function' && lhcChartFromHtml(e.clipboardData.getData('text/html'))) || null;
+    _lbfSongPaste(_h || raw, ta.selectionStart, ta.selectionEnd);
   }
   // Paste a song: from the clipboard where the browser lets the page read it
   // (it may ask), else everything chosen, ready for Ctrl+V or a long press.

@@ -137,7 +137,7 @@ check('"Am I not still the same" stays words', F.cls('Am I not still the same'),
 console.log('\n5. Wired where a paste arrives');
 const setup = top('setupPasteHandler') || '';
 check('the paste event places through _lyrPasteInsert, the selection included',
-  /_lyrPasteInsert\(text, _lyrSelOffsets\(richEditor\)\)/.test(setup));
+  /_lyrPasteInsert\(_h \|\| text, _lyrSelOffsets\(richEditor\)\)/.test(setup));   // _h: a chart's HTML, gotcha 182
 check('  and lets a clipboard with no plain text reach the browser', /if \(!text\) return;\s*e\.preventDefault\(\);/.test(setup));
 check('a keyboard\'s paste that arrives as input is caught (beforeinput)',
   /addEventListener\('beforeinput'/.test(setup) && /t !== 'insertFromPaste' && data\.indexOf\('\\n'\) < 0/.test(setup));
