@@ -12880,9 +12880,9 @@ I once was lost but now am found"
         <h3 style="margin:0;font-size:1.1rem;font-weight:700;color:#1e293b;display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-print" style="color:#0e9f6e;"></i> Print, PDF or Word</h3>
         <button onclick="WO.sbClosePrintModal()" style="width:30px;height:30px;border:none;background:#f1f5f9;border-radius:6px;cursor:pointer;font-size:1rem;color:#64748b;">×</button>
       </div>
-      <p style="margin:12px 20px 0;font-size:0.82rem;color:#64748b;">Choose how the songs are set out and what goes in with each, then <b>Print</b> &mdash; or <b>Word</b> for a document to edit (the songs only: no drawings or attached files).</p>
+      <p style="margin:12px 20px 0;font-size:0.82rem;color:#64748b;">Choose how the songs are set out and what goes in with each, then <b>Print</b> &mdash; or <b>Word</b> for a document to edit (the songs and their drawings; attached files are for Print).</p>
       <div id="sbPrintView" class="sbpv"></div>
-      <label style="display:flex;align-items:center;gap:8px;margin:10px 20px 0;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.82rem;color:#1e293b;cursor:pointer;"><input type="checkbox" id="sbp-marks" checked style="width:14px;height:14px;cursor:pointer;"> <span><b>Include drawn remarks</b> <span style="color:#64748b;">— the rings and arrows drawn on the song in the reading view, on the words they were drawn round</span></span></label>
+      <label style="display:flex;align-items:center;gap:8px;margin:10px 20px 0;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.82rem;color:#1e293b;cursor:pointer;"><input type="checkbox" id="sbp-marks" checked style="width:14px;height:14px;cursor:pointer;"> <span><b>Include drawn remarks</b> <span style="color:#64748b;">— the rings and arrows drawn on the song in the reading view, on the words they were drawn round, in Print and in Word</span></span></label>
       <div id="sbPrintList" style="overflow-y:auto;flex:1;padding:4px 20px 12px;"></div>
       <div style="padding:14px 20px;border-top:1px solid #e2e8f0;display:flex;gap:8px;justify-content:flex-end;flex-shrink:0;">
         <button onclick="WO.sbClosePrintModal()" style="padding:8px 18px;border:1.5px solid #e2e8f0;border-radius:7px;background:white;cursor:pointer;font-size:0.85rem;color:#64748b;">Cancel</button>
@@ -64201,9 +64201,39 @@ var WO = (function() {
   function _sbmTokenCount(el) { return (String(el.textContent || '').match(/\S+/g) || []).length; }
   // Where a stroke goes on the printed choir page: the element its anchor
   // names, with a chord or a word wrapped so it has a box of its own.
-  function _sbMarkPrintScoreEl(sys, sub) {
+  // The k-th chord of a moment whose chords are hidden (Choir with Lyrics
+  // Only, gotcha 186): an empty box at its column in the words of the line
+  // under the chord row, as wide as the chord, as the song view does (160).
+  function _sbMarkPrintScoreStand(ct, k) {
+    var row = ct && ct.closest ? ct.closest('.vl-chords') : null, lead = row ? row.nextElementSibling : null;
+    var words = lead ? (lead.querySelector('.vl-words') || null) : null;
+    var tk = _sbWordToks(ct ? ct.textContent : '')[k];
+    if (!words || !tk) return null;
+    // the text node and offset at that column, chords riding on the words skipped
+    var walker = document.createTreeWalker(words, NodeFilter.SHOW_TEXT, null), node, seen = 0, at = null, last = null;
+    while ((node = walker.nextNode())) {
+      var par = node.parentNode;
+      if (par && par.closest && par.closest('.vl-w__c')) continue;
+      var len = node.nodeValue.length;
+      if (tk.s < seen + len) { at = { n: node, o: tk.s - seen }; break; }
+      seen += len; last = node;
+    }
+    if (!at && !last) return null;
+    if (!at) at = { n: last, o: last.nodeValue.length };
+    var hold = document.createElement('span');
+    hold.className = 'sb-mark-anch';
+    hold.style.cssText = 'position:relative;display:inline-block;width:0;height:1em;vertical-align:baseline;';
+    var sp = document.createElement('span');
+    sp.className = 'sb-mark-tok sb-mark-stand';
+    sp.style.cssText = 'position:absolute;left:0;top:0.07em;display:block;height:1.2em;width:' + (Math.max(1, tk.e - tk.s) * 0.6).toFixed(2) + 'em;';
+    hold.appendChild(sp);
+    var r = document.createRange(); r.setStart(at.n, at.o); r.collapse(true); r.insertNode(hold);
+    return sp;
+  }
+  function _sbMarkPrintScoreEl(sys, sub, noCh) {
     var m = /^(c|w|t|r):(.*)$/.exec(sub || '');
     if (!m) return sys;
+    if (m[1] === 'c' && noCh) { var hid = sys.querySelector('.vl-chord-text'); return _sbMarkPrintScoreStand(hid, parseInt(m[2], 10)); }
     if (m[1] === 'c') { var ct = sys.querySelector('.vl-chord-text'); return _sbMarkWrapToken(ct, parseInt(m[2], 10), null) || ct || sys.querySelector('.vl-ln .vl-words') || sys; }
     if (m[1] === 'w') {
       var wm = /^(.*):(\d+)$/.exec(m[2]); var row = wm ? _sbmMarkRow(sys, wm[1]) : null; if (!row) return null;
@@ -64213,12 +64243,12 @@ var WO = (function() {
     var row2 = _sbmMarkRow(sys, m[2]); if (!row2) return null;
     return (m[1] === 't' && row2.querySelector('.vl-words')) || row2;
   }
-  function _sbMarksInjectScore(html, base, versionId) {
+  function _sbMarksInjectScore(html, base, versionId, noCh) {
     var marks = _sbmMarksOf(base, versionId).filter(function(m) { return /^s:/.test(m.anchor || ''); });
     if (!marks.length) return html;
     var box = document.createElement('div'); box.innerHTML = html;
     marks.forEach(function(m) {
-      var els = _sbmKeyParts(m.anchor).ends.map(function(x) { var sys = _sbmMarkBaseEl(box, x.base); return sys ? _sbMarkPrintScoreEl(sys, x.sub) : null; });
+      var els = _sbmKeyParts(m.anchor).ends.map(function(x) { var sys = _sbmMarkBaseEl(box, x.base); return sys ? _sbMarkPrintScoreEl(sys, x.sub, noCh) : null; });
       if (els.some(function(e) { return !e; })) return;
       if (els.length > 1) { _sbMarkPrintLink(box, els[0], els[1], m); return; }
       var el = els[0];
@@ -64233,6 +64263,20 @@ var WO = (function() {
   // line i goes into the piece holding line i -- its words, or its chords
   // when i is the pair's chord line -- squeezed to that line's share of a
   // pair when it is the whole line that is marked.
+  // A drawing on a chord that is not shown -- Lyrics Only (gotcha 186) --
+  // stands in at the letters the chord is played over, as wide as the chord
+  // would be, as the song view does (gotcha 160): an empty box at the start
+  // of its syllable. A chord line over no words stands in for nothing.
+  function _sbMarkPrintStandIn(chordEl, len) {
+    var tokEl = chordEl && chordEl.closest ? chordEl.closest('.wo-chord-token') : null;
+    var lyr = tokEl ? tokEl.querySelector('.wo-inline-lyric') : null;
+    if (!lyr || !String(lyr.textContent || '').trim()) return null;
+    var sp = document.createElement('span');
+    sp.className = 'sb-mark-tok sb-mark-stand';
+    sp.style.cssText = 'position:absolute;left:0;top:0;display:block;height:1.15em;width:' + (Math.max(1, len) * 0.5).toFixed(2) + 'em;';
+    tokEl.appendChild(sp);
+    return sp;
+  }
   function _sbMarkPrintLineEl(songDiv, i, sub) {
     var wrap = songDiv.querySelector('.sp-lyrics-wrap'); if (!wrap) return null;
     var own = wrap.querySelector('[data-src="' + i + '"]'), pair = own ? null : wrap.querySelector('[data-src="' + (i - 1) + '"][data-src-n="2"]');
@@ -64242,6 +64286,15 @@ var WO = (function() {
     var wm = /^w:(\d+)$/.exec(sub || '');
     if (wm) {
       var k = parseInt(wm[1], 10), tok;
+      if (onChords && wrap.classList.contains('sp-lyrics-wrap--nochords')) {
+        var chs = Array.prototype.slice.call(el.querySelectorAll('.wo-inline-chord')), seen = 0;
+        for (var ci = 0; ci < chs.length; ci++) {
+          var cnt = _sbmTokenCount(chs[ci]);
+          if (k < seen + cnt) { var sp = _sbMarkPrintStandIn(chs[ci], String(chs[ci].textContent || '').trim().length); return sp ? { el: sp, shift: [0, 1] } : null; }
+          seen += cnt;
+        }
+        return null;
+      }
       if (onChords) tok = _sbMarkWrapTokenIn(Array.prototype.slice.call(el.querySelectorAll('.wo-inline-chord')), k);
       else tok = _sbMarkWrapToken(el, k, '.wo-inline-chord');
       if (tok) return { el: tok, shift: [0, 1] };
@@ -64257,11 +64310,43 @@ var WO = (function() {
     for (var k = 0; k < blocks.length; k++) { if (blocks[k].start > i) break; blk = blocks[k]; span = (k + 1 < blocks.length) ? Math.max(1, blocks[k + 1].start - blocks[k].start) : 1; }
     return blk ? { el: blk.el, shift: [i - blk.start, span] } : null;
   }
-  function _sbMarksInjectLyrics(songDiv, base, versionId) {
+  // Which printed line each of the song view's blocks became (gotcha 186).
+  // A drawing is kept against a block of the song view ("l:<i>", its i-th
+  // child, _sbBkLyricsHtml) and the print counts text lines, so a song shown
+  // as formatted words -- whose block may be a chord line AND its words --
+  // was printed with none of its drawings. Each block's lines are read as
+  // the print reads them (sbExtractLyricsText), with how many words or
+  // chords each holds; null when the print's text is not the song view's.
+  function _sbPrintLineMap(song, srcTxt) {
+    var box = document.createElement('div'), map = [], lines = [];
+    box.innerHTML = _sbBkLyricsHtml(song);
+    Array.prototype.slice.call(box.children).forEach(function(el, i) {
+      if (_sbIsPadFurniture(el)) { map[i] = null; return; }
+      var one = document.createElement('div');
+      one.appendChild(el.cloneNode(true));
+      var ls = sbExtractLyricsText(one).replace(/\u00a0/g, ' ').split('\n');
+      map[i] = { start: lines.length, toks: ls.map(function(l) { return (l.match(/\S+/g) || []).length; }) };
+      lines = lines.concat(ls);
+    });
+    return lines.join('\n') === String(srcTxt == null ? '' : srcTxt) ? map : null;
+  }
+  // One end of a drawing's anchor as a printed line (pure): the block's line
+  // that holds the k-th word or chord of the block, counted from its first.
+  function _sbPrintLineAt(map, x) {
+    var i = parseInt(String(x.base).slice(2), 10);
+    if (!map) return { i: i, sub: x.sub };
+    var b = map[i], wm = /^w:(\d+)$/.exec(x.sub || '');
+    if (!b) return null;
+    if (!wm) return { i: b.start, sub: x.sub };
+    var k = parseInt(wm[1], 10);
+    for (var j = 0; j < b.toks.length; j++) { if (k < b.toks[j]) return { i: b.start + j, sub: 'w:' + k }; k -= b.toks[j]; }
+    return null;
+  }
+  function _sbMarksInjectLyrics(songDiv, base, versionId, map) {
     var marks = _sbmMarksOf(base, versionId).filter(function(m) { return /^l:\d+/.test(m.anchor || ''); });
     if (!marks.length) return;
     marks.forEach(function(m) {
-      var hits = _sbmKeyParts(m.anchor).ends.map(function(x) { var i = parseInt(x.base.slice(2), 10); return _sbMarkPrintLineEl(songDiv, i, x.sub) || _sbMarkPrintOldBlock(songDiv, i); });
+      var hits = _sbmKeyParts(m.anchor).ends.map(function(x) { var at = _sbPrintLineAt(map, x); return at ? (_sbMarkPrintLineEl(songDiv, at.i, at.sub) || _sbMarkPrintOldBlock(songDiv, at.i)) : null; });
       if (hits.some(function(h) { return !h; })) return;
       if (hits.length > 1) { var wrap = songDiv.querySelector('.sp-lyrics-wrap'); if (wrap) _sbMarkPrintLink(wrap, hits[0].el, hits[1].el, m); return; }
       var hit = hits[0];
@@ -88667,7 +88752,12 @@ var WO = (function() {
       var plan = song.itemType === 'blank' ? null : _sbPrintPlan(pv, _sbSongHasChoir(song));
       if (plan) { nSongs++; if (_sbSongHasChoir(song)) nChoir++; }
       var w = $('sbp-what-' + idx);
-      if (w) w.textContent = (plan && plan.choir ? '👥 ' : '📝 ') + _sbPrintWhat(plan);
+      // Drawings made in the A4 Page view are kept on that page's layout, so
+      // they print only when the song is set out as its page is.
+      var pageInk = !!plan && ((Array.isArray(song.annotations) && song.annotations.length > 0) || (typeof sbPaths !== 'undefined' && !!sbPaths && (sbPaths[song.id] || []).length > 0));
+      var asPage = !!plan && plan.words && plan.chords && plan.cols === (song.sbLyricsColumns === 2);
+      if (w) w.textContent = (plan && plan.choir ? '👥 ' : '📝 ') + _sbPrintWhat(plan) +
+        (pageInk && !asPage ? ' · its Page view drawings print only as ' + (song.sbLyricsColumns === 2 ? '2 Col' : 'Words') + ' with chords' : '');
     });
     var box = $('sbPrintView');
     if (box) box.innerHTML = _sbPrintViewHtml(pv, nChoir, nSongs);
@@ -88691,7 +88781,7 @@ var WO = (function() {
   function _sbPrintText(song) {
     var box = document.createElement('div');
     box.innerHTML = _sbBkLyricsHtml(song);
-    return sbExtractLyricsText(box).replace(/ /g, ' ');
+    return sbExtractLyricsText(box).replace(/\u00a0/g, ' ');
   }
 
   // ---- Word ----
@@ -88701,27 +88791,32 @@ var WO = (function() {
     var box = document.createElement('div'), out = [];
     box.innerHTML = html || '';
     var isCh = (typeof isChordLineGlobal === 'function') ? isChordLineGlobal : function() { return false; };
-    Array.prototype.forEach.call(box.children, function(el) {
-      var c = el.classList;
+    var nTok = function(t) { return (String(t || '').match(/\S+/g) || []).length; };
+    // a: the line's anchor, as the song view stamps it ("l:<its place>"),
+    // which the drawings are kept against; t0: the tokens of its block
+    // before it, for a block of several lines.
+    Array.prototype.forEach.call(box.children, function(el, i) {
+      var c = el.classList, a = 'l:' + i;
       if (!c || c.contains('wo-no-lyrics') || _sbIsPadFurniture(el)) return;
-      if (c.contains('wo-lyrics-section-header')) { out.push({ k: 'sec', t: String(el.textContent || '').trim().replace(/^\[\s*|\s*\]$/g, '') }); return; }
-      if (c.contains('wo-lyrics-chord-line')) { out.push({ k: 'chord', t: el.textContent || '' }); return; }
+      if (c.contains('wo-lyrics-section-header')) { out.push({ k: 'sec', t: String(el.textContent || '').trim().replace(/^\[\s*|\s*\]$/g, ''), a: a }); return; }
+      if (c.contains('wo-lyrics-chord-line')) { out.push({ k: 'chord', t: el.textContent || '', a: a, t0: 0 }); return; }
       if (c.contains('wo-lyrics-empty-line')) { out.push({ k: 'blank', t: '' }); return; }
       if (c.contains('wo-lyrics-chord-pair')) {
         var two = sbExtractLyricsText({ children: [el] }).split('\n');
-        if (String(two[0] || '').trim()) out.push({ k: 'chord', t: two[0] });
-        out.push({ k: 'words', t: two.slice(1).join(' ') });
+        if (String(two[0] || '').trim()) out.push({ k: 'chord', t: two[0], a: a, t0: 0 });
+        out.push({ k: 'words', t: two.slice(1).join(' '), a: a, t0: nTok(two[0]) });
         return;
       }
       // A line the song view drew as words is words ("Am I not..."); a
       // block it did not class is read line by line.
       var said = c.contains('wo-lyrics-lyric-line');
-      var tmp = document.createElement('div');
+      var tmp = document.createElement('div'), t0 = 0;
       tmp.innerHTML = String(el.innerHTML || '').replace(/<br\s*\/?>/gi, '\n');
-      String(tmp.textContent || '').split('\n').forEach(function(l, i, all) {
+      String(tmp.textContent || '').split('\n').forEach(function(l, j, all) {
         var h = /^\s*\[([^\[\]]+)\]\s*$/.exec(l);
-        if (h) out.push({ k: 'sec', t: h[1].trim() });
-        else out.push({ k: (!said && isCh(l, all[i + 1])) ? 'chord' : 'words', t: l });
+        if (h) out.push({ k: 'sec', t: h[1].trim(), a: a });
+        else out.push({ k: (!said && isCh(l, all[j + 1])) ? 'chord' : 'words', t: l, a: a, t0: t0 });
+        t0 += nTok(l);
       });
     });
     return out;
@@ -88732,48 +88827,96 @@ var WO = (function() {
     tmp.innerHTML = String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|li|h[1-6])>/gi, '\n');
     return String(tmp.textContent || '').split('\n').map(function(l) { return { k: 'words', t: l }; });
   }
+  // Words alone (pure): no indent, and a run of spaces that made room for a
+  // chord one space; m[i] is where letter i of the line went.
+  function _sbWordFold(t) {
+    var out = '', m = [], sp = false, lead = true;
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charAt(i);
+      m.push(out.length);
+      if (c === ' ') { if (!lead && !sp) { out += ' '; sp = true; } continue; }
+      lead = false; sp = false; out += c;
+    }
+    return { t: out.replace(/\s+$/, ''), m: m };
+  }
   // The lines to write (pure): chord lines left out when the chords are not
   // wanted, a run of gaps one, none at either end. A chord line keeps its
   // spaces -- its chords stand over their letters by column (gotcha 38) --
-  // and so do words under chords; words alone lose their indent.
+  // and so do words under chords; words alone are folded (_sbWordFold). A
+  // line keeps its anchor (a, t0, p) for the drawings, and a chord line left
+  // out is kept on the words straight under it (st), with where its letters
+  // went (cm): a drawing on a chord stands in at the letters it is played
+  // over, as the song view does (gotcha 160).
   function _sbWordLines(blocks, chords) {
-    var out = [];
+    var out = [], pend = null;
     (blocks || []).forEach(function(b) {
       if (!b) return;
-      var k = b.k, t = String(b.t == null ? '' : b.t).replace(/ /g, ' ').replace(/\t/g, '    ').replace(/\s+$/, '');
-      if (k === 'chord' && !chords) return;
+      var k = b.k, t = String(b.t == null ? '' : b.t).replace(/\u00a0/g, ' ').replace(/\t/g, '    ').replace(/\s+$/, '');
       if (k !== 'blank' && !t.trim()) k = 'blank';
+      if (k === 'chord' && !chords) { pend = { a: b.a, t: t, t0: b.t0 || 0 }; return; }
+      var st = (k === 'words' && pend) ? pend : null;
+      pend = null;
       if (k === 'blank') { if (out.length && out[out.length - 1].k !== 'blank') out.push({ k: 'blank', t: '', tg: false }); return; }
-      // words alone: no indent, and a run of spaces that made room for a chord is one
-      if (k !== 'chord' && !chords) t = t.replace(/^\s+/, '').replace(/ {2,}/g, ' ');
-      out.push({ k: k, t: t, tg: !!b.tg });
+      var l = { k: k, t: t, tg: !!b.tg };
+      if (b.a != null) l.a = b.a;
+      if (b.t0) l.t0 = b.t0;
+      if (b.p != null) l.p = b.p;
+      if (b.held) l.held = true;
+      if (k !== 'chord' && !chords) { var f = _sbWordFold(t); l.t = f.t; if (k === 'words') l.cm = f.m; }
+      if (st) l.st = st;
+      out.push(l);
     });
     while (out.length && out[out.length - 1].k === 'blank') out.pop();
     return out;
   }
   // The choir pad's text read back (_sbCpRead) as kinds of line (pure): a
   // section, a part's name, a chord line, words; tg where parts sing at once.
-  function _sbWordChoirOf(R, label) {
+  // an[i]: the line's anchor -- its moment (a), its part (p), its words as
+  // the score has them (text, held) -- for the drawings.
+  function _sbWordChoirOf(R, label, an) {
     var out = [];
     ((R && R.lines) || []).forEach(function(l, i) {
-      var f = R.info[i] || {};
-      if (f.kind === 'blank') out.push({ k: 'blank', t: '' });
-      else if (f.kind === 'sec') out.push({ k: 'sec', t: f.name || '' });
-      else if (f.kind === 'part') out.push({ k: 'part', t: label ? label(f.part) : String(f.part || ''), tg: !!f.tg });
-      else out.push({ k: f.kind === 'chord' ? 'chord' : 'words', t: l, tg: !!f.tg });
+      var f = R.info[i] || {}, x = (an && an[i]) || {}, o;
+      if (f.kind === 'blank') o = { k: 'blank', t: '' };
+      else if (f.kind === 'sec') o = { k: 'sec', t: f.name || '' };
+      else if (f.kind === 'part') o = { k: 'part', t: label ? label(f.part) : String(f.part || ''), tg: !!f.tg };
+      else if (f.kind === 'chord') o = { k: 'chord', t: l, tg: !!f.tg };
+      else o = { k: 'words', t: x.text != null ? x.text : l, tg: !!f.tg };
+      if (x.a) o.a = x.a;
+      if (x.p != null) o.p = x.p;
+      if (x.held) o.held = true;
+      out.push(o);
     });
     return out;
   }
-  // A song's choir parts as the pad writes them, the chords in the key sung.
+  // A song's choir parts as the pad writes them, the chords in the key sung,
+  // each line named as the score names its moment ("s:Verse 1|3", from
+  // lineNumbers) and its part, which the drawings are kept against.
   function _sbWordChoirLines(song, chords) {
     var V = window.lhcVoiceLines, rows = _sbVoiceRowsFor(song);
     if (!V || !rows || !rows.length) return null;
-    var base = _sbBaseSongId(song), isChord = _sbmIsChord(), parts = V.lanes(rows), sections = [];
+    var base = _sbBaseSongId(song), isChord = _sbmIsChord(), parts = V.lanes(rows), sections = [], at = [];
     rows.forEach(function(r) { var x = String(r.section || '').trim(); if (x && sections.indexOf(x) < 0) sections.push(x); });
     var steps = _sbmStepsOf(song), fn = (typeof transposeChordLinePrint === 'function') ? transposeChordLinePrint : null;
-    var text = _sbCpText(rows, _sbChoirChordWords(song, base), isChord, { parts: parts, choirOnly: _sbChoirOnly(base),
+    var text = _sbCpText(rows, _sbChoirChordWords(song, base), isChord, { parts: parts, at: at, choirOnly: _sbChoirOnly(base),
       chord: (steps && fn) ? function(c) { return V._transposeAligned(c, steps, fn); } : null });
-    return _sbWordLines(_sbWordChoirOf(_sbCpRead(text, isChord, parts, sections), function(p) { return V.partLabel(p); }), chords);
+    var R = _sbCpRead(text, isChord, parts, sections);
+    var groups = V.group(rows), nums = V.lineNumbers(rows).perGroup, gi = -1;
+    var an = R.lines.map(function(l, i) {
+      while (gi + 1 < at.length && at[gi + 1] != null && at[gi + 1] <= i) gi++;
+      var f = R.info[i] || {}, g = gi > -1 ? groups[gi] : null, num = gi > -1 ? nums[gi] : null, o = {};
+      if (num) o.a = 's:' + (num.sectionKey != null ? num.sectionKey : ((g && g.section) || '')) + '|' + num.n;
+      if (f.kind === 'words') {
+        o.p = V.partKey(f.part);
+        // the words as the score shows them: no label, no hold mark
+        var s = String(l).replace(/^\s+/, '');
+        if (f.inline) { var lb = V.labelOf(s, R.known); if (lb) s = s.slice(lb.len).replace(/^\s+/, ''); }
+        if (s.charAt(0) === '~') s = s.slice(1);
+        o.text = s; o.held = !!f.held;
+      }
+      return o;
+    });
+    return _sbWordLines(_sbWordChoirOf(R, function(p) { return V.partLabel(p); }, an), chords);
   }
   // The size of a chord sheet's fixed-width lines (pure), in half points:
   // as large as lets its longest line fit the column, so no line wraps and
@@ -88785,8 +88928,202 @@ var WO = (function() {
     var pt = Math.floor(w / (0.61 * n) * 2) / 2;
     return Math.round(Math.max(7, Math.min(11, pt)) * 2);
   }
+  // ---- the drawings in Word (gotcha 186) ----
+  //
+  // Each stroke drawn on a song is a drawing of its own in the document,
+  // pinned to the paragraph of the word or chord it was drawn on and placed
+  // from where Word sets that word: Courier New's letters are 0.6 of an em,
+  // Georgia's are its own widths (below, read from the font), and a line's
+  // baseline is its ascent below the paragraph's top -- measured in Word
+  // itself on 2026-12-16. The strokes are kept as the song view keeps them
+  // (gotcha 31): in widths of their word or chord, from its centre.
+  var _SB_GEORGIA = { c: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u00e9\u00e8\u00e0", w: [241, 331, 412, 643, 610, 817, 710, 215, 375, 375, 472, 643, 270, 374, 270, 469, 614, 430, 559, 552, 565, 528, 566, 502, 596, 566, 312, 312, 643, 643, 643, 479, 929, 671, 654, 642, 749, 653, 599, 725, 815, 390, 518, 694, 604, 927, 767, 744, 610, 744, 702, 561, 619, 756, 667, 976, 710, 615, 602, 375, 469, 375, 643, 643, 500, 504, 560, 454, 574, 483, 325, 509, 582, 293, 292, 536, 286, 881, 591, 539, 571, 560, 410, 432, 345, 575, 497, 737, 505, 492, 444, 430, 375, 430, 643, 227, 227, 410, 410, 643, 857, 807, 483, 483, 504] };
+  function _sbWordCharW(ch, mono) {
+    if (mono) return 0.6001;
+    var i = _SB_GEORGIA.c.indexOf(ch);
+    return (i < 0 ? 520 : _SB_GEORGIA.w[i]) / 1000;
+  }
+  // A line's letters laid out as Word lays them (pure): each letter's x in
+  // points from the column's left, its width and the line it falls on,
+  // wrapping at spaces where the column ends.
+  function _sbWordLay(text, size, mono, width) {
+    var t = String(text || ''), n = t.length, x = [], li = [], w = [], line = 0, pos = 0, i = 0, j, k;
+    for (k = 0; k < n; k++) w.push(_sbWordCharW(t.charAt(k), mono) * size);
+    while (i < n) {
+      j = i; while (j < n && t.charAt(j) !== ' ') j++;
+      var ww = 0; for (k = i; k < j; k++) ww += w[k];
+      if (pos > 0 && j > i && pos + ww > width + 0.01) { line++; pos = 0; }
+      for (k = i; k < j; k++) { if (pos > 0 && pos + w[k] > width + 0.01) { line++; pos = 0; } x[k] = pos; li[k] = line; pos += w[k]; }
+      for (; j < n && t.charAt(j) === ' '; j++) { x[j] = pos; li[j] = line; pos += w[j]; }
+      i = j;
+    }
+    return { x: x, li: li, w: w, lines: line + 1, end: pos };
+  }
+  // The face a line is set in, as _sbDocxStyles has it (pure), in points:
+  // size, line height, ascent, descent, and the space before and after.
+  function _sbWordFace(l, s, hp) {
+    if (l.k === 'chord' || (l.k === 'words' && s.chords)) {
+      var z = (hp || 22) / 2;
+      return { mono: true, size: z, lh: 1.1328 * z, asc: 0.8325 * z, desc: 0.3003 * z, before: 0, after: l.k === 'chord' ? 0 : 4 };
+    }
+    if (l.k === 'words') return { mono: false, size: 12.5, lh: 1.136 * 12.5 * 1.15, asc: 0.917 * 12.5, desc: 0.219 * 12.5, before: 0, after: 2 };
+    if (l.k === 'sec') return { before: 10, h: 1.1172 * 9.5 * 1.15, after: 3 };
+    if (l.k === 'part') return { before: 4, h: 1.1172 * 8.5 * 1.15, after: 0 };
+    return { before: 0, h: 10, after: 0 };
+  }
+  // The song's lines where Word puts them (pure): each with its face, its
+  // letters laid out, and its top, from the top of the song's first line.
+  function _sbWordLaid(s, hp, colW) {
+    var y = 0;
+    return (s.lines || []).map(function(l, j) {
+      var f = _sbWordFace(l, s, hp), lay = f.size ? _sbWordLay(l.t, f.size, f.mono, colW) : null;
+      if (j) y += f.before;
+      var L = { j: j, l: l, f: f, lay: lay, top: y, h: lay ? lay.lines * f.lh : f.h };
+      y += L.h + f.after;
+      return L;
+    });
+  }
+  function _sbWordToks(t) { var out = [], re = /\S+/g, m; t = String(t || ''); while ((m = re.exec(t))) out.push({ s: m.index, e: m.index + m[0].length }); return out; }
+  // A word or chord: its box and centre (pure); a token is kept from its centre.
+  function _sbWordTokBox(L, x0, w, li) {
+    var f = L.f, top = L.top + li * f.lh;
+    return { kind: 'token', j: L.j, x: x0, y: top, w: w, cx: x0 + w / 2, cy: top + (f.asc + f.desc) / 2, em: f.size };
+  }
+  function _sbWordTok(L, k) {
+    var tk = L.lay ? _sbWordToks(L.l.t)[k] : null;
+    if (!tk) return null;
+    var lay = L.lay, x0 = lay.x[tk.s], x1 = lay.x[tk.e - 1] + lay.w[tk.e - 1];
+    return _sbWordTokBox(L, x0, x1 - x0, lay.li[tk.s]);
+  }
+  // A chord not shown, at the letters it is played over: its column in the
+  // words under it (where folding moved them), as wide as a chord of that
+  // many letters; past the words' end, its distance in letters.
+  function _sbWordStand(L, k) {
+    var st = L.l.st, ct = (st && L.lay) ? _sbWordToks(st.t)[k - (st.t0 || 0)] : null;
+    if (!ct) return null;
+    var cm = L.l.cm, n = L.l.t.length, c = ct.s, lay = L.lay, sz = L.f.size;
+    var c2 = cm ? (c < cm.length ? cm[c] : n + (c - cm.length)) : c;
+    var x0 = c2 < n ? lay.x[c2] : lay.end + (c2 - n) * 0.5 * sz, li = c2 < n ? lay.li[c2] : lay.lines - 1;
+    return _sbWordTokBox(L, x0, Math.max(1, ct.e - ct.s) * 0.5 * sz, li);
+  }
+  function _sbWordBoxOf(L, colW) {
+    return L ? { kind: 'box', j: L.j, x: 0, y: L.top, em: L.f.size || 12, bw: colW, bh: L.h } : null;
+  }
+  // Where one end of a drawing's anchor is among the song's lines (pure):
+  // "l:12/w:4" (a lyric line's fifth token, a chord or a word), "l:12" (the
+  // line); "s:Verse 1|3/c:2" (a moment's third chord), "/w:men:4" (the men's
+  // fifth word), "/t:men" or "/r:men" (their words), or the moment.
+  function _sbWordAt(laid, end, colW) {
+    var base = end.base, m = /^(c|w|t|r):(.*)$/.exec(end.sub || '');
+    var on = laid.filter(function(L) { return L.l.a === base && L.l.k !== 'sec'; });
+    var stand = function(k) { var S = laid.filter(function(L) { return L.l.st && L.l.st.a === base; })[0]; return S ? _sbWordStand(S, k) : null; };
+    var firstWords = function() { return on.filter(function(L) { return L.l.k === 'words'; })[0] || on[0]; };
+    if (base.slice(0, 2) === 'l:') {
+      if (!m) return _sbWordBoxOf(on[0], colW);
+      if (m[1] !== 'w') return _sbWordBoxOf(on[0], colW);
+      var k = parseInt(m[2], 10);
+      for (var i = 0; i < on.length; i++) {
+        var n = _sbWordToks(on[i].l.t).length, t0 = on[i].l.t0 || 0;
+        if (k >= t0 && k < t0 + n) return _sbWordTok(on[i], k - t0);
+      }
+      return stand(k);
+    }
+    if (!m) return _sbWordBoxOf(firstWords(), colW);
+    if (m[1] === 'c') {
+      var C = on.filter(function(L) { return L.l.k === 'chord'; })[0], ck = parseInt(m[2], 10);
+      return (C ? _sbWordTok(C, ck) : stand(ck)) || _sbWordBoxOf(firstWords(), colW);
+    }
+    if (m[1] === 'w') {
+      var wm = /^(?:(.*):)?(\d+)$/.exec(m[2]);
+      var W = on.filter(function(L) { return L.l.k === 'words' && (!wm || wm[1] == null || L.l.p === wm[1]); })[0];
+      if (!W) return null;
+      return (wm ? _sbWordTok(W, parseInt(wm[2], 10)) : null) || _sbWordBoxOf(W, colW);
+    }
+    return _sbWordBoxOf(on.filter(function(L) { return L.l.k === 'words' && L.l.p === m[2]; })[0], colW);
+  }
+  // A stroke's points in points (pure), in the song's frame: tool 'w' in
+  // widths of its token from the token's centre, 'em' widths across and ems
+  // down, ems from a box's top left, 'pen' fractions of the box; a stroke
+  // kept between two ends, along the line from the one to the other.
+  function _sbWordPts(m, A, B) {
+    var P = m.points || [];
+    if (B) {
+      var o = function(X) { return X.kind === 'token' ? [X.cx, X.cy] : [X.x, X.y]; }, p = o(A), q = o(B);
+      var L = Math.sqrt((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]));
+      if (!(L > 0.5)) return null;
+      var c = (q[0] - p[0]) / L, n = (q[1] - p[1]) / L;
+      return P.map(function(f) { return [p[0] + (f[0] * c - f[1] * n) * L, p[1] + (f[0] * n + f[1] * c) * L]; });
+    }
+    if (m.tool === 'w' || m.tool === 'em') {
+      if (A.kind === 'token') return P.map(function(f) { return [A.cx + f[0] * A.w, A.cy + f[1] * (m.tool === 'w' ? A.w : A.em)]; });
+      return P.map(function(f) { return [A.x + f[0] * A.em, A.y + f[1] * A.em]; });
+    }
+    return P.map(function(f) { return [A.x + f[0] * A.bw, A.y + f[1] * A.bh]; });
+  }
+  // One stroke as a Word drawing (pure): a path in its own box, pinned to
+  // its paragraph -- x from the column's left, y from the paragraph's top --
+  // in front of the words, nothing wrapped round it. Its pen as wide as on
+  // the screen (pixels), its colour, a little see-through as drawn.
+  function _sbWordInk(pts, m, top, id) {
+    var E = function(v) { return Math.round(v * 12700); };
+    var pad = (Number(m.width) || 4) * 0.375 + 1;
+    var xs = pts.map(function(p) { return p[0]; }), ys = pts.map(function(p) { return p[1]; });
+    var x0 = Math.min.apply(null, xs) - pad, y0 = Math.min.apply(null, ys) - pad;
+    var w = Math.max(1, Math.max.apply(null, xs) + pad - x0), h = Math.max(1, Math.max.apply(null, ys) + pad - y0);
+    var c = /^#[0-9a-fA-F]{6}$/.test(String(m.colour || '')) ? String(m.colour).slice(1).toUpperCase() : '111827';
+    var d = pts.map(function(p, i) { var t = i ? 'lnTo' : 'moveTo'; return '<a:' + t + '><a:pt x="' + E(p[0] - x0) + '" y="' + E(p[1] - y0) + '"/></a:' + t + '>'; }).join('');
+    if (pts.length === 1) d += '<a:lnTo><a:pt x="' + E(pts[0][0] - x0 + 0.3) + '" y="' + E(pts[0][1] - y0) + '"/></a:lnTo>';
+    return '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="' + (251660000 + id) + '" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+      '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>' + E(x0) + '</wp:posOffset></wp:positionH>' +
+      '<wp:positionV relativeFrom="paragraph"><wp:posOffset>' + E(y0 - top) + '</wp:posOffset></wp:positionV>' +
+      '<wp:extent cx="' + E(w) + '" cy="' + E(h) + '"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>' +
+      '<wp:docPr id="' + id + '" name="Drawing ' + id + '"/><wp:cNvGraphicFramePr/>' +
+      '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr/><wps:spPr>' +
+      '<a:xfrm><a:off x="0" y="0"/><a:ext cx="' + E(w) + '" cy="' + E(h) + '"/></a:xfrm>' +
+      '<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="' + E(w) + '" h="' + E(h) + '">' + d + '</a:path></a:pathLst></a:custGeom>' +
+      '<a:noFill/><a:ln w="' + Math.round((Number(m.width) || 4) * 9525) + '" cap="rnd"><a:solidFill><a:srgbClr val="' + c + '"><a:alpha val="' + (c === 'EAB308' ? 75000 : 92000) + '"/></a:srgbClr></a:solidFill><a:round/></a:ln>' +
+      '</wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>';
+  }
+  // The song's drawings, by the line each is pinned to (pure). Every stroke
+  // of a drawing on one anchor shares one scale, which brings what was
+  // written beside the words back inside the page, as the song view does
+  // on a narrow screen (_sbmMarkFit); a stroke between two ends is not
+  // scaled. A stroke wholly above the song's first line or below its last
+  // -- a stray tap kept far off its chord -- is left out: the song view
+  // never shows it either, as it lies outside the card of words.
+  // Word draws each drawing on the page of the line it is pinned to, so the
+  // lines a drawing spans are kept on one page (keep[j]: keep line j with
+  // the next), unless they are most of a page.
+  function _sbWordInks(s, hp, colW, ctr) {
+    var marks = s.marks || [], out = { at: {}, keep: {} };
+    if (!marks.length) return out;
+    var laid = _sbWordLaid(s, hp, colW), lim = colW > 300 ? 42 : 12, groups = {};
+    var last = laid[laid.length - 1], foot = last ? last.top + last.h : 0;
+    var onSong = function(pts) { var ys = pts.map(function(p) { return p[1]; }); return Math.max.apply(null, ys) > -24 && Math.min.apply(null, ys) < foot + 24; };
+    var done = marks.map(function(m) {
+      if (!m || !Array.isArray(m.points) || !m.points.length) return null;
+      var ends = _sbmKeyParts(m.anchor).ends;
+      var A = _sbWordAt(laid, ends[0], colW), B = ends.length > 1 ? _sbWordAt(laid, ends[1], colW) : null;
+      if (!A || (ends.length > 1 && !B)) return null;
+      var pts = _sbWordPts(m, A, B);
+      return (pts && onSong(pts)) ? { m: m, A: A, link: !!B, pts: pts, key: String(m.anchor) } : null;
+    }).filter(Boolean);
+    done.forEach(function(d) { if (!d.link) (groups[d.key] = groups[d.key] || []).push(d); });
+    Object.keys(groups).forEach(function(k) {
+      var g = groups[k], A = g[0].A, o = A.kind === 'token' ? [A.cx, A.cy] : [A.x, A.y];
+      var sc = _sbmMarkFit(g.map(function(d) { return d.pts; }), o, -lim, colW + lim, 0.3);
+      if (sc < 1) g.forEach(function(d) { d.pts = d.pts.map(function(p) { return [o[0] + (p[0] - o[0]) * sc, o[1] + (p[1] - o[1]) * sc]; }); });
+    });
+    var lineAt = function(y) { var j = 0; laid.forEach(function(L, i) { if (L.top <= y) j = i; }); return j; };
+    done.forEach(function(d) {
+      out.at[d.A.j] = (out.at[d.A.j] || '') + _sbWordInk(d.pts, d.m, laid[d.A.j].top, ++ctr.n);
+      var ys = d.pts.map(function(p) { return p[1]; }), a = lineAt(Math.min.apply(null, ys)), b = lineAt(Math.max.apply(null, ys));
+      if (b > a && laid[b].top + laid[b].h - laid[a].top <= 520) for (var j = a; j < b; j++) out.keep[j] = true;
+    });
+    return out;
+  }
   // What goes in the Word document, from the window's choices.
-  function _sbWordModel(pv) {
+  function _sbWordModel(pv, withMarks) {
     var o = currentOrderData || {};
     var title = o.orderName || o.title || 'Worship Songbook', date = o.serviceDate || '', occ = '';
     try { occ = (date && sbGetLiturgicalDay(date)) || o.occasion || ''; } catch (e) { occ = o.occasion || ''; }
@@ -88815,7 +89152,10 @@ var WO = (function() {
           lines = _sbWordLines(_sbWordBlocksOf(_sbBkLyricsHtml(s)), plan.chords);
         }
         var key = _sbSungKey(s), sec = _sbmSectionLabel(s, true);
-        songs.push({ num: n, title: s.title || 'Song', mode: mode, cols: mode === 'words' && plan.cols, chords: plan.chords, lines: lines,
+        // Its drawings, as this reader is shown them (layers, version,
+        // songbook): the score's on its choir parts, the words' on its words.
+        var marks = withMarks ? (_sbmMarksOf(_sbBaseSongId(s), s.versionId) || []).filter(function(x) { return (mode === 'choir' ? /^s:/ : /^l:\d+/).test(String(x.anchor || '')); }) : [];
+        songs.push({ num: n, title: s.title || 'Song', mode: mode, cols: mode === 'words' && plan.cols, chords: plan.chords, lines: lines, marks: marks,
           meta: [s.artist ? 'by ' + s.artist : '', key ? 'Key ' + key : '', sec].filter(Boolean).join('  ·  '), empty: 'No words yet.' });
       }
       (after[s.id] || []).forEach(function(b) { if (on(b)) songs.push(note(b)); });
@@ -88827,7 +89167,7 @@ var WO = (function() {
   // continuous break after it.
   function _sbDocxXml(m) {
     var Rn = _lbdDocxRun;
-    var P = function(style, runs, bar) { return { s: style, r: runs || '', bar: !!bar }; };
+    var P = function(style, runs, bar, keep) { return { s: style, r: runs || '', bar: !!bar, keep: !!keep }; };
     var sect = function(type, cols) {
       return '<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:type w:val="' + type + '"/>' +
         '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>' +
@@ -88842,17 +89182,20 @@ var WO = (function() {
         head.push(P('SbList', Rn(s.num + '.') + Rn('', { tab: true }) + Rn(s.title, { b: true }) + (s.meta ? Rn('  ·  ' + s.meta, { color: '6B7280' }) : '')));
       });
     }
-    var secs = [{ type: 'nextPage', cols: 1, paras: head }];
+    var secs = [{ type: 'nextPage', cols: 1, paras: head }], ctr = { n: 0 };
     (m.songs || []).forEach(function(s) {
       var top = [P('Heading1', Rn((s.num ? s.num + '.  ' : '') + s.title))];
       if (s.meta) top.push(P('SbMeta', Rn(s.meta)));
       var hp = s.chords ? _sbWordMonoSize(s.lines, s.cols) : 0;
-      var body = (s.lines || []).map(function(l) {
-        if (l.k === 'sec') return P('SbSection', Rn(l.t));
-        if (l.k === 'part') return P('SbPart', Rn(l.t), l.tg);
-        if (l.k === 'blank') return P('SbGap', '');
-        if (l.k === 'chord') return P('SbChord', Rn(l.t, { sz: hp || 0 }), l.tg);
-        return s.chords ? P('SbLine', Rn(l.t, { sz: hp || 0 }), l.tg) : P('SbWords', Rn(l.t), l.tg);
+      // the drawings, each in the paragraph of what it was drawn on
+      var ink = _sbWordInks(s, hp, s.cols ? 226.8 : 481.9, ctr);
+      var body = (s.lines || []).map(function(l, j) {
+        var d = ink.at[j] || '', kp = !!ink.keep[j];
+        if (l.k === 'sec') return P('SbSection', d + Rn(l.t), false, kp);
+        if (l.k === 'part') return P('SbPart', d + Rn(l.t), l.tg, kp);
+        if (l.k === 'blank') return P('SbGap', d, false, kp);
+        if (l.k === 'chord') return P('SbChord', d + Rn(l.t, { sz: hp || 0 }), l.tg, kp);
+        return s.chords ? P('SbLine', d + Rn(l.t, { sz: hp || 0, i: !!l.held }), l.tg, kp) : P('SbWords', d + Rn(l.t, { i: !!l.held }), l.tg, kp);
       });
       if (!body.length) body.push(P('SbWords', s.empty ? Rn(s.empty, { i: true, color: '6B7280' }) : ''));
       if (s.cols) {
@@ -88866,12 +89209,14 @@ var WO = (function() {
       var last = i === secs.length - 1;
       return sc.paras.map(function(p, j) {
         var tail = (!last && j === sc.paras.length - 1) ? sect(sc.type, sc.cols) : '';
-        return '<w:p><w:pPr><w:pStyle w:val="' + p.s + '"/>' + (p.bar ? bar : '') + tail + '</w:pPr>' + p.r + '</w:p>';
+        return '<w:p><w:pPr><w:pStyle w:val="' + p.s + '"/>' + (p.keep ? '<w:keepNext/>' : '') + (p.bar ? bar : '') + tail + '</w:pPr>' + p.r + '</w:p>';
       }).join('');
     }).join('');
     var end = secs[secs.length - 1];
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' +
+      ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"' +
+      ' xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
       '<w:body>' + xml + sect(end.type, end.cols) + '</w:body></w:document>';
   }
   function _sbDocxStyles() {
@@ -88947,10 +89292,15 @@ var WO = (function() {
     var any = (songOrderSections || []).some(function(s, i) { var el = $('sbp-lyrics-' + i); return !!s && (!el || el.checked); });
     if (!any) { showToast('Tick at least one song to put in the Word document', 'warning'); return; }
     var pv = _sbPrintView();
+    // The drawings as the window's box says, as Print does.
+    var withMarks = !!(($('sbp-marks') || { checked: true }).checked);
+    try { localStorage.setItem('lhc_sb_print_marks', withMarks ? '1' : '0'); } catch (e) {}
+    var bases = (songOrderSections || []).filter(function(x) { return x && x.itemType !== 'blank'; }).map(function(x) { return _sbBaseSongId(x); });
     sbClosePrintModal();
     showToast('Making the Word document…', 'info');
-    return _sbPrintLinesReady(pv).then(function() {
-      var m = _sbWordModel(pv);
+    // A read of the drawings that fails leaves the document with those already held.
+    return Promise.all([_sbPrintLinesReady(pv), withMarks ? _sbMarksPrefetch(bases).catch(function() {}) : null]).then(function() {
+      var m = _sbWordModel(pv, withMarks);
       return _sbWordZip(m).then(function(blob) {
         var name = _sbWordName(m.title);
         _lbdDownload(blob, name);
@@ -89577,10 +89927,12 @@ var WO = (function() {
         var _bEl = _songDiv.querySelector('.sp-lyrics-wrap [data-src-start="' + _S + '"]');
         if (_bEl) { _bEl.style.breakBefore = 'page'; _bEl.style.pageBreakBefore = 'always'; _bEl.style.paddingTop = '40px'; }
       });
-      // The remarks drawn on the song, into the blocks that hold their lines.
-      // A song whose reading view shows rich lyrics has no source lines to
-      // match against, so its lyric marks stay on the screen.
-      if (_prMarks && includeLyrics && !song.richLyrics) _sbMarksInjectLyrics(_songDiv, _sbBaseSongId(song), song.versionId);
+      // The remarks drawn on the song, into the blocks that hold their lines:
+      // each of the song view's blocks to the lines it printed as. A song
+      // shown as formatted words whose printed text is not the song view's
+      // (a Page view of its own) has no lines to match, and prints none.
+      var _prMap = (_prMarks && includeLyrics) ? _sbPrintLineMap(song, _sbSrcTxt) : null;
+      if (_prMarks && includeLyrics && (_prMap || !song.richLyrics)) _sbMarksInjectLyrics(_songDiv, _sbBaseSongId(song), song.versionId, _prMap);
       if (!_plan.choir) songPages += _songDiv.outerHTML;
 
       // ── Choir: the score in place of the words, under the song's own head ──
@@ -89590,7 +89942,7 @@ var WO = (function() {
       // pagination it is better at than we are. Lyrics Only hides its
       // chords, as the song view's Choir does (gotcha 186).
       if (_plan.choir) {
-        if (_prMarks) _prChoir = _sbMarksInjectScore(_prChoir, _sbBaseSongId(song), song.versionId);
+        if (_prMarks) _prChoir = _sbMarksInjectScore(_prChoir, _sbBaseSongId(song), song.versionId, !_plan.chords);
         songPages += '<div class="sp-song">' + _sbChoirCss(song) + _printSongHeader +
           '<div class="sb-choir' + (_plan.chords ? '' : ' sb-choir--noch') + '">' + _prChoir + '</div>' +
           (lyricsHtml ? '<div class="sp-lyrics-wrap">' + lyricsHtml + '</div>' : '') + '</div>';

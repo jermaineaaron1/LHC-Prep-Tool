@@ -21,6 +21,17 @@
 // order, 2 Col as balanced sections), the package (_sbWordZip) and the
 // button (sbExportWord). The print window's wiring is held by its source.
 //
+// Then (the same day: "also make sure the annotations are there") the
+// drawn remarks, in every view and in Word. RUN: where Word sets each line
+// and letter (_sbWordLay, _sbWordFace, _sbWordLaid, measured in Word 365),
+// each anchor found among the lines (_sbWordAt, a chord not shown standing
+// in at its letters), each stroke's points (_sbWordPts), the drawing's XML
+// (_sbWordInk) and the song's drawings fitted and placed (_sbWordInks,
+// _sbDocxXml); and in the print, each song view block's printed lines
+// (_sbPrintLineMap, _sbPrintLineAt) and a hidden chord's stand-in, over a
+// small DOM with text nodes (_sbMarkPrintStandIn, _sbMarkPrintScoreStand,
+// _sbMarkPrintLineEl).
+//
 // USAGE
 //   node tools/songbook-print-views-harness.js [path/to/Index.html] [--expect-broken]
 
@@ -51,7 +62,10 @@ function fn(name) {
   }
   return null;
 }
-function need(name) { const s = fn(name); if (!s) { console.log('FAIL  ' + name + ' is missing'); process.exit(1); } return s; }
+function need(name) {
+  if (name === '_SB_GEORGIA') { const g = LINES.find(l => /^\s*var _SB_GEORGIA = /.test(l)); if (!g) { console.log('FAIL  _SB_GEORGIA is missing'); process.exit(1); } return g; }
+  const s = fn(name); if (!s) { console.log('FAIL  ' + name + ' is missing'); process.exit(1); } return s;
+}
 
 if (EXPECT_BROKEN) {
   if (!fn('_sbPrintPlan') && !fn('sbExportWord')) { console.log('--expect-broken: the print view and Word export are missing, as expected.'); process.exit(0); }
@@ -68,7 +82,7 @@ Object.defineProperty(Box.prototype, 'innerHTML', {
     const re = /<(div|p)\b([^>]*)>([\s\S]*?)<\/\1>/g; let m;
     while ((m = re.exec(this._h))) {
       const cls = ((/class="([^"]*)"/.exec(m[2]) || [])[1] || '').split(/\s+/).filter(Boolean), inner = m[3];
-      this.children.push({ classList: { contains: c => cls.indexOf(c) > -1 }, innerHTML: inner, textContent: decode(inner) });
+      this.children.push({ classList: { contains: c => cls.indexOf(c) > -1 }, innerHTML: inner, textContent: decode(inner), cloneNode() { return this; } });
     }
   }
 });
@@ -80,10 +94,12 @@ const CHORD_TOK = /^(?:[A-G][#b]?(?:m|maj|min|dim|aug|sus|add)?\d*(?:\/[A-G][#b]
 const isChordLineGlobal = (line) => { const t = String(line || '').trim().split(/\s+/).filter(Boolean); return t.length > 0 && t.every(x => CHORD_TOK.test(x)); };
 
 // ---- the pure work ----
-const PURE = ['_sbPrintViewOf', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtml', '_sbWordLines', '_sbWordChoirOf', '_sbWordMonoSize',
-  '_sbIsPadFurniture', '_sbWordBlocksOf', '_sbWordTextBlocks', '_lbdX', '_lbdDocxRun', '_sbDocxXml', '_sbDocxStyles', '_sbWordName', 'formatLyricsWithHighlights'];
+const PURE = ['_sbPrintViewOf', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtml', '_sbWordFold', '_sbWordLines', '_sbWordChoirOf', '_sbWordMonoSize',
+  '_sbIsPadFurniture', '_sbWordBlocksOf', '_sbWordTextBlocks', '_lbdX', '_lbdDocxRun', '_sbDocxXml', '_sbDocxStyles', '_sbWordName', 'formatLyricsWithHighlights',
+  '_SB_GEORGIA', '_sbWordCharW', '_sbWordLay', '_sbWordFace', '_sbWordLaid', '_sbWordToks', '_sbWordTokBox', '_sbWordTok', '_sbWordStand', '_sbWordBoxOf',
+  '_sbWordAt', '_sbWordPts', '_sbWordInk', '_sbWordInks', '_sbmKeyParts', '_sbmMarkFit', '_sbPrintLineAt'];
 const lib = new Function('document', 'escapeHtml', 'isChordLineGlobal', 'sbExtractLyricsText',
-  PURE.map(need).join('\n') + '\nreturn {' + PURE.map(n => n + ':' + n).join(',') + '};')(documentStub, escapeHtml, isChordLineGlobal, () => '');
+  PURE.map(need).join('\n') + '\nreturn {' + PURE.filter(n => n.charAt(1) !== 'S').map(n => n + ':' + n).join(',') + '};')(documentStub, escapeHtml, isChordLineGlobal, () => '');
 
 // ===== 1. the choice =====
 console.log('\n1. The choice, kept on the device');
@@ -138,10 +154,109 @@ check('the choir pad\'s lines as kinds, sung-together marked, the part by its la
   lib._sbWordChoirOf(R, p => p.toUpperCase()).map(l => l.k + ':' + l.t + (l.tg ? '|' : '')),
   ['sec:Verse 1', 'part:WOMEN', 'chord:G     C|', 'words:Silent words|', 'blank:', 'part:MEN', 'words:other words']);
 
+check('a line keeps its anchor and its place among its block\'s words and chords',
+  lib._sbWordLines([{ k: 'chord', t: 'G  C', a: 'l:4', t0: 0 }, { k: 'words', t: 'Two words', a: 'l:4', t0: 2 }, { k: 'part', t: 'MEN', a: 's:V|1' }, { k: 'words', t: 'Held', a: 's:V|1', p: 'men', held: true }], true)
+    .map(l => [l.k, l.a, l.t0 || 0, l.p || '', !!l.held]),
+  [['chord', 'l:4', 0, '', false], ['words', 'l:4', 2, '', false], ['part', 's:V|1', 0, '', false], ['words', 's:V|1', 0, 'men', true]]);
+const fold = lib._sbWordFold('   Amazing   grace,  ');
+check('words alone folded: no indent, one space for a run, each letter\'s new place kept',
+  [fold.t, fold.m[3], fold.m[9], fold.m[10], fold.m[12], fold.m[13]], ['Amazing grace,', 0, 6, 7, 8, 8]);
+const st = lib._sbWordLines([{ k: 'chord', t: '   G     C', a: 'l:1', t0: 0 }, { k: 'words', t: '   Amazing   grace', a: 'l:2', t0: 0 },
+  { k: 'chord', t: 'D', a: 'l:3' }, { k: 'blank', t: '' }, { k: 'words', t: 'Not under it', a: 'l:5' }], false);
+check('chords off: a chord line left out is kept on the words straight under it, with where their letters went',
+  [st.length, st[0].st, st[0].cm[9], st[2].st || null], [3, { a: 'l:1', t: '   G     C', t0: 0 }, 6, null]);
+check('the song view\'s blocks carry their anchors: the block\'s place, and a pair\'s words after its chords',
+  lib._sbWordBlocksOf('<div class="wo-lyrics-section-header">[Verse 1]</div><div class="wo-lyrics-chord-line">G  C</div><div class="wo-lyrics-lyric-line">Amazing grace</div>')
+    .map(b => b.k + ' ' + b.a + ' ' + (b.t0 || 0)), ['sec l:0 0', 'chord l:1 0', 'words l:2 0']);
+check('...and the choir pad\'s lines their moment, part and words as the score has them',
+  lib._sbWordChoirOf(R, p => p.toUpperCase(), [{ a: 's:Verse 1|1' }, { a: 's:Verse 1|1' }, { a: 's:Verse 1|1' }, { a: 's:Verse 1|1', p: 'women', text: 'Silent', held: true }])
+    .slice(1, 4).map(l => [l.k, l.a, l.p || '', l.t, !!l.held]),
+  [['part', 's:Verse 1|1', '', 'WOMEN', false], ['chord', 's:Verse 1|1', '', 'G     C', false], ['words', 's:Verse 1|1', 'women', 'Silent', true]]);
+
 const ms = lib._sbWordMonoSize;
 const ln = n => [{ k: 'words', t: 'x'.repeat(n) }];
 check('a chord sheet\'s size: 11pt when its longest line fits, smaller when not, never under 7pt; two columns narrower',
   [ms(ln(40), false), ms(ln(90), false), ms(ln(400), false), ms(ln(40), true), ms([], false)], [22, 17, 14, 18, 22]);
+
+// ===== 3b. where Word sets the drawings =====
+console.log('\n3b. The drawings in Word: where each line, letter and stroke goes');
+const near = (a, b) => Math.abs(a - b) < 0.01;
+const lay = lib._sbWordLay('ab cd', 10, true, 1000), wrapd = lib._sbWordLay('aaaa bbbb', 10, true, 50);
+check('fixed width: every letter 0.6 of the size along, on one line', [lay.x.map(v => +v.toFixed(3)), lay.li, lay.lines], [[0, 6.001, 12.002, 18.003, 24.004], [0, 0, 0, 0, 0], 1]);
+check('...a word that would pass the column\'s end starts the next line', [wrapd.lines, wrapd.li[5], wrapd.x[5], wrapd.li[3]], [2, 1, 0, 0]);
+check('Georgia by its own widths; a letter it has not, the width of an average one',
+  [lib._sbWordCharW('W', false) > lib._sbWordCharW('i', false), lib._sbWordCharW('☃', false), lib._sbWordCharW('W', true)], [true, 0.52, 0.6001]);
+const fCh = lib._sbWordFace({ k: 'chord' }, { chords: true }, 22), fW = lib._sbWordFace({ k: 'words' }, { chords: false }, 0), fS = lib._sbWordFace({ k: 'sec' }, {}, 22);
+check('the faces, as measured in Word: Courier New, Georgia, the section heading',
+  [fCh.mono, fCh.size, near(fCh.lh, 12.4608), near(fCh.asc, 9.1575), fCh.after, fW.mono, fW.size, near(fW.lh, 16.33), fW.after, fS.before, near(fS.h, 12.2054), fS.after],
+  [true, 11, true, true, 0, false, 12.5, true, 2, 10, true, 3]);
+const song = { chords: true, lines: [{ k: 'sec', t: 'Verse 1', a: 'l:0' }, { k: 'chord', t: 'G   C', a: 'l:1', t0: 0 }, { k: 'words', t: 'Amazing grace', a: 'l:2', t0: 0 }, { k: 'blank', t: '' }, { k: 'words', t: 'how sweet', a: 'l:4', t0: 0 }] };
+const laid = lib._sbWordLaid(song, 22, 481.9);
+check('each line\'s top: a line\'s height and the space after it, the space before the next',
+  laid.map(L => +L.top.toFixed(2)), [0, 15.21, 27.67, 44.13, 54.13]);
+const at = e => lib._sbWordAt(laid, lib._sbmKeyParts(e).ends[0], 481.9);
+const c1 = at('l:1/w:1'), w1 = at('l:2/w:1'), bx = at('l:2');
+check('a chord: its letters\' box, its centre half way down its letters',
+  [c1.kind, c1.j, near(c1.x, 26.4044), near(c1.w, 6.6011), near(c1.cy, 21.4358)], ['token', 1, true, true, true]);
+check('a word: the k-th word of its line; a line alone its box; a line not there nothing',
+  [w1.j, near(w1.x, 8 * 6.6011), near(w1.w, 5 * 6.6011), bx.kind, near(bx.y, 27.6662), bx.bw, at('l:9/w:0'), at('l:2/w:7')], [2, true, true, 'box', true, 481.9, null, null]);
+const t0song = { chords: true, lines: [{ k: 'chord', t: 'G', a: 'l:3', t0: 0 }, { k: 'words', t: 'Two words', a: 'l:3', t0: 1 }] };
+check('...a block of two lines counts its chords first, then its words',
+  lib._sbWordAt(lib._sbWordLaid(t0song, 22, 481.9), { base: 'l:3', sub: 'w:2' }, 481.9).j, 1);
+const offL = lib._sbWordLines([{ k: 'sec', t: 'Verse 1' }, { k: 'chord', t: '   G     C               D', a: 'l:1', t0: 0 }, { k: 'words', t: '   Amazing   grace', a: 'l:2', t0: 0 }], false);
+const offLaid = lib._sbWordLaid({ chords: false, lines: offL }, 0, 481.9);
+const sC = lib._sbWordAt(offLaid, { base: 'l:1', sub: 'w:1' }, 481.9), sD = lib._sbWordAt(offLaid, { base: 'l:1', sub: 'w:2' }, 481.9);
+const gw = t => t.split('').reduce((a, ch) => a + lib._sbWordCharW(ch, false) * 12.5, 0);
+check('Lyrics Only: a chord not shown stands in at the letter it is played over, where folding put it, as wide as the chord',
+  [sC.kind, sC.j, near(sC.x, gw('Amazin')), near(sC.w, 6.25)], ['token', 1, true, true]);
+check('...one past the words\' end at its distance in letters', near(sD.x, gw('Amazing grace') + 7 * 6.25), true);
+const choirLines = [{ k: 'sec', t: 'Verse 1' }, { k: 'part', t: 'WOMEN', a: 's:Verse 1|1' }, { k: 'chord', t: 'G    C', a: 's:Verse 1|1' },
+  { k: 'words', t: 'Silent night', a: 's:Verse 1|1', p: 'women' }, { k: 'words', t: 'Holy night', a: 's:Verse 1|1', p: 'men' }];
+const cLaid = lib._sbWordLaid({ chords: true, lines: choirLines }, 22, 481.9);
+const sat = e => lib._sbWordAt(cLaid, lib._sbmKeyParts(e).ends[0], 481.9);
+check('the score: a moment\'s chord, a part\'s word, a part\'s words, the moment',
+  [sat('s:Verse 1|1/c:1').j, sat('s:Verse 1|1/w:men:1').j, near(sat('s:Verse 1|1/w:men:1').x, 5 * 6.6011), sat('s:Verse 1|1/t:men').kind, sat('s:Verse 1|1/t:men').j, sat('s:Verse 1|1').j, sat('s:Verse 2|1')],
+  [2, 4, true, 'box', 4, 3, null]);
+const cOff = lib._sbWordLaid({ chords: false, lines: lib._sbWordLines(choirLines, false) }, 0, 481.9);
+const so = lib._sbWordAt(cOff, { base: 's:Verse 1|1', sub: 'c:1' }, 481.9);
+check('...its chords hidden: the chord stands in on the words under the chord row', [so.kind, cOff[so.j].l.p, near(so.x, gw('Silen'))], ['token', 'women', true]);
+const P = lib._sbWordPts, T = { kind: 'token', cx: 10, cy: 20, w: 4, em: 12, x: 8, y: 14 };
+check('a stroke\'s points: in widths of its token from its centre; widths across and ems down; ems from a box; fractions of a box',
+  [P({ tool: 'w', points: [[1, -2]] }, T), P({ tool: 'em', points: [[1, -2]] }, T), P({ tool: 'w', points: [[1, 2]] }, { kind: 'box', x: 5, y: 7, em: 10 }), P({ tool: 'pen', points: [[0.5, 0.5]] }, { kind: 'box', x: 0, y: 0, bw: 100, bh: 50 })],
+  [[[14, 12]], [[14, -4]], [[15, 27]], [[50, 25]]]);
+check('...between two ends, along the line from the one to the other; two ends in one place nothing',
+  [P({ points: [[0.5, 0.2]] }, { kind: 'token', cx: 0, cy: 0 }, { kind: 'token', cx: 10, cy: 0 }), P({ points: [[0.5, 0]] }, T, T)], [[[5, 2]], null]);
+const ink = lib._sbWordInk([[10, 20], [30, 40]], { width: 4, colour: '#2563eb' }, 15, 7);
+const num = (re) => +((re.exec(ink) || [])[1]);
+check('a stroke as a Word drawing: from the column\'s left and its paragraph\'s top, its box, its path, its pen',
+  [num(/<wp:positionH relativeFrom="column"><wp:posOffset>(-?\d+)/), num(/<wp:positionV relativeFrom="paragraph"><wp:posOffset>(-?\d+)/), num(/<wp:extent cx="(\d+)"/),
+    /<a:moveTo><a:pt x="31750" y="31750"\/><\/a:moveTo><a:lnTo><a:pt x="285750" y="285750"\/><\/a:lnTo>/.test(ink), num(/<a:ln w="(\d+)"/), /<a:srgbClr val="2563EB"><a:alpha val="92000"\/>/.test(ink), /<wp:wrapNone\/>/.test(ink), /relativeHeight="251660007"/.test(ink), /<wp:docPr id="7" /.test(ink)],
+  [95250, 31750, 317500, true, 38100, true, true, true, true]);
+const inkY = lib._sbWordInk([[1, 1]], { width: 4, colour: '#eab308' }, 0, 8), inkBad = lib._sbWordInk([[1, 1], [2, 2]], { colour: 'red;x' }, 0, 9);
+check('...a highlighter more see-through, a colour not a colour the default, a dot still a mark',
+  [/val="EAB308"><a:alpha val="75000"/.test(inkY), /<a:lnTo>/.test(inkY), /val="111827"/.test(inkBad)], [true, true, true]);
+const wrapDoc = x => '<w:document xmlns:w="w" xmlns:wp="p" xmlns:a="a" xmlns:wps="s"><w:p>' + x + '</w:p></w:document>';
+const ctr = { n: 0 };
+const inks = lib._sbWordInks(Object.assign({}, song, { marks: [
+  { anchor: 'l:2/w:1', tool: 'w', width: 4, points: [[-0.5, 0], [0.5, 0]] },
+  { anchor: 'l:1/w:0', tool: 'w', width: 4, points: [[0, -30]] },
+  { anchor: 'l:1/w:0>l:2/w:1@gx', tool: 'w', width: 4, points: [[0, 0], [1, 0]] },
+  { anchor: 'l:4/w:0@gz', tool: 'w', width: 4, points: [[0, 0], [40, 0]] },
+  { anchor: 'l:4/w:0@gz', tool: 'w', width: 4, points: [[1, 0], [2, 0]] },
+  { anchor: 'l:9/w:0', tool: 'w', width: 4, points: [[0, 0]] }
+] }), 22, 481.9, ctr);
+const xOf = s => (s.match(/<a:pt x="(\d+)"/g) || []).map(v => +/(\d+)/.exec(v)[1]);
+const posOf = s => (s.match(/relativeFrom="column"><wp:posOffset>(-?\d+)/g) || []).map(v => +/(-?\d+)$/.exec(v)[1]);
+check('the song\'s drawings, each in the paragraph of what it is on; one far off the song, or on nothing, left out',
+  [Object.keys(inks.at).map(Number), (inks.at[2].match(/<w:drawing>/g) || []).length, (inks.at[1].match(/<w:drawing>/g) || []).length, ctr.n], [[1, 2, 4], 1, 1, 4]);
+const zr = posOf(inks.at[4]).map((p, i) => p + Math.max.apply(null, xOf(inks.at[4].split('</w:drawing>')[i])));
+check('...what was written beside the words brought inside the page, every stroke of the drawing by one scale',
+  [zr.every(r => r <= (481.9 + 42 + 2) * 12700), zr[0] > 400 * 12700], [true, true]);
+const tall = lib._sbWordInks(Object.assign({}, song, { marks: [{ anchor: 'l:1/w:0', tool: 'w', width: 4, points: [[0, -0.2], [0, 4]] }] }), 22, 481.9, { n: 0 });
+const huge = lib._sbWordInks({ chords: true, lines: Array.from({ length: 60 }, (x, i) => ({ k: 'words', t: 'Line ' + i, a: 'l:' + i })),
+  marks: [{ anchor: 'l:0/w:0', tool: 'w', width: 4, points: [[0, 0], [0, 120]] }] }, 22, 481.9, { n: 0 });
+check('the lines a drawing spans kept on one page, so it is not cut at a page\'s end; not when they are most of a page',
+  [Object.keys(tall.keep).map(Number), Object.keys(huge.keep).length], [[1, 2], 0]);
 
 // ===== 4. the model =====
 console.log('\n4. What goes in the document');
@@ -152,10 +267,12 @@ const songs = [
   { id: 'n', itemType: 'blank', title: 'Notes', richContent: '<div>Bring candles</div>' },
   { id: 'c', title: 'Gamma', lyrics: 'Gamma words', choir: true }
 ];
-const modelEnv = (pv, choirLines) => new Function('ctx', need('_sbPrintPlan') + '\n' + need('_sbWordLines') + '\n' + need('_sbWordModel') +
+const modelEnv = (pv, choirLines, withMarks) => new Function('ctx', need('_sbPrintPlan') + '\n' + need('_sbWordFold') + '\n' + need('_sbWordLines') + '\n' + need('_sbWordModel') +
   '\nvar currentOrderData = ctx.order, songOrderSections = ctx.songs, $ = ctx.$, _sbmSongs = ctx.list, _sbSongHasChoir = ctx.has,' +
   ' _sbWordChoirLines = ctx.choir, _sbWordBlocksOf = ctx.blocks, _sbWordTextBlocks = ctx.text, _sbBkLyricsHtml = function(s) { return s.lyrics; },' +
-  ' _sbSungKey = ctx.key, _sbmSectionLabel = ctx.sec, sbGetLiturgicalDay = ctx.day;\nreturn _sbWordModel(ctx.pv);')({
+  ' _sbSungKey = ctx.key, _sbmSectionLabel = ctx.sec, sbGetLiturgicalDay = ctx.day, _sbBaseSongId = function(s) { return s.id; }, _sbmMarksOf = ctx.marks;' +
+  '\nreturn _sbWordModel(ctx.pv, ctx.withMarks);')({ withMarks,
+  marks: id => [{ anchor: 'l:1/w:0', id: id + 'L' }, { anchor: 's:Verse 1|1/c:0', id: id + 'S' }, { anchor: 'l:2>l:3', id: id + 'K' }],
   order: { orderName: 'LHC Caroling', serviceDate: 'Dec 24' }, songs, pv,
   $: id => { const m = /^sbp-lyrics-(\d+)$/.exec(id); return m ? { checked: !!ticks[m[1]] } : (id === 'sbLyrics-n' ? null : null); },
   list: () => songs.filter(s => s.itemType !== 'blank'), has: s => !!s.choir,
@@ -167,6 +284,10 @@ check('the songs ticked, each by its number in the song list; the notes page aft
   m1.songs.map(s => (s.num || '-') + ' ' + s.title + ' ' + s.mode), ['1 Alpha words', '- Notes notes', '3 Gamma choir']);
 check('...its title and day, and each song\'s details', [m1.title, m1.sub, m1.songs[0].meta], ['LHC Caroling', 'Christmas Eve  ·  Dec 24', 'by Ann  ·  Key D  ·  Gathering']);
 check('...a song with parts its choir lines, one without its words with chords', [m1.songs[2].lines.map(l => l.t), m1.songs[0].lines.map(l => l.k)], [['ALL', 'Gamma choir'], ['sec', 'chord', 'words']]);
+check('...no drawings unless asked for', m1.songs.filter(s => s.mode !== 'notes').every(s => Array.isArray(s.marks) && !s.marks.length));
+const mk = modelEnv({ v: 'choir', ch: true }, s => s.id === 'c' ? [{ k: 'part', t: 'ALL' }, { k: 'words', t: 'Gamma choir' }] : null, true);
+check('...asked for: the words\' drawings on a song set out as words, the score\'s on one set out as its choir parts',
+  mk.songs.filter(s => s.mode !== 'notes').map(s => s.title + ' ' + s.marks.map(x => x.id).join(',')), ['Alpha aL,aK', 'Gamma cS']);
 const m2 = modelEnv({ v: 'choir', ch: false }, () => null);
 check('Choir with the parts not to hand: its words, not nothing', m2.songs.map(s => s.title + ' ' + s.mode), ['Alpha words', 'Notes notes', 'Gamma words']);
 check('...Lyrics Only leaves the chords out', m2.songs[0].lines.map(l => l.k), ['sec', 'words']);
@@ -238,6 +359,22 @@ check('the styles\' settings in the schema\'s order (keepNext, pBdr, tabs, spaci
   }));
 check('the chord lines\' face is Courier New, the songbook\'s chord colour', /w:styleId="SbChord"[\s\S]*?Courier New[\s\S]*?04756F/.test(sty));
 check('the file\'s name', lib._sbWordName('LHC Caroling: 2026'), 'LHC Caroling- 2026 - Songbook.docx');
+check('a stroke\'s drawing XML well formed', wellFormed(wrapDoc(ink)), '');
+const inkModel = { title: 'Ink', sub: '', kicker: 'Worship Songbook', songs: [
+  { num: 1, title: 'One', meta: '', mode: 'words', cols: false, chords: true, lines: song.lines, marks: [{ anchor: 'l:2/w:1', tool: 'w', width: 4, colour: '#dc2626', points: [[-0.5, 0], [0.5, 0]] }] },
+  { num: 2, title: 'Two', meta: '', mode: 'words', cols: false, chords: true, lines: song.lines, marks: [{ anchor: 'l:4/w:0', tool: 'w', width: 4, points: [[0, 0], [1, 0]] }] }] };
+const ix = lib._sbDocxXml(inkModel), ipar = ix.match(/<w:p>[\s\S]*?<\/w:p>/g) || [];
+const grace = ipar.filter(p => /Amazing grace/.test(p)), sweet = ipar.filter(p => /how sweet/.test(p));
+check('Word with drawings: well formed, the drawing namespaces declared on the document',
+  [wellFormed(ix), /<w:document [^>]*xmlns:wp="http:\/\/schemas\.openxmlformats\.org\/drawingml\/2006\/wordprocessingDrawing"[^>]*xmlns:a="[^"]+"[^>]*xmlns:wps="http:\/\/schemas\.microsoft\.com\/office\/word\/2010\/wordprocessingShape"/.test(ix)], ['', true]);
+check('...each drawing in the paragraph of the line it is on, before its words; every drawing\'s id its own',
+  [/<w:drawing>[\s\S]*DC2626[\s\S]*<\/w:drawing><\/w:r><w:r>[\s\S]*Amazing grace/.test(grace[0]), /<w:drawing>/.test(grace[1]), /<w:drawing>/.test(sweet[1]), /<w:drawing>/.test(sweet[0]),
+    (ix.match(/<wp:docPr id="(\d+)"/g) || []).map(v => /(\d+)/.exec(v)[1])], [true, false, true, false, ['1', '2']]);
+const keepX = lib._sbDocxXml({ title: 'K', songs: [{ num: 1, title: 'K', mode: 'words', chords: true, lines: song.lines,
+  marks: [{ anchor: 'l:1/w:0', tool: 'w', width: 4, points: [[0, -0.2], [0, 4]] }] }] });
+const kp = (keepX.match(/<w:p>[\s\S]*?<\/w:p>/g) || []).filter(p => /SbChord|SbLine|SbGap/.test(p)).map(p => /<w:keepNext\/>/.test(p));
+check('...those lines kept with the next, straight after their style', [kp, (keepX.match(/<w:pStyle w:val="\w+"\/><w:keepNext\/>/g) || []).length], [[true, true, false, false], 2]);
+check('...a held note in italics', /<w:i\/>[\s\S]*Held/.test(lib._sbDocxXml({ title: 'H', songs: [{ num: 1, title: 'H', mode: 'choir', chords: false, lines: [{ k: 'words', t: 'Held', held: true }] }] })));
 
 // ===== 6. the window, and the buttons =====
 console.log('\n6. The window and its buttons');
@@ -300,11 +437,13 @@ function part8() {
     const f = new Function('ctx', need('sbExportWord') +
       '\nvar window = ctx.window, songOrderSections = ctx.songs, $ = ctx.$, showToast = ctx.toast, sbClosePrintModal = ctx.close,' +
       ' _sbPrintView = function() { return { v: "choir", ch: true }; }, _sbPrintLinesReady = ctx.ready, _sbWordModel = ctx.model,' +
-      ' _sbWordZip = ctx.zip, _sbWordName = function(t) { return t + ".docx"; }, _lbdDownload = ctx.dl;\nreturn sbExportWord();');
-    const r = f({ window: o.window || { JSZip: function() {} }, songs, $: o.$,
+      ' _sbWordZip = ctx.zip, _sbWordName = function(t) { return t + ".docx"; }, _lbdDownload = ctx.dl,' +
+      ' localStorage = ctx.ls, _sbMarksPrefetch = ctx.prefetch, _sbBaseSongId = function(s) { return s.id; };\nreturn sbExportWord();');
+    const r = f({ window: o.window || { JSZip: function() {} }, songs, $: o.$, ls: { setItem: (k, v) => log.push('kept:' + k + '=' + v) },
       toast: (m, k) => log.push('toast:' + k + ':' + m), close: () => log.push('close'),
       ready: (pv) => { log.push('ready:' + pv.v); return Promise.resolve(); },
-      model: (pv) => { log.push('model:' + pv.v); return { title: 'Book' }; },
+      prefetch: (b) => { log.push('marks:' + b.join(',')); return o.prefetchFails ? Promise.reject(new Error('offline')) : Promise.resolve(); },
+      model: (pv, wm) => { log.push('model:' + pv.v + ':' + !!wm); return { title: 'Book' }; },
       zip: () => { log.push('zip'); return Promise.resolve('BLOB'); }, dl: (b, n) => log.push('download:' + b + ':' + n) });
     return { log, r };
   };
@@ -314,9 +453,15 @@ function part8() {
   check('nothing ticked: said, the window left open', b.log, ['toast:warning:Tick at least one song to put in the Word document']);
   const c = run({ $: () => ({ checked: true }) });
   c.r.then(() => {
-    check('ticked: the window shut, the choir parts read, the model, the file, downloaded and said',
-      c.log, ['close', 'toast:info:Making the Word document…', 'ready:choir', 'model:choir', 'zip', 'download:BLOB:Book.docx', 'toast:success:Downloaded Book.docx']);
-    part9();
+    check('ticked: the box kept, the window shut, the choir parts and drawings read, the model, the file, downloaded and said',
+      c.log, ['kept:lhc_sb_print_marks=1', 'close', 'toast:info:Making the Word document…', 'ready:choir', 'marks:a,b,c', 'model:choir:true', 'zip', 'download:BLOB:Book.docx', 'toast:success:Downloaded Book.docx']);
+    const d = run({ $: id => ({ checked: id !== 'sbp-marks' }) });
+    const e = run({ $: () => ({ checked: true }), prefetchFails: true });
+    return Promise.all([d.r, e.r]).then(() => {
+      check('...the drawings\' box unticked: none read, none drawn', [d.log.indexOf('kept:lhc_sb_print_marks=0') > -1, d.log.some(x => /^marks:/.test(x)), d.log.indexOf('model:choir:false') > -1], [true, false, true]);
+      check('...a read of the drawings that fails still makes the document', [e.log.indexOf('download:BLOB:Book.docx') > -1, e.log.some(x => /error/.test(x))], [true, false]);
+      part9();
+    });
   });
 }
 
@@ -355,6 +500,100 @@ function part9() {
   check('its styles at the top level, before it', /<style id="sb-print-view-css">[\s\S]*?\.sbpv__seg button\[aria-pressed="true"\]\{background:#14532d;color:#fff;\}[\s\S]*?<\/style>\n\s*<div id="sbPrintModal"/.test(LF));
   check('More names it', /\['fa-file-pdf', 'Print, PDF or Word \\u2014 as Words, Choir or 2 Col', 'WO\.sbmCloseSheet\(\);WO\.sbSavePDF\(\)'/.test(LF));
   check('the buttons are reachable', /sbPrintSetView: sbPrintSetView,/.test(LF) && /sbPrintSetChords: sbPrintSetChords,/.test(LF) && /sbExportWord: sbExportWord,/.test(LF));
+
+
+  // ===== 7b. the print's drawings =====
+  console.log('\n7b. The print\'s drawings: each block\'s lines, a hidden chord\'s stand-in');
+  // A song view block's printed lines, read as the print reads them.
+  const blkHtml = '<div class="wo-lyrics-section-header">Verse 1</div><div class="sb-a4-marker">x</div>' +
+    '<div class="wo-lyrics-chord-pair">G   C|Silent night</div><div class="wo-lyrics-lyric-line">Holy night</div>';
+  const mapOf = src => new Function('document', 'ctx', need('_sbIsPadFurniture') + '\n' + need('_sbPrintLineMap') +
+    '\nvar _sbBkLyricsHtml = function() { return ctx.html; }, sbExtractLyricsText = ctx.extract;\nreturn _sbPrintLineMap({}, ctx.src);')(
+    { createElement: () => { const b = new Box(); b.appendChild = function(c) { this.children.push(c); return c; }; return b; } },
+    { html: blkHtml, src, extract: el => el.children.filter(c => !c.classList.contains('sb-a4-marker')).map(c => c.classList.contains('wo-lyrics-chord-pair') ? c.textContent.replace('|', '\n') : c.textContent).join('\n') });
+  const map = mapOf('Verse 1\nG   C\nSilent night\nHoly night');
+  check('each block\'s printed lines and the words or chords on each; a page marker none',
+    map, [{ start: 0, toks: [2] }, null, { start: 1, toks: [2, 2] }, { start: 3, toks: [2] }]);
+  check('...none when the print\'s text is not the song view\'s', mapOf('Verse 1\nSomething else'), null);
+  const LA = (m, b, sub) => lib._sbPrintLineAt(m, { base: b, sub });
+  check('a drawing\'s anchor as a printed line: the line holding its k-th word or chord; as it was with no map',
+    [LA(map, 'l:2', 'w:1'), LA(map, 'l:2', 'w:3'), LA(map, 'l:2', 'w:4'), LA(map, 'l:2', ''), LA(map, 'l:1', 'w:0'), LA(null, 'l:2', 'w:3')],
+    [{ i: 1, sub: 'w:1' }, { i: 2, sub: 'w:1' }, null, { i: 1, sub: '' }, null, { i: 2, sub: 'w:3' }]);
+
+  // A small DOM with text nodes, for the stand-ins.
+  class TNode { constructor(t) { this.nodeType = 3; this.nodeValue = String(t); this.parentNode = null; } get textContent() { return this.nodeValue; } }
+  class ENode {
+    constructor(tag, cls, attrs) {
+      this.nodeType = 1; this.tagName = tag; this.cls = String(cls || '').split(/\s+/).filter(Boolean); this.attrs = attrs || {}; this.childNodes = []; this.parentNode = null; this.style = { cssText: '' };
+      const me = this; this.classList = { contains: c => me.cls.indexOf(c) > -1, add: c => { if (me.cls.indexOf(c) < 0) me.cls.push(c); } };
+    }
+    get className() { return this.cls.join(' '); } set className(v) { this.cls = String(v).split(/\s+/).filter(Boolean); }
+    get children() { return this.childNodes.filter(n => n.nodeType === 1); }
+    get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
+    getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }
+    appendChild(n) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.push(n); return n; }
+    removeChild(n) { const i = this.childNodes.indexOf(n); if (i > -1) this.childNodes.splice(i, 1); n.parentNode = null; return n; }
+    insertBefore(n, ref) { if (!ref) return this.appendChild(n); if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.splice(this.childNodes.indexOf(ref), 0, n); return n; }
+    get nextElementSibling() { const p = this.parentNode; if (!p) return null; const k = p.children; return k[k.indexOf(this) + 1] || null; }
+    matches(sel) {
+      return sel.split(',').some(alt => {
+        const parts = alt.trim().match(/\.[\w-]+|\[[\w-]+="[^"]*"\]/g) || [];
+        return parts.length > 0 && parts.every(p => { if (p[0] === '.') return this.classList.contains(p.slice(1)); const m = /\[([\w-]+)="([^"]*)"\]/.exec(p); return this.getAttribute(m[1]) === m[2]; });
+      });
+    }
+    closest(sel) { let e = this; while (e && e.nodeType === 1) { if (e.matches(sel)) return e; e = e.parentNode; } return null; }
+    querySelectorAll(sel) { const out = []; const walk = e => e.children.forEach(c => { if (c.matches(sel)) out.push(c); walk(c); }); walk(this); return out; }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  }
+  const H = (tag, cls, kids, attrs) => { const e = new ENode(tag, cls, attrs); (kids || []).forEach(k => e.appendChild(typeof k === 'string' ? new TNode(k) : k)); return e; };
+  const textsIn = root => { const out = []; const walk = e => e.childNodes.forEach(n => (n.nodeType === 3 ? out.push(n) : walk(n))); walk(root); return out; };
+  const miniDoc = {
+    createElement: tag => new ENode(tag),
+    createTreeWalker: root => { const all = textsIn(root); let i = -1; return { nextNode: () => all[++i] || null }; },
+    createRange: () => {
+      const r = { n: null, o: 0, setStart(n, o) { r.n = n; r.o = o; }, collapse() {},
+        insertNode(x) { const t = r.n, p = t.parentNode, rest = new TNode(t.nodeValue.slice(r.o)); t.nodeValue = t.nodeValue.slice(0, r.o);
+          p.insertBefore(x, p.childNodes[p.childNodes.indexOf(t) + 1] || null); if (rest.nodeValue) p.insertBefore(rest, p.childNodes[p.childNodes.indexOf(x) + 1] || null); } };
+      return r;
+    }
+  };
+  const pr = new Function('document', 'NodeFilter', need('_sbWordToks') + '\n' + need('_sbmTokenCount') + '\n' + need('_sbMarkPrintStandIn') + '\n' +
+    need('_sbMarkPrintScoreStand') + '\n' + need('_sbMarkPrintLineEl') + '\nreturn { lyr: _sbMarkPrintStandIn, score: _sbMarkPrintScoreStand, line: _sbMarkPrintLineEl };')(miniDoc, { SHOW_TEXT: 4 });
+  const tk = (c, l) => H('span', 'wo-chord-token', [H('span', 'wo-inline-chord', [c]), H('span', 'wo-inline-lyric', [l])]);
+  const t1 = tk('G', 'Silent '), t2 = tk('Am7', 'night'), t3 = tk('C', '');
+  const pairEl = H('div', 'print-pair', [t1, t2, t3], { 'data-src': '1', 'data-src-n': '2' });
+  const wrapEl = H('div', 'sp-lyrics-wrap sp-lyrics-wrap--nochords', [H('div', 'print-section-header', ['Verse 1'], { 'data-src': '0', 'data-src-n': '1' }), pairEl]);
+  const songEl = H('div', 'sp-song', [wrapEl]);
+  const hit = pr.line(songEl, 1, 'w:1');
+  check('Lyrics Only: a drawing on a chord stands in at the start of the syllable it is played over, as wide as the chord',
+    [!!hit && hit.el.parentNode === t2, hit && hit.el.className, hit && /width:1\.50em/.test(hit.el.style.cssText) && /position:absolute;left:0;top:0/.test(hit.el.style.cssText), hit && hit.shift],
+    [true, 'sb-mark-tok sb-mark-stand', true, [0, 1]]);
+  check('...a chord over no words, or one the line has not, stands in for nothing; a line alone is its block',
+    [pr.line(songEl, 1, 'w:2'), pr.line(songEl, 1, 'w:5'), pr.line(songEl, 1, '').el === pairEl, pr.line(songEl, 1, '').shift], [null, null, true, [0, 2]]);
+  const score = (words) => {
+    const ct = H('span', 'vl-chord-text', ['C      Bb   F']);
+    const row = H('div', 'vl-chords', [H('span', 'vl-who vl-who--chord', ['']), ct]);
+    const ln = H('div', 'vl-ln', words ? [H('span', 'vl-who', ['MELODY']), words] : [H('span', 'vl-who', ['MELODY'])]);
+    H('div', 'vl-sys', [row, ln]);
+    return { ct, words };
+  };
+  const S1 = score(H('span', 'vl-words', ['For God ', H('span', 'vl-w__c', ['Bb']), 'to write His story']));
+  const sp1 = pr.score(S1.ct, 1);
+  check('Choir with its chords hidden: the chord stands in at its column in the words under the chord row, a chord riding on them not counted',
+    [S1.words.childNodes[0].nodeValue, S1.words.childNodes[1].className, S1.words.childNodes[2].nodeValue, !!sp1 && sp1.parentNode === S1.words.childNodes[1], sp1 && /width:1\.20em/.test(sp1.style.cssText)],
+    ['For God', 'sb-mark-anch', ' ', true, true]);
+  const S2 = score(H('span', 'vl-words', ['For God ', H('span', 'vl-w__c', ['Bb']), 'to write His story']));
+  pr.score(S2.ct, 2);
+  check('...past a chord riding on the words', textsIn(S2.words).map(t => t.nodeValue), ['For God ', 'Bb', 'to w', 'rite His story']);
+  check('...a chord the row has not, or no words under it, nothing', [pr.score(score(H('span', 'vl-words', ['Words'])).ct, 5), pr.score(score(null).ct, 0)], [null, null]);
+  const build2 = need('_sbPrintBuildAndOpen'), inj = need('_sbMarksInjectLyrics'), injS = need('_sbMarksInjectScore'), scoreEl = need('_sbMarkPrintScoreEl');
+  check('the print places every song\'s drawings by the song view\'s blocks, a formatted song\'s too',
+    /var _prMap = \(_prMarks && includeLyrics\) \? _sbPrintLineMap\(song, _sbSrcTxt\) : null;/.test(build2) &&
+    /if \(_prMarks && includeLyrics && \(_prMap \|\| !song\.richLyrics\)\) _sbMarksInjectLyrics\(_songDiv, _sbBaseSongId\(song\), song\.versionId, _prMap\);/.test(build2) &&
+    /var at = _sbPrintLineAt\(map, x\);/.test(inj));
+  check('...and the score\'s, standing in for its chords when they are hidden',
+    /_sbMarksInjectScore\(_prChoir, _sbBaseSongId\(song\), song\.versionId, !_plan\.chords\)/.test(build2) && /_sbMarkPrintScoreEl\(sys, x\.sub, noCh\)/.test(injS) &&
+    /if \(m\[1\] === 'c' && noCh\) \{ var hid = sys\.querySelector\('\.vl-chord-text'\); return _sbMarkPrintScoreStand\(hid, parseInt\(m\[2\], 10\)\); \}/.test(scoreEl));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
