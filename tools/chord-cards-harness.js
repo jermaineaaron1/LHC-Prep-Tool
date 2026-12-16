@@ -28,6 +28,8 @@
 //   6. the songbook: one tap opens the card a moment later, a second tap
 //      (the double-tap that edits) and a hold do not; the draft kept as the
 //      key it was written in; the save read back; a take named by its card;
+//      in the card, a chord over its words, its line and its section,
+//      one tap hears a chord there and a double tap writes it;
 //   7. the wiring: the tap bound, the sheet's chords marked after a render,
 //      closing forgets it, More offers it, another device's cards taken in
 //      quietly (never the banner), the styles.
@@ -204,6 +206,23 @@ const fmtKinds = (() => {
   const html = ctx.formatLyricsWithHighlights(SHEET.join('\n').concat('\nChorus\nIntro 2'));
   return (html.match(/class="wo-lyrics-([a-z]+)-(?:header|line)/g) || []).map(m => /section/.test(m) ? 'section' : /chord/.test(m) ? 'chord' : /empty/.test(m) ? 'empty' : 'lyric')   // 'empty-line' holds the word lyric (gotcha 66);
 })();
+section('3b. a chord over the words it is played on');
+// A sheet whose chords sit over the right letters: a chord line made from its columns.
+const at = (pairs) => pairs.reduce((ln, p) => ln.padEnd(p[0]) + p[1], '');
+const CTX = ['[Verse 1]', at([[0, 'F'], [17, 'Bb'], [35, 'C'], [46, 'F']]), 'Long time ago in Bethlehem, so the Holy Bible say,',
+  at([[0, 'F'], [17, 'Bb'], [35, 'F'], [43, 'C'], [53, 'F']]), "Mary's boy child Jesus Christ, was born on Christmas Day", '',
+  '[Chorus]', at([[0, 'F'], [10, 'Bb'], [14, 'C']]), 'Hark, now hear', at([[0, 'F'], [10, 'Bb'], [14, 'C']]), 'Hark, now hear', 'G   D', '',
+  '[Chorus]', at([[0, 'F'], [10, 'Bb'], [14, 'C']]), 'Hark, now hear', '', '[Bridge]', 'Peace on the earth', at([[0, 'G'], [11, 'D']]), 'Joy to the world'];
+const SC = L(() => spotsOf(CTX)) || [];
+const segs = (toks, words) => L(() => C.segments(toks, words).map(g => (g.t > -1 ? '[' + g.chord + ']' : '') + g.text + (g.join ? '~' : '')));
+check('a line is cut where each chord comes', segs(SC[0] && SC[0].tokens, CTX[2]), ['[F]Long time ago in ', '[Bb]Bethlehem, so the ', '[C]Holy Bible ', '[F]say,']);
+check('...each piece carries its chord\'s spot', L(() => C.segments(SC[0].tokens, CTX[2])[3].spot), say && say.spot);
+check('words before the first chord are a piece with no chord', segs([{ t: 0, col: 9, chord: 'G', spot: 'x' }], 'While by the sheep'), ['While by ', '[G]the sheep']);
+check('a chord in the middle of a word: the word runs on', segs([{ t: 0, col: 0, chord: 'C', spot: 'a' }, { t: 1, col: 4, chord: 'G', spot: 'b' }], 'Bethlehem'), ['[C]Beth~', '[G]lehem']);
+check('a chord past the end of the words has none', segs([{ t: 0, col: 0, chord: 'C', spot: 'a' }, { t: 1, col: 12, chord: 'G', spot: 'b' }], 'Hark now'), ['[C]Hark now', '[G]']);
+check('a chord line with no words is its chords alone', segs([{ t: 0, col: 0, chord: 'G', spot: 'a' }, { t: 1, col: 4, chord: 'D', spot: 'b' }], ''), ['[G]', '[D]']);
+check('the line\'s indent is not words', segs([{ t: 0, col: 4, chord: 'G', spot: 'a' }], '    Glory to God'), ['[G]Glory to God']);
+check('words with no chords over them are one piece', segs([], 'Peace on the earth'), ['Peace on the earth']);
 check('the rows are read as the song view reads them, line for line', L(() => C.rowsOf(SHEET.concat(['Chorus', 'Intro 2']), isLine).map(r => r.kind)), fmtKinds);
 
 section('4. which card a chord takes');
@@ -271,6 +290,77 @@ check('a hold that drew or picked a line is no tap', L(() => { const t = tapEnv(
 check('a tap that ends a selection is no tap', L(() => { const t = tapEnv(); t.sel = 'boy child'; t.click({ chord: 'F' }); t.tick(600); return t.opened; }), []);
 check('two taps close together open nothing, even with no edit after them', L(() => { const t = tapEnv(); t.click({ chord: 'F' }); t.tick(250); t.click({ chord: 'Bb' }); t.tick(600); return t.opened; }), []);
 check('a tap off any chord opens nothing', L(() => { const t = tapEnv(); t.click({}); t.tick(600); return t.opened; }), []);
+
+// The card's In context: a line and its section, each chord over its words.
+const ctxEnv = () => new Function('C', `
+  function _ccL() { return C; }
+  function _ccShown(c, s) { return c; }
+  function escapeHtml(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  ${fnOrStub('_ccLyricOf')}
+  ${fnOrStub('_ccLineHtml')}
+  ${fnOrStub('_ccSecHtml')}
+  return { line: _ccLineHtml, sec: _ccSecHtml };`)(C);
+const ROWS = L(() => C.rowsOf(CTX, isLine)) || [];
+const SHEET2 = { rows: ROWS, spots: L(() => C.spots(ROWS)) || [] };
+const lnOf = (html) => (html.match(/<div class="cc-ln[^]*?<\/div>/g) || []).map(d => (/is-this/.test(d) ? '>' : '') + (/cc-ln--plain/.test(d) ? '=' : '') +
+  d.replace(/<button[^>]*>([^<]*)<\/button>/g, '[$1]').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ''));
+const steps = (html) => (html.match(/data-cc-step="([^"]*)"/g) || []).map(m => m.slice(14, -1));
+const oo = (extra) => Object.assign({ cards: [], steps: 0, here: say && say.spot, step: g => 'sec:' + g.t }, extra || {});
+const lineHtml = L(() => ctxEnv().line(SC[0], CTX[2], oo({ cls: 'cc-ln--one', step: g => 'line:' + g.t }))) || '';
+check('the line: its chords over its words', lnOf(lineHtml), ['[F]Long time ago in [Bb]Bethlehem, so the [C]Holy Bible [F]say,']);
+check('...each chord a button that names its spot, the chord the card is for marked', L(() => [(lineHtml.match(/data-cc-act="chip"/g) || []).length, /class="cc-sc is-here" data-cc-act="chip" data-spot="verse 1#1\|longtimeagoinbethlehemsotheholybiblesay#1\/3"/.test(lineHtml)]), [4, true]);
+check('...lit by its place in the line as it plays', steps(lineHtml), ['line:0', 'line:1', 'line:2', 'line:3']);
+const secHtml = L(() => ctxEnv().sec(SHEET2, SC[0], oo({ step: g => 'sec:' + g.spot.slice(-1) }))) || '';
+check('the section: every line of it, the line itself marked', lnOf(secHtml), ['>[F]Long time ago in [Bb]Bethlehem, so the [C]Holy Bible [F]say,', "[F]Mary's boy child [Bb]Jesus Christ, was [F]born on [C]Christmas [F]Day"]);
+check('...not the next section\'s', /Hark/.test(secHtml), false);
+const ch1 = L(() => ctxEnv().sec(SHEET2, SC[3], oo())) || '';
+check('a section sung twice shows only the time the line is in, chords alone where there are no words', lnOf(ch1), ['[F]Hark, now [Bb]hear[C]', '>[F]Hark, now [Bb]hear[C]', '[G][D]']);
+const brS = L(() => SHEET2.spots.filter(s => s.section === 'bridge')[0]);
+check('words with no chords over them are shown as words, no button', lnOf(L(() => ctxEnv().sec(SHEET2, brS, oo())) || ''), ['=Peace on the earth', '>[G]Joy to the [D]world']);
+check('a chord\'s name is escaped', /&lt;b/.test(L(() => ctxEnv().line({ tokens: [{ t: 0, col: 0, chord: '<b>', spot: 's' }] }, 'x', oo())) || ''), true);
+
+// One tap on a chord there hears it; a second on the same chord writes it.
+const chipEnv = () => {
+  const ctx = { now: 5000, played: [], wrote: [], timers: [] };
+  const run = new Function('ctx', `
+    var _ccS = { sid: 'x', base: 'b', spot: 'here' }, _ccChipAt = null, _ccTimers = [], _ccNow = '', S = _ccS;
+    var Date = { now: function() { return ctx.now; } };
+    var window = {};
+    var root = { contains: function() { return true; } };
+    var document = { getElementById: function() { return root; } };
+    function setTimeout(f) { ctx.timers.push(f); return ctx.timers.length; }
+    function _ccL() { return {}; }
+    function _ccSongOf() { return {}; }
+    function _ccSteps() { return 0; }
+    function _ccSpotsOf() { return []; }
+    function _ccFind(spots, sp) { return sp ? { tok: { spot: sp, chord: sp.toUpperCase() } } : null; }
+    function _ccBook() { return { cards: [] }; }
+    function _ccItemFor(cards, tok) { return { notes: [1], kind: 'piano', style: 'block', label: tok.chord }; }
+    function _ccPlayNotes(n, k, s) { ctx.played.push(k); }
+    function _ccCustomise(tok) { ctx.wrote.push(tok.chord); }
+    ${fnOrStub('_ccOnClick')}
+    ctx.tap = function(spot) {
+      var cls = { list: [], add: function(c) { this.list.push(c); }, remove: function() {}, contains: function() { return false; } };
+      var b = { disabled: false, classList: cls, getAttribute: function(k) { return k === 'data-cc-act' ? 'chip' : k === 'data-spot' ? spot : ''; } };
+      b.closest = function() { return b; };
+      _ccOnClick({ target: b });
+      ctx.lit = cls.list.indexOf('is-now') > -1;
+    };`);
+  run(ctx);
+  return ctx;
+};
+check('one tap on a chord in the card hears it, lit as it sounds', L(() => { const t = chipEnv(); t.tap('g'); return [t.played.length, t.wrote, t.lit]; }), [1, [], true]);
+check('a second tap on the same chord writes how it is played', L(() => { const t = chipEnv(); t.tap('g'); t.now += 300; t.tap('g'); return [t.played.length, t.wrote]; }), [1, ['G']]);
+check('...not a tap on another chord', L(() => { const t = chipEnv(); t.tap('g'); t.now += 200; t.tap('d7'); return [t.played.length, t.wrote]; }), [2, []]);
+check('...nor a second tap a while later', L(() => { const t = chipEnv(); t.tap('g'); t.now += 700; t.tap('g'); return [t.played.length, t.wrote]; }), [2, []]);
+const custom = L(() => new Function(`
+  var _ccS = { view: 'card', sid: 'x', base: 'b', spot: 'old', chord: 'G', cardId: 'k1' }, _ccChipAt = { spot: 'old' }, log = [];
+  function _ccStop() { log.push('stop'); }
+  function _ccEditStart() { log.push('edit:' + _ccS.chord + '@' + _ccS.spot + (_ccS.cardId ? '#' + _ccS.cardId : '') + (_ccS.toTop ? ' top' : '')); }
+  ${fnOrStub('_ccCustomise')}
+  _ccCustomise({ spot: 'verse 1#1|x#1/2', chord: 'D7' });
+  return log.concat([_ccChipAt === null]);`)());
+check('writing it: the sound stops, the card is that chord at its spot, opened at the top', custom, ['stop', 'edit:D7@verse 1#1|x#1/2 top', true]);
 
 // The draft: what is kept, and in which key.
 const draftEnv = (D, steps, was) => {
@@ -358,6 +448,19 @@ const writeEnv = async (stored, change, kept, readBack) => {
   check('the styles: a chord with a card is underlined, dotted', /\.sbv-ch\.cc-has,[^{]*\.cc-mk \{ text-decoration: underline dotted/.test(css));
   check('...a serif chord takes a tap a little beyond its letters', /\.sbv-ch::before \{ content: ''; position: absolute; inset: -4px -6px; \}/.test(css));
   check('...the recording pulse stops for reduced motion', /prefers-reduced-motion[^]*?\.cc-mic\.is-recording \{ animation: none; \}/.test(css));
+  const cardH = fnSrc('_ccCardHtml') || '';
+  check('the card shows its line and its section through them', /_ccLineHtml\(here\.line, _ccLyricOf\(sheet\.rows, here\.line\.row\)/.test(cardH) && /_ccSecHtml\(sheet, here\.line,/.test(cardH));
+  check('...the section lit in the order it plays', /secToks\.forEach\(function\(t, k\) \{ secIdx\[t\.spot\] = k; \}\);/.test(cardH) && /'sec:' \+ \(sg\.spot in secIdx/.test(cardH));
+  check('...and says how to use them', /Tap a chord to hear it · double-tap it to write how it is played/.test(cardH));
+  check('the book\'s chords take the same taps', /class="cc-chip cc-chip--tap[^]*?data-cc-act="chip" data-spot="' \+ escapeHtml\(t\.spot\)/.test(fnSrc('_ccBookHtml') || ''));
+  check('Shift and Enter on a chord writes it', /e\.key === 'Enter' && e\.shiftKey && t && t\.getAttribute && t\.getAttribute\('data-cc-act'\) === 'chip'[^]*?_ccCustomise\(f\.tok\);/.test(fnSrc('_ccOnKey') || ''));
+  check('a view opened from further down opens at its top', /sheet\.scrollTop = _ccS\.toTop \? 0 : top;\s*_ccS\.toTop = false;/.test(fnSrc('_ccPaint') || ''));
+  check('the editor says which chord and where', /'<div class="cc-head cc-head--edit"><div class="cc-name">' \+ escapeHtml\(shown\)[^]*?_ccWhere\(f0\)/.test(fnSrc('_ccEditHtml') || ''));
+  check('the card is taller: 94% of a phone, the screen less 32px on a desk', /\.cc-sheet \.sbm-sheet \{ max-width: 640px; margin: 0 auto; max-height: 94vh; max-height: 94dvh; \}/.test(css) &&
+    /@media \(min-width: 821px\) \{ \.cc-sheet \.sbm-sheet \{ max-height: calc\(100vh - 32px\); max-height: calc\(100dvh - 32px\); \} \}/.test(css));
+  check('...beating the sheet\'s own 84vh, which comes first', SRC.indexOf('max-height: 84vh; border-radius: 18px;') > -1 && SRC.indexOf('max-height: 84vh; border-radius: 18px;') < SRC.indexOf('<style id="cc-css">'));
+  check('a chord over its words keeps the words\' spaces and wraps between chords', /\.cc-ln \{ display: flex; flex-wrap: wrap;/.test(css) && /\.cc-sw \{ white-space: pre-wrap; \}/.test(css));
+  check('...a chord there takes a double tap without the page zooming', /\.cc \.cc-sc \{[^}]*touch-action: manipulation;/.test(css));
   check('no regex lookbehind in the engine (Safari before 16.4)', ENGINE && !/\(\?<[=!]/.test(ENGINE));
 
   console.log('\n' + passes + ' passed, ' + failures + ' failed');

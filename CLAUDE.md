@@ -10647,7 +10647,27 @@ the anon key -- verify as `postgres`, not as the app.
       `_sbmCloseSheet` calls `_ccClosed` for it: the sound stops and the card
       is let go. Its takes follow the recorder by a 400ms check of what is
       listed (`_ccTick`), not by events alone: a take waiting offline, played
-      to its end or renamed tells nothing else.
+      to its end or renamed tells nothing else. It is taller than the
+      songbook's other sheets (the operator, 2026-12-16): 94% of a phone's
+      screen, the screen less 32px on a desk, where the others stop at 84vh.
+    - **In context** (the operator, 2026-12-16: show the line's and the
+      section's words, and let a chord there be changed by a double tap):
+      the card's line, then every line of its section -- from its heading to
+      the next, the line itself tinted -- each chord over the words it is
+      played on (`_ccLineHtml`, `_ccSecHtml`). `lhcChords.segments(tokens,
+      lyric)` (pure) cuts the words at each chord's column: words before the
+      first chord are a piece with no chord, a chord past the words' end has
+      none, and a piece cut mid-word (`join`) draws a line on to the rest of
+      the word when its chord is wider than its syllable. The pieces wrap
+      between chords, never through one. Each chord there is a button: one
+      tap hears it (by its card, else plainly) and lights it; a second tap
+      on the SAME chord within 450ms (`_ccChipAt`) -- or Shift and Enter --
+      opens the editor for that chord at its spot (`_ccCustomise`), at the
+      top of the sheet (`S.toTop`), the editor saying which chord and where.
+      The book's section chips take the same taps. A tap is counted by its
+      CLICK, so a mouse's double-click and two finger taps are one rule; in
+      a hidden browser pane the timers between two scripted clicks can run
+      past 450ms, so test the double tap with the clicks back to back.
     - **Marked on the sheet**: a chord with a card is underlined, dotted, gold
       (`_ccDecorate`, 30ms after every `_sbmRender`): a serif chord span takes
       `cc-has`; a fixed-width line's marked chord is wrapped in `.cc-mk`, its
@@ -10661,7 +10681,8 @@ the anon key -- verify as `postgres`, not as the app.
       being written there.
     `tools/chord-cards-harness.js` runs the engine, the spots against the
     song view's own formatter, the tap's timing, the draft, the save over a
-    stand-in store and the takes' names (105 checks), with 20 mutation cases.
+    stand-in store, the takes' names, and In context's lines and taps (137
+    checks), with 33 mutation cases.
 
 175. **A paste into the Lyrics & Chords editor is placed, not dropped where the
     cursor happens to be; the editor's words are read one way.** From the
