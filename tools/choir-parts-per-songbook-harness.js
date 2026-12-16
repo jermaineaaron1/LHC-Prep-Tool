@@ -79,7 +79,7 @@ function makeDb(rows, opts) {
         if (q.name === 'song_voice_lines' && q.kind === 'select' && /select:book/.test(q.ops[0]) && o.noColumn) ans = { error: { message: 'column song_voice_lines.book does not exist' } };
         else if (q.name === 'song_voice_lines' && q.kind === 'select') ans = { data: rows.filter(r => q.filters.every(([op, c, v]) => op === 'eq' ? r[c] === v : op === 'is' ? (r[c] == null) === (v === null) : op === 'in' ? v.indexOf(r[c]) >= 0 : true)) };
         else if (q.name === 'song_voice_lines' && q.kind === 'delete') {
-          const keep = rows.filter(r => !q.filters.every(([op, c, v]) => op === 'eq' ? r[c] === v : op === 'is' ? (r[c] == null) === (v === null) : true));
+          const keep = rows.filter(r => !q.filters.every(([op, c, v]) => op === 'eq' ? r[c] === v : op === 'is' ? (r[c] == null) === (v === null) : op === 'in' ? v.indexOf(r[c]) >= 0 : true));
           q.deleted = rows.length - keep.length; rows.length = 0; rows.push(...keep); ans = { data: [] };
         } else if (q.name === 'song_voice_lines' && q.kind === 'insert') { const made = q.rows.map((r, k) => Object.assign({ id: 'n' + k }, r)); rows.push(...made); ans = { data: made }; }
         else if (q.name === 'song_recordings') ans = { data: o.takes || [] };
@@ -130,7 +130,10 @@ const ROWS = () => [
   check('24 Dec\'s new line is written as 24 Dec\'s', rows2.filter(r => r.book === 'order_24dec' && r.song_id === 'S').length, 1);
   check('  Caroling\'s lines and the song\'s own are untouched', rows2.filter(r => r.song_id === 'S' && r.book !== 'order_24dec').map(r => r.id), [1, 2, 3]);
   const del = db.log.find(q => q.kind === 'delete');
-  check('  the delete is kept to 24 Dec', !!del && del.filters.some(f => f[0] === 'eq' && f[1] === 'book' && f[2] === 'order_24dec'));
+  // The old lines are read in this songbook alone and deleted by their ids
+  // after the new ones are in (gotcha 181): 24 Dec had none of Silent Night's,
+  // so nothing at all is deleted.
+  check('  the delete is kept to 24 Dec', !del || del.filters.every(f => f[0] === 'in' && f[1] === 'id' && f[2].every(id => ROWS().some(r => r.id === id && r.book === 'order_24dec'))));
   check('  the song still says it has parts', L.flags.slice(-1)[0], 'two-part');
   const rows3 = ROWS();
   db = makeDb(rows3); L = loadModule(db, 'standalone_sb_caroling');
