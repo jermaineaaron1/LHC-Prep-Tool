@@ -1,4 +1,4 @@
--- Choir parts belong to the songbook that set them up (gotcha 178).
+-- Choir parts belong to the songbook that set them up (gotcha 179).
 --
 -- The operator, 2026-12-15: "for the choir parts, that is specific to a
 -- songbook, it's not to be added into the main song through the song finder

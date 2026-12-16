@@ -1,5 +1,5 @@
 'use strict';
-// Harness: choir parts belong to the songbook that set them up (gotcha 178).
+// Harness: choir parts belong to the songbook that set them up (gotcha 179).
 //
 // WHY THIS EXISTS
 // The operator (2026-12-15): "for the choir parts, that is specific to a

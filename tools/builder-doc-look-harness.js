@@ -245,14 +245,16 @@ if (L) {
   console.log('\n6. The overview and a song\'s words, from the export\'s own model');
   try {
     const ov = new Function('_woSectionList', '_lbdExportModel', '_lbdOvLabel', '_lbdEsc',
-      fn('_lbdOvRowsHtml') + '\nreturn _lbdOvRowsHtml;')(
+      fn('_lbdOvPartHtml') + fn('_lbdOvRowsHtml') + '\nreturn _lbdOvRowsHtml;')(
       () => [{ id: 'wo-section-0' }, { id: 'sec "b"' }],
       () => ({ sections: [
-        { num: 1, title: 'Gathering', parts: [{ kind: 'Song', title: 'Joy to the World' }, { kind: 'Gospel Reading', title: 'Luke 2:1-20', verses: true }] },
+        { num: 1, title: 'Gathering', parts: [{ kind: 'Song', title: 'Joy to the World', id: 's1', type: 'song' }, { kind: 'Gospel Reading', title: 'Luke 2:1-20', verses: true, id: 'r1', type: 'scripture', slot: true }] },
         { num: 2, title: 'Sending', parts: [] } ] }),
       L._lbdOvLabel, L.esc)();
     check('a row a section: its number, its name, what is in it (the export\'s labels), and where it goes',
-      /data-act="ov-go" data-ov-sec="wo-section-0"[^>]*><span class="lbw-ov-n">1\.<\/span><span class="lbw-ov-name">Gathering<\/span><span class="lbw-ov-parts"><span>Joy to the World<\/span><span>Gospel Reading: Luke 2:1-20<\/span><\/span>/.test(ov) &&
+      /data-act="ov-go" data-ov-sec="wo-section-0"[^>]*><span class="lbw-ov-n">1\.<\/span><span class="lbw-ov-name">Gathering<\/span><\/button><span class="lbw-ov-parts" data-ov-parts="wo-section-0">/.test(ov) &&
+      /data-ov-part="song:s1"[^>]*>[\s\S]*?<span class="lbw-ovp-t">Joy to the World<\/span><\/span>/.test(ov) &&
+      /data-ov-part="item:r1"[^>]*><span class="lbw-ovp-t">Gospel Reading: Luke 2:1-20<\/span><\/span>/.test(ov) &&
       /data-ov-sec="sec &quot;b&quot;"/.test(ov) && /<span class="lbw-ov-n">2\.<\/span>/.test(ov), ov);
   } catch (e) { check('the overview\'s rows', false, String(e && e.message || e)); }
   check('the overview sits under the head, every redraw; a part renamed redraws its rows',
@@ -296,10 +298,10 @@ if (L) {
     /if \(_lbdTapY != null && Math\.abs\(\(window\.scrollY \|\| 0\) - _lbdTapY\) < 60\) return;/.test(fn('_lbdOnScroll')));
   const css = (SRC.match(/<style id="lbw-doc-look-css">([\s\S]*?)<\/style>/) || [])[1] || '';
   check('the look: an A4 page in Times, the export\'s measures',
-    /\.lbw-page \{\s*max-width: 794px;/.test(css) && /--lbw-doc: 'Times New Roman'/.test(css) && /\.lbw--xl \.lbw-page, \.lbw--lg \.lbw-page \{ padding: 64px 85px 56px; \}/.test(css));
-  check('...who speaks in a column of its own, hanging; the people\'s lines bold; a gap 8px',
+    /\.lbw-page \{\s*max-width: 794px;/.test(css) && /--lbw-doc: 'Times New Roman'/.test(css) && /\.lbw--xl \.lbw-page, \.lbw--lg \.lbw-page \{ padding: 61px 82px 53px; \}/.test(css));
+  check('...who speaks in a column of its own, hanging; the people\'s lines bold; a gap 5px (3px under the export\'s, gotcha 178)',
     /\.lbw-ln\.is-col \{ padding-left: var\(--lbw-col, 45px\); \}/.test(css) && /\.lbw-ln\.is-spk \{ text-indent: calc\(-1 \* var\(--lbw-col, 45px\)\); \}/.test(css) &&
-    /\.lbw-spk \{ display: inline-block; min-width: var\(--lbw-col, 45px\); text-indent: 0;/.test(css) && /\.lbw-ln\.is-ppl \{ font-weight: 700; \}/.test(css) && /\.lbw-ln\.is-gap \{ line-height: 8px; \}/.test(css));
+    /\.lbw-spk \{ display: inline-block; min-width: var\(--lbw-col, 45px\); text-indent: 0;/.test(css) && /\.lbw-ln\.is-ppl \{ font-weight: 700; \}/.test(css) && /\.lbw-ln\.is-gap \{ line-height: 5px; \}/.test(css));
   check('...a slide break a faint dotted line, named on hover, always on a phone',
     /\.lbw-page \.lbw-brk::after \{ border-top: 1px dotted/.test(css) && /\.lbw-page \.lbw-brk > span \{[^}]*opacity: 0;/.test(css) &&
     /\.lbw--sm \.lbw-page \.lbw-brk > span, \.lbw--sm \.lbw-page \.lbw-brk \.lbw-x \{ opacity: 1; \}/.test(css));
