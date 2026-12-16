@@ -11238,6 +11238,34 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
 .lb2-idx-pdel:hover, .lb2-idx-pdel:focus-visible { background: #fdecea; color: #b91c1c; }
 @media (hover: none) { .lb2-idx-pdel { opacity: 0.85; } }
 .lb2-locked .lb2-idx-pdel { display: none; }
+/* A title selected: up and down are the page's, a swipe sideways is ours
+   (_ovHSMode); gold while selected. (The operator, 2026-12-16.) */
+#woLiturgyBuilder .lbw-ov-parts > .lbw-ovp, #woLiturgyBuilder .lbw-ov-go, #lb2Body .ldoc-ovt td.lb2-idx-left, #lb2Body .ldoc-ovt .lb2-idx-item[data-part] { touch-action: pan-y pinch-zoom; }
+.lbw-ov-li.is-ovsel > .lbw-ov-row { background: #fff6d6; box-shadow: inset 3px 0 0 #c9a227; border-radius: 4px; }
+.lbw-ov-parts > .lbw-ovp.is-ovsel { background: #fff6d6; box-shadow: inset 3px 0 0 #c9a227; color: #111; }
+#lb2Body tr.lb2-idx-row.is-ovsel > td { background: #fff6d6; }
+#lb2Body tr.lb2-idx-row.is-ovsel > td:first-child { box-shadow: inset 3px 0 0 #c9a227; }
+#lb2Body .lb2-idx-item.is-ovsel { background: #fff6d6; box-shadow: inset 3px 0 0 #c9a227; border-radius: 4px; }
+/* A title dragged: everything else dimmed, guide rails between the rows, the
+   one held lit, gold above and below where it lands. */
+html.lhc-ovfocus #woLiturgyBuilder .lbw-page > :not(.lbw-ov), html.lhc-ovfocus #woLiturgyBuilder .lbw-nav, html.lhc-ovfocus #woLiturgyBuilder .lbw-ribbon,
+html.lhc-ovfocus #woLiturgyBuilder .lbw-fmt, html.lhc-ovfocus #woLiturgyBuilder .lbw-ov > .lbw-ov-t,
+html.lhc-ovfocus #lb2Body .ldoc-in > :not(.ldoc-ov), html.lhc-ovfocus #lb2Body .ldoc-ov > :not(.ldoc-ovt) { opacity: .22; filter: grayscale(.5); transition: opacity .15s; }
+.lbw-ov-rows.is-ovfocus > li:not(.is-lifted):not(.is-ovhome), .ldoc-ovt.is-ovfocus tr.lb2-idx-row:not(.is-lifted):not(.is-ovhome) { opacity: .42; }
+.lbw-ov-rows.is-ovfocus .lbw-ovp:not(.is-lifted), .ldoc-ovt.is-ovfocus .lb2-idx-item[data-part]:not(.is-lifted) { opacity: .55; }
+.lbw-ov-rows.is-ovfocus > li, .lbw-ov-rows.is-ovfocus .lbw-ovp, .ldoc-ovt.is-ovfocus tr.lb2-idx-row > td, .ldoc-ovt.is-ovfocus .lb2-idx-item[data-part] {
+  background-image: linear-gradient(to right, rgba(184, 142, 47, .7) 55%, transparent 0); background-size: 9px 1.5px; background-repeat: repeat-x; background-position: 0 0;
+}
+.lbw-ov-rows.is-ovfocus > li.is-lifted, .lbw-ov-rows.is-ovfocus .lbw-ovp.is-lifted, .ldoc-ovt.is-ovfocus .lb2-idx-item.is-lifted {
+  background: #fff !important; opacity: 1 !important; box-shadow: 0 -3px 0 #c9a227, 0 3px 0 #c9a227, 0 12px 28px rgba(20, 40, 28, .28) !important;
+}
+.ldoc-ovt.is-ovfocus tr.lb2-idx-row.is-lifted > td { background: #fff !important; box-shadow: inset 0 3px 0 #c9a227, inset 0 -3px 0 #c9a227; }
+.lbw-ov-rows.is-ovfocus > li.is-lifted::after, .lbw-ov-rows.is-ovfocus .lbw-ovp.is-lifted::after, .ldoc-ovt.is-ovfocus .lb2-idx-item.is-lifted::after,
+.ldoc-ovt.is-ovfocus tr.lb2-idx-row.is-lifted > td:last-child::after {
+  content: 'Lands here'; position: absolute; right: 6px; top: -10px; z-index: 5; padding: 2px 8px; border-radius: 999px; background: #c9a227; color: #fff;
+  font: 700 10px/1.3 'Poppins', sans-serif; letter-spacing: .02em; white-space: nowrap; pointer-events: none;
+}
+.ldoc-ovt.is-ovfocus tr.lb2-idx-row.is-lifted > td:last-child { position: relative; }
 /* A title held to drag, or swiped left to remove, in the Builder's overview
    and the book's contents (the operator, 2026-12-16). */
 .lbw-ov-li, .lbw-ovp, tr.lb2-idx-row, .lb2-idx-item[data-part] { transition: transform .18s ease; }
@@ -95401,14 +95429,13 @@ var WO = (function() {
       return true;
     }
     var me = _lbdOvTap = { k: k, at: now, x: e.clientX, y: e.clientY };
-    var ol = el.closest && el.closest('.lbw-ov-rows');
-    if (ol) Array.prototype.forEach.call(ol.querySelectorAll('.lbw-ovp.is-picked'), function(x) { if (x !== el) x.classList.remove('is-picked'); });
-    el.classList.add('is-picked');
+    // Picked is selected: a swipe left removes it (_ovHSMode's ready).
+    _ovSelect(el);
     setTimeout(function() {
       if (_lbdOvTap !== me) return;
       var seen = true;
-      try { seen = !!localStorage.getItem('lhc_lbd_ovp_hint_v1'); if (!seen) localStorage.setItem('lhc_lbd_ovp_hint_v1', '1'); } catch (err) {}
-      if (!seen) showToast('Double-tap a part to edit it in a window of its own. Drag its grip to move it.', 'info', { duration: 5000 });
+      try { seen = !!localStorage.getItem('lhc_lbd_ovp_hint_v2'); if (!seen) localStorage.setItem('lhc_lbd_ovp_hint_v2', '1'); } catch (err) {}
+      if (!seen) showToast('Selected. Double-tap a part to edit it, swipe it left to remove it, or hold and drag it to move it.', 'info', { duration: 6000 });
     }, 450);
     return false;
   }
@@ -95438,6 +95465,7 @@ var WO = (function() {
     _lbdOvD = { li: li, ol: ol, id: li.getAttribute('data-ov-li'), from: _lbdOvLis(ol).indexOf(li), y: e.clientY, timer: setInterval(_lbdOvEdge, 30) };
     li.classList.add('is-lifted');
     ol.classList.add('is-sorting');
+    _ovFocus(ol, true);
     document.addEventListener('pointermove', _lbdOvMove, true);
     document.addEventListener('pointerup', _lbdOvUp, true);
     document.addEventListener('pointercancel', _lbdOvCancel, true);
@@ -95473,6 +95501,7 @@ var WO = (function() {
     clearInterval(d.timer);
     d.li.classList.remove('is-lifted');
     d.ol.classList.remove('is-sorting');
+    _ovFocus(d.ol, false);
     var lis = _lbdOvLis(d.ol), i = lis.indexOf(d.li), moved = false;
     if (drop && i >= 0 && i !== d.from) {
       var next = lis[i + 1], prev = lis[i - 1];
@@ -95532,6 +95561,8 @@ var WO = (function() {
       _lbdCloseMenu();
       d.el.classList.add('is-lifted');
       if (d.ol) d.ol.classList.add('is-psorting');
+      _ovFocus(d.ol, true);
+      _ovHome(d.el);
       document.documentElement.classList.add('lbw-ovp-drag');
       d.timer = setInterval(_lbdOvpEdge, 30);
     }
@@ -95558,6 +95589,7 @@ var WO = (function() {
     if (d.el.parentNode === box && d.el.nextSibling === ref) return;
     box.insertBefore(d.el, ref);
     d.box = box;
+    _ovHome(d.el);
   }
   function _lbdOvpEdge() {
     var d = _lbdOvP, h = window.innerHeight || 0;
@@ -95580,6 +95612,7 @@ var WO = (function() {
     if (d.ol) d.ol.classList.remove('is-psorting');
     if (d.lit) d.lit.classList.remove('is-pdrop');
     document.documentElement.classList.remove('lbw-ovp-drag');
+    _ovFocus(d.ol, false);
     var moved = drop ? _lbdOvpDrop(d.key, d.from, d.box.getAttribute('data-ov-parts'), d.refs0, _lbdOvpShown(d.box)) : false;
     // Nothing changed: the overview as it was.
     if (!moved) lbdRender();
@@ -95610,13 +95643,55 @@ var WO = (function() {
   // (o.remove), which asks first; short of it the row slides back. The page
   // does not scroll under a held finger: each list carries a blocking
   // touchmove listener (_ovHSTouchMove), bound before any touch starts.
-  var _OVHS_HOLD_MS = 380, _ovHS = null, _ovHSEatUntil = 0, _ovHSWired = false;
-  function _ovHSMode(dx, dy, armed) {
+  var _OVHS_HOLD_MS = 380, _ovHS = null, _ovHSEatUntil = 0, _ovHSWired = false, _ovPtr = 'mouse';
+  // ready: the row is SELECTED (tapped first, or held), so a plain swipe
+  // left removes it with no hold (the operator, 2026-12-16: "select the item
+  // of their choice and then it will be actionable, and the user just have
+  // to swipe from right to left or straight to the left"). A selected title
+  // leaves only up and down to the browser (touch-action: pan-y), so the
+  // sideways move comes here.
+  function _ovHSMode(dx, dy, armed, ready) {
     var ax = Math.abs(dx), ay = Math.abs(dy);
-    if (!armed) return ax > 10 || ay > 10 ? 'let' : '';
     if (ax < 8 && ay < 8) return '';
-    if (dx <= -8 && ax > ay * 1.3) return 'swipe';
-    return 'drag';
+    var left = dx <= -8 && ax > ay * 1.3;
+    if (!armed) return ready && left ? 'swipe' : (ax > 10 || ay > 10 ? 'let' : '');
+    return left ? 'swipe' : 'drag';
+  }
+  // One item selected at a time, in the Builder's overview or the book's
+  // contents: highlighted gold, ready to swipe or drag.
+  function _ovSelect(el) {
+    Array.prototype.forEach.call(document.querySelectorAll('.lbw-ov .is-ovsel, .lbw-ov .is-picked, .ldoc-ovt .is-ovsel'), function(x) {
+      if (x !== el) { x.classList.remove('is-ovsel'); x.classList.remove('is-picked'); }
+    });
+    if (!el) return;
+    el.classList.add('is-ovsel');
+    if (el.classList.contains('lbw-ovp')) el.classList.add('is-picked');
+  }
+  // The first time a finger selects something on a device, what it can do.
+  function _ovSelHint(kind) {
+    var k = 'lhc_ov_sel_hint_' + kind + '_v1', seen = true;
+    try { seen = !!localStorage.getItem(k); if (!seen) localStorage.setItem(k, '1'); } catch (err) {}
+    if (seen) return;
+    showToast(kind === 'sec'
+      ? 'Selected. Tap it again to go to it, swipe it left to remove it, or hold and drag it to move it.'
+      : kind === 'part'
+        ? 'Selected. Swipe it left to remove it, or hold and drag it to move it. Tap it again to go to it.'
+        : 'Selected. Swipe it left to remove it, or hold and drag it to move it.', 'info', { duration: 6000 });
+  }
+  // While a title is dragged, everything but it is dimmed, and the rows show
+  // where it can land (the operator, 2026-12-16: "the selected item to be
+  // focused and highlighted while everything else is the dimmed background
+  // to see the guide rails on where the selected item is landing").
+  function _ovFocus(list, on) {
+    document.documentElement.classList.toggle('lhc-ovfocus', !!on);
+    if (list && list.classList) list.classList.toggle('is-ovfocus', !!on);
+    if (!on) Array.prototype.forEach.call(document.querySelectorAll('.is-ovhome'), function(x) { x.classList.remove('is-ovhome'); });
+  }
+  // The row a dragged part is in now: it stays lit among the dimmed ones.
+  function _ovHome(el) {
+    var home = el && el.closest ? el.closest('li[data-ov-li], tr.lb2-idx-row') : null;
+    Array.prototype.forEach.call(document.querySelectorAll('.is-ovhome'), function(x) { if (x !== home) x.classList.remove('is-ovhome'); });
+    if (home) home.classList.add('is-ovhome');
   }
   // How far left a row is swiped to remove it, in screen pixels: 30% of
   // the row, never under 72 or over 160.
@@ -95629,10 +95704,13 @@ var WO = (function() {
       document.addEventListener('contextmenu', _ovHSNoMenu, true);
     }
     var touch = e.pointerType !== 'mouse';
-    var s = _ovHS = { o: o, touch: touch, id: e.pointerId, x0: e.clientX, y0: e.clientY, armed: !touch, mode: '', timer: 0, go: false, z: 1, mark: 72 };
+    var s = _ovHS = { o: o, touch: touch, id: e.pointerId, x0: e.clientX, y0: e.clientY, armed: !touch, mode: '', timer: 0, go: false, z: 1, mark: 72,
+                      ready: !!(o.row && o.row.classList && o.row.classList.contains('is-ovsel')) };
     if (touch) s.timer = setTimeout(function() {
       if (_ovHS !== s || s.mode) return;
       s.armed = true;
+      // Held is selected too.
+      _ovSelect(o.row);
       o.row.classList.add('is-ovheld');
       try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) {}
     }, _OVHS_HOLD_MS);
@@ -95646,7 +95724,7 @@ var WO = (function() {
     if (!_ovHSMine(s, e)) return;
     var dx = e.clientX - s.x0, dy = e.clientY - s.y0;
     if (!s.mode) {
-      var m = _ovHSMode(dx, dy, s.armed);
+      var m = _ovHSMode(dx, dy, s.armed, s.ready);
       if (!m) return;
       if (m === 'let') { _ovHSStop(); return; }
       if (m === 'drag') {
@@ -95737,7 +95815,7 @@ var WO = (function() {
   function _ovHSNoMenu(e) { if (_ovHS && _ovHS.touch) e.preventDefault(); }
   function _ovHSTouchMove(e) {
     if (!e.cancelable) return;
-    if ((_ovHS && _ovHS.armed) || _lbdOvD || (_lbdOvP && _lbdOvP.on) || _lb2Drag || (_lb2PD && _lb2PD.on)) e.preventDefault();
+    if ((_ovHS && (_ovHS.armed || _ovHS.mode === 'swipe')) || _lbdOvD || (_lbdOvP && _lbdOvP.on) || _lb2Drag || (_lb2PD && _lb2PD.on)) e.preventDefault();
   }
   // The Builder's overview: a section's number and name, or a part's line.
   // A part without a grip (a reading in its template slot) keeps its place
@@ -101663,7 +101741,11 @@ var WO = (function() {
         lbdRender();
         break;
       case 'fold-all': _lbdFoldAll(); break;
-      case 'ov-go': _lbdGoTo(btn.getAttribute('data-ov-sec')); break;
+      case 'ov-go':
+        var goli = _ovPtr !== 'mouse' ? btn.closest('li[data-ov-li]') : null;
+        if (goli && !goli.classList.contains('is-ovsel')) { _ovSelect(goli); _ovSelHint('sec'); break; }
+        _lbdGoTo(btn.getAttribute('data-ov-sec'));
+        break;
       case 'ov-del': lbdRemoveSection(btn.getAttribute('data-ov-sec')); break;
       // A part's bin in the overview: that part, from its section.
       case 'ovp-del':
@@ -102130,6 +102212,7 @@ var WO = (function() {
   }
 
   function _lbdOnPointerDown(e) {
+    _ovPtr = e.pointerType || 'mouse';
     var t = e.target;
     if (!t.closest) return;
     // A finger on a formatting key must not take the cursor out of the words
@@ -104824,6 +104907,12 @@ var WO = (function() {
     if (addp) { if (!_lb2Locked) lb2AddPart(addp); return; }
     var irow = t.closest && t.closest('.lb2-idx-item');
     if (irow) { _lb2ItemClick(irow, t); return; }
+    // A finger on a section's number or name selects it, to swipe or drag.
+    var lcell = !_lb2Locked && _ovPtr !== 'mouse' && t.closest && t.closest('.ldoc-ovt td.lb2-idx-left');
+    if (lcell && !t.closest('.lb2-idx-ren, .lb2-idx-grip, .is-editing')) {
+      var str = lcell.closest('tr.lb2-idx-row[data-sec]');
+      if (str && !str.classList.contains('is-ovsel')) { _ovSelect(str); _ovSelHint('book-sec'); }
+    }
     var pen = t.closest && t.closest('.lb2-idx-ren');
     if (pen) { var r0 = pen.closest('tr[data-sec]'); if (r0) _lb2StartRename(r0.getAttribute('data-sec')); return; }
     var lbl = t.closest && t.closest('.lb2-idx-section-label');
@@ -104849,6 +104938,14 @@ var WO = (function() {
       return;
     }
     if (_lb2ITap) clearTimeout(_lb2ITap.timer);
+    // A finger's first tap selects the line, to swipe or drag; the next goes
+    // to its page (a double tap on its name still renames it).
+    if (_ovPtr !== 'mouse' && !_lb2Locked && irow.hasAttribute('data-part') && !irow.classList.contains('is-ovsel')) {
+      _ovSelect(irow);
+      _ovSelHint('part');
+      _lb2ITap = { id: id, at: now, timer: 0 };
+      return;
+    }
     _lb2ITap = { id: id, at: now, timer: setTimeout(function() { _lb2ITap = null; _lb2GoPage(go); }, ren ? 380 : 0) };
   }
   function lb2Rename(btn) {
@@ -104953,6 +105050,8 @@ var WO = (function() {
       if (Math.abs(d.x - d.x0) < 5 && Math.abs(d.y - d.y0) < 5) return;
       d.on = true;
       d.row.classList.add('is-lifted');
+      _ovFocus(d.row.closest('table'), true);
+      _ovHome(d.row);
       d.timer = setInterval(_lb2PEdge, 30);
     }
     e.preventDefault();
@@ -104964,6 +105063,7 @@ var WO = (function() {
       var sibs = Array.prototype.slice.call(over.parentNode.querySelectorAll('.lb2-idx-item[data-part]'));
       var after = over.parentNode === d.row.parentNode && sibs.indexOf(over) > sibs.indexOf(d.row);
       over.parentNode.insertBefore(d.row, after ? over.nextSibling : over);
+      _ovHome(d.row);
       return;
     }
     var tr = under.closest('tr.lb2-idx-row[data-sec]'), cell = tr && tr.querySelector('.lb2-idx-right');
@@ -104972,6 +105072,7 @@ var WO = (function() {
     var tail = cell.querySelector('.lb2-idx-adds') || null, empty = cell.querySelector('.ldoc-ov-empty');
     if (empty) empty.style.display = 'none';
     cell.insertBefore(d.row, tail);
+    _ovHome(d.row);
   }
   function _lb2PEdge() {
     var d = _lb2PD, body = $('lb2Body');
@@ -104992,6 +105093,7 @@ var WO = (function() {
     clearInterval(d.timer);
     _lb2PSup = Date.now();
     d.row.classList.remove('is-lifted');
+    _ovFocus(d.row.closest('table'), false);
     var tr = d.row.closest('tr.lb2-idx-row[data-sec]'), toSec = tr ? tr.getAttribute('data-sec') : '';
     var refs = _lb2PartKeys(d.row.parentNode), moved = false;
     if (drop && toSec) {
@@ -105021,6 +105123,7 @@ var WO = (function() {
   var _lb2Drag = null;
   function _lb2Rows(tb) { return Array.prototype.filter.call(tb.children, function(r) { return r.matches && r.matches('tr.lb2-idx-row[data-sec]'); }); }
   function _lb2OnDown(e) {
+    _ovPtr = e.pointerType || 'mouse';
     if (e.button > 0) return;
     var t = e.target;
     var pgrip = t.closest && t.closest('.lb2-idx-pgrip');
@@ -105042,6 +105145,7 @@ var WO = (function() {
     _lb2Drag = { row: row, tb: tb, id: row.getAttribute('data-sec'), from: _lb2Rows(tb).indexOf(row), x: e.clientX, y: e.clientY, timer: null };
     row.classList.add('is-lifted');
     tb.classList.add('is-sorting');
+    _ovFocus(row.closest('table'), true);
     document.addEventListener('pointermove', _lb2DragMove, true);
     document.addEventListener('pointerup', _lb2DragUp, true);
     document.addEventListener('pointercancel', _lb2DragCancel, true);
@@ -105078,6 +105182,7 @@ var WO = (function() {
     clearInterval(d.timer);
     d.row.classList.remove('is-lifted');
     d.tb.classList.remove('is-sorting');
+    _ovFocus(d.row.closest('table'), false);
     var rows = _lb2Rows(d.tb), i = rows.indexOf(d.row), moved = false;
     if (drop && i >= 0 && i !== d.from) {
       var next = rows[i + 1], prev = rows[i - 1];

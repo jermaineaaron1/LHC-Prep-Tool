@@ -228,7 +228,8 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
       setTimeout: (f, ms) => { timers.push({ f: f, ms: ms }); return timers.length; },
       clearTimeout: id => { if (timers[id - 1]) timers[id - 1].f = null; },
       _lb2StartItemRename: id => log.push('rename ' + id),
-      _lb2GoPage: id => log.push('go ' + id)
+      _lb2GoPage: id => log.push('go ' + id),
+      _ovPtr: 'mouse', _ovSelect: () => log.push('select'), _ovSelHint: () => {}
     };
     const names = Object.keys(env);
     const click = new Function(names.join(','), 'var _lb2Locked = false; var _lb2ITap = null;' + fn('_lb2ItemClick') + '\nreturn _lb2ItemClick;').apply(null, names.map(n => env[n]));

@@ -10982,10 +10982,38 @@ the anon key -- verify as `postgres`, not as the app.
       never another toast. Moves from a menu or the service page's outline
       show no banner. The book's contents: + Add 2px smaller (padding 4px
       10px), a part's bin 1px bigger (25 x 23, its icon +1px).
-    `tools/builder-front-page-harness.js` checks it (156 checks, running the
+    - **Select, then swipe; a drag in focus** (the operator, 2026-12-16:
+      "the swipe left to delete doesn't really seem to work. I want the user
+      to be able to select the item of their choice and then it will be
+      actionable, and the user just have to swipe from right to left", and
+      the dragged item "focused and highlighted while everything else is the
+      dimmed background to see the guide rails on where the selected item is
+      landing"). The swipe needed a held finger first, and the titles gave
+      sideways moves to the browser, so a swipe on a phone was a scroll. Now
+      a finger's FIRST TAP selects a title (`_ovSelect`: one at a time, gold,
+      `is-ovsel` -- a part's `is-picked` too; a hold selects as well): in the
+      overview a section's name (`ov-go`, the next tap goes to it) and a part
+      (`_lbdOvPartTap`, the next opens it), in the book a part's line
+      (`_lb2ItemClick`, the next goes to its page) and a section's number or
+      name (`_lb2OnClick`). A mouse goes at once, as before (`_ovPtr`, the
+      pointer type, noted first in `_lbdOnPointerDown` and `_lb2OnDown`).
+      The first time each is selected on a device a toast says what it can
+      do (`_ovSelHint`). A SELECTED title swipes left with no hold
+      (`_ovHSMode`'s `ready`), and the page does not scroll under it
+      (`_ovHSTouchMove` cancels while the mode is 'swipe'); the titles are
+      `touch-action: pan-y pinch-zoom`, so up and down are still the page's.
+      An unselected title swiped is a scroll, let go. **While a title is
+      dragged** (`_ovFocus`, every drag of the overview and the book's
+      contents), `html.lhc-ovfocus` dims the rest of the page to 22% and the
+      list's other rows to 42%; the list (`is-ovfocus`) draws a dotted gold
+      rail between its rows; the one held is white with a gold edge above
+      and below and a "Lands here" tag; the row a part is in now
+      (`_ovHome`) stays lit as it moves.
+    `tools/builder-front-page-harness.js` checks it (179 checks, running the
     rows, the merge, the drop, the taps, the window's saves, the paste, the
     key, the arrangement, both bins' clicks, the asking and the banner, the
-    hold, the swipe, the drag handed on and the banner after a drag), with 74
+    hold, the swipe, the drag handed on, the banner after a drag, the
+    selection, the swipe once selected and the drag's focus), with 89
     mutation cases; `builder-section-drag`, `library-follow` and
     `liturgy-book-doc` run the drags' banners.
 
