@@ -1,6 +1,6 @@
 'use strict';
 // Harness: the Songbook's print chooses how the songs are set out, and
-// exports the same to Word (gotcha 186).
+// exports the same to Word (gotcha 187).
 //
 // WHY THIS EXISTS
 // The operator (2026-12-16), on the LHC Caroling 2026 songbook: "Allow to

@@ -12857,7 +12857,7 @@ I once was lost but now am found"
 
   <!-- ==================== SONGBOOK PRINT SETUP MODAL ==================== -->
   <style id="sb-print-view-css">
-    /* How the songs are printed (gotcha 186) */
+    /* How the songs are printed (gotcha 187) */
     .sbpv{margin:10px 20px 0;display:flex;flex-direction:column;gap:8px;}
     .sbpv__row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
     .sbpv__lbl{font-size:.7rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#64748b;min-width:58px;}
@@ -64202,7 +64202,7 @@ var WO = (function() {
   // Where a stroke goes on the printed choir page: the element its anchor
   // names, with a chord or a word wrapped so it has a box of its own.
   // The k-th chord of a moment whose chords are hidden (Choir with Lyrics
-  // Only, gotcha 186): an empty box at its column in the words of the line
+  // Only, gotcha 187): an empty box at its column in the words of the line
   // under the chord row, as wide as the chord, as the song view does (160).
   function _sbMarkPrintScoreStand(ct, k) {
     var row = ct && ct.closest ? ct.closest('.vl-chords') : null, lead = row ? row.nextElementSibling : null;
@@ -64263,7 +64263,7 @@ var WO = (function() {
   // line i goes into the piece holding line i -- its words, or its chords
   // when i is the pair's chord line -- squeezed to that line's share of a
   // pair when it is the whole line that is marked.
-  // A drawing on a chord that is not shown -- Lyrics Only (gotcha 186) --
+  // A drawing on a chord that is not shown -- Lyrics Only (gotcha 187) --
   // stands in at the letters the chord is played over, as wide as the chord
   // would be, as the song view does (gotcha 160): an empty box at the start
   // of its syllable. A chord line over no words stands in for nothing.
@@ -64310,7 +64310,7 @@ var WO = (function() {
     for (var k = 0; k < blocks.length; k++) { if (blocks[k].start > i) break; blk = blocks[k]; span = (k + 1 < blocks.length) ? Math.max(1, blocks[k + 1].start - blocks[k].start) : 1; }
     return blk ? { el: blk.el, shift: [i - blk.start, span] } : null;
   }
-  // Which printed line each of the song view's blocks became (gotcha 186).
+  // Which printed line each of the song view's blocks became (gotcha 187).
   // A drawing is kept against a block of the song view ("l:<i>", its i-th
   // child, _sbBkLyricsHtml) and the print counts text lines, so a song shown
   // as formatted words -- whose block may be a chord line AND its words --
@@ -88688,7 +88688,7 @@ var WO = (function() {
     sbOpenPrintModal();
   }
 
-  // ==================== HOW THE SONGS ARE PRINTED, AND WORD (gotcha 186) ====================
+  // ==================== HOW THE SONGS ARE PRINTED, AND WORD (gotcha 187) ====================
   //
   // The print window chooses how every song is set out, as the song view's
   // controls card does: Words, Choir or 2 Col, with Chords + Lyrics or
@@ -88928,7 +88928,7 @@ var WO = (function() {
     var pt = Math.floor(w / (0.61 * n) * 2) / 2;
     return Math.round(Math.max(7, Math.min(11, pt)) * 2);
   }
-  // ---- the drawings in Word (gotcha 186) ----
+  // ---- the drawings in Word (gotcha 187) ----
   //
   // Each stroke drawn on a song is a drawing of its own in the document,
   // pinned to the paragraph of the word or chord it was drawn on and placed
@@ -89536,7 +89536,7 @@ var WO = (function() {
 
   function sbGeneratePrint() {
     var withMarks = !!(($('sbp-marks') || { checked: true }).checked);
-    var pv = _sbPrintView();   // how the songs are set out (gotcha 186)
+    var pv = _sbPrintView();   // how the songs are set out (gotcha 187)
     try { localStorage.setItem('lhc_sb_print_marks', withMarks ? '1' : '0'); } catch (e) {}
     sbClosePrintModal();
     // Pre-fetch text for all checked Google Docs so they print as real text (not blank iframes)
@@ -89585,7 +89585,7 @@ var WO = (function() {
       '.sp-section-pill{font-size:0.72rem;padding:3px 10px;border-radius:12px;background:#edf9f4;color:#0e9f6e;font-weight:600;white-space:nowrap;flex-shrink:0;}' +
       '.sp-lyrics-wrap{position:relative;font-family:' + _sbFontSettings.family + ';font-size:' + _sbFontSettings.size + ';line-height:' + _sbFontSettings.lineHeight + ';color:#1e293b;white-space:pre-wrap;word-break:break-word;padding:' + (_sbFontSettings.padding || '24px 36px 40px') + ';}' +
       '.sp-lyrics-wrap--two-col{column-count:2;column-gap:28px;column-fill:balance;}' +
-      // Lyrics Only (gotcha 186): the chords hidden, not taken out, so every
+      // Lyrics Only (gotcha 187): the chords hidden, not taken out, so every
       // line keeps the source index the drawn remarks are placed by.
       // The pieces a chord line cut the words into run together again as
       // plain text, and the spaces that made room for a chord fold into one.
@@ -89717,7 +89717,7 @@ var WO = (function() {
     // this is reached another way (the cache then holds what the reading
     // view has loaded).
     var _prMarks = opts.marks != null ? !!opts.marks : (function() { try { return localStorage.getItem('lhc_sb_print_marks') !== '0'; } catch (e) { return true; } })();
-    // How the songs are set out: Words, Choir or 2 Col, chords or not (gotcha 186).
+    // How the songs are set out: Words, Choir or 2 Col, chords or not (gotcha 187).
     var _pv = opts.view ? _sbPrintViewOf(opts.view) : _sbPrintView();
     // Lyrics/header CSS shared between the print window AND the hidden measuring
     // div, so page-break positions are computed against the SAME layout the
@@ -89940,7 +89940,7 @@ var WO = (function() {
       // No measuring here. .sp-song already breaks before every song, and
       // break-inside:avoid on each system lets the print engine do the
       // pagination it is better at than we are. Lyrics Only hides its
-      // chords, as the song view's Choir does (gotcha 186).
+      // chords, as the song view's Choir does (gotcha 187).
       if (_plan.choir) {
         if (_prMarks) _prChoir = _sbMarksInjectScore(_prChoir, _sbBaseSongId(song), song.versionId, !_plan.chords);
         songPages += '<div class="sp-song">' + _sbChoirCss(song) + _printSongHeader +
@@ -90041,7 +90041,7 @@ var WO = (function() {
           /* Lyrics/header CSS shared with the measuring div (see _sbLyricsPrintCss) */
           _sbLyricsPrintCss +
           '.sb-annot-svg{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;overflow:visible;}' +
-          // Choir with Lyrics Only: the score's chords hidden (gotcha 186).
+          // Choir with Lyrics Only: the score's chords hidden (gotcha 187).
           '.sb-choir--noch .vl-chords,.sb-choir--noch .vl-w__c,.sb-choir--noch .vl-who--chord{display:none!important;}' +
           '.sb-choir--noch .vl-ln--inl{padding-top:0!important;}' +
           // 350 — Doc pages: full PDF blob iframe (all pages)

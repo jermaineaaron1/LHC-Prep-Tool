@@ -327,7 +327,7 @@ than a bash heredoc, which quietly eats a level of backslashes.
      **Print, PDF or Word** (More) sets every song out as Words, Choir or 2
      Col, with Chords + Lyrics or Lyrics Only, and its **Word** button writes
      the same as a .docx to edit -- the drawings on the words in both, a
-     drawing on a chord not shown standing in at its letters (gotcha 186).
+     drawing on a chord not shown standing in at its letters (gotcha 187).
      **Chord cards** (2026-12-15, gotcha 174): one tap on a chord opens how it
      is played -- its notes on a keyboard and frets on a guitar, heard, with
      recordings of it and its line's chords played in order -- for that spot,
@@ -1333,7 +1333,7 @@ the anon key -- verify as `postgres`, not as the app.
     (`_sbMarkSvg`, a 1x1 viewBox with `non-scaling-stroke`). A printed
     lyrics block may hold several source lines, so a mark is squeezed into
     its line's share of the block; a song shown as rich lyrics is placed by
-    the lines each of its blocks printed as (gotcha 186), and only one whose
+    the lines each of its blocks printed as (gotcha 187), and only one whose
     printed text is not the song view's keeps its lyric marks on the screen.
 
 32. **The reading view learns of other devices' changes by nudge and by
@@ -11317,7 +11317,7 @@ the anon key -- verify as `postgres`, not as the app.
     and the file guard run against stand-ins), with 41 mutation cases;
     `tools/practice-video-playlist-harness.js` the message, links and server.
 
-186. **The Songbook's print chooses how the songs are set out, and Word
+187. **The Songbook's print chooses how the songs are set out, and Word
     writes the same.** From the operator (2026-12-16), on the LHC Caroling
     2026 songbook: "Allow to export word doc. And allow the user to select
     which view to print (choir, chords, 2 col)". The print window printed every
