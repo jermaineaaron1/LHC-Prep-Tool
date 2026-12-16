@@ -20676,30 +20676,16 @@ function lyricsEditorPaste() {
   var textarea   = document.getElementById('lyricsEditorTextarea');
   if (!richEditor) return;
 
+  // The press took the focus, so the selection is the one the editor kept
+  // when it lost it (gotcha 175); the paste is placed as any other.
   function _doInsert(text) {
     if (!text) return;
-    text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    var existing = textarea ? (textarea.value || '') : getPlainTextFromRichEditor();
-    var insertAt = existing.length;
-    if (richEditor._savedCaretPos != null) {
-      insertAt = richEditor._savedCaretPos;
-    } else {
-      try {
-        var sel = window.getSelection();
-        if (sel && sel.rangeCount && document.activeElement === richEditor) {
-          insertAt = getCaretCharacterOffsetWithin(richEditor);
-        }
-      } catch(e) {}
-    }
-    var merged = existing.slice(0, insertAt) + text + existing.slice(insertAt);
-    renderRichEditor(merged);
-    if (textarea) textarea.value = merged;
-    var newPos = insertAt + text.length;
+    var sel = richEditor._savedSel || (document.activeElement === richEditor ? _lyrSelOffsets(richEditor) : null);
+    if (!sel && richEditor._savedCaretPos != null) sel = { start: richEditor._savedCaretPos, end: richEditor._savedCaretPos };
+    richEditor._savedCaretPos = null;
+    richEditor._savedSel = null;
     richEditor.focus();
-    requestAnimationFrame(function() {
-      try { setCaretPosition(richEditor, newPos); } catch(e) {}
-    });
-    richEditor.dispatchEvent(new Event('input', { bubbles: true }));
+    _lyrPasteInsert(text, sel);
   }
 
   if (navigator.clipboard && navigator.clipboard.readText) {
@@ -25287,6 +25273,7 @@ function onRichEditorInput() {
   // still while typing.
   _lyricsRenderOutline(text);
   _lyricsSetEditorState(true);
+  _lyrReclass(richEditor);
 
   // Update preview immediately.
   // NOTE: We deliberately do NOT re-render innerHTML during typing.
@@ -25298,25 +25285,250 @@ function onRichEditorInput() {
 function getPlainTextFromRichEditor() {
   var richEditor = document.getElementById('lyricsRichEditor');
   if (!richEditor) return '';
+  return _lyrReadText(richEditor, false);
+}
 
-  var lines = [];
-  var children = richEditor.childNodes;
-
-  for (var i = 0; i < children.length; i++) {
-    var child = children[i];
-    if (child.nodeType === Node.TEXT_NODE) {
-      lines.push(child.textContent);
-    } else if (child.nodeType === Node.ELEMENT_NODE) {
-      var text = child.textContent || '';
-      if (child.querySelector('br') && !text.trim()) {
-        lines.push('');
-      } else {
-        lines.push(text);
+// The editor's words, read one way (gotcha 175). A top-level block is a line;
+// a <br> inside it is a line too -- an Android keyboard's Enter, or
+// Shift+Enter, puts one there, and reading a line by its textContent ran the
+// two into one, which is how a heading "went out of place" on a phone. A <br>
+// that ends a line is the browser's placeholder, not a line of its own --
+// unless the line is being CUT just after it (`cut`, for a point in the
+// words: what comes before the cursor ends there). Pure over any node tree.
+function _lyrLineText(el, cut) {
+  var s = '', brEnd = false, nl = false;
+  (function walk(n) {
+    var kids = n.childNodes || [];
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      if (k.nodeType === 3) {
+        if (!k.data) continue;
+        if (nl) { s += '\n'; nl = false; }
+        s += k.data; brEnd = false;
+      } else if (k.nodeType === 1) {
+        var tag = String(k.nodeName || '').toUpperCase();
+        if (tag === 'BR') { if (nl) { s += '\n'; nl = false; } s += '\n'; brEnd = true; }
+        else if (tag === 'DIV' || tag === 'P' || tag === 'LI') {
+          if (s && s.charAt(s.length - 1) !== '\n') s += '\n';
+          nl = false; walk(k); if (s) nl = true; brEnd = false;
+        } else walk(k);
       }
     }
+  })(el);
+  // The placeholder <br>: dropped, except where the cut falls just after it
+  // and words come before it (the cursor is at the start of the next line).
+  if (brEnd && !(cut && s.length > 1)) s = s.slice(0, -1);
+  return s;
+}
+function _lyrReadText(root, cut) {
+  var lines = [], kids = root.childNodes || [];
+  for (var i = 0; i < kids.length; i++) {
+    var k = kids[i], last = i === kids.length - 1;
+    if (k.nodeType === 3) lines.push(k.data);
+    else if (k.nodeType === 1) {
+      if (String(k.nodeName || '').toUpperCase() === 'BR') { lines.push(''); continue; }
+      lines.push(_lyrLineText(k, cut && last));
+    }
   }
-
   return lines.join('\n').replace(/\r/g, '');
+}
+// Where a point in the editor is, as an index into those words: what lies
+// before it is cloned and read the same way, so a point and the words never
+// disagree, whatever shape the browser left the lines in.
+function _lyrOffsetAt(ed, node, off) {
+  if (!ed || !node || !ed.contains(node)) return _lyrReadText(ed, false).length;
+  if (node === ed) {
+    // Between two lines: the start of the line after them.
+    if (off <= 0) return 0;
+    var all = _lyrReadText(ed, false).split('\n'), kids = ed.childNodes.length;
+    if (off >= kids) return all.join('\n').length;
+    var rr = document.createRange();
+    rr.setStart(ed, 0); rr.setEnd(ed, off);
+    return _lyrReadText(rr.cloneContents(), false).length + 1;
+  }
+  var r = document.createRange();
+  r.setStart(ed, 0);
+  r.setEnd(node, off);
+  return _lyrReadText(r.cloneContents(), true).length;
+}
+// The selection in the editor as { start, end } in its words, or null when
+// the selection is somewhere else.
+function _lyrSelOffsets(ed) {
+  try {
+    var sel = window.getSelection();
+    if (!ed || !sel || !sel.rangeCount) return null;
+    var r = sel.getRangeAt(0);
+    if (!ed.contains(r.startContainer) || !ed.contains(r.endContainer)) return null;
+    var a = _lyrOffsetAt(ed, r.startContainer, r.startOffset);
+    var b = r.collapsed ? a : _lyrOffsetAt(ed, r.endContainer, r.endOffset);
+    return { start: Math.min(a, b), end: Math.max(a, b) };
+  } catch (e) { return null; }
+}
+
+// What a pasted text is before it goes in (pure): line endings, the spaces
+// and invisible characters a web page or a phone's keyboard puts in (a no-break
+// space where a chord sheet had a space, a zero-width joiner), and a tab to
+// the next column of four, so a chord row keeps its grid (gotcha 38). A paste
+// of several lines -- a `block` -- also has its section lines written as
+// tags ("Chorus:" is [Chorus], gotcha 123), its trailing spaces and the blank
+// lines at its ends taken off, no more than one blank line anywhere, and a
+// blank line before every heading inside it. One line pasted is words, as
+// typed: "Chorus" in the middle of a line is a word.
+function _lyrPasteTidy(raw) {
+  var t = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n')
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/[\u00A0\u2007\u202F]/g, ' ');
+  t = t.split('\n').map(function(l) {
+    if (l.indexOf('\t') < 0) return l;
+    var o = '';
+    for (var i = 0; i < l.length; i++) {
+      var c = l.charAt(i);
+      o += c === '\t' ? '    '.slice(0, 4 - (o.length % 4)) : c;
+    }
+    return o;
+  }).join('\n');
+  // One line pasted is a block only as a bracketed heading: "Bridge" pasted
+  // into "London " is a word.
+  var block = t.indexOf('\n') >= 0 || /^\s*\[[^\]\n]+\]\s*$/.test(t);
+  if (!block) return { text: t, block: false };
+  var lines = t.split('\n').map(function(l) { return _lyrTagOf(l) || l.replace(/[ ]+$/, ''); });
+  var out = [];
+  lines.forEach(function(l) {
+    var blank = !l.trim();
+    if (blank && (!out.length || !out[out.length - 1].trim())) return;
+    if (!blank && _lyrTagOf(l) && out.length && out[out.length - 1].trim()) out.push('');
+    out.push(blank ? '' : l);
+  });
+  while (out.length && !out[out.length - 1].trim()) out.pop();
+  return { text: out.join('\n'), block: true };
+}
+function _lyrTagOf(line) {
+  return (typeof lhcSectionTag === 'function') ? lhcSectionTag(line) : null;
+}
+
+// Where a paste goes (pure, gotcha 175): `existing` the editor's words,
+// start..end what is selected (a phone often has a word highlighted under the
+// finger) -- which the paste REPLACES. One line pasted goes in where the
+// cursor is. A block starts on a line of its own, a heading with a blank line
+// above it (never at the top of the song), and the words after the cursor on
+// its line go onto the next one, with a blank line before them when they are
+// a heading. Spaces alone around the cursor go. Answers { text, caret, at, n }:
+// the new words, where the cursor goes (the end of the paste), and where the
+// paste is in them; null for nothing to paste.
+function _lyrPastePlace(existing, start, end, raw) {
+  var src = String(existing == null ? '' : existing);
+  var a = Math.max(0, Math.min(src.length, +start || 0)), b = Math.max(0, Math.min(src.length, end == null ? a : +end || 0));
+  if (b < a) { var t0 = a; a = b; b = t0; }
+  var p = _lyrPasteTidy(raw);
+  if (!p.text) return null;
+  var before = src.slice(0, a), after = src.slice(b);
+  if (!p.block) return { text: before + p.text + after, caret: a + p.text.length, at: a, n: p.text.length };
+  var ls = before.lastIndexOf('\n') + 1;
+  if (!before.slice(ls).trim()) before = before.slice(0, ls);
+  else before += '\n';
+  if (before && _lyrTagOf(p.text.split('\n')[0]) && !/\n\n$/.test(before)) before += '\n';
+  var le = after.indexOf('\n'), tail = le < 0 ? after : after.slice(0, le), sep = '';
+  var next;
+  // The words after the cursor start the next line -- without the space that
+  // stood before them, unless they are chords, whose spaces are their places.
+  if (tail.trim()) {
+    sep = '\n';
+    if (!(typeof isChordLineGlobal === 'function' && isChordLineGlobal(tail))) { after = after.replace(/^[ ]+/, ''); tail = tail.replace(/^[ ]+/, ''); }
+    next = tail;
+  }
+  else { after = after.slice(tail.length); next = after.charAt(0) === '\n' ? after.slice(1).split('\n')[0] : ''; }
+  if (next && _lyrTagOf(next)) {
+    if (sep) sep = '\n\n';
+    else if (!/^\n\n/.test(after)) after = '\n' + after;
+  }
+  return { text: before + p.text + sep + after, caret: before.length + p.text.length, at: before.length, n: p.text.length };
+}
+
+// The cursor's line kept on the screen after the words are drawn again: a
+// phone's keyboard covers the foot of the editor, so the part that can be
+// seen is what is above the keyboard (visualViewport).
+function _lyrRevealCaret(ed) {
+  try {
+    var sel = window.getSelection();
+    if (!ed || !sel || !sel.rangeCount) return;
+    var n = sel.getRangeAt(0).startContainer;
+    while (n && n.parentNode !== ed) n = n.parentNode;
+    if (!n || n.nodeType !== 1) return;
+    var er = ed.getBoundingClientRect(), lr = n.getBoundingClientRect();
+    var vv = window.visualViewport, bottom = er.bottom;
+    if (vv) bottom = Math.min(bottom, vv.offsetTop + vv.height);
+    var seen = Math.max(60, bottom - er.top);
+    if (lr.top < er.top + 8 || lr.bottom > er.top + seen - 8) {
+      ed.scrollTop += (lr.top - er.top) - Math.round(seen * 0.35);
+    }
+  } catch (e) {}
+}
+
+// A paste into the editor: replaces the selection (`sel`, as _lyrSelOffsets
+// gives it; the cursor's place when there is none), drawn once, the cursor at
+// the end of what was pasted and in sight. Every way a paste arrives comes
+// here: the paste event, a keyboard's paste that arrives as input, and the
+// Paste button.
+function _lyrPasteInsert(raw, sel) {
+  var ed = document.getElementById('lyricsRichEditor');
+  var ta = document.getElementById('lyricsEditorTextarea');
+  if (!ed) return false;
+  var existing = ta ? (ta.value || '') : getPlainTextFromRichEditor();
+  var at = sel || { start: existing.length, end: existing.length };
+  var r = _lyrPastePlace(existing, at.start, at.end, raw);
+  if (!r) return false;
+  var st = ed.scrollTop;
+  renderRichEditor(r.text);
+  if (ta) ta.value = r.text;
+  ed._savedCaretPos = null;
+  ed._savedSel = null;
+  ed.scrollTop = st;
+  _lyrCaretAtLine(ed, r.text, r.caret);
+  _lyrRevealCaret(ed);
+  ed.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+
+// The cursor put back by line and column rather than by a count of
+// characters: a heading typed "Verse:" is drawn "[Verse]", so the drawn lines
+// above the cursor may be a letter longer or shorter than the words.
+function _lyrCaretAtLine(ed, text, caret) {
+  try {
+    var pre = String(text).slice(0, caret).split('\n'), li = pre.length - 1, col = pre[li].length;
+    var line = ed.childNodes[li];
+    if (!line) { setCaretPosition(ed, caret); return; }
+    setCaretPosition(line, Math.min(col, (line.textContent || '').length));
+  } catch (e) {}
+}
+
+// A line's look follows its words while they are typed (gotcha 175): the
+// browser splits a line itself when Enter comes from a phone's keyboard, and
+// the new line kept the old one's class -- typed under [CHORUS], it looked
+// like a heading until the editor was left. Only a line's class changes,
+// never its text, so the cursor stays where it is.
+function _lyrSectionType(header) {
+  var h = String(header || '').toLowerCase();
+  if (h.indexOf('verse') >= 0) return 'verse';
+  if (h.indexOf('chorus') >= 0) return 'chorus';
+  if (h.indexOf('bridge') >= 0) return 'bridge';
+  if (h.indexOf('pre-chorus') >= 0 || h.indexOf('prechorus') >= 0) return 'prechorus';
+  if (h.indexOf('ending') >= 0 || h.indexOf('outro') >= 0) return 'ending';
+  return 'other';
+}
+function _lyrLineClass(text) {
+  var tr = String(text || '').trim(), tag = tr ? _lyrTagOf(tr) : null;
+  if (tag) return 'editor-section-header ' + _lyrSectionType(tag.slice(1, -1));
+  if (tr && typeof isChordLineGlobal === 'function' && isChordLineGlobal(String(text))) return 'editor-chord-line';
+  return tr ? 'editor-lyric-line' : 'editor-lyric-line editor-empty-line';
+}
+function _lyrReclass(ed) {
+  var kids = ed ? ed.children : [];
+  for (var i = 0; i < kids.length; i++) {
+    var k = kids[i];
+    if (String(k.nodeName).toUpperCase() !== 'DIV' || k.querySelector('div,p')) continue;
+    var want = _lyrLineClass(_lyrLineText(k, false));
+    if (k.classList.contains('lyr-hit')) want += ' lyr-hit';
+    if (k.className !== want) k.className = want;
+  }
 }
 
 // Returns the plain-text character offset of the caret within `element`,
@@ -25325,6 +25537,11 @@ function getCaretCharacterOffsetWithin(element) {
   var sel = window.getSelection();
   if (!sel || !sel.rangeCount) return 0;
   var range = sel.getRangeAt(0);
+  // The editor's own words are read by _lyrReadText, and a point in them by
+  // the same walk (gotcha 175); the loop below is for any other element.
+  if (element && element.id === 'lyricsRichEditor' && element.contains(range.startContainer)) {
+    return _lyrOffsetAt(element, range.startContainer, range.startOffset);
+  }
   var children = element.childNodes;
   var offset = 0;
 
@@ -25758,55 +25975,51 @@ function setupPasteHandler() {
   var richEditor = document.getElementById('lyricsRichEditor');
   if (!richEditor) return;
 
+  // A paste (gotcha 175): plain words, replacing what is selected, placed by
+  // _lyrPastePlace. A clipboard with no plain text is left to the browser,
+  // whose own insert arrives at beforeinput below.
   richEditor.addEventListener('paste', function(e) {
-    e.preventDefault();
-
-    // Always use plain text — strip all rich formatting from pasted content
-    var text = '';
-    if (e.clipboardData || window.clipboardData) {
-      text = (e.clipboardData || window.clipboardData).getData('text/plain');
-    }
+    var cd = e.clipboardData || window.clipboardData;
+    var text = cd ? cd.getData('text/plain') : '';
     if (!text) return;
-
-    // Normalize Windows line endings (\r\n → \n) and stray \r
-    text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-
-    // Merge the pasted text with any existing editor content around the cursor
-    var existingText = '';
-    var textarea = document.getElementById('lyricsEditorTextarea');
-    if (textarea) {
-      existingText = textarea.value || '';
-    }
-
-    // If the editor has existing content, splice pasted text at insertion point.
-    // Simplest reliable approach: get current plain text, replace selection with paste.
-    var sel = window.getSelection();
-    var insertAt = existingText.length; // default: append
-    if (sel && sel.rangeCount) {
-      // Use caret offset from the rich editor to find insertion point in plain text
-      insertAt = getCaretCharacterOffsetWithin(richEditor);
-    }
-    var merged = existingText.slice(0, insertAt) + text + existingText.slice(insertAt);
-
-    // Re-render with the correct <div>-per-line structure (no raw <br> siblings)
-    renderRichEditor(merged);
-    if (textarea) textarea.value = merged;
-
-    // Place cursor at end of inserted text
-    var newCaretPos = insertAt + text.length;
-    setCaretPosition(richEditor, newCaretPos);
-
-    // Sync preview
-    richEditor.dispatchEvent(new Event('input', { bubbles: true }));
+    e.preventDefault();
+    _lyrPasteInsert(text, _lyrSelOffsets(richEditor));
+  });
+  // A phone's keyboard can paste without a paste event -- Gboard's clipboard,
+  // a keyboard's own Paste -- as an insert of several lines. Caught here and
+  // placed the same way; a word typed is the browser's.
+  richEditor.addEventListener('beforeinput', function(e) {
+    var t = e.inputType;
+    if (t !== 'insertFromPaste' && t !== 'insertText' && t !== 'insertReplacementText') return;
+    var data = e.data != null ? e.data : (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
+    if (!data || !e.cancelable) return;
+    if (t !== 'insertFromPaste' && data.indexOf('\n') < 0) return;
+    e.preventDefault();
+    var sel = null;
+    try {
+      var tr = e.getTargetRanges ? e.getTargetRanges()[0] : null;
+      if (tr && richEditor.contains(tr.startContainer)) {
+        var a = _lyrOffsetAt(richEditor, tr.startContainer, tr.startOffset);
+        var b = _lyrOffsetAt(richEditor, tr.endContainer, tr.endOffset);
+        sel = { start: Math.min(a, b), end: Math.max(a, b) };
+      }
+    } catch (er) {}
+    _lyrPasteInsert(data, sel || _lyrSelOffsets(richEditor));
   });
 
   // Re-apply syntax highlighting when focus leaves.
   // Save the caret position first so we can restore it when the user
   // taps/clicks back into the editor (prevents the cursor jumping to 0).
+  // The selection is kept whole as well, for the Paste button, whose press
+  // takes the focus away (gotcha 175).
   richEditor.addEventListener('blur', function() {
-    richEditor._savedCaretPos = getCaretCharacterOffsetWithin(richEditor);
+    var selNow = _lyrSelOffsets(richEditor);
+    richEditor._savedSel = selNow;
+    richEditor._savedCaretPos = selNow ? selNow.start : getCaretCharacterOffsetWithin(richEditor);
+    var st = richEditor.scrollTop;
     var text = getPlainTextFromRichEditor();
     renderRichEditor(text);
+    richEditor.scrollTop = st;
   });
 
   // Restore saved caret position after focus returns.
@@ -64254,6 +64467,168 @@ var WO = (function() {
     _sbReorderSongs(from, toId);
   }
   function sbmDragEndSong() { _sbmDragId = null; document.querySelectorAll('.sbm-side__item.is-over').forEach(function(el) { el.classList.remove('is-over'); }); }
+
+  // ---- the song list, dragged (gotcha 176) ----
+  //
+  // The operator (2026-12-15): "drag & hold reorder" on the Song List. It was
+  // the browser's own drag, which a phone does not have -- a finger on a song
+  // only ever scrolled. Now one drag on every screen, by pointer events: a
+  // mouse drags at once (6px moved), a finger or a pen holds _SBM_LD_HOLD
+  // first -- moving before that is a scroll and is let go -- and the song
+  // lifts, with a short buzz. A copy follows the finger, a line says where
+  // the song will go (the place of the song under it: after it going down,
+  // before it going up, as _woDropInSeq moves it), the list scrolls at its
+  // edges, and Escape puts it back. A song moves only within its section
+  // (_sbmSameSection, as the arrows); a medley moves as one (_woDropInSeq).
+  // No redraw lands while one is held (_sbmRender waits), and the click a
+  // drag ends in is swallowed.
+  var _sbmLD = null;
+  var _SBM_LD_HOLD = 360;
+  function _sbmLDBind(root) {
+    if (!root) return;
+    root.querySelectorAll('.sbm-side__full, .sbm-index').forEach(function(box) {
+      if (box.__sbmLD) return;
+      box.__sbmLD = true;
+      box.addEventListener('pointerdown', _sbmLDDown);
+      // Bound before the touch starts (Chrome decides then whether it may be
+      // stopped) and only here, so a swipe anywhere else stays a plain scroll.
+      box.addEventListener('touchmove', function(e) { if (_sbmLD && _sbmLD.on && e.cancelable) e.preventDefault(); }, { passive: false });
+      box.addEventListener('contextmenu', function(e) { if (_sbmLD && (_sbmLD.on || _sbmLD.timer)) e.preventDefault(); });
+      box.addEventListener('click', function(e) {
+        if (_sbmLDSup && Date.now() - _sbmLDSup < 600) { e.preventDefault(); e.stopPropagation(); }
+      }, true);
+    });
+  }
+  var _sbmLDSup = 0;
+  function _sbmLDDown(e) {
+    if (_sbmLD) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    var row = e.target && e.target.closest ? e.target.closest('[data-sbm-ld]') : null;
+    if (!row || !e.currentTarget.contains(row)) return;
+    _sbmLD = { id: row.getAttribute('data-sbm-ld'), row: row, box: e.currentTarget, pid: e.pointerId,
+      x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', on: false, timer: 0 };
+    if (!_sbmLD.mouse) {
+      _sbmLD.timer = setTimeout(function() { if (_sbmLD && !_sbmLD.on) { _sbmLD.timer = 0; _sbmLDLift(); } }, _SBM_LD_HOLD);
+      row.classList.add('is-holding');
+    }
+    document.addEventListener('pointermove', _sbmLDMove, true);
+    document.addEventListener('pointerup', _sbmLDUp, true);
+    document.addEventListener('pointercancel', _sbmLDCancel, true);
+    document.addEventListener('keydown', _sbmLDKey, true);
+  }
+  function _sbmLDLift() {
+    var d = _sbmLD;
+    if (!d) return;
+    d.on = true;
+    d.row.classList.remove('is-holding');
+    var r = d.row.getBoundingClientRect();
+    d.dy = d.y - r.top;
+    var g = d.row.cloneNode(true);
+    g.removeAttribute('data-sbm-ld');
+    g.removeAttribute('onclick');
+    g.className += ' sbm-ld-ghost';
+    g.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;margin:0;pointer-events:none;z-index:2600;';
+    document.body.appendChild(g);
+    d.ghost = g;
+    d.row.classList.add('is-ld-from');
+    d.box.classList.add('is-ld');
+    d.scroller = _sbmLDScroller(d.box);
+    try { if (!d.mouse && navigator.vibrate) navigator.vibrate(15); } catch (er) {}
+    d.tick = setInterval(_sbmLDEdge, 16);
+    _sbmLDPlace();
+  }
+  function _sbmLDScroller(el) {
+    for (var n = el; n && n !== document.body; n = n.parentElement) {
+      var oy = getComputedStyle(n).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight + 1) return n;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  function _sbmLDMove(e) {
+    var d = _sbmLD;
+    if (!d || e.pointerId !== d.pid) return;
+    d.x = e.clientX; d.y = e.clientY;
+    var moved = Math.abs(d.x - d.x0) + Math.abs(d.y - d.y0);
+    if (!d.on) {
+      if (d.mouse && moved > 6) { _sbmLDLift(); return; }
+      // A finger that moves before the hold is scrolling: let it go.
+      if (!d.mouse && moved > 10) _sbmLDEnd(false);
+      return;
+    }
+    e.preventDefault();
+    _sbmLDPlace();
+  }
+  // The row under the copy, and which side of it the song would go.
+  function _sbmLDPlace() {
+    var d = _sbmLD;
+    if (!d || !d.on) return;
+    d.ghost.style.top = (d.y - d.dy) + 'px';
+    var rows = Array.prototype.slice.call(d.box.querySelectorAll('[data-sbm-ld]'));
+    var from = rows.indexOf(d.row), over = null;
+    rows.forEach(function(r) {
+      var b = r.getBoundingClientRect();
+      if (d.y >= b.top && d.y < b.bottom) over = r;
+    });
+    rows.forEach(function(r) { r.classList.remove('is-ld-before', 'is-ld-after', 'is-ld-no'); });
+    d.over = null;
+    if (!over || over === d.row) return;
+    var list = _sbmSongs();
+    var a = list.filter(function(x) { return x.id === d.id; })[0];
+    var b = list.filter(function(x) { return x.id === over.getAttribute('data-sbm-ld'); })[0];
+    d.over = over;
+    d.ok = !!(a && b && _sbmSameSection(a, b));
+    over.classList.add(!d.ok ? 'is-ld-no' : (rows.indexOf(over) > from ? 'is-ld-after' : 'is-ld-before'));
+  }
+  // The list scrolls while the song is held at its top or foot.
+  function _sbmLDEdge() {
+    var d = _sbmLD;
+    if (!d || !d.on || !d.scroller) return;
+    var sc = d.scroller, top = 0, bottom = window.innerHeight;
+    if (sc !== document.scrollingElement && sc !== document.documentElement) {
+      var r = sc.getBoundingClientRect(); top = Math.max(0, r.top); bottom = Math.min(bottom, r.bottom);
+    }
+    var vv = window.visualViewport;
+    if (vv) bottom = Math.min(bottom, vv.offsetTop + vv.height);
+    var step = d.y < top + 48 ? -10 : (d.y > bottom - 48 ? 10 : 0);
+    if (!step) return;
+    var was = sc.scrollTop;
+    sc.scrollTop = was + step;
+    if (sc.scrollTop !== was) _sbmLDPlace();
+  }
+  function _sbmLDUp(e) {
+    var d = _sbmLD;
+    if (!d || e.pointerId !== d.pid) return;
+    if (!d.on) { _sbmLDEnd(false); return; }
+    e.preventDefault();
+    _sbmLDEnd(true);
+  }
+  function _sbmLDCancel(e) { if (_sbmLD && e.pointerId === _sbmLD.pid) _sbmLDEnd(false); }
+  function _sbmLDKey(e) { if (_sbmLD && _sbmLD.on && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); _sbmLDEnd(false); } }
+  function _sbmLDEnd(drop) {
+    var d = _sbmLD;
+    if (!d) return;
+    _sbmLD = null;
+    if (d.timer) clearTimeout(d.timer);
+    if (d.tick) clearInterval(d.tick);
+    document.removeEventListener('pointermove', _sbmLDMove, true);
+    document.removeEventListener('pointerup', _sbmLDUp, true);
+    document.removeEventListener('pointercancel', _sbmLDCancel, true);
+    document.removeEventListener('keydown', _sbmLDKey, true);
+    if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+    d.row.classList.remove('is-holding', 'is-ld-from');
+    if (d.box) {
+      d.box.classList.remove('is-ld');
+      d.box.querySelectorAll('.is-ld-before, .is-ld-after, .is-ld-no').forEach(function(r) { r.classList.remove('is-ld-before', 'is-ld-after', 'is-ld-no'); });
+    }
+    if (!d.on) return;
+    _sbmLDSup = Date.now();
+    var moved = false;
+    if (drop && d.over) {
+      if (!d.ok) _sbmOtherSectionToast();
+      else moved = !!_sbReorderSongs(d.id, d.over.getAttribute('data-sbm-ld'));
+    }
+    if (!moved && d.renderAfter) _sbmRender();
+  }
   // ---- medleys from the Songs list (2026-12-13) ----
   //
   // The operator: building a medley was not easy (More > Make a medley, a
@@ -64366,6 +64741,7 @@ var WO = (function() {
     var waiting = _sbmInboxWaiting();
     if (waiting) html += '<button class="sbm-inbox-note" onclick="WO.sbmInbox()"><i class="fa-solid fa-inbox" aria-hidden="true"></i><span><b>' + waiting + ' link' + (waiting === 1 ? '' : 's') + '</b> shared to this service ' + (waiting === 1 ? 'is' : 'are') + ' waiting to go on a song</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>';
     var mp = _sbmMedleyPlaces(list);
+    if (list.length > 1 && !pick && !_sbmReorder) html += '<p class="sbm-index__hint"><i class="fa-solid fa-hand-pointer" aria-hidden="true"></i>Hold a song, then drag it to move it</p>';
     html += list.map(function(x, i) {
       var lib = (window.STATE && STATE.songs) ? STATE.songs.find(function(q) { return q && q.id === (x.songId || x.id); }) : null;
       var theme = String(x.theme || (lib && lib.theme) || '').split(',').map(function(t) { return t.trim(); }).filter(Boolean).slice(0, 2);
@@ -64373,7 +64749,7 @@ var WO = (function() {
       var id = escapeHtml(x.id);
       var m = mp[x.id], next = list[i + 1], k = pick ? pick.indexOf(x.id) : -1, blank = x.itemType === 'blank';
       var act = (pick && !blank) ? 'WO.sbmMdPickToggle(\'' + escapeJsArg(String(x.id)) + '\')' : 'WO.sbmSelectSong(\'' + id + '\')';
-      return '<div class="sbm-index__row' + (x.id === _sbmSid ? ' is-on' : '') + (m ? ' sbm-index__row--md' : '') + '">' +
+      return '<div class="sbm-index__row' + (x.id === _sbmSid ? ' is-on' : '') + (m ? ' sbm-index__row--md' : '') + '"' + ((_sbmReorder || pick || blank) ? '' : ' data-sbm-ld="' + id + '"') + '>' +
         '<button class="sbm-index__open' + (k >= 0 ? ' is-picked' : '') + '" onclick="' + act + '"' + (_sbmReorder || (pick && blank) ? ' disabled' : '') +
           (pick && !blank ? ' data-mdpick="' + id + '" aria-pressed="' + (k >= 0 ? 'true' : 'false') + '"' : '') + '>' +
           '<span class="n">' + (i + 1) + '</span><span class="t">' + escapeHtml(x.title || 'Song ' + (i + 1)) +
@@ -70364,7 +70740,7 @@ var WO = (function() {
       // Ticking a medley: a press ticks the song, in order.
       if (pick) return '<button class="sbm-side__item is-picking' + (k >= 0 ? ' is-picked' : '') + '"' + (blank ? ' disabled' : ' data-mdpick="' + id + '" aria-pressed="' + (k >= 0 ? 'true' : 'false') + '" onclick="WO.sbmMdPickToggle(\'' + escapeJsArg(String(x.id)) + '\')"') + '>' +
         tail + (blank ? '' : '<span class="sbm-mdtick' + (k >= 0 ? ' is-on' : '') + '" aria-hidden="true">' + (k >= 0 ? (k + 1) : '') + '</span>') + '</button>';
-      return '<button class="sbm-side__item' + (song && x.id === song.id ? ' is-on' : '') + '" draggable="true" onclick="WO.sbmSelectSong(\'' + id + '\')" ondragstart="WO.sbmDragSong(event,\'' + id + '\')" ondragover="WO.sbmDragOverSong(event,this)" ondragleave="this.classList.remove(\'is-over\')" ondrop="WO.sbmDropSong(event,\'' + id + '\')" ondragend="WO.sbmDragEndSong(event)">' +
+      return '<button class="sbm-side__item' + (song && x.id === song.id ? ' is-on' : '') + '"' + (blank ? '' : ' data-sbm-ld="' + id + '"') + ' onclick="WO.sbmSelectSong(\'' + id + '\')">' +
         tail + '</button>';
     };
     // A medley's songs in a box of their own, under its name; a link between
@@ -70386,7 +70762,7 @@ var WO = (function() {
     var rail = _woUnits(list, _woMedleys()).map(function(u) {
       return u.md ? '<div class="sbm-side__rail-md" title="Medley">' + u.items.map(dot).join('') + '</div>' : dot(u.items[0]);
     }).join('');
-    return '<div class="sbm-side__full' + (pick ? ' is-picking' : '') + '"><div class="sbm-side__hdr"><i class="fa-solid fa-list-ol"></i>Song List<span class="sbm-side__hint">' + (pick ? 'tick, in order' : 'drag to reorder') + '</span>' +
+    return '<div class="sbm-side__full' + (pick ? ' is-picking' : '') + '"><div class="sbm-side__hdr"><i class="fa-solid fa-list-ol"></i>Song List<span class="sbm-side__hint">' + (pick ? 'tick, in order' : 'drag or hold to reorder') + '</span>' +
         (mdOk ? '<button type="button" class="sbm-side__mdbtn' + (pick ? ' is-on' : '') + '" onclick="WO.sbmMdPickMode()" title="Make a medley: tick its songs" aria-pressed="' + (pick ? 'true' : 'false') + '"><i class="fa-solid fa-layer-group" aria-hidden="true"></i>Medley</button>' : '') +
         '<button type="button" class="sbm-side__fold" onclick="WO.sbmSideFold(true)" title="Hide the song list: more room for the song" aria-label="Hide the song list"><i class="fa-solid fa-angles-left"></i></button></div>' + body +
       _sbmMdPickBarHtml() +
@@ -70501,6 +70877,8 @@ var WO = (function() {
     // typed, so it waits for Enter, Esc or a tap elsewhere (gotcha 65).
     if (_sbNp && _sbNp.where === 'view' && _sbNp.el && _sbNp.el.isConnected) { _sbNp.renderAfter = true; return; }
     _sbmFontApply();
+    // A song held in the list: the rows stay under the finger (gotcha 176).
+    if (_sbmLD && _sbmLD.on) { _sbmLD.renderAfter = true; return; }
     _sbmInit();
     // The drawing hint's clock starts with the book.
     setTimeout(_sbmCoachClockStart, 0);
@@ -70508,6 +70886,7 @@ var WO = (function() {
     var root = document.getElementById('sbmRoot');
     if (!modal || !root) return;
     _sbmDblBind(root);
+    setTimeout(function() { _sbmLDBind(root); }, 0);
     modal.classList.add('sbm-on');
     root.style.setProperty('--sbm-lyrics-scale', String(_sbmScale));
 
@@ -153636,6 +154015,17 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbm-side__hint { margin-left: auto; font: 500 10px/1 var(--sbm-font-ui); letter-spacing: 0.02em; text-transform: none; color: var(--sbm-muted); }
 .sbm-side__item { cursor: grab; }
 .sbm-side__item.is-over { box-shadow: inset 0 3px 0 var(--sbm-teal); }
+/* The song list, dragged (gotcha 176): held, lifted, where it will go. */
+[data-sbm-ld] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.sbm-side__item[data-sbm-ld] { touch-action: manipulation; }
+[data-sbm-ld].is-holding { background: rgba(4, 117, 111, .08); transition: background .3s; }
+[data-sbm-ld].is-ld-from { opacity: .35; }
+[data-sbm-ld].is-ld-before { box-shadow: inset 0 3px 0 var(--sbm-teal, #04756f); }
+[data-sbm-ld].is-ld-after { box-shadow: inset 0 -3px 0 var(--sbm-teal, #04756f); }
+[data-sbm-ld].is-ld-no { box-shadow: inset 0 0 0 2px #dc2626; }
+.sbm-ld-ghost { background: #fff !important; border-radius: 10px; box-shadow: 0 10px 28px rgba(15, 23, 42, .22), 0 0 0 2px var(--sbm-teal, #04756f) !important; opacity: .96; transform: scale(1.02); }
+.sbm-index__hint { margin: 2px 0 8px; font: 500 12.5px/1.3 var(--sbm-font-ui, inherit); color: #6b7280; }
+.sbm-index__hint i { margin-right: 6px; color: var(--sbm-teal, #04756f); }
 /* Set up choir parts: where to start from (gotcha 178). */
 .sbm-choir-starts { display: grid; gap: 8px; margin-top: 10px; }
 .sbm-choir-start { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--sbm-line, #e5e7eb); border-radius: 12px; background: #fff; text-align: left; cursor: pointer; font: inherit; color: inherit; }
