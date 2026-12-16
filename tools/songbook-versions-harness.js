@@ -225,7 +225,7 @@ console.log('\nThe wiring');
   const has = re => re.test(SRC);
   check('a remark is drawn on the version the service sings, once the column exists',
     has(/if \(_sbVerOk === true\) mark\.version_id = song\.versionId \|\| null;/));
-  check('the card paints only that version\'s remarks', has(/var marks = _sbmMarksOf\(base, song && song\.versionId\), memo = \{\}/));
+  check('the card paints only that version\'s remarks', has(/var marks = _sbmMarksOf\(base, song && song\.versionId, song \? song\.__book : undefined\), memo = \{\}/));
   check('so does the printed page, lyrics and choir score',
     has(/_sbMarksInjectLyrics\(_songDiv, _sbBaseSongId\(song\), song\.versionId\)/) && has(/_sbMarksInjectScore\(_prChoir, _sbBaseSongId\(song\), song\.versionId\)/) &&
     has(/function _sbMarksInjectLyrics\(songDiv, base, versionId\) \{\r?\n\s*var marks = _sbmMarksOf\(base, versionId\)/));

@@ -170,7 +170,7 @@ console.log('\nThe wiring');
 {
   const has = re => re.test(SRC);
   check('every view reads drawings through the filter',
-    has(/function _sbmMarksOf\(base, versionId\) \{ return _sbmLayerFilter\(_sbVerMarks\(_sbmMarks\[base\], versionId\)\); \}/));
+    has(/function _sbmMarksOf\(base, versionId, book\) \{ return _sbmLayerFilter\(_sbVerMarks\(_sbmMarks\[base\], versionId, book\)\); \}/));
   check('the filter does nothing until the columns exist, and knows the reader\'s parts',
     has(/function _sbmLayerFilter\(marks\) \{\r?\n\s*if \(_sbmLayersOk !== true\) return marks \|\| \[\];/) &&
     has(/select\('owner, owner_name, part, shared'\)\.limit\(1\)/) && has(/return _sbmLayerKeep\(m, me && me\.key, hidden, parts, priv\);/) &&
@@ -505,7 +505,7 @@ const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(r => 
     check('giving a name brings its parts back with its drawings, in one toast, and redraws when they change',
       has(/Promise\.all\(\[drawn, _sbmPrefsNamed\(was, me\)\]\)/) && has(/if \(J && J\.moved\) _sbmPartsShown\(\);\r?\n\s*var text = _sbmWelcome/));
     check('a device named before is joined, and a named one reads its parts back, once the layers are found',
-      has(/function\(r2\) \{ _sbmLayersOk = !r2\.error; if \(_sbmLayersOk\) _sbmPrefsPull\(\); return true; \}/));
+      has(/function\(r2\) \{ _sbmLayersOk = !r2\.error; if \(_sbmLayersOk\) _sbmPrefsPull\(\); \}/));
     // (Layers became the Drawings window, drawn by _sbmDrawings, 2026-11-07.)
     check('opening Drawings reads the name\'s parts back too', /\n\s*if \(me\) _sbmPrefsPull\(\);/.test(body('_sbmDrawings') || body('sbmLayers')));
     check('a tick marks the device as holding a change until it is saved',
