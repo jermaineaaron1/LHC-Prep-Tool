@@ -170,6 +170,7 @@ const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
       ${fn('_sbmChoirStartTargets')}
       ${fn('_sbmChoirSetUp')}
       ${fn('_sbmChoirShow')}
+      ${fn('_sbmChoirStartGo')}
       ${fn('sbmChoirStart')}
       return sbmChoirStart;`);
     const mk = (o) => {

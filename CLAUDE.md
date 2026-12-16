@@ -10824,6 +10824,54 @@ the anon key -- verify as `postgres`, not as the app.
     rows, the merge, the drop, the taps, the window's saves, the paste, the
     key and the arrangement), with 28 mutation cases.
 
+179. **Choir parts are a songbook's own; every songbook opens a song in Words
+    unless it has set up parts of its own.** From the operator (2026-12-15):
+    "for the choir parts, that is specific to a songbook, it's not to be added
+    into the main song through the song finder page. It's not to replace or
+    trump the chords and lyrics, which is the primary view for all songs.
+    Choir parts are rare and usually kept for performances like caroling and
+    presentation. So show the 'Words' view first unless any of the user
+    creates a choir part from the songbook, then the choir part becomes
+    primary but only for that songbook." Parts were kept against the song
+    (gotcha 9), so Silent Night and O Holy Night, set up for Caroling, opened
+    in Choir in the 24 Dec service as well (gotcha 16's default).
+    - **`song_voice_lines.book`** (`migrations/2026-12-16_song_voice_lines_book.sql`):
+      the songbook a line is in -- a service's order id, or a standalone
+      songbook's pseudo-order. No book: an arrangement kept with the song
+      from before, shown in no songbook and offered as a starting point. The
+      migration filed Silent Night and O Holy Night with LHC Caroling 2026 (the
+      operator's choice), every other song's parts with the one songbook that
+      sings it, and left "It Came Upon A Midnight Clear" (in no songbook) with
+      the song.
+    - **`SBQ_VOICE_LINES` keeps to a songbook**: `forSong(song, book)`,
+      `replaceAll(song, lines, book)` and `addLine(song, row, book)`, `book`
+      the songbook in front when not given (`bookNow()`, from
+      `window.lhcChoirBook` = WO's `_sbChoirBook`); `_scope` keeps a query to
+      it, none to the song's own. A write reads, deletes and writes only that
+      songbook's lines, follows only their takes, and leaves `voice_layout`
+      'two-part' while ANY songbook has parts. `songsIn(book)` lists the songs
+      with parts in one; `startsFor(song, book)` the parts anywhere else. The
+      column is probed once (`bookSupport`); until it exists everything reads
+      as before.
+    - **The songbook asks per songbook** (`_sbSongHasChoir`): the songs with
+      parts here (`_sbChoirHere`, read once a songbook, null meanwhile, so a
+      song is Words until it is known to have parts -- then drawn again), and
+      the lines held for the last songbook let go when another is opened
+      (`_sbVoiceLines` was keyed by song alone). `_sbChoirView` defaults to
+      Choir only for such a song; Book Mode, print, the Liturgy Book and the
+      live check (`_scope`) ask the same.
+    - **Set up choir parts** (`sbmChoirStart`) offers, when there is any, the
+      parts another songbook has -- or the song's own from before -- as a
+      start, by its name (`_sbChoirBookNames`), beside "The words"
+      (`sbmChoirStartFrom`). A start is COPIED (`_sbmChoirSetUp(c, from)`),
+      then this songbook's own; only the song in front takes it, the rest of a
+      medley starts from its words.
+    - **The song library has no Choir tab** and no Add / Remove choir parts
+      (`lyricsPreviewChoirBtn`, `lyricsPreviewChoirEditBtn` hidden, its lines
+      not read): a library song is its chords and lyrics.
+    `tools/choir-parts-per-songbook-harness.js` runs the module against a
+    stand-in database, the songbook's answer and Set up's start.
+
 ## Quick Commands for Claude Code
 
 ```bash
