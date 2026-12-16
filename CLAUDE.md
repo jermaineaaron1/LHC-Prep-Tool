@@ -11466,6 +11466,31 @@ the anon key -- verify as `postgres`, not as the app.
     Songbook phone's quick save then full save (54 checks), with 19 mutation
     cases.
 
+187. **A reading filled in from the Roster is named for its role, so two
+    devices filling it at once write one row.** Found 2026-12-17 checking
+    what #631/#632 left open: two people opening an upcoming order that lacks
+    its readings each had the Builder fill them in (`_lbdFillReadings`, gotcha
+    48), and each reading was given a random id -- two rows, two Gospels,
+    which the order kept (an item another device added is never deleted,
+    gotcha 40's rails). LCD Projection names its readings by place when it
+    saves, so two LCD screens already wrote the same rows; the Builder did
+    not. Now a reading of one of the four roles (the fill, and the Liturgy
+    Book's Add a reading) is `<order>__scripture_<section>_<role>`
+    (`_lbdReadingId`); a reading the user adds by choosing a passage keeps a
+    random id. Two things that name has to get right: an item with that id
+    already in the order (a reading moved here from another section keeps its
+    id) makes it fall back to a random one, or `_woUniqueItems` would take
+    the two for one and drop one; and the name is forgotten as SEEN when it
+    is made (`SBQ._knownItems`), because the save skips an id this device
+    has seen that is no longer stored, taking it for an echo of another
+    device's deletion -- and a reading added again on purpose, after
+    somebody else took it out, would never be written. A fill never re-adds
+    a reading somebody took out (the roles noted in
+    `template.rosterReadings`); the ribbon's Roster readings button does,
+    as it is asked to. `tools/builder-two-editors-harness.js` section 9 runs
+    two devices filling the same Gospel through the real save, a delete
+    elsewhere and a deliberate re-add; 5 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
