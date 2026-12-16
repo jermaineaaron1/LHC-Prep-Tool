@@ -11312,6 +11312,81 @@ the anon key -- verify as `postgres`, not as the app.
     and the file guard run against stand-ins), with 41 mutation cases;
     `tools/practice-video-playlist-harness.js` the message, links and server.
 
+185. **A songbook phone sends only what it changed, and an older copy never
+    wins.** From the operator (2026-12-16): "when a user is editing something,
+    but another user exits (which initiates the save) will that nullify the
+    input of the other user?" The full save on leaving was already careful
+    (only rows this device changed, by fingerprint; nothing deleted it never
+    read; the template merged key by key). The Songbook's LIVE layer was not:
+    every change sent the whole state of every song -- `sbBroadcastPatch` to
+    the other phones, `sbBroadcastChange` to this browser's tabs, the typing
+    broadcast, and two seconds later `SBQ.syncItems` into the database -- and
+    nothing asked whether this phone's copy was the older one. A phone woken
+    from sleep, on weak Wi-Fi or just reconnected put back the links, files,
+    key, notes, drawings and slides it last knew, over what somebody had added
+    since, on songs its owner never touched; the others' screens took the old
+    values too, and saved them.
+    - **What this phone last knew was shared** is `_sbLive.base` (song id ->
+      field -> value as text, `_sbLiveJson`: objects' keys sorted, gotcha 120),
+      for the fields in `_SB_LIVE_FIELDS`. It is noted when the songbook opens
+      (`sbStartFastSync`), connects (`sbStartRealtimeSync`) and renders
+      (`_sbmRender`, and `renderSongbookLive` AFTER `_woSyncLibLinks`, so the
+      library's own changes are not this phone's), for a song not seen before
+      or whose OBJECT was replaced (`_sbLive.obj`: read again from the
+      database). Noting never sends anything.
+    - **Sent** (`_sbLiveSend`, the one send for all three channels): only the
+      fields that differ from it (`_sbLiveTake` over `_sbLiveDiff`), as `{ id,
+      field... }`, in a payload `{ v: 2, at, cid }` (`_edClientId`); each is
+      then noted as shared and as PENDING (`_sbLive.pend`, the time taken).
+      The "transposing" / "drawing" word comes from the fields touched
+      (`_sbEditKindOf`).
+    - **Written** (`sbAutoSave`'s quick save): every song's snapshot carries
+      `__fields`, the quick-save fields (`_SB_LIVE_DB`) pending here
+      (`_sbLiveDbSnaps`); `syncItems` merges ONLY those into a stored row, and
+      writes a row not stored yet whole, as before (a standalone songbook's rows
+      are made so). A snapshot with no `__fields` is merged whole. It answers
+      `{ ok }` -- `{ ok: true, written: 0 }` when nothing differed, null when
+      its read failed, `{ ok: false }` when refused -- and only an ok clears the
+      pending fields (`_sbLiveWrote`); a full save that landed clears what was
+      taken before it began (`_sbLiveSaved(_sbLiveMark)`, not on
+      `itemsPreserved`). It writes the ROWS FIRST, then the order's
+      `last_edited`: the other way round a poll could see the time move, read
+      the rows before they landed, take the time as seen and keep the old
+      values.
+    - **Received** (`sbApplyBroadcast`): from another phone or tab only in the
+      new shape (`v: 2`); an old copy of the app's every-song-whole news is
+      left to the database checks, which follow within seconds. Both checks
+      against the database (the 2-second poll and the one on waking) read rows
+      through `_sbIncomingOf` and say `src: 'db'`. Each field goes through
+      `_sbLiveVerdict` (pure): the same as shown -> 'same'; changed here and
+      not yet sent -> 'keep'; pending here -> 'keep' against the database (this
+      phone's save answers it), and against another phone 'take' only when
+      that change is LATER (`at`; a tie by device id, so two phones whose
+      changes crossed agree on the winner); otherwise 'take'. After the
+      existing per-field apply, whatever the news MOVED here -- the words a
+      version brings, `song.lyrics` from `customLyrics` -- is noted as shared
+      (`_sbLiveAfter`), so it is never echoed back as this phone's change. The
+      version block now leaves the words alone when the news carries none
+      (`inc.richLyrics !== undefined`). The old guard on `p.key` went: a 0
+      arriving for a copy never moved is the same as its snapshot's 0 and never
+      reaches it.
+    - **Not covered here, stated rather than discovered:** the FULL save still
+      writes a changed row whole, so two phones changing the same song at once
+      can still lose one field to the other there (field-by-field saving of
+      rows is the next step); two people retyping the same line is last writer
+      wins, as it always was (the words editor's lock covers that); and phones
+      still running the old copy send and save as before until they reload.
+    Measured in the read-only preview on the 20 Dec songbook (5 songs): a key
+    change sent `{ transposeSteps }` for one song and the quick save tried one
+    row; an every-song-whole patch with the old key changed nothing; a later
+    v2 patch was taken, and nothing was sent back.
+    `tools/songbook-live-changed-only-harness.js` runs two phones against one
+    stand-in database and
+    a channel that delivers only when told (58 checks: the asleep phone, a
+    pending change against an older read, crossed changes, the old shape, the
+    echo, the verdict, `syncItems`' fields and order, a full save, a song read
+    again, the wiring), with 16 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

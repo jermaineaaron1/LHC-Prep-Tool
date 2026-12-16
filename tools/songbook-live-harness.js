@@ -118,7 +118,8 @@ check('  and different text differently', S.hash('abc') === S.hash('abd'), false
   check('no poll path compares the order\'s time with this device\'s clock', /_sbLastPollTs|remoteTs <= /.test(SRC), false);
   check('every write of an order notes its time as this device\'s own',
     (SRC.match(/SBQ\._noteOwnEdit\(/g) || []).length >= 5 &&
-    /SBQ\._noteOwnEdit\(orderId, now\);\s*\r?\n\s*return sb\.from\('orders'\)\.update\(\{ last_edited: now \}\)/.test(SRC) &&
+    // The quick save writes its rows first, then the order's time (gotcha 185).
+    /SBQ\._noteOwnEdit\(orderId, now\);[^]*?return sb\.from\('order_items'\)\.upsert\(rows, \{ onConflict: 'id' \}\)[^]*?sb\.from\('orders'\)\.update\(\{ last_edited: now \}\)\.eq\('id', orderId\)\.then\(done, done\)/.test(SRC) &&
     /last_edited:  now,\s*\r?\n\s*created_by:[^\n]*\r?\n\s*\};\s*\r?\n\s*SBQ\._noteOwnEdit\(id, now\);/.test(SRC), true);
 
   // -------------------------------------------------------------------
