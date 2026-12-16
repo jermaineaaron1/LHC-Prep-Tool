@@ -203,8 +203,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
      Its overview's parts are lines of their own: a double-tap (on the page
      too) opens one in a window of its own to edit and Save or Cancel -- a
      song's with a paste from any website, tidied, and its arrangement --
-     its grip moves it within its section or into another, and a + on each
-     row adds to that section (gotcha 178).
+     its grip moves it within its section or into another, its bin takes
+     it out (in the Liturgy Book's contents too), and a + on each row adds
+     to that section (gotcha 178).
      On a desk, three columns: the Order Outline (numbered sections, drag
      to reorder), the page under a formatting bar (Speaker L:/P:/C:/All:,
      size, bold, italic, underline, colour), and Add to Order (the library by
@@ -10890,9 +10891,27 @@ the anon key -- verify as `postgres`, not as the app.
       inside one `_lbdChange` -- its LCD slides split again when the
       projected words changed, and the Builder's Undo takes the words back
       (gotcha 133).
-    `tools/builder-front-page-harness.js` checks it (81 checks, running the
+    - **A bin on every part** (the operator, 2026-12-16, both overviews
+      marked "Delete": "I want to be able to delete, reorder from both inside
+      the liturgy book and the builder"): the Builder's overview
+      (`.lbw-ovp-del`, `data-act="ovp-del"`, inside its part at the right
+      end) and the Liturgy Book's contents (`.lb2-idx-pdel`, at the line's
+      right end; not while the book is read only). Both go through
+      `_lbdRemovePartKey(key, secId)`: a song by `lbdUnplaceSong` (a copy
+      sung in another section stays), anything else by `lbdRemoveItem` --
+      the part menus' own Remove, one step, Undo on the toast, its kind
+      noted as taken out (gotcha 122), no question first. **The bin carries
+      no `data-ov-part`**: `_lbdOvpShown` lists a section's parts by that
+      attribute, and a bin with it counted every part twice in the drag. A
+      click on the bin is not a tap on its part (`!t.closest('[data-act]')`
+      in `_lbdOnClick`); the book's handler takes the bin before the line's
+      own click (`_lb2ItemClick`). Grips and bins are faint at rest on a
+      desk (the screenshots showed neither: they were hover only), the book's
+      faint rule inside `@media (hover: hover)` so a touch screen's 0.8 still
+      wins.
+    `tools/builder-front-page-harness.js` checks it (101 checks, running the
     rows, the merge, the drop, the taps, the window's saves, the paste, the
-    key and the arrangement), with 28 mutation cases.
+    key, the arrangement and both bins' clicks), with 41 mutation cases.
 
 179. **Choir parts are a songbook's own; every songbook opens a song in Words
     unless it has set up parts of its own.** From the operator (2026-12-15):

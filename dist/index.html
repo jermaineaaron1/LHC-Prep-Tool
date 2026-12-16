@@ -11209,6 +11209,22 @@ tr.lb2-idx-row.is-lifted .lb2-idx-grip { cursor: grabbing; color: #8a6d1c; }
 }
 .lb2-idx-addpart:hover { background: #fbf3dc; }
 .lb2-locked .lb2-idx-pgrip, .lb2-locked .lb2-idx-addpart { display: none; }
+/* Each part's bin, at its line's right end; grips and bins faint at rest
+   (the operator, 2026-12-16). */
+.lb2-idx-item[data-part] { padding-right: 28px; }
+/* A part's pen beside its bin, never wrapped to a line of its own. */
+.lb2-idx-item--ren[data-part] { padding-right: 54px; }
+.lb2-idx-item[data-part] > .lb2-idx-iren { position: absolute; right: 26px; top: 0; margin: 0; }
+@media (hover: hover) { .lb2-idx-pgrip { opacity: .45; } }
+.lb2-idx-pdel {
+  position: absolute; right: 0; top: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 1.5em; min-height: 22px; margin: 0; padding: 0;
+  border: 0; border-radius: 5px; background: none; color: #a8986a; font-size: 0.68rem; cursor: pointer; opacity: .55;
+}
+.lb2-idx-item:hover .lb2-idx-pdel, .lb2-idx-pdel:focus-visible { opacity: 1; }
+.lb2-idx-pdel:hover, .lb2-idx-pdel:focus-visible { background: #fdecea; color: #b91c1c; }
+@media (hover: none) { .lb2-idx-pdel { opacity: 0.85; } }
+.lb2-locked .lb2-idx-pdel { display: none; }
+.lb2-idx-item.is-lifted .lb2-idx-pdel { visibility: hidden; }
 
 /* The change log (2026-12-09): every saved version of a liturgy */
 .olog-bd { position: fixed; inset: 0; z-index: 3600; display: none; align-items: center; justify-content: center; padding: 16px;
@@ -94500,10 +94516,29 @@ var WO = (function() {
     var key = p && p.id ? (p.type === 'song' ? 'song:' : 'item:') + p.id : '';
     if (!key) return '<span class="lbw-ovp"><span class="lbw-ovp-t">' + _lbdEsc(lab) + '</span></span>';
     var song = p.type === 'song', grip = inSec && !p.slot;
-    return '<span class="lbw-ovp' + (song ? ' lbw-ovp--song' : '') + '" data-ov-part="' + _lbdEsc(key) + '" tabindex="0" role="button" title="Double-tap to edit' + (grip ? ', drag its grip to move it' : '') + '">' +
+    // Its bin (the operator, 2026-12-16): the part goes from the order, as
+    // its own menu's Remove takes it. The bin carries no data-ov-part of its
+    // own -- the drag lists a section's parts by that attribute.
+    return '<span class="lbw-ovp' + (song ? ' lbw-ovp--song' : '') + (inSec ? ' lbw-ovp--del' : '') + '" data-ov-part="' + _lbdEsc(key) + '" tabindex="0" role="button" title="Double-tap to edit' + (grip ? ', drag its grip to move it' : '') + '">' +
       (grip ? '<span class="lbw-ovp-grip" data-grip="ovp" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>' : '') +
       (song ? '<i class="fa-solid fa-music lbw-ovp-i" aria-hidden="true"></i>' : '') +
-      '<span class="lbw-ovp-t">' + _lbdEsc(lab) + '</span></span>';
+      '<span class="lbw-ovp-t">' + _lbdEsc(lab) + '</span>' +
+      (inSec ? '<button type="button" class="lbw-ovp-del" data-act="ovp-del" title="Remove from the order" aria-label="Remove ' + _lbdEsc(lab) + '"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>' : '') +
+      '</span>';
+  }
+  // A part's bin, in the Builder's overview or the Liturgy Book's contents
+  // (the operator, 2026-12-16: "delete ... from both inside the liturgy book
+  // and the builder"): the part goes from the order as its own menu's Remove
+  // takes it -- a song by lbdUnplaceSong (a copy sung in another section
+  // stays), anything else by lbdRemoveItem -- one step, with Undo, its kind
+  // noted as taken out (gotcha 122). Answers whether there was a part.
+  function _lbdRemovePartKey(key, secId) {
+    key = String(key || '');
+    var at = key.indexOf(':'), kind = at > 0 ? key.slice(0, at) : '', id = at > 0 ? key.slice(at + 1) : '';
+    if (!id) return false;
+    if (kind === 'song') { if (!_lbdSong(id)) return false; lbdUnplaceSong(id, secId || ''); return true; }
+    if (kind === 'item') { if (!_lbdItem(id)) return false; lbdRemoveItem(id); return true; }
+    return false;
   }
   // A part tapped in the overview: twice within 400ms and 32px opens it in
   // its window (lbdEditPart); once marks it, and the first time on a device
@@ -100591,7 +100626,7 @@ var WO = (function() {
     if (c.sec && !t.closest('.lbw-nav')) { _lbdSetCur(c.sec, _lbdElKey(t, c)); _lbdTapY = window.scrollY || 0; }
     // A part in the overview: a double-tap opens it (gotcha 178).
     var ovp = t.closest('.lbw-ov [data-ov-part]');
-    if (ovp && !t.closest('[data-grip]')) { _lbdOvPartTap(e, ovp); return; }
+    if (ovp && !t.closest('[data-grip]') && !t.closest('[data-act]')) { _lbdOvPartTap(e, ovp); return; }
     if (_lbdDoubleTap(e, t) || _lbdHeadDoubleTap(e, t)) return;
     var btn = t.closest('[data-act]');
     if (!btn || btn.disabled) return;
@@ -100611,6 +100646,11 @@ var WO = (function() {
       case 'fold-all': _lbdFoldAll(); break;
       case 'ov-go': _lbdGoTo(btn.getAttribute('data-ov-sec')); break;
       case 'ov-del': lbdRemoveSection(btn.getAttribute('data-ov-sec')); break;
+      // A part's bin in the overview: that part, from its section.
+      case 'ovp-del':
+        var dp = btn.closest('[data-ov-part]'), dps = btn.closest('[data-ov-parts]');
+        if (dp) _lbdRemovePartKey(dp.getAttribute('data-ov-part'), dps ? dps.getAttribute('data-ov-parts') : '');
+        break;
       // The overview's + on a row: what is added goes last in that section.
       case 'ov-add':
         var oas = btn.getAttribute('data-ov-sec');
@@ -103739,6 +103779,12 @@ var WO = (function() {
       } else _lb2SongTap = { el: sw, at: now, x: e.clientX, y: e.clientY };
       return;
     }
+    var pdel = t.closest && t.closest('.lb2-idx-pdel');
+    if (pdel) {
+      var prow = pdel.closest('.lb2-idx-item[data-part]'), psec = pdel.closest('tr[data-sec]');
+      if (prow && !_lb2Locked) _lbdRemovePartKey(prow.getAttribute('data-part'), psec ? psec.getAttribute('data-sec') : '');
+      return;
+    }
     var ipen = t.closest && t.closest('.lb2-idx-iren');
     if (ipen) { var ir = ipen.closest('.lb2-idx-item[data-item]'); if (ir && !_lb2Locked) _lb2StartItemRename(ir.getAttribute('data-item')); return; }
     var addr = t.closest && t.closest('.lb2-idx-addread');
@@ -106616,6 +106662,9 @@ var WO = (function() {
         if (_role) rightHtml += '<span class="lb2-idx-role">' + escapeHtml(_WO_ROLE_LABEL[_role]) + ':</span>';
         rightHtml += '<span class="lb2-idx-item-lbl"' + (_ren ? ' title="' + (_isRd ? 'Double-tap to change the reading' : 'Double-tap to rename') + '"' : '') + '>' + escapeHtml(label) + '</span>';
         if (_ren) rightHtml += '<button type="button" class="lb2-idx-iren" title="' + (_isRd ? 'Change the reading' : 'Rename') + '" aria-label="' + escapeHtml((_isRd ? 'Change the reading ' : 'Rename ') + label) + '"><i class="fa-solid fa-pen"></i></button>';
+        // Its bin: the part goes from the order, as the Builder's does
+        // (_lbdRemovePartKey, the operator, 2026-12-16).
+        rightHtml += '<button type="button" class="lb2-idx-pdel" title="Remove from the order" aria-label="' + escapeHtml('Remove ' + label) + '"><i class="fa-regular fa-trash-can"></i></button>';
         rightHtml += '</div>';
       });
       html += '<tr class="lb2-idx-row ldoc-ov-row' + (ms.parts.length ? ' lb2-idx-row--section' : '') + '" data-sec="' + escapeHtml(sec.id) + '">';
@@ -153740,6 +153789,17 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
   color: #b9b2a0; font-size: 10px; cursor: grab; touch-action: none; opacity: 0; transition: opacity .12s;
 }
 .lbw-ov-li:hover .lbw-ovp-grip, .lbw-ovp.is-picked .lbw-ovp-grip { opacity: 1; }
+/* Each part's bin, at its right end; grips and bins faint at rest, so a
+   desk can see a part moves and goes (the operator, 2026-12-16). */
+.lbw-ov-parts > .lbw-ovp--del { padding-right: 26px; }
+.lbw .lbw-ovp-del {
+  position: absolute; right: 0; top: 0; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 0; padding: 0;
+  border: 0; border-radius: 4px; background: none; color: #a39b88; font-size: 10.5px; cursor: pointer; opacity: .55; transition: opacity .12s, color .12s, background .12s;
+}
+.lbw-ovp-grip { opacity: .45; }
+.lbw-ovp:hover .lbw-ovp-del, .lbw-ovp.is-picked .lbw-ovp-del, .lbw .lbw-ovp-del:focus-visible { opacity: 1; color: #8a8270; }
+.lbw .lbw-ovp-del:hover, .lbw .lbw-ovp-del:focus-visible { background: #fdecea; color: #b91c1c; }
+.lbw-ov-rows.is-psorting .lbw-ovp-del, .lbw-ov-rows.is-sorting .lbw-ovp-del { visibility: hidden; }
 .lbw-ovp-grip:hover { color: var(--lbw-d-green); }
 .lbw-ovp-i { margin-right: 5px; font-size: 0.72em; color: var(--lbw-d-gold); vertical-align: 0.08em; }
 .lbw-ovp.is-lifted { z-index: 4; background: #fff; box-shadow: 0 6px 16px rgba(20, 40, 28, 0.2); pointer-events: none; }
@@ -153760,6 +153820,8 @@ html.lbw-ovp-drag, html.lbw-ovp-drag * { cursor: grabbing !important; }
 @media (hover: none) {
   .lbw-ovp-grip { opacity: .8; }
   .lbw .lbw-ov-add { opacity: 1; }
+  .lbw .lbw-ovp-del { opacity: .85; width: 26px; height: 24px; top: -3px; }
+  .lbw-ov-parts > .lbw-ovp--del { min-height: 22px; padding-right: 30px; }
 }
 .lbw--md .lbw-ov-add { right: -36px; }
 .lbw--sm .lbw .lbw-ov-del, .lbw--sm .lbw-ov-del { top: 0; width: 24px; height: 24px; }
