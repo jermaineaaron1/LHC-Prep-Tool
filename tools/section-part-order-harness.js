@@ -349,8 +349,13 @@ check('LCD Projection lays a section out by it when the schedule is drawn, and a
 check('...after another device\'s rows are put in place, and when a merged save brings a layout',
   /_orderSyncReorderSection\(sec, wantOrder\[sec\]\);\r?\n\s*\}\);\r?\n\s*_lcdApplyMixAll\(\);/.test(fn('_orderSyncApplyDelta')) &&
   /if \(_woLcdInPage\(\)\) _lcdApplyMixAll\(\);/.test(fn('_woTplAdopt')));
+// This check used to pin `_orderSyncAdoptParts(oid, res.template)` -- and
+// SBQ.loadOrder answers { order, items, ... }, so res.template is ALWAYS
+// undefined and the adoption had never once run. The check was holding the
+// dead code dead. It now pins the call AND where the template comes from.
 check('...and when only the order changed on another device (no row does)',
-  /if \(!_orderSyncScreenBusy\(\) && _orderSyncAdoptParts\(oid, res\.template\) && _woLcdInPage\(\)\) _lcdApplyMixAll\(\);/.test(SRC));
+  /if \(!_orderSyncScreenBusy\(\) && _orderSyncAdoptParts\(oid, tpl\) && _woLcdInPage\(\)\) _lcdApplyMixAll\(\);/.test(SRC) &&
+  /var tpl = \(res\.order && res\.order\.template\) \|\| null;/.test(SRC));
 check('the rail moves a song and a liturgy part among each other, and keeps that order',
   !/return from\.kind === to\.kind;/.test(fn('_lcdItemDropOk')) && /_lcdKeepMixFromDom\(from\.sec\);/.test(fn('_lcdItemReorder')) &&
   /_lcdKeepMixFromDom\(sectionId\);/.test(fn('_lcdInsertSongIntoSection')) && /_lcdKeepMixFromDom\(toSec\);/.test(fn('_lcdSongToSection')) &&

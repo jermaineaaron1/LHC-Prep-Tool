@@ -525,7 +525,10 @@ check('it brings the moved row into the middle and holds it',
   /scrollIntoView\(\{ block: 'center' \}\)/.test(focus) && /sc\.scrollTop/.test(focus), focus);
 // Without this the watcher reveals the PROJECTING slide instead.
 check('...against _lcdWatchSelectedRow, which would reveal the live slide',
-  /_lcdSkipRevealUntil = Date\.now\(\) \+ 2000;/.test(focus));
+  /_lcdSkipRevealUntil = Date\.now\(\) \+ hold;/.test(focus), focus.slice(0, 200));
+// ...for as long as the light lasts, and a drag landing still has its own.
+check('...and a drag keeps its own length when none is asked for',
+  /var hold = \(typeof ms === 'number' && ms > 0\) \? ms : 2100;/.test(focus), focus.slice(0, 200));
 check('it retries, because the render is not always synchronous',
   /tries\+\+ < 20/.test(focus));
 // A save refreshes the rail ~120ms later and REPLACES the nodes, so a held
@@ -534,9 +537,9 @@ check('it retries, because the render is not always synchronous',
 // this function -- the tick and the cleanup -- so an unscoped match stayed
 // true with it deleted from the tick (gotcha 82). The mutation run caught it.
 const pinTick = (function () {
-  const a = focus.indexOf('].forEach(function(ms) {');
+  const a = focus.indexOf('].forEach(function(ms2) {');
   if (a < 0) return '';
-  const b = focus.indexOf('}, ms);', a);
+  const b = focus.indexOf('}, ms2);', a);
   return b < 0 ? focus.slice(a) : focus.slice(a, b);
 })();
 check('the pin tick exists to check', pinTick.length > 0, focus.slice(0, 300));

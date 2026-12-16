@@ -1109,6 +1109,25 @@
       --roster-teal: #14b8a6;
       --roster-teal-dark: #0d9488;
       --roster-teal-light: #2dd4bf;
+
+      /* THE SHADOW UNDER EVERY PROJECTED WORD.
+
+         The operator, 2026-12-15: "can you make all the letters bold and have
+         a shadow to give the texts a more pop out effect". The wall already
+         had one, the presenter overlay had a lighter one, and the Program /
+         Live preview had none at all -- three surfaces showing the same words
+         three ways.
+
+         Said in EM so one value serves all three. A px shadow written for
+         125px letters on a projector is a smear at 14px in the preview; in em
+         it is the same shadow at every size. Two layers: an offset drop that
+         lifts the words off a lit photograph, and a tight halo that keeps a
+         thin stroke legible over a bright one.
+
+         The projector is a document of its own and cannot read this, so it
+         carries the same value as a literal -- LCD_PROJ_SHADOW in the script.
+         The harness holds the two equal. */
+      --lhc-proj-shadow: 0.035em 0.035em 0.07em rgba(0,0,0,0.95), 0 0 0.14em rgba(0,0,0,0.7);
     }
 
     /* ==================== BASE STYLES ==================== */
@@ -44859,6 +44878,19 @@ var WO = (function() {
   // of the operator, the console's full screen, the place on the page.
   var _orderSyncResume = null;
   var _orderSyncBannerTarget = null; // the item the notice on screen is about
+  // THE HALF OF AN ORDER THAT IS NOT AN ITEM.
+  //
+  // The poll compared `order_items` and nothing else, so a background set on
+  // another device and a section renamed on another device were both
+  // invisible -- measured on 2026-12-15 against a doctored read: four ticks,
+  // no notice, no toast, nothing pending, for either. The operator reported
+  // exactly that ("change text, change BG, add or remove items").
+  //
+  // Kept as its own map rather than folded into the item fingerprint because
+  // the two are answered differently: a background can be taken in place, a
+  // section that has been renamed, added or removed cannot be redrawn without
+  // going back through openOrderInEditor, which is what the notice is for.
+  var _orderSyncSeenTpl = {};   // orderId -> { 'bg:<sec>': hash, sections: hash }
   var ORDER_SYNC_MS = 4000;
 
   window._lcdLiveTest = {
@@ -44874,15 +44906,171 @@ var WO = (function() {
     slideText: function(c) { return _lcdSlideText(c); },
     onAir: function() { return _lcdOnAir(); },
     reproject: function() { return _lcdReproject(); },
-    busy: function() { return _orderSyncScreenBusy(); }
+    busy: function() { return _orderSyncScreenBusy(); },
+    tplSig: function(t) { return _orderSyncTplSig(t); },
+    tplDiff: function(a, b) { return _orderSyncTplDiff(a, b); },
+    bgDesc: function(x) { return _orderSyncBgDesc(x); },
+    adoptBgs: function(o, t, w) { return _orderSyncAdoptBgs(o, t, w); },
+    fitProgramText: function() { return _lcdFitProgramText(); },
+    programBase: function(w, p) { return _lcdProgramBase(w, p); },
+    programFit: function(b, h, m) { return _lcdProgramFitSize(b, h, m); },
+    programRoom: function() {
+      var box = document.getElementById('lcdProgramOutput');
+      return box ? _lcdProgramRoom(box, box.querySelector('.wo-preview-content')) : null;
+    },
+    lookUpgrade: function(x) { return _textLookUpgrade(x); },
+    projShadow: function() { return LCD_PROJ_SHADOW; },
+    flashMs: function() { return ORDER_SYNC_FLASH_MS; }
   };
 
-  function _orderSyncNote(orderId, items) {
+  // Pure. One entry per section's backgrounds, so a difference can be named
+  // and taken section by section, plus one for the shape of the order: the
+  // sections there are, what they are called and what order they stand in.
+  // `parts` is deliberately NOT in it -- _orderSyncAdoptParts already takes
+  // that, and hashing it here would raise a notice for a change that is
+  // applied quietly a few lines earlier.
+  function _orderSyncTplSig(tpl) {
+    var out = {};
+    var bg = (tpl && tpl.sectionBackgrounds) || {};
+    Object.keys(bg).forEach(function(k) {
+      out['bg:' + k] = _orderSyncHash(JSON.stringify(bg[k] === undefined ? null : bg[k]));
+    });
+    var lay = (tpl && Array.isArray(tpl.sectionLayout)) ? tpl.sectionLayout : [];
+    out.sections = _orderSyncHash(JSON.stringify(lay.map(function(e) {
+      return [(e && e.id) || '', (e && e.title) || ''];
+    })));
+    return out;
+  }
+
+  // Pure. What differs between two template signatures: the section keys
+  // whose backgrounds changed, and whether the shape of the order did.
+  function _orderSyncTplDiff(seen, live) {
+    var bgs = [], shape = false;
+    if (!seen || !live) return { bgs: bgs, shape: shape };
+    var keys = {};
+    Object.keys(seen).forEach(function(k) { keys[k] = 1; });
+    Object.keys(live).forEach(function(k) { keys[k] = 1; });
+    Object.keys(keys).sort().forEach(function(k) {
+      if (seen[k] === live[k]) return;
+      if (k === 'sections') shape = true;
+      else if (k.indexOf('bg:') === 0) bgs.push(k.slice(3));
+    });
+    return { bgs: bgs, shape: shape };
+  }
+
+  // "After refreshing it will direct the user to the most recently change
+  // part, auto focus on that, highlight it for a good 3 seconds" -- the
+  // operator, 2026-12-15. Three seconds is theirs; the rail already had a
+  // flash of its own for a drag landing, and this is the same one held longer.
+  var ORDER_SYNC_FLASH_MS = 3000;
+  function _orderSyncBgDesc(secs) {
+    if (!secs || !secs.length) return '';
+    return secs.length === 1 ? 'a background' : secs.length + ' backgrounds';
+  }
+  // Where the change is, lit. _lcdRailFocusOn is the rail's own: it scrolls,
+  // marks, and -- because a save refreshes the rail about 120ms later and
+  // REPLACES these nodes -- finds the row again on each tick rather than
+  // holding a reference. The SELECTION is not touched: the slide in front of
+  // the operator is the congregation's, and a poll does not move it.
+  function _orderSyncRowFinder(target) {
+    return function() {
+      var id = _orderSyncRailRowFor(target.key, target.slideIdx, target.title) ||
+               _orderSyncRailRowFor(target.key, null, target.title);
+      return id ? document.getElementById(id) : null;
+    };
+  }
+  function _orderSyncFlash(target) {
+    if (!target || !target.key) return false;
+    if (document.body.classList.contains('lcd-console-open')) {
+      if (typeof _lcdRailFocusOn !== 'function') return false;
+      _lcdRailFocusOn(_orderSyncRowFinder(target), ORDER_SYNC_FLASH_MS);
+      return true;
+    }
+    var idx = (target.slideIdx === null || target.slideIdx === undefined)
+      ? '' : '[data-slide-idx="' + target.slideIdx + '"]';
+    var box = document.querySelector(
+        '.wo-slide-box[data-song-id="' + target.key + '"]' + idx + ', ' +
+        '.wo-slide-box[data-liturgy-id="' + target.key + '"]' + idx) ||
+      document.querySelector(
+        '.wo-slide-box[data-song-id="' + target.key + '"], ' +
+        '.wo-slide-box[data-liturgy-id="' + target.key + '"]') ||
+      _orderSyncScrBox(target);
+    if (!box) return false;
+    try { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+    _lcdFlashEl(box, ORDER_SYNC_FLASH_MS);
+    return true;
+  }
+  // A reading's own slide box, by the passage stamped on it.
+  function _orderSyncScrBox(target) {
+    if (!target || !target.title) return null;
+    var all = document.querySelectorAll('.wo-slide-box[data-source="scripture"]');
+    var hit = [];
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].getAttribute('data-scripture-title') === target.title) hit.push(all[i]);
+    }
+    if (!hit.length) return null;
+    var want = (target.slideIdx === null || target.slideIdx === undefined) ? 0 : target.slideIdx;
+    return hit[want] || hit[0];
+  }
+
+  // A background belongs to a SECTION, not to one item, so what is shown is
+  // the section's own heading row.
+  function _orderSyncFlashSections(secs) {
+    var sec = (secs || [])[0];
+    if (!sec || !document.body.classList.contains('lcd-console-open')) return false;
+    if (typeof _lcdRailFocusOn !== 'function' || typeof _lcdFindSectionRow !== 'function') return false;
+    _lcdRailFocusOn(_lcdFindSectionRow(sec), ORDER_SYNC_FLASH_MS);
+    return true;
+  }
+
+  function _orderSyncNote(orderId, items, tpl) {
     if (!orderId || !items) return;
     _orderSyncSeen[orderId] = _orderSyncFingerprint(items);
+    // Only when a template really came with it. A caller that has none must
+    // not be able to record "this order has no backgrounds and no sections",
+    // which the next tick would read as another device having removed them.
+    if (tpl) _orderSyncSeenTpl[orderId] = _orderSyncTplSig(tpl);
     _orderSyncPending = null;
     _orderSyncDismissed = null;
     _orderSyncClearBanner();
+  }
+
+  // Another device's backgrounds, taken in place.
+  //
+  // The same rule _orderSyncAdoptParts uses (gotcha 94): a section this
+  // device has not touched since it loaded or last saved takes the stored
+  // value; one it has changed and not yet saved keeps what is on screen, or
+  // the operator's own work would be undone by the poll that was meant to
+  // keep them in step. Returns the sections taken.
+  function _orderSyncAdoptBgs(oid, tpl, want) {
+    var stored = (tpl && tpl.sectionBackgrounds) || null;
+    if (!stored || typeof sectionBackgrounds !== 'object' || !sectionBackgrounds) return [];
+    var base = (SBQ._tplBase && SBQ._tplBase[oid] && SBQ._tplBase[oid].sectionBackgrounds) || {};
+    var j = function(v) { return JSON.stringify(v === undefined ? null : v); };
+    var took = [];
+    (want || []).forEach(function(sec) {
+      if (j(sectionBackgrounds[sec]) !== j(base[sec])) return;   // changed here, unsaved
+      if (stored[sec] === undefined) delete sectionBackgrounds[sec];
+      else sectionBackgrounds[sec] = stored[sec];
+      took.push(sec);
+    });
+    if (!took.length) return [];
+    try { localStorage.setItem(_slideBgKey(), JSON.stringify(sectionBackgrounds)); } catch (e) {}
+    if (currentOrderData && currentOrderData.template) {
+      currentOrderData.template.sectionBackgrounds =
+        Object.keys(sectionBackgrounds).length ? sectionBackgrounds : undefined;
+    }
+    if (typeof updateSlideBgIndicators === 'function') { try { updateSlideBgIndicators(); } catch (e) {} }
+    // The wall keeps the old picture until the slide is SENT again, and
+    // _lcdReproject gives up when the WORDS are unchanged (gotcha 82) -- a
+    // background never changes the words. Clearing _lcdProjected and
+    // re-selecting goes through the one path that projects a slide, as the
+    // Text settings dialog does for the same reason.
+    try {
+      var sel = document.querySelector('.wo-slide-box.selected');
+      if (sel && typeof selectSlideBox === 'function') { _lcdProjected = null; selectSlideBox(sel); }
+    } catch (e) {}
+    return took;
   }
 
   function _orderSyncStart() {
@@ -44961,12 +45149,20 @@ var WO = (function() {
       // words are saved, so nothing is lost; they are simply not finished.
       // Before the diff, so there is no notice either, and the baseline stays
       // where it was -- the next tick after Done sees the whole change at once.
-      if (_lbdTypingHeld(res.template && res.template.lbdTyping, _edClientId, Date.now())) return;
+      // SBQ.loadOrder answers { order, items, backgrounds, sectionStates } --
+      // the template is on res.ORDER. These two read res.template, which is
+      // always undefined, so the typing hold had never once held and the
+      // section part order had never once been adopted from a poll. Measured
+      // 2026-12-15 against the live 29 Nov order: res.template undefined,
+      // res.order.template carrying twelve keys.
+      var tpl = (res.order && res.order.template) || null;
+      if (_lbdTypingHeld(tpl && tpl.lbdTyping, _edClientId, Date.now())) return;
       // Where a section's songs stand among its other parts, as another
       // device put them: when only that changes, no row does (gotcha 154).
-      if (!_orderSyncScreenBusy() && _orderSyncAdoptParts(oid, res.template) && _woLcdInPage()) _lcdApplyMixAll();
+      if (!_orderSyncScreenBusy() && _orderSyncAdoptParts(oid, tpl) && _woLcdInPage()) _lcdApplyMixAll();
 
       var live = _orderSyncFingerprint(res.items);
+      var liveTpl = _orderSyncTplSig(tpl);
 
       var seen = _orderSyncSeen[oid];
       // No baseline yet -- an order opened from cache carries no item list.
@@ -44977,6 +45173,14 @@ var WO = (function() {
       // another device does (gotcha 169): never taken off this screen. The
       // baseline stays, so the next reading that has the items is no change.
       if (_orderSyncAllGone(Object.keys(seen).length, Object.keys(live).length)) { _orderSyncPending = null; return; }
+      // The second baseline is seeded AFTER that guard, and not beside the
+      // first: a reading with every item gone is a failed read, and its
+      // template is no more trustworthy than its items -- seeded from one,
+      // the next tick would report every background and every section as
+      // something another device had just removed. One tick late costs
+      // nothing: that tick records and says nothing either way.
+      if (!_orderSyncSeenTpl[oid]) _orderSyncSeenTpl[oid] = liveTpl;
+      var tplD = _orderSyncTplDiff(_orderSyncSeenTpl[oid], liveTpl);
 
       var added   = Object.keys(live).filter(function(k) { return !seen[k]; }).sort();
       var removed = Object.keys(seen).filter(function(k) { return !live[k]; }).sort();
@@ -44989,19 +45193,37 @@ var WO = (function() {
         else if (live[k].sec !== seen[k].sec || live[k].sort !== seen[k].sort) moved.push(k);
       });
       edited.sort(); moved.sort();
-      if (!added.length && !removed.length && !edited.length && !moved.length) {
+      if (!added.length && !removed.length && !edited.length && !moved.length &&
+          !tplD.bgs.length && !tplD.shape) {
         _orderSyncPending = null;
         _orderSyncDismissed = null;
         _orderSyncClearBanner();
         return;
       }
       var sig = added.join(',') + '|' + removed.join(',') +
-                '|' + edited.join(',') + '|' + moved.join(',');
+                '|' + edited.join(',') + '|' + moved.join(',') +
+                '|' + tplD.bgs.join(',') + '|' + (tplD.shape ? 'S' : '');
       // Confirmed across two ticks. A save is upsert-then-prune, so a poll
       // landing between the two sees rows that are about to go -- a difference
       // that exists for well under a second and would otherwise flash a notice
       // at somebody for no reason.
       if (_orderSyncPending !== sig) { _orderSyncPending = sig; return; }
+
+      // Backgrounds first, and before any redraw: _orderSyncApplyDelta
+      // re-pins each slide's background by its place (gotcha 94), so taking
+      // them afterwards would put the old ones back.
+      var tookBg = [];
+      if (tplD.bgs.length && !_orderSyncScreenBusy()) {
+        try { tookBg = _orderSyncAdoptBgs(oid, tpl, tplD.bgs); }
+        catch (e) { console.warn('[OrderSync] backgrounds:', e); tookBg = []; }
+        if (tookBg.length) {
+          var bt = _orderSyncSeenTpl[oid] || (_orderSyncSeenTpl[oid] = {});
+          tookBg.forEach(function(sec) {
+            var k = 'bg:' + sec;
+            if (liveTpl[k] === undefined) delete bt[k]; else bt[k] = liveTpl[k];
+          });
+        }
+      }
 
       // Apply it in place if that is safe, and only ask otherwise.
       var applied = null;
@@ -45030,11 +45252,30 @@ var WO = (function() {
         _orderSyncPending = null;
         _orderSyncDismissed = null;
         _orderSyncClearBanner();
-        if (applied.desc) showToast('Updated from another device — ' + applied.desc, 'info');
+        var _tgt = _orderSyncTargetFor(res.items, added, edited, moved, seen);
+        var _desc = [applied.desc, _orderSyncBgDesc(tookBg)].filter(Boolean).join(', ');
+        if (_desc) showToast('Updated from another device — ' + _desc, 'info');
+        // Say WHERE, not just that. The operator asked to be taken to what
+        // changed; an in-place patch leaves the selection alone -- the
+        // projecting slide is the congregation's and is not moved by a poll --
+        // so this scrolls to it and flashes it for three seconds instead.
+        _orderSyncFlash(_tgt);
+        return;
+      }
+      // Nothing to redraw and no notice to raise: the backgrounds were the
+      // whole of it, and they are already on.
+      if (tookBg.length && !tplD.shape && !added.length && !removed.length &&
+          !edited.length && !moved.length) {
+        _orderSyncPending = null;
+        _orderSyncDismissed = null;
+        _orderSyncClearBanner();
+        showToast('Updated from another device — ' + _orderSyncBgDesc(tookBg), 'info');
+        _orderSyncFlashSections(tookBg);
         return;
       }
       _orderSyncShowBanner(added.length, edited.length, moved.length, removed.length, sig,
-                           _orderSyncTargetFor(res.items, added, edited, moved, seen));
+                           _orderSyncTargetFor(res.items, added, edited, moved, seen),
+                           tplD);
     }).catch(function() { _orderSyncBusy = false; });
   }
 
@@ -45078,19 +45319,31 @@ var WO = (function() {
   // would look like success and land on the wrong slide, so the caller decides
   // how long to wait for the right one before settling -- see
   // _orderSyncRevealTarget.
-  function _orderSyncRailRowFor(key, slideIdx) {
-    if (typeof _lcdRailRowMap === 'undefined' || !_lcdRailRowMap) return null;
+  function _orderSyncRailRowFor(key, slideIdx, title) {
+    if (typeof _lcdRailRowMap === 'undefined' || !_lcdRailRowMap || !key) return null;
     var rows = document.querySelectorAll('.lcd-rail-slide-row');
     var want = (slideIdx === null || slideIdx === undefined) ? null : slideIdx;
+    var scr = [];
     for (var i = 0; i < rows.length; i++) {
       var entry = _lcdRailRowMap[rows[i].id];
       var box = (entry && entry.nodeType === 1) ? entry : (entry && entry.box);
       if (!box || box.nodeType !== 1) continue;
       var k = box.getAttribute('data-song-id') || box.getAttribute('data-liturgy-id') || '';
-      if (k !== key) continue;
-      if (want === null) return rows[i].id;
-      if ((parseInt(box.getAttribute('data-slide-idx') || '0', 10) || 0) === want) return rows[i].id;
+      if (k === key) {
+        if (want === null) return rows[i].id;
+        if ((parseInt(box.getAttribute('data-slide-idx') || '0', 10) || 0) === want) return rows[i].id;
+        continue;
+      }
+      // A READING'S SLIDES CARRY NEITHER KEY, so a change to one could never
+      // be shown: the reveal looked for a row that does not exist and gave up
+      // quietly after six seconds, with no toast either. They are drawn by
+      // the scripture renderer, which stamps the passage on the box instead
+      // and no slide index at all (gotcha 60), so they are matched by the
+      // passage and counted in the order the rail draws them.
+      if (!k && title && box.getAttribute('data-source') === 'scripture' &&
+          box.getAttribute('data-scripture-title') === title) scr.push(rows[i].id);
     }
+    if (scr.length) return (want === null) ? scr[0] : (scr[want] || scr[scr.length - 1]);
     return null;
   }
 
@@ -45115,8 +45368,8 @@ var WO = (function() {
     var _settle = tries > 10;
 
     if (document.body.classList.contains('lcd-console-open')) {
-      var rowId = _orderSyncRailRowFor(target.key, target.slideIdx);
-      if (!rowId && _settle) rowId = _orderSyncRailRowFor(target.key, null);
+      var rowId = _orderSyncRailRowFor(target.key, target.slideIdx, target.title);
+      if (!rowId && _settle) rowId = _orderSyncRailRowFor(target.key, null, target.title);
       if (!rowId) {
         if (give_up) return;
         setTimeout(function() { _orderSyncRevealTarget(target, tries + 1); }, 150);
@@ -45127,6 +45380,14 @@ var WO = (function() {
       // On a phone this brings the card up under the projection panel rather
       // than scrolling the panel away.
       if (row && typeof _lcdRevealRow === 'function') _lcdRevealRow(row);
+      // Not _lcdFlashEl on this row: _lcdRailRowClick re-renders the rail and
+      // REPLACES it, so a mark put on this node is gone within half a second
+      // -- measured, the three-second light showed for about 600ms. The
+      // rail's own focus re-finds the row on a schedule, which is what the
+      // drag landing needed for the same reason.
+      if (typeof _lcdRailFocusOn === 'function') {
+        _lcdRailFocusOn(_orderSyncRowFinder(target), ORDER_SYNC_FLASH_MS);
+      }
       // One re-assert, in case a render that was already in flight lands on
       // top of the selection we just made.
       setTimeout(function() {
@@ -45135,12 +45396,15 @@ var WO = (function() {
         var si = sel ? (parseInt(sel.getAttribute('data-slide-idx') || '0', 10) || 0) : -1;
         var want = (target.slideIdx === null || target.slideIdx === undefined) ? si : target.slideIdx;
         if (k === target.key && si === want) return;
-        var again = _orderSyncRailRowFor(target.key, target.slideIdx) ||
-                    _orderSyncRailRowFor(target.key, null);
+        var again = _orderSyncRailRowFor(target.key, target.slideIdx, target.title) ||
+                    _orderSyncRailRowFor(target.key, null, target.title);
         if (again && typeof _lcdRailRowClick === 'function') {
           _lcdRailRowClick(again);
           var r2 = document.getElementById(again);
           if (r2 && typeof _lcdRevealRow === 'function') _lcdRevealRow(r2);
+          if (typeof _lcdRailFocusOn === 'function') {
+            _lcdRailFocusOn(_orderSyncRowFinder(target), ORDER_SYNC_FLASH_MS);
+          }
         }
       }, 500);
     } else {
@@ -45161,6 +45425,7 @@ var WO = (function() {
       }
       if (typeof selectSlideBox === 'function') selectSlideBox(box);
       try { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+      _lcdFlashEl(box, ORDER_SYNC_FLASH_MS);
     }
     var _what = target.title || '';
     if (target.slideIdx !== null && target.slideIdx !== undefined) {
@@ -45198,7 +45463,7 @@ var WO = (function() {
   // slide of one song produced "1 item added", which is wrong about what
   // happened and wrong about what reloading will do. The caller has always
   // known the difference -- it just was not asked for it.
-  function _orderSyncShowBanner(added, edited, moved, removed, sig, target) {
+  function _orderSyncShowBanner(added, edited, moved, removed, sig, target, tplD) {
     if (sig === _orderSyncDismissed) return;
     if (_orderSyncShown === sig) return;
     if (_orderSyncProjecting()) return;
@@ -45214,6 +45479,10 @@ var WO = (function() {
     part(edited, 'changed');
     part(moved, 'moved');
     part(removed, 'removed');
+    // Not items, so not counted as items: a section renamed, added or
+    // removed, and a background this screen could not take in place.
+    if (tplD && tplD.shape) parts.push('the sections changed');
+    if (tplD && tplD.bgs && tplD.bgs.length) parts.push(_orderSyncBgDesc(tplD.bgs) + ' changed');
     var what = parts.length > 1
       ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1]
       : (parts[0] || 'something changed');
@@ -45275,6 +45544,7 @@ var WO = (function() {
     _orderSyncPending = null;
     _orderSyncDismissed = null;
     delete _orderSyncSeen[oid];   // the reload re-seeds it
+    delete _orderSyncSeenTpl[oid];
     showToast('Reloading order\u2026', 'info');
     loadOrder(oid);
   }
@@ -45414,12 +45684,13 @@ var WO = (function() {
     // item list -- a cached open has none, and an empty baseline would read
     // every stored row as a change somebody else just made.
     if (Array.isArray(order.allItems)) {
-      _orderSyncNote(order.id, order.allItems);
+      _orderSyncNote(order.id, order.allItems, order.template);
       // The same moment, from the same list: these are on screen now, so they
       // are the ones a later save may prune.
       SBQ._noteKnownItems(order.id, order.allItems.map(function(it) { return it.id; }));
     } else if (order.id) {
       delete _orderSyncSeen[order.id];
+      delete _orderSyncSeenTpl[order.id];
     }
     _orderSyncStart();
     // Join this order's lock channel now, not at the first edit: a person has
@@ -46719,7 +46990,8 @@ var WO = (function() {
           // comparing from here. Items the save deliberately kept because
           // another device added them are NOT in this list, which is exactly
           // what makes the next tick report them.
-          _orderSyncNote(result.id, orderPayload.items || []);
+          _orderSyncNote(result.id, orderPayload.items || [],
+                         result.template || orderPayload.template);
           // An order created in this session has only just acquired an id, and
           // the lock channel is keyed on it. Without this the order a team
           // builds together had no edit locks until somebody reopened it.
@@ -48370,6 +48642,99 @@ var WO = (function() {
     };
   }
 
+  // THE PROGRAM/LIVE PREVIEW IS THE WALL AT A SMALLER SIZE, SO ITS WORDS ARE
+  // THE SAME FRACTION OF IT.
+  //
+  // The operator, 2026-12-15, on a screenshot of the console with the Media
+  // Tray open: "the words in the projection window preview gets cutoff ... I
+  // want the words to be shrinked to fit. Cater according to whether it's an
+  // opened tray, smaller cropped window, mobile."
+  //
+  // The words were a flat 1.3rem on a desk, so the box could shrink and they
+  // could not: .wo-preview-screen is a centred flex container, and a child
+  // taller than it overflows BOTH ways and is clipped top and bottom -- the
+  // first line of the slide simply gone.
+  //
+  // One rule covers all three cases the operator named, because all three are
+  // the same case: the box got smaller. The projector draws its words at
+  // textSettings.fontSize vw, and vw there is the width of the screen, so the
+  // faithful preview size is that same percentage of the PREVIEW's width. Then
+  // it shrinks on HEIGHT alone, exactly as the wall does (gotcha 75): the words
+  // wrap, so width is never a reason to shrink, and height is, because neither
+  // a wall nor this box scrolls.
+  var LCD_PROG_MIN_PX = 6;
+  // Pure. The size the preview's words want, before any height fit.
+  function _lcdProgramBase(availW, pct) {
+    var p = (typeof pct === 'number' && pct > 0) ? pct : 6.5;
+    return Math.max(LCD_PROG_MIN_PX, availW * p / 100);
+  }
+  // Pure. `measure(px)` answers the words' height at that size. Multiplicative
+  // so it converges from any starting size: 0.92^40 is under a tenth.
+  function _lcdProgramFitSize(base, availH, measure) {
+    var fs = base, guard = 0;
+    if (!(availH > 0)) return fs;
+    while (measure(fs) > availH && fs > LCD_PROG_MIN_PX && guard++ < 40) {
+      fs = Math.max(LCD_PROG_MIN_PX, fs * 0.92);
+    }
+    return fs;
+  }
+  // TWO DIFFERENT BOXES, and getting them the wrong way round over-shrinks.
+  //
+  // `full` is the preview's whole width, which is what the PERCENTAGE is of:
+  // on the wall the size is 6.5vw of the window and the safe zone insets the
+  // words without changing their size, so the preview does the same.
+  //
+  // `h` is the room the words actually have, which is the safe zone's box --
+  // and that is NOT the screen inset by its padding. _applyBarrierToEl makes
+  // .wo-preview-content `position: absolute` with the barrier as percentage
+  // offsets, so its own client box IS the safe zone, and it carries
+  // `overflow: hidden`, which is what clips a slide that does not fit.
+  // Measured at 354x198 with a 5% barrier: the real room is 318x178, where
+  // screen-minus-padding says 294x138 -- enough to shrink a slide that
+  // already fitted down to 8px.
+  function _lcdProgramRoom(box, content) {
+    function pad(el, a, b) {
+      if (!el) return 0;
+      var c = getComputedStyle(el);
+      return (parseFloat(c[a]) || 0) + (parseFloat(c[b]) || 0);
+    }
+    var abs = content && getComputedStyle(content).position === 'absolute';
+    var w, h;
+    if (abs) {
+      w = content.clientWidth  - pad(content, 'paddingLeft', 'paddingRight');
+      h = content.clientHeight - pad(content, 'paddingTop', 'paddingBottom');
+    } else {
+      w = box.clientWidth  - pad(box, 'paddingLeft', 'paddingRight')
+                           - pad(content, 'paddingLeft', 'paddingRight');
+      h = box.clientHeight - pad(box, 'paddingTop', 'paddingBottom')
+                           - pad(content, 'paddingTop', 'paddingBottom');
+    }
+    return { full: box.clientWidth, w: Math.max(0, w), h: Math.max(0, h) };
+  }
+  // The size is written as a CUSTOM PROPERTY, never as an inline font-size --
+  // including inside the measuring loop. The phone's own rule carries
+  // !important (it was the previous answer to this same question) and a plain
+  // inline declaration loses to it, so a loop that set one would measure the
+  // same height at every size and run itself down to the floor. Both rules
+  // read the property with today's value as the fallback, so a browser that
+  // never runs this -- or a box showing no words -- behaves exactly as before.
+  function _lcdFitProgramText() {
+    var box = document.getElementById('lcdProgramOutput');
+    if (!box) return null;
+    var content = box.querySelector('.wo-preview-content');
+    var inner = content && content.querySelector('.wo-preview-inner');
+    if (!inner) { box.style.removeProperty('--lcd-prog-fs'); return null; }
+    var room = _lcdProgramRoom(box, content);
+    if (!(room.full > 0)) return null;
+    var base = _lcdProgramBase(room.full, textSettings && textSettings.fontSize);
+    var fs = _lcdProgramFitSize(base, room.h, function(px) {
+      box.style.setProperty('--lcd-prog-fs', px + 'px');
+      return inner.scrollHeight;
+    });
+    box.style.setProperty('--lcd-prog-fs', fs.toFixed(2) + 'px');
+    return fs;
+  }
+
   function _lcdSizeWorkspaceColumns() {
     var mc = document.querySelector('.wo-main-content');
     if (!mc) return;
@@ -48513,6 +48878,8 @@ var WO = (function() {
         if (lower) lower.style.maxHeight = '';
       }
     }
+    // The box has its final size only now, so the words are fitted last.
+    _lcdFitProgramText();
   }
 
   function _exitServiceOrderLayout() {
@@ -55318,6 +55685,11 @@ var WO = (function() {
   // ============================================================
   // TEXT SETTINGS
   // ============================================================
+  // The same shadow --lhc-proj-shadow carries, for the projector, which is a
+  // document of its own and reads none of this page's stylesheets. The two
+  // are held equal by tools/projection-look-harness.js: change one, change
+  // both.
+  var LCD_PROJ_SHADOW = '0.035em 0.035em 0.07em rgba(0,0,0,0.95), 0 0 0.14em rgba(0,0,0,0.7)';
   var TEXT_SETTINGS_KEY = 'lhc_projection_text_settings';
   var textSettings = {
     fontFamily: 'Georgia, serif',
@@ -55329,11 +55701,29 @@ var WO = (function() {
     // keeps it until the slider is moved or Reset is pressed.
     fontSize: 6.5,
     color: '#ffffff',
-    bold: false,
+    // Bold since 2026-12-15, asked for with the shadow: thin white letters on
+    // a photograph are the hardest thing a projector is asked to do. Text
+    // settings > Bold still turns it off.
+    bold: true,
     italic: false,
     // '' = the title takes the slide's text colour, as it always did.
-    titleColor: ''
+    titleColor: '',
+    // Which LOOK the stored settings were written under. A device that has
+    // ever pressed Apply carries the whole object, bold:false and all -- the
+    // old default, saved by anyone who merely moved the size slider -- so
+    // changing the default alone would leave exactly the people who use the
+    // dialog on the old look. LOOK_V is stamped once, on the way in; after
+    // that the choice is theirs. See _textLookUpgrade.
+    lookV: 0
   };
+  var LOOK_V = 2;
+  // Pure. What a stored settings object becomes on the way in. Returns the
+  // keys to change, or null when there is nothing to do.
+  function _textLookUpgrade(stored) {
+    if (!stored || typeof stored !== 'object') return null;
+    if ((stored.lookV || 0) >= LOOK_V) return null;
+    return { bold: true, lookV: LOOK_V };
+  }
 
   function loadTextSettings() {
     try {
@@ -55344,6 +55734,11 @@ var WO = (function() {
         // missing any key added later -- titleColor among them.
         var was = JSON.parse(stored) || {};
         Object.keys(was).forEach(function(k) { textSettings[k] = was[k]; });
+        var up = _textLookUpgrade(was);
+        if (up) {
+          Object.keys(up).forEach(function(k) { textSettings[k] = up[k]; });
+          saveTextSettings();
+        }
       }
       window.lhcSetTitleColor(textSettings.titleColor);
     } catch(e) {
@@ -55469,16 +55864,17 @@ var WO = (function() {
       fontFamily: 'Georgia, serif',
       fontSize: 6.5,
       color: '#ffffff',
-      bold: false,
+      bold: true,
       italic: false,
-      titleColor: ''
+      titleColor: '',
+      lookV: LOOK_V
     };
     selectTitleColor('');
     $('woFontFamily').value = textSettings.fontFamily;
     $('woFontSize').value = textSettings.fontSize;
     $('woFontSizeValue').textContent = textSettings.fontSize;
     selectTextColor('#ffffff');
-    $('woBoldBtn').classList.remove('active');
+    $('woBoldBtn').classList.add('active');
     $('woItalicBtn').classList.remove('active');
     updateTextPreview();
     showToast('Text settings reset', 'info');
@@ -57596,6 +57992,24 @@ var WO = (function() {
       contentEl.style.textAlign = data.align || 'left';
       if (typeof _applyBarrierToEl === 'function') _applyBarrierToEl(contentEl, data.barrier);
       contentEl.innerHTML = '<div class="wo-preview-inner">' + data.text + '</div>';
+      // The same family, colour, weight and style as the wall, so the two
+      // cannot disagree about how the words look (the operator, 2026-12-15,
+      // on a screenshot of this box: "Bold + shadow behind"). The SIZE is the
+      // one thing it does not take: the wall's is a fraction of the wall and
+      // this box's is a fraction of this box -- _lcdFitProgramText.
+      //
+      // On the words themselves, not on the box round them: .wo-preview-inner
+      // sets `color: white` of its own, and a class rule on the element beats
+      // a colour inherited from its parent. That rule stays because the
+      // Liturgy page's own LCD preview wears this class in a black box and
+      // sets no colour at all.
+      var innerEl = contentEl.firstElementChild;
+      if (innerEl) {
+        innerEl.style.fontFamily = textSettings.fontFamily;
+        innerEl.style.color = textSettings.color;
+        innerEl.style.fontWeight = textSettings.bold ? 'bold' : 'normal';
+        innerEl.style.fontStyle = textSettings.italic ? 'italic' : 'normal';
+      }
       box.appendChild(contentEl);
     } else if (data.type === 'pptLive') {
       // The operator's own copy of what the congregation has. Muted and with
@@ -57633,6 +58047,9 @@ var WO = (function() {
         else if (data.videoType === 'local') _applyBgToDivEl(bg, { type: 'localVideo', src: data.src });
       }
     }
+    // Every kind, not just text: a kind that draws no words clears the size
+    // it was last given, so the next slide is measured rather than inheriting.
+    _lcdFitProgramText();
   }
 
   // Position the safe-zone (barrier) dashed outline on the Program Output
@@ -57675,7 +58092,7 @@ var WO = (function() {
       // out 3374px wide in a 1728px safe zone, 823px of it clipped off the
       // left and the rest off the right -- the word simply gone from the wall.
       // The old shrink-to-fit hid this by making the whole slide smaller.
-      '.projection-text { font-size: 6.5vw; line-height: 1.6; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: 3px 3px 6px rgba(0,0,0,0.9), -1px -1px 3px rgba(0,0,0,0.5); text-align: left; }' +
+      '.projection-text { font-size: 6.5vw; line-height: 1.6; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: ' + LCD_PROJ_SHADOW + '; text-align: left; }' +
       // A presentation slide gets a layer of its OWN, outside
       // .projection-content and so outside the safe-zone barrier.
       //
@@ -118568,37 +118985,55 @@ var WO = (function() {
   // and held there, because _lcdWatchSelectedRow would otherwise reveal the
   // projecting slide instead.
   var _lcdJustMoved = null;
-  function _lcdRailFocusOn(find) {
-    _lcdSkipRevealUntil = Date.now() + 2000;
-    _lcdJustMoved = { find: find, until: Date.now() + 2000 };
+  // The flash, on any element. How long it lasts is the element's own
+  // --lcd-rail-flash, because a drag landing wants 1.8s and the sync's "show
+  // me what another device changed" wants three. Re-marking an element that
+  // is already lit restarts it, so a row found again after a rail rebuild
+  // carries on rather than starting over.
+  function _lcdFlashEl(el, ms) {
+    if (!el || !el.classList) return;
+    var hold = (typeof ms === 'number' && ms > 0) ? ms : 1800;
+    el.style.setProperty('--lcd-rail-flash', Math.round(hold) + 'ms');
+    el.classList.remove('lcd-rail-just-moved');
+    void el.offsetWidth;
+    el.classList.add('lcd-rail-just-moved');
+    setTimeout(function() { el.classList.remove('lcd-rail-just-moved'); }, hold + 60);
+  }
+  function _lcdRailFocusOn(find, ms) {
+    var hold = (typeof ms === 'number' && ms > 0) ? ms : 2100;
+    _lcdSkipRevealUntil = Date.now() + hold;
+    _lcdJustMoved = { find: find, until: Date.now() + hold };
     var tries = 0;
     (function go() {
       var el = null;
       try { el = find(); } catch (e) { el = null; }
       if (el && el.scrollIntoView) {
         el.scrollIntoView({ block: 'center' });
-        el.classList.add('lcd-rail-just-moved');
+        _lcdFlashEl(el, hold);
         var sc = _scrollParentOf(el);
         var top = sc ? sc.scrollTop : null;
         // A save refreshes the rail about 120ms later and REPLACES these
         // nodes, which takes both the scroll and the highlight with them. So
-        // each tick finds the row again rather than holding a reference.
-        [60, 160, 340, 700, 1100, 1700].forEach(function(ms) {
+        // each tick finds the row again rather than holding a reference --
+        // and asks for the time still to run, so the flash ends when it was
+        // always going to rather than three seconds after the last tick.
+        [60, 160, 340, 700, 1100, 1700].forEach(function(ms2) {
+          if (ms2 >= hold) return;
           setTimeout(function() {
             var now = null;
             try { now = find(); } catch (e) { now = null; }
             if (!now) return;
-            now.classList.add('lcd-rail-just-moved');
+            _lcdFlashEl(now, Math.max(200, hold - ms2));
             var p = _scrollParentOf(now);
             if (p && top != null && Math.abs(p.scrollTop - top) > 1) p.scrollTop = top;
-          }, ms);
+          }, ms2);
         });
         setTimeout(function() {
           _lcdJustMoved = null;
           var now = null;
           try { now = find(); } catch (e) { now = null; }
           if (now) now.classList.remove('lcd-rail-just-moved');
-        }, 2100);
+        }, hold + 100);
         return;
       }
       if (tries++ < 20) setTimeout(go, 50);
@@ -119101,6 +119536,15 @@ var WO = (function() {
     var maxH = Math.max(100, ovH * (100 - b.top - b.bottom) / 100);
     var maxW = Math.max(100, ovW * (100 - b.left - b.right) / 100);
     var textEl = contentEl.querySelector('.wofs-inner') || contentEl;
+    // This overlay is what the operator reads from -- and, where the
+    // projection window cannot be opened at all, it IS the output (gotcha
+    // 75). It took the family, colour, weight and style from nowhere, so a
+    // service run from it showed none of the Text settings. Its SIZE is still
+    // its own: a fixed 2.8rem, deliberately not the wall's vw.
+    textEl.style.fontFamily = textSettings.fontFamily;
+    textEl.style.color = textSettings.color;
+    textEl.style.fontWeight = textSettings.bold ? 'bold' : 'normal';
+    textEl.style.fontStyle = textSettings.italic ? 'italic' : 'normal';
     textEl.style.maxWidth = Math.round(maxW) + 'px';
     var fs = 2.8;
     textEl.style.fontSize = fs + 'rem';
@@ -123257,7 +123701,8 @@ var WO = (function() {
     _orderSyncLocate: function(id) { return _orderSyncLocate(id); },
     _orderSyncState: function() {
       return { seen: _orderSyncSeen, pending: _orderSyncPending,
-               shown: _orderSyncShown, running: !!_orderSyncTimer };
+               shown: _orderSyncShown, running: !!_orderSyncTimer,
+               seenTpl: _orderSyncSeenTpl };
     },
     _edEnsureChannel: _edEnsureChannel,
     _edSlideKey: _edSlideKey,
@@ -142521,7 +142966,9 @@ function filterLiturgyItems() {
   .wo-preview-screen { background: #000; border-radius: 8px; padding: 30px; min-height: 300px; flex: 1; display: flex; align-items: center; justify-content: center; color: white; font-size: 1.3rem; line-height: 1.6; text-align: center; font-family: Georgia, serif; position: relative; }
   .wo-preview-placeholder { color: #666; font-style: italic; font-size: 0.9rem; }
   .wo-preview-content { color: white; }
-  .wo-preview-inner { display: block; white-space: pre-wrap; text-align: inherit; font-size: 1.3rem; line-height: 1.7; color: white; padding: 10px; }
+  /* --lcd-prog-fs is written by _lcdFitProgramText; 1.3rem is what it was
+     before there was a fit, and is what a browser that never runs it gets. */
+  .wo-preview-inner { display: block; white-space: pre-wrap; text-align: inherit; font-size: var(--lcd-prog-fs, 1.3rem); line-height: 1.7; color: white; padding: 10px; text-shadow: var(--lhc-proj-shadow); }
   .wo-preview-slide-img { max-width: 100%; max-height: 100%; object-fit: contain; }
   .wo-preview-hint { color: #6b7280; font-size: 0.7rem; text-align: center; margin-top: 10px; padding: 8px; background: rgba(255,255,255,0.05); border-radius: 6px; }
   /* ===== LCD Projection design tokens (Chunk 9 -- redesign) =====
@@ -143646,7 +144093,7 @@ function filterLiturgyItems() {
   .lcd-rail-section-header.lcd-rail-movable:active { cursor: grabbing; }
   /* Where a drag just landed: the rail is brought here and held, so the
      operator keeps their place instead of being thrown to the live slide. */
-  .lcd-rail-just-moved { animation: lcdRailJustMoved 1.8s ease-out 1; }
+  .lcd-rail-just-moved { animation: lcdRailJustMoved var(--lcd-rail-flash, 1.8s) ease-out 1; }
   @keyframes lcdRailJustMoved {
     0%, 55% { box-shadow: 0 0 0 2px var(--lcd-gold-500, #c1993f) inset; }
     100% { box-shadow: 0 0 0 2px rgba(193,153,63,0) inset; }
@@ -144209,8 +144656,8 @@ function filterLiturgyItems() {
   .wo-fullscreen-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; color: white; display: none; align-items: center; justify-content: center; z-index: 10000; font-family: Georgia, serif; font-size: 2.8rem; line-height: 1.6; padding: 60px 100px; overflow: hidden; }
   .wo-fullscreen-overlay.show { display: flex; }
   .wofs-bg { position: absolute; inset: 0; z-index: 0; background-size: cover; background-position: center; }
-  .wo-fullscreen-content { position: relative; z-index: 1; text-align: left; max-width: 90%; white-space: pre-wrap; text-shadow: 2px 2px 8px rgba(0,0,0,0.8); }
-  .wofs-inner { display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: 2px 2px 8px rgba(0,0,0,0.8); line-height: 1.6; }
+  .wo-fullscreen-content { position: relative; z-index: 1; text-align: left; max-width: 90%; white-space: pre-wrap; text-shadow: var(--lhc-proj-shadow); }
+  .wofs-inner { display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: var(--lhc-proj-shadow); line-height: 1.6; }
   .wo-close-fullscreen { position: absolute; top: 20px; right: 30px; font-size: 1.6rem; cursor: pointer; color: rgba(255,255,255,0.5); background: none; border: none; z-index: 8; opacity: 0; transition: color .2s, opacity .3s; }
   .wo-fullscreen-overlay:hover .wo-close-fullscreen { opacity: 1; }
   .wo-close-fullscreen:hover { color: white; }
@@ -145935,7 +146382,7 @@ function filterLiturgyItems() {
        13.5 was wanted. A unit that is only proportional at one size is not the
        unit for this. */
     #worshipOrderView.lcd-mode .lcd-program-screen .wo-preview-inner {
-      font-size: min(5.31vw, 1.664vh) !important;
+      font-size: var(--lcd-prog-fs, min(5.31vw, 1.664vh)) !important;
       line-height: 1.5 !important; padding: 4px !important;
     }
 

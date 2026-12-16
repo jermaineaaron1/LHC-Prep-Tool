@@ -11312,6 +11312,165 @@ the anon key -- verify as `postgres`, not as the app.
     and the file guard run against stand-ins), with 41 mutation cases;
     `tools/practice-video-playlist-harness.js` the message, links and server.
 
+185. **The Program/Live preview is the wall at a smaller size, so its words
+    are the same fraction of it.** From the operator (2026-12-15), on a
+    screenshot of the console with the Media Tray open: "the words in the
+    projection window preview gets cutoff ... I want the words to be shrinked
+    to fit. Cater according to whether it's an opened tray, smaller cropped
+    window, mobile. Make sure all the words within that slide can be seen."
+    - **The words were a flat 1.3rem on a desk**, so the box could shrink and
+      they could not. `.wo-preview-screen` is a centred flex container
+      (`align-items: center`), and a child taller than it overflows BOTH ways
+      and is clipped top and bottom -- which is why it was the FIRST line the
+      operator noticed missing. Measured on the live 29 Nov order: the longest
+      slide drew **585px of words into a 178px safe zone, 407px of it cut
+      away** on a desk, and 332px into 115px on a 375px phone.
+    - **The three cases the operator named are one case: the box got
+      smaller.** The projector draws at `textSettings.fontSize` vw, and vw
+      there is the width of the screen, so the preview's base size is that
+      same percentage of the PREVIEW's width (`_lcdProgramBase`). Then it
+      shrinks on HEIGHT alone, as the wall does (gotcha 75): the words wrap,
+      so width is never a reason to shrink, and height is, because neither a
+      wall nor this box scrolls. Multiplicative (x0.92), so it converges from
+      any starting size; `LCD_PROG_MIN_PX` (6) is the floor.
+    - **TWO DIFFERENT BOXES, and getting them the wrong way round
+      over-shrinks.** The percentage is of the whole width; the room the words
+      have is the SAFE ZONE, and that is not the screen inset by its padding.
+      `_applyBarrierToEl` makes `.wo-preview-content` `position: absolute`
+      with the barrier as percentage offsets, so its own client box IS the
+      safe zone and it carries `overflow: hidden`, which is what clips a slide
+      that does not fit. Measured at 354x198 with a 5% barrier: the real room
+      is 318x178, where screen-minus-padding says 294x138 -- enough to shrink
+      a slide that already fitted down to 8px. `_lcdProgramRoom` asks
+      `getComputedStyle(content).position`.
+    - **The size is written as a CUSTOM PROPERTY, never as an inline
+      font-size, including inside the measuring loop.** The phone's own rule
+      carries `!important` (it was the previous answer to this same question)
+      and a plain inline declaration loses to it, so a loop that set one would
+      measure the same height at every size and run itself to the floor. Both
+      rules read `--lcd-prog-fs` with today's value as the fallback, so a
+      browser that never runs the fit -- or a box showing no words -- behaves
+      exactly as before.
+    - Run from `_lcdSizeWorkspaceColumns` (last, once the box has its final
+      size, which covers the tray, a resize and the layout mode) and from the
+      end of `_lcdMirrorToProgramOutput` for every payload, not just text: a
+      kind that draws no words gives the size back rather than leaving the
+      next slide to inherit it.
+    - Measured after: tray open 10.00px, tray collapsed 11.52px, a 375px phone
+      7.64px, nothing clipped in any of the three.
+
+186. **Every projected word is bold with a shadow, and one value says what
+    the shadow is.** From the operator (2026-12-15): "can you make all the
+    letters bold and have a shadow to give the texts a more pop out effect".
+    - **Three surfaces showed the same words three ways**: the wall had a px
+      shadow, the presenter overlay a lighter one, and the Program/Live
+      preview none at all. `--lhc-proj-shadow` is defined once on `:root` and
+      read by `.wo-preview-inner`, `.wofs-inner` and `.wo-fullscreen-content`;
+      the projector is a document of its own and cannot read this page's
+      stylesheets, so it carries the same value as `LCD_PROJ_SHADOW` and
+      `tools/projection-look-harness.js` holds the two equal.
+    - **Said in EM**, so one value serves a 125px wall and a 14px preview. A
+      px shadow written for the projector is a smear at preview size.
+    - **`textSettings.bold` defaults to true, and a device that has saved
+      settings is given the new look ONCE.** A device that had ever pressed
+      Apply carries the whole object, `bold: false` and all -- the old
+      default, saved by anyone who merely moved the size slider -- so changing
+      the default alone would have left exactly the people who use the dialog
+      on the old look (gotcha 75's trap, met from the other side).
+      `_textLookUpgrade` stamps `lookV` on the way in; after that Text
+      settings > Bold is theirs to turn off. `resetTextSettings` gives the
+      current look, not the one before it.
+    - **The preview and the presenter overlay now wear the Text settings at
+      all.** Neither read them: the preview had no weight and no colour, and
+      the overlay -- which IS the output where the projection window cannot be
+      opened (gotcha 75) -- had neither either. Both take the family, colour,
+      weight and style; the preview does NOT take the size, which is the fit's
+      (gotcha 185), and the overlay keeps its own fixed 2.8rem.
+
+187. **The order poll compares the items and, now, the half of an order that
+    is not an item.** From the operator (2026-12-15): "When multiple users are
+    in the same LCD projection order, the other devices don't see the change
+    unless they refresh the whole entire app ... a banner refresh will appear
+    if another user from another device makes changes - change text, change
+    BG, add or remove items. After refreshing it will direct the user to the
+    most recently change part, auto focus on that, highlight it for a good 3
+    seconds". Measured against a doctored read before anything was changed,
+    because only part of it was true:
+    - **`SBQ.loadOrder` answers `{ order, items, backgrounds, sectionStates }`
+      -- the template is on `res.ORDER`.** `_orderSyncTick` read
+      `res.template`, which is always undefined, so `_lbdTypingHeld` had never
+      once held (gotcha 83) and `_orderSyncAdoptParts` had never once adopted
+      a section's part order from a poll (gotcha 154). Measured on the live 29
+      Nov order: `res.template` undefined, `res.order.template` carrying
+      twelve keys.
+      **TWO harnesses were holding it dead**: `live-projection-harness` pinned
+      `_lbdTypingHeld(res.template && ...)` and `section-part-order-harness`
+      pinned `_orderSyncAdoptParts(oid, res.template)`, so each was checking
+      that the broken line stayed broken. A wiring check must pin where the
+      value COMES FROM as well as that the call is made -- `res.order.template`
+      here -- or it guards the bug.
+    - **A TEXT change already arrived** and was applied in place with a toast.
+      A BACKGROUND change produced nothing at all -- four ticks, no toast, no
+      notice, nothing pending -- and so did a section renamed, added, removed
+      or re-ordered on another device: the fingerprint hashed `order_items`
+      and nothing else.
+    - `_orderSyncTplSig(tpl)` (pure) is the second baseline, kept as its own
+      map (`_orderSyncSeenTpl`): one entry per section's backgrounds, so a
+      difference can be named and taken section by section, plus one for the
+      shape of the order (the sections there are, what they are called, what
+      order they stand in). **`parts` is deliberately NOT in it** --
+      `_orderSyncAdoptParts` takes that a few lines earlier, and hashing it
+      here would raise a notice for a change already applied.
+    - **A background is taken in place; the shape of the order is not.**
+      `_orderSyncAdoptBgs` uses the rule `_orderSyncAdoptParts` uses (gotcha
+      94): a section this device has not touched since it loaded or last saved
+      (its `SBQ._tplBase`) takes the stored value, one it has changed and not
+      yet saved keeps what is on screen. It is taken BEFORE any redraw, since
+      `_orderSyncApplyDelta` re-pins each slide's background by its place
+      (gotcha 94) and taking them afterwards would put the old ones back. The
+      wall keeps the old picture until the slide is SENT again and
+      `_lcdReproject` gives up when the words are unchanged (gotcha 82), so
+      `_lcdProjected` is cleared and the slide re-selected, as the Text
+      settings dialog does for the same reason. A section renamed, added or
+      removed cannot be redrawn without going back through
+      `openOrderInEditor`, so that raises the notice, which now says so.
+    - **`_orderSyncNote(orderId, items, tpl)` keeps both baselines**, so this
+      device's own save does not report itself; a caller with no template
+      records nothing rather than an empty one, which the next tick would read
+      as another device having removed every background and section.
+    - **...and the poll seeds it AFTER the failed-read guard, not beside the
+      item baseline.** A reading with every item gone is a failed read (gotcha
+      169) and its template is no more trustworthy than its items: seeded from
+      one, the next tick would report every background and every section as
+      something another device had just removed. One tick late costs nothing --
+      that tick records and says nothing either way. `order-read-failure-harness`
+      pins the sequence and caught this when the seeding was first put beside
+      the item baseline.
+    - **"Auto focus on that, highlight it for a good 3 seconds"** is
+      `ORDER_SYNC_FLASH_MS` over the rail's own `_lcdRailFocusOn`, which
+      gained a duration; `_lcdFlashEl(el, ms)` writes `--lcd-rail-flash` on
+      the element and the animation reads it, so a drag landing keeps its
+      1.8s. The focus RE-FINDS the row on a schedule, because a reload
+      rebuilds the rail several times and a mark put on one node is gone with
+      it -- measured, a bare mark showed for about 600ms of its three seconds;
+      each re-find asks for the time still to run, so the light ends when it
+      was always going to. An in-place patch flashes where the change was but
+      does NOT move the selection: the slide in front of the operator is the
+      congregation's, and a poll does not move it. A background flashes its
+      SECTION's row, since that is what it belongs to.
+    - **A reading's slides carry neither `data-song-id` nor
+      `data-liturgy-id`**, so "show me what changed" could never reach one:
+      `_orderSyncRailRowFor` looked for a row that does not exist and gave up
+      quietly after six seconds, with no toast either. They are drawn by the
+      scripture renderer, which stamps `data-source="scripture"` and
+      `data-scripture-title` instead and no slide index at all (gotcha 60), so
+      they are matched by the passage -- `item.title` is that passage exactly
+      -- and counted in the order the rail draws them. An empty key is refused
+      outright, or it would match every keyless box in the rail.
+    `tools/projection-look-harness.js` checks all three, running the fit, the
+    room, the template signature and its diff, the look upgrade, the
+    background adoption and the rail row lookup; 44 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
