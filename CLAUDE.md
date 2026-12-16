@@ -204,7 +204,7 @@ than a bash heredoc, which quietly eats a level of backslashes.
      too) opens one in a window of its own to edit and Save or Cancel -- a
      song's with a paste from any website, tidied, and its arrangement --
      its grip moves it within its section or into another, and a + on each
-     row adds to that section (gotcha 177).
+     row adds to that section (gotcha 178).
      On a desk, three columns: the Order Outline (numbered sections, drag
      to reorder), the page under a formatting bar (Speaker L:/P:/C:/All:,
      size, bold, italic, underline, colour), and Add to Order (the library by
@@ -6003,7 +6003,7 @@ the anon key -- verify as `postgres`, not as the app.
       scrolled it out of sight), and keeps its words on a laptop and tablet.
     - **A double-tap opens a part** (`_lbdDoubleTap`, from `_lbdOnClick`): two
       clicks within 400ms and 32px on one part -- since 2026-12-16 its own
-      window (`lbdEditPart`, gotcha 177); until then a song opened in the
+      window (`lbdEditPart`, gotcha 178); until then a song opened in the
       Songbook and any other part in its All Slides. Never on the words being typed
       (`[data-field="slide"]`, `content-text`), a button, field or note, where
       a double-click selects a word. `.lbw-el` is `touch-action:
@@ -10689,7 +10689,45 @@ the anon key -- verify as `postgres`, not as the app.
     drag ends in is swallowed. `tools/editor-paste-list-drag-harness.js`
     section 6.
 
-177. **The builder's front page: 3px smaller, its overview's parts moved,
+177. **A drawing on a song's standard version is its songbook's; a named
+    version's is every songbook's that chooses it.** From the operator
+    (2026-12-15), on the 24 Dec songbook showing a "2x" and a crossed-out
+    verse 3 that Patrina drew for 25 Dec: "These arrangements and the
+    annotations are tailored to that songbook, it shouldn't be in another
+    songbook unless the user has consciously opted those versions by
+    selecting a pre-save version from other songbooks". `song_marks` was keyed
+    by song and version only (gotcha 46), so every songbook singing Standard
+    showed every Standard drawing.
+    - **`song_marks.book`** (`migrations/2026-12-16_song_marks_book.sql`):
+      the songbook a drawing was drawn in -- a service's order id, or a
+      standalone songbook's pseudo-order (`standalone_<id>`, gotcha 15);
+      `_sbmBookNow()` answers it for the songbook in front. Probed with the
+      drawings (`_sbmBookOk`); until the column exists nothing changes.
+    - **One filter** (`_sbVerMarks(marks, versionId, book)`, under every
+      `_sbmMarksOf`): on STANDARD, the drawings of `book` (the songbook in
+      front when not given) and those with no book; on a NAMED version, all of
+      its drawings, whatever their book -- choosing a version is the opting
+      in. Two copies of a song in one service still share their Standard
+      drawings (gotcha 55): they are one songbook.
+    - **Opting in to another songbook's way**: Use on an earlier service's
+      copy in the Versions sheet (`sbArrCopy`) copies that songbook's
+      Standard drawings into this one (`_sbArrBringMarks`: whose each is and
+      who it is for kept; never onto a copy singing a named version, never
+      from itself), and its Undo deletes exactly those copies
+      (`_sbArrDropMarks`). An earlier copy opened read-only shows, and the
+      sheet counts, the drawings of ITS songbook (`temp.__book`,
+      `drawN(vid, book)`).
+    - **The drawings from before** were filed by the migration (2026-12-16,
+      144 strokes): "O Come All Ye Faithful"'s with 25 Dec and "O Holy
+      Night"'s (drawn on its choir score) with LHC Caroling 2026, as the
+      operator chose; every other Standard drawing with the one songbook that
+      sings the song there. Drawings on named versions (16) and on a song in
+      no songbook ("It Came Upon A Midnight Clear", 38) keep no book and show
+      wherever the song is sung on that version, as before.
+    `tools/drawings-per-songbook-harness.js` runs the filter, the copy and
+    its Undo against stand-ins, and holds the migration.
+
+178. **The builder's front page: 3px smaller, its overview's parts moved,
     added to and opened in a window of their own.** From the operator
     (2026-12-16), the 24 Dec builder with "Drag to reorder", "Add", "Double
     tap to open" and "Song editor" written over its overview: "make all the
