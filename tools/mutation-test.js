@@ -5211,6 +5211,28 @@ const CASES = [
     s => s.replace("    root.addEventListener('click', function(e) { _ccClick(e); });\r\n", "")],
   ["chord-cards-harness.js", "a chord with a card is not marked on the sheet",
     s => s.replace("#sbmRoot .wo-lyrics-chord-line .cc-mk { text-decoration: underline dotted #b8862f;", "#sbmRoot .wo-lyrics-chord-line .cc-mk { text-decoration: none;")],
+  // The builder's WhatsApp link message: one bold line, then the link (gotcha 148).
+  ['liturgy-builder-harness.js', 'the link message gets its sign-off line back',
+    s => s.replace('var lk = [\'*The Liturgy for \' + _lbdShareHead(o.title, o.date, o.occasion) + \'.*\', \'Click link to open full\'];',
+                   'var lk = [\'*The Liturgy for \' + _lbdShareHead(o.title, o.date, o.occasion) + \'.*\', \'Click link to open full\', \'_LHC Worship Prep_\'];')],
+  ['liturgy-builder-harness.js', 'the link message repeats a date the name already has',
+    s => s.replace('if (date && !_lbdTitleHasDate(t)) parts.push(String(date).trim());',
+                   'if (date) parts.push(String(date).trim());')],
+  ['liturgy-builder-harness.js', 'the link message repeats a day the name already says',
+    s => s.replace('if (occ && t.toLowerCase().indexOf(occ.toLowerCase()) < 0) parts.push(occ);',
+                   'if (occ) parts.push(occ);')],
+  ['liturgy-builder-harness.js', 'an asterisk in a service\'s name breaks the message\'s bold',
+    s => s.replace('var t = String(title || \'\').replace(/\\*/g, \'\').replace(/\\s+/g, \' \')',
+                   'var t = String(title || \'\').replace(/\\s+/g, \' \')')],
+  ['liturgy-builder-harness.js', 'the sender stops handing the message the day',
+    s => s.replace('date: _lbdShortDate(o), occasion: occ, words: !!words,',
+                   'date: _lbdShortDate(o), words: !!words,')],
+  ['liturgy-builder-harness.js', 'the short date names the wrong month',
+    s => s.replace('dt.getDate() + \' \' + _LBD_MON3[dt.getMonth()] + \' \'',
+                   'dt.getDate() + \' \' + _LBD_MON3[dt.getMonth() + 1] + \' \'')],
+  ['liturgy-builder-harness.js', 'a day number before a month is no longer read as a date',
+    s => s.replace('return new RegExp(\'\\\\b\\\\d{1,2}(?:st|nd|rd|th)?\\\\s+\' + mon + \'(?![a-z])\', \'i\').test(t) ||',
+                   'return false ||')],
 ];
 
 let caught = 0, missed = 0, stale = 0;

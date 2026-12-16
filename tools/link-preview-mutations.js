@@ -8,7 +8,8 @@
 //
 // CASE 0 IS THE TOOL TESTING ITSELF: a harness that ignored --root and read
 // the real files would pass every case below. If case 0 is missed, the run
-// stops and says so.
+// stops and says so. THE CONTROL is the other half: the copy, unbroken, must
+// pass, or every case is "caught" by whatever broke the copy.
 //
 // Every anchor must occur EXACTLY ONCE in its file (gotcha 124: a
 // String.replace that lands on another copy of the line breaks the wrong
@@ -25,7 +26,11 @@ const os = require('os');
 const { execFile } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const FILES = ['app/route.ts', 'app/api/og/route.ts', 'app/api/_lib/linkPreview.ts', 'app/api/_lib/previewCards.ts', 'app/api/_lib/ogFonts.ts'];
+// Every file the harness loads from --root. The picture's route imports
+// trackLinks.ts (gotcha 167): without it the copy could not load the route,
+// the harness went red on every copy, and every case read as caught -- the
+// control run below now says so instead.
+const FILES = ['app/route.ts', 'app/api/og/route.ts', 'app/api/_lib/linkPreview.ts', 'app/api/_lib/previewCards.ts', 'app/api/_lib/ogFonts.ts', 'app/api/_lib/trackLinks.ts'];
 const SRC = {};
 FILES.forEach((f) => { SRC[f] = fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'); });
 
@@ -46,8 +51,8 @@ const CASES = [
     '      const needDay = !opts.lite || !plain(o.occasion);',
     '      const needDay = true;'],
   [LIB, 'the library\'s keys are read for the page\'s tags',
-    "t.kind === 'songbook' && !opts.lite ?",
-    "t.kind === 'songbook' ?"],
+    "const songIds = t.kind === 'songbook' && !opts.lite ?",
+    "const songIds = t.kind === 'songbook' ?"],
   [R, 'a preview fetcher is handed the 9 MB app',
     "  if (fetcher) {\n    return new NextResponse(previewDoc(",
     "  if (false) {\n    return new NextResponse(previewDoc("],
@@ -129,9 +134,88 @@ const CASES = [
   [CARDS, 'the liturgy card drops the sections it has no room for without saying so',
     "'+ ' + left + ' more ' + (left === 1 ? 'section' : 'sections') + ' in the book'",
     "''"],
-  [CARDS, 'a flat key\'s chords are written with sharps',
-    "  const flat = FLAT_KEYS.test(root + (minor ? 'm' : ''));",
-    '  const flat = false;'],
+  // The square, and the songbook open at its first song (2026-12-16).
+  [LIB, 'the default shape is the tall one again, which WhatsApp Web cuts to a square',
+    "export const DEFAULT_SHAPE: Shape = 'square';",
+    "export const DEFAULT_SHAPE: Shape = 'portrait';"],
+  [LIB, 'a line with one chord-like word in it is taken for chords',
+    '  return toks.length > 0 && toks.every((x) => CHORD_RE.test(',
+    '  return toks.length > 0 && toks.some((x) => CHORD_RE.test('],
+  [LIB, 'a chord line moved by the steps loses its columns',
+    "    out = out.padEnd(Math.max(at, out.length ? out.length + 1 : 0), ' ') + t;",
+    "    out = (out ? out + ' ' : '') + t;"],
+  [LIB, 'a slash chord\'s bass is left in the old key',
+    ".replace(/\\/([A-G][#b♯♭]?)/, (x: string, r: string) => '/' + sungKey(r, n));",
+    ';'],
+  [LIB, 'a section named bare ("Chorus") is read as words',
+    '    if (h || SECTION_LINE.test(t)) {',
+    '    if (h) {'],
+  [LIB, 'the indent every line shares is kept, pushing the words off the sheet',
+    '  if (indent > 0 && indent < Infinity) {',
+    '  if (false) {'],
+  [LIB, 'the music sign for a sharp is left for a face that has no glyph for it',
+    "pend = moveChordLine(line.replace(/♯/g, '#').replace(/♭/g, 'b'), steps);",
+    'pend = moveChordLine(line, steps);'],
+  [LIB, 'a copy\'s own words are passed over for the library\'s',
+    "  return String(r.custom || r.master || r.cmaster || r.clyrics || libLyrics || '');",
+    "  return String(libLyrics || '');"],
+  [LIB, 'the picture opens at the first song, not the one the link names',
+    '  const u = (focusId && rows.filter((r) => String(r.it.it.id) === focusId)[0]) || rows[0];',
+    '  const u = rows[0];'],
+  [LIB, 'the opening song\'s chords are not moved to the key it is sung in',
+    'openingOf(at + 1, rows[at].title, rows[at].key, words, sung.rows[at].it.it.steps)',
+    'openingOf(at + 1, rows[at].title, rows[at].key, words, 0)'],
+  [LIB, 'the page\'s tags read the opening song\'s words too',
+    "const first = t.kind === 'songbook' && !opts.lite ? openingItem(",
+    "const first = t.kind === 'songbook' ? openingItem("],
+  [LIB, 'the library\'s words not answering loses the whole book',
+    "rest('songs?select=lyrics&id=eq.' + enc(songId) + '&limit=1').catch(() => [])",
+    "rest('songs?select=lyrics&id=eq.' + enc(songId) + '&limit=1')"],
+  [LIB, 'a standalone book opens at its first song, not the entry the link names',
+    '  return fm && String(ids[n]) === fm[1] ? n : (ids.length ? 0 : -1);',
+    '  return ids.length ? 0 : -1;'],
+  [CARDS, 'the bookmark is filled with the colour\'s name ("White", on a white page)',
+    "fill: altarHex(m.color) }),",
+    "fill: m.color || GOLD }),"],
+  [CARDS, 'the liturgy\'s columns read across, not down one and then the next',
+    '    const list = shown.slice(c * cap, (c + 1) * cap);',
+    '    const list = shown.filter((x, i) => i % cols === c);'],
+  [CARDS, 'a short liturgy is put in two columns',
+    '  const one = n * ROW <= room;',
+    '  const one = false;'],
+  [CARDS, 'a tall card never puts the parts under the names',
+    '  const under = !one && rowH >= u(92);',
+    '  const under = false;'],
+  [CARDS, 'a part that only repeats its section\'s name is shown',
+    's.parts.filter((t) => key(t) !== key(s.title)).join',
+    's.parts.join'],
+  [CARDS, 'the song the book opens at is listed again under it',
+    '  const others = m.songs.map((s, i) => ({ s, i })).filter((x) => !op || x.i !== op.num - 1);',
+    '  const others = m.songs.map((s, i) => ({ s, i }));'],
+  [CARDS, 'the chords are set in a proportional face, off their words',
+    "l.chords ? el('div', { whiteSpace: 'pre', fontFamily: MONO,",
+    "l.chords ? el('div', { whiteSpace: 'pre', fontFamily: SANS,"],
+  [CARDS, 'the words lose their spaces, and the chords their places over them',
+    "el('div', { whiteSpace: 'pre', fontFamily: MONO, fontWeight: 700, fontSize: fontPx, lineHeight: 1.2, color: '#111111' }",
+    "el('div', { whiteSpace: 'normal', fontFamily: MONO, fontWeight: 700, fontSize: fontPx, lineHeight: 1.2, color: '#111111' }"],
+  [CARDS, 'a long line is not set smaller, and runs off the sheet',
+    '    return Math.max(u(22), Math.min(u(33), Math.floor((sheetW - 2 * SPAD) / (most * 0.61))));',
+    '    return u(33);'],
+  [CARDS, 'a song longer than the sheet is cut off with no fade',
+    "shownLines < lines.length ? el('div', { position: 'absolute', left: 0, right: 0, bottom: 0, height: u(24) + PEEK,",
+    "false ? el('div', { position: 'absolute', left: 0, right: 0, bottom: 0, height: u(24) + PEEK,"],
+  [CARDS, 'a book with no words to open at shows an empty sheet',
+    '    const n = rowsThatFit(m.songs.map(() => ROWH), sheetH - u(24) - u(48) - u(14), MOREH);',
+    '    const n = 0;'],
+  [CARDS, 'a song with no key is given a dash',
+    "x.s.key || ''),",
+    "x.s.key || '–'),"],
+  [CARDS, 'a medley is not marked',
+    "    x.s.medley === 'start' ? el('div',",
+    "    false ? el('div',"],
+  [CARDS, 'the list under the song is not cut to what fits',
+    '        listRows = rowsThatFit(others.map(() => ROWH), listRoom, MOREH);',
+    '        listRows = others.length;'],
   [OG, 'a picture that could not be read is cached as long as a good one',
     "  const cache = (tr ? !tracks : !loaded && target.kind !== 'app') ? 'public, max-age=60, s-maxage=60'",
     "  const cache = (tr ? !tracks : false) ? 'public, max-age=60, s-maxage=60'"],
@@ -162,8 +246,29 @@ function runCase(i) {
   });
 }
 
+// The copy, unbroken: it must pass, or the cases test the copy, not the harness.
+function runControl() {
+  const dir = path.join(TMP, 'control');
+  FILES.forEach((f) => {
+    const out = path.join(dir, f);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, SRC[f]);
+  });
+  return new Promise((resolve) => {
+    execFile(process.execPath, [path.join(__dirname, 'link-preview-harness.js'), '--root', dir], { timeout: 120000 }, (err, out) => resolve({ ok: !err, out: String(out || '') }));
+  });
+}
+
 (async () => {
   console.log('\nmutating app/route.ts and app/api/{og,_lib}; each case must be caught\n');
+  const control = await runControl();
+  if (!control.ok) {
+    console.log('  FAIL  the copy, unbroken, does not pass the harness:\n' + control.out.split('\n').filter((l) => /FAIL|got:|want:|Error/.test(l)).slice(0, 12).join('\n'));
+    console.log('\nA file the harness loads is missing from FILES, or the copy differs from the tree. Every');
+    console.log('case would read as caught by that, not by the harness. Stopping.');
+    process.exit(1);
+  }
+  console.log('  ok    the copy, unbroken, passes (the control)');
   // Case 0 first, alone: if it is missed nothing after it means anything.
   const first = await runCase(0);
   if (first.verdict !== 'caught') {

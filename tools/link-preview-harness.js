@@ -123,11 +123,17 @@ const ITEMS = [
   { id: 'i_l', item_type: 'liturgy', section_id: 's7', sort_order: 14, source_id: 'doc_1', title: '', ctype: 'prayer' },
   { id: 'i_l2', item_type: 'liturgy', section_id: 's11', sort_order: 15, source_id: 'doc_2', title: 'Aaronic Blessing' },
 ];
+// Words made up for the test, in the shapes the library keeps them: an intro
+// of chords alone, a section named bare ("Chorus"), a shared indent, the
+// sharp sign written as the music sign.
+const OPENING_WORDS = '[Intro]\nG   D   Em   C\n\n[Verse 1]\nG            D\nMorning light upon the hill,\nEm           C\nevery voice is singing still.\n\nChorus\nC        G/B    Am7\nSing out, sing out\n';
 const LIB_SONGS = [
-  { id: 'lib_a', title: 'Bright Star Song', key: 'G' }, { id: 'lib_b', title: 'River Hymn', key: 'Bb' },
-  { id: 'lib_c', title: 'Quiet Hills', key: 'F♯m' }, { id: 'lib_d', title: 'Waiting Carol', key: 'C' },
-  { id: 'lib_e', title: 'Opening Song', key: '' },
+  { id: 'lib_a', title: 'Bright Star Song', key: 'G' }, { id: 'lib_b', title: 'River Hymn', key: 'Bb', lyrics: '[Verse]\nBb   F\nRiver run\n' },
+  { id: 'lib_c', title: 'Quiet Hills', key: 'F♯m', lyrics: '[Verse 1]\nA\nThe library\'s own words\n' }, { id: 'lib_d', title: 'Waiting Carol', key: 'C' },
+  { id: 'lib_e', title: 'Opening Song', key: '', lyrics: OPENING_WORDS },
 ];
+// A copy's own words (order_items.customizations.customLyrics), by entry id.
+const WORDS = { i_c: { custom: '[Verse 1]\n  F♯m      D/F♯\n  Quiet hills (2x)\n', master: 'not these' } };
 const BOOK = {
   id: 'sb_test_1', name: 'Carols on the Lawn', song_ids: ['lib_a', 'lib_b', 'lib_gone'], created_date: '2026-10-27T14:30:55Z',
   items: [{ songId: 'lib_a', transposeSteps: 0, title: 'Bright Star Song' }, { songId: 'lib_b', transposeSteps: 4 }, { songId: 'lib_gone', title: 'Lost Lullaby' }],
@@ -141,6 +147,9 @@ function restStub(opts) {
     log.push(p);
     if (opts.fail && opts.fail.test(p)) throw new Error('supabase 500');
     if (/^orders\?/.test(p)) return /id=eq\.order_test_1/.test(p) ? [opts.order || ORDER] : [];
+    // The opening song's words: the copy's, and the library's, one row each.
+    if (/^order_items\?select=custom:/.test(p)) { const w = (opts.words || WORDS)[decodeURIComponent((/&id=eq\.([^&]+)/.exec(p) || ['', ''])[1])]; return /order_id=eq\.order_test_1/.test(p) && w ? [w] : []; }
+    if (/^songs\?select=lyrics/.test(p)) { const id = decodeURIComponent((/&id=eq\.([^&]+)/.exec(p) || ['', ''])[1]); return LIB_SONGS.filter((x) => x.id === id).map((x) => ({ lyrics: x.lyrics || null })); }
     if (/^order_items\?/.test(p)) return /order_id=eq\.order_test_1/.test(p) ? (opts.items || ITEMS) : [];
     if (/^songs\?/.test(p)) return LIB_SONGS.filter((s) => decodeURIComponent(p).indexOf('"' + s.id + '"') >= 0);
     if (/^songbooks\?/.test(p)) return /id=eq\.sb_test_1/.test(p) ? [BOOK] : [];
@@ -294,9 +303,9 @@ async function pageChecks() {
   check('an id that is not an id names nothing, and is never read', r.fetched.length, 0);
 
   // &ogshape= asks for another shape, to see what an app makes of it.
-  r = await page(S + '/?order=order_test_1&ogshape=square', CHROME, 'production');
-  fixPresent('&ogshape= draws the shape asked for', tag(r.html, 'og:image:width') === '1080' && tag(r.html, 'og:image:height') === '1080' &&
-    /&shape=square$/.test(tag(r.html, 'og:image') || ''));
+  r = await page(S + '/?order=order_test_1&ogshape=portrait', CHROME, 'production');
+  fixPresent('&ogshape= draws the shape asked for', tag(r.html, 'og:image:width') === '1080' && tag(r.html, 'og:image:height') === '1350' &&
+    /&shape=portrait$/.test(tag(r.html, 'og:image') || ''));
   r = await page(S + '/?order=order_test_1&ogshape=huge', CHROME, 'production');
   fixPresent('...and anything but the five shapes is the default', tag(r.html, 'og:image:height') === String(H) && !/shape=/.test(tag(r.html, 'og:image') || 'shape='));
   fixPresent('...and the shared address does not keep it', tag(r.html, 'og:url') === S + '/?order=order_test_1');
@@ -374,6 +383,41 @@ async function libChecks() {
   check('a standalone book: its order, its keys, a song gone from the library named as it kept it',
     book.songs.map((s) => s.title + '|' + s.key + '|' + s.focus), ['Bright Star Song|G|false', 'River Hymn|D|true', 'Lost Lullaby||false']);
 
+  // The song the songbook's picture opens at (2026-12-16: "Open at the first
+  // song", the operator's pick), its chords over its words in the key sung.
+  check('the default shape is the square: WhatsApp Web shows a square frame and cuts a taller picture to it', L.DEFAULT_SHAPE, 'square');
+  // Run whole even where a helper is missing, so a run on the source from
+  // before shows every check that fails, not the first.
+  try {
+    check('a chord line: every token a chord, bars and repeats aside; never a line of words',
+      ['G  D/F#  Em7', '| C - G | (x2)', 'F♯m  B♭', 'Am', 'N.C.  G', 'Am I not', 'I Am', 'Glory to God', 'A men'].map(L.isChordLine),
+      [true, true, true, true, true, false, false, false, false]);
+    check('a chord line moved by the steps keeps each chord at its column, sharps and the bass too',
+      [L.moveChordLine('G      D/F#   Em', 2), L.moveChordLine('Bb  F', 1), L.moveChordLine('C', 0), L.moveChordLine('Ab | x2', 1), L.moveChordLine('(G)  C', '2')],
+      ['A      E/G#   F#m', 'B   F#', 'C', 'A  | x2', '(A)  D']);
+    check('the first lines: stanza by stanza, an intro\'s chords passed over, a bare "Chorus" a section',
+      L.openingLines(OPENING_WORDS, 0, 16),
+      [{ section: 'Verse 1', pairs: [{ chords: 'G            D', words: 'Morning light upon the hill,' }, { chords: 'Em           C', words: 'every voice is singing still.' }] },
+        { section: 'Chorus', pairs: [{ chords: 'C        G/B    Am7', words: 'Sing out, sing out' }] }]);
+    check('...as many lines of words as asked, no more', L.openingLines(OPENING_WORDS, 0, 1).map((b) => b.pairs.length), [1]);
+    check('...the indent they share taken off, the music sign written #', L.openingLines(WORDS.i_c.custom, 0, 4),
+      [{ section: 'Verse 1', pairs: [{ chords: 'F#m      D/F#', words: 'Quiet hills (2x)' }] }]);
+    check('...and no words, no lines', [L.openingLines('', 0, 4), L.openingLines('G  D\nC', 0, 4)], [[], []]);
+    check('a copy\'s words as the Songbook takes them: its own, else the ones it was added with, else the library\'s',
+      [L.copyWords({ custom: 'C', master: 'M' }, 'L'), L.copyWords({ custom: '', master: 'M' }, 'L'), L.copyWords({ cmaster: 'X' }, 'L'), L.copyWords(null, 'L'), L.copyWords(null, null)],
+      ['C', 'M', 'X', 'L', '']);
+    check('the copy it opens at: the one the link names, else the first sung',
+      [L.openingItem(ORDER, ITEMS, 'i_c').id, L.openingItem(ORDER, ITEMS, '').id, L.openingItem(ORDER, ITEMS, 'nope').id, L.openingItem(ORDER, [], '')], ['i_c', 'i_e', 'i_e', null]);
+    check('...in a service\'s book, at its place and in its key, its chords moved by its steps',
+      L.songbookFromOrder(ORDER, ITEMS, LIB_SONGS, null, 'i_c', undefined, WORDS.i_c.custom).opening,
+      { num: 4, title: 'Quiet Hills', key: 'Fm', blocks: [{ section: 'Verse 1', pairs: [{ chords: 'Fm       C#/F', words: 'Quiet hills (2x)' }] }] });
+    check('...and none when its words were not read', L.songbookFromOrder(ORDER, ITEMS, LIB_SONGS, null, 'i_c').opening, null);
+    check('a standalone book opens at the entry the link names', [L.openingIndex(BOOK, 'sbsong_lib_gone_2'), L.openingIndex(BOOK, 'sbsong_lib_a_5'), L.openingIndex(BOOK, ''), L.openingIndex({ id: 'x', song_ids: [] }, '')], [2, 0, 0, -1]);
+    check('...its chords moved by the steps its saved item has',
+      L.songbookFromBook(BOOK, LIB_SONGS, 'sbsong_lib_b_1', LIB_SONGS[1].lyrics).opening,
+      { num: 2, title: 'River Hymn', key: 'D', blocks: [{ section: 'Verse', pairs: [{ chords: 'D    A', words: 'River run' }] }] });
+  } catch (e) { check('the opening song\'s helpers run (' + e.message + ')', false, true); }
+
   // Reading.
   let rest = restStub();
   let got = await L.loadTarget(rest, T('order=order_test_1&view=builder'));
@@ -385,6 +429,22 @@ async function libChecks() {
   rest = restStub();
   got = await L.loadTarget(rest, T('sb=order-order_test_1'), undefined, { lite: true });
   check('...but not when lite (the page\'s tags): no keys, and the roster only for an order with no day', [got && got.model.songs[1].key, rest.log.some((p) => /^songs/.test(p)), rest.log.some((p) => /^roster/.test(p))], ['', false, true]);
+  check('...nor the opening song\'s words', [got && got.model.opening, rest.log.some((p) => /select=custom:|select=lyrics/.test(p))], [null, false]);
+  rest = restStub();
+  got = await L.loadTarget(rest, T('sb=order-order_test_1&sbSong=i_c'));
+  check('the picture\'s read: the song the link names, its own words, chords in its key', got && got.model.opening && [got.model.opening.title, got.model.opening.blocks[0].pairs[0].chords], ['Quiet Hills', 'Fm       C#/F']);
+  check('...one row of the copy and one of the library, beside the keys: six reads, still two rounds',
+    [rest.log.length, rest.log.filter((p) => /^order_items\?select=custom:.*&order_id=eq\.order_test_1&id=eq\.i_c&limit=1$/.test(p)).length, rest.log.filter((p) => /^songs\?select=lyrics&id=eq\.lib_c&limit=1$/.test(p)).length], [6, 1, 1]);
+  got = await L.loadTarget(restStub(), T('sb=order-order_test_1'));
+  check('...a copy with no words of its own opens at the library\'s', got && got.model.opening && [got.model.opening.num, got.model.opening.title, got.model.opening.blocks.length], [1, 'Opening Song', 2]);
+  got = await L.loadTarget(restStub({ fail: /select=custom:|select=lyrics/ }), T('sb=order-order_test_1'));
+  check('...words that cannot be read are none, and the book is still drawn', got && [got.model.opening, got.model.songs.length], [null, 5]);
+  rest = restStub();
+  got = await L.loadTarget(rest, T('order=order_test_1&view=liturgy'));
+  check('a liturgy reads no words', rest.log.some((p) => /select=custom:|select=lyrics/.test(p)), false);
+  rest = restStub();
+  got = await L.loadTarget(rest, T('sb=sb-sb_test_1&sbSong=sbsong_lib_b_1'));
+  check('a standalone book opens at its entry, the library\'s words in the key it moved them to', got && got.model.opening && [got.model.opening.num, got.model.opening.blocks[0].pairs[0].chords], [2, 'D    A']);
   got = await L.loadTarget(restStub({ fail: /^roster|^songs/ }), T('sb=order-order_test_1'));
   check('the roster or the library not answering is not the order not answering', got && got.model.songs.length, 5);
   check('the order not answering is nothing', await L.loadTarget(restStub({ fail: /^orders/ }), T('order=order_test_1')), null);
@@ -428,41 +488,90 @@ function cardChecks() {
     walk(e);
     return bad.length;
   };
+  // The liturgy card: design 1, "the page, every part" (2026-12-16).
+  // Its columns: each a column of rows that start with a section's number.
+  const columnsOf = (e) => {
+    const out = [];
+    const walk = (k) => {
+      if (!k || typeof k !== 'object') return;
+      if (Array.isArray(k)) { k.forEach(walk); return; }
+      const kids = (Array.isArray(k.props.children) ? k.props.children : [k.props.children]).filter((x) => x && typeof x === 'object');
+      if (k.type === 'div' && k.props.style && k.props.style.flexDirection === 'column' && kids.length &&
+        kids.every((r) => { const t = C.textsOf(r)[0] || ''; return /^\d+\.$/.test(t); })) { out.push(kids.map((r) => C.textsOf(r)[0])); return; }
+      walk(k.props.children);
+    };
+    walk(e);
+    return out;
+  };
+  const fills = (e) => { const out = []; const walk = (k) => { if (!k || typeof k !== 'object') return; if (Array.isArray(k)) { k.forEach(walk); return; } if (k.type === 'path' && k.props.fill) out.push(k.props.fill); walk(k.props.children); }; walk(e); return out; };
   const lit = L.liturgyModel(ORDER, ITEMS, null, 'builder');
-  const card = C.liturgyCard(lit, W, H, { rose: 'data:image/png;base64,AA' });
+  const card = C.liturgyCard(lit, W, H, {});
   const tx = C.textsOf(card);
-  check('the liturgy card is the book\'s first page: ORDER OF WORSHIP, the service, its date and day, the overview',
-    [tx.indexOf('ORDER OF WORSHIP') >= 0, tx.indexOf('Service - 24 Dec 2026') >= 0, tx.indexOf('Thursday, 24 December 2026  ·  Christmas Eve') >= 0, tx.indexOf('Overview') >= 0],
-    [true, true, true, true]);
-  check('...says where it opens', tx.indexOf('LITURGY BUILDER') >= 0 && tx.indexOf('Open in the Liturgy Builder') >= 0, true);
-  const nums = tx.filter((t) => /^\d+\.$/.test(t));
-  const more = tx.filter((t) => /^\+ \d+ more sections? in the book$/.test(t));
-  const left = more.length ? parseInt(more[0].slice(2), 10) : 0;
-  check('...numbers its sections in order from 1, and every one is shown or counted', [nums[0], nums.length + left], ['1.', 18]);
-  truthy('...the tall card has room for most of them (' + nums.length + ')', nums.length >= 10);
-  check('...every div with children is a flex box (Satori draws nothing otherwise)', badFlex(card), 0);
-  const small = C.liturgyCard(lit, 1200, 630, {});
-  const sn = C.textsOf(small).filter((t) => /^\d+\.$/.test(t)).length, sm = C.textsOf(small).filter((t) => /more sections? in the book$/.test(t))[0] || '';
-  check('a short picture shows fewer, and says how many more', sn + parseInt((sm.match(/\d+/) || ['0'])[0], 10), 18);
-  const many = Object.assign({}, lit, { sections: lit.sections.slice(0, 2) });
-  check('a short liturgy shows all of it, with no "more" line', C.textsOf(C.liturgyCard(many, W, H, {})).filter((t) => /more sections?/.test(t)).length, 0);
+  check('the liturgy card is the book\'s first page: ORDER OF WORSHIP, the service, its date and day',
+    [tx.indexOf('ORDER OF WORSHIP') >= 0, tx.indexOf('Service - 24 Dec 2026') >= 0, tx.indexOf('Thursday, 24 December 2026  ·  Christmas Eve') >= 0], [true, true, true]);
+  const sq = columnsOf(card);
+  check('...every section on the square, numbered, down one column and then the next',
+    sq.map((c) => c.join(' ')), ['1. 2. 3. 4. 5. 6. 7. 8. 9.', '10. 11. 12. 13. 14. 15. 16. 17. 18.']);
+  check('...and no "more" line when all of them are there', tx.filter((t) => /more sections? in the book/.test(t)).length, 0);
+  check('...how many songs, and the Gospel, at its foot', [tx.indexOf('5 songs') >= 0, tx.indexOf('Gospel: John 1:1-14') >= 0], [true, true]);
+  check('...under a bookmark in the day\'s colour, white drawn as gold (never the word "White")',
+    [fills(card)[0], fills(C.liturgyCard(Object.assign({}, lit, { color: 'Purple' }), W, H, {}))[0]], ['#b88e2f', '#6b3fa0']);
+  check('...flex boxes throughout', badFlex(card), 0);
+  check('...on the square the parts are left out: the rows have no room for them', tx.indexOf('River Hymn  ·  Quiet Hills'), -1);
+  const tall = C.liturgyCard(lit, 1080, 1350, {});
+  check('a taller card puts each section\'s parts under its name', [columnsOf(tall).length, C.textsOf(tall).indexOf('River Hymn  ·  Quiet Hills') >= 0], [2, true]);
+  const two = Object.assign({}, lit, { sections: lit.sections.slice(0, 2) });
+  const twoCard = C.liturgyCard(two, W, H, {});
+  check('a short liturgy is one column, each section\'s parts beside it', [columnsOf(twoCard).map((c) => c.join(' ')), C.textsOf(twoCard).indexOf('Opening Song') >= 0], [['1. 2.'], true]);
+  const echo = Object.assign({}, lit, { sections: [{ num: 1, title: 'Absolution', parts: ['Absolution'] }, { num: 2, title: 'Offering', parts: ['Offering Prayer'] }] });
+  const et = C.textsOf(C.liturgyCard(echo, W, H, {}));
+  check('...a part that only says its section\'s name again is left out', [et.filter((t) => t === 'Absolution').length, et.indexOf('Offering Prayer') >= 0], [1, true]);
+  const wideCard = C.liturgyCard(lit, 1200, 630, {});
+  const wn = columnsOf(wideCard).reduce((a, c) => a + c.length, 0), wm = C.textsOf(wideCard).filter((t) => /more sections? in the book$/.test(t))[0] || '';
+  check('a wide card has three columns, shows what fits and says how many more', [columnsOf(wideCard).length, wn + parseInt((wm.match(/\d+/) || ['0'])[0], 10)], [3, 18]);
+  const story = C.liturgyCard(lit, 1080, 1920, {});
+  check('the tallest card: one column, every section with its parts', [columnsOf(story).map((c) => c.length), C.textsOf(story).indexOf('River Hymn  ·  Quiet Hills') >= 0], [[18], true]);
 
-  const sb = L.songbookFromOrder(ORDER, ITEMS, LIB_SONGS, null, 'i_c');
-  const scard = C.songbookCard(sb, W, H, { rose: 'data:,' });
+  // The songbook card: design B, "open at the first song" (2026-12-16).
+  const find = (e, pred) => { const out = []; const walk = (k) => { if (!k || typeof k !== 'object') return; if (Array.isArray(k)) { k.forEach(walk); return; } if (pred(k)) out.push(k); walk(k.props.children); }; walk(e); return out; };
+  const textEl = (e, t) => find(e, (k) => k.props.children === t)[0];
+  const sb = L.songbookFromOrder(ORDER, ITEMS, LIB_SONGS, null, 'i_c', undefined, WORDS.i_c.custom);
+  const scard = C.songbookCard(sb, W, H, {});
   const st = C.textsOf(scard);
-  check('the songbook card says SONGBOOK, songs, keys and chords', [st.indexOf('SONGBOOK') >= 0, st.indexOf('SONGS  ·  KEYS  ·  CHORDS') >= 0, st.indexOf('Open the Songbook') >= 0], [true, true, true]);
-  check('...lists the songs in sung order with their keys', ['Opening Song', 'Bright Star Song', 'River Hymn', 'Quiet Hills', 'Waiting Carol'].map((t) => st.indexOf(t)).every((v, i, a) => v >= 0 && (!i || v > a[i - 1])) &&
-    ['A', 'B', 'Fm', 'C'].every((k) => st.indexOf(k) >= 0), true);
-  check('...opens at the song the link names', st.indexOf('Opens at “Quiet Hills”') >= 0, true);
-  check('...marks a medley', st.indexOf('Medley') >= 0, true);
+  check('the songbook card says SONGBOOK and the service', [st.indexOf('SONGBOOK') >= 0, st.indexOf('Service - 24 Dec 2026') >= 0], [true, true]);
+  check('...opens at the song the link names: its number, its name and its key',
+    [st.indexOf('4') >= 0, st.filter((t) => t === 'Quiet Hills').length, st.indexOf('KEY') >= 0, st.indexOf('Fm') >= 0], [true, 1, true, true]);
+  check('...its section, then its chords over its words', [st.indexOf('VERSE 1') >= 0, st.indexOf('Fm       C#/F') >= 0 && st.indexOf('Fm       C#/F') < st.indexOf('Quiet hills (2x)')], [true, true]);
+  const chordEl = textEl(scard, 'Fm       C#/F'), wordEl = textEl(scard, 'Quiet hills (2x)');
+  check('...set as a grid: one mono face, one size, spaces kept (gotcha 38)',
+    [chordEl && chordEl.props.style.whiteSpace, wordEl && wordEl.props.style.whiteSpace, chordEl && chordEl.props.style.fontFamily, chordEl && wordEl && chordEl.props.style.fontSize === wordEl.props.style.fontSize],
+    ['pre', 'pre', 'Roboto Mono', true]);
+  check('...then the other songs in sung order, each with its key',
+    ['Opening Song', 'Bright Star Song', 'River Hymn', 'Waiting Carol'].map((t) => st.indexOf(t)).every((v, i, a) => v >= 0 && (!i || v > a[i - 1])) && ['A', 'B', 'C'].every((k) => st.indexOf(k) >= 0), true);
+  check('...a medley marked where it starts', st.indexOf('MEDLEY') >= 0, true);
+  check('...a song with no key gets no key, not a dash', st.indexOf('–'), -1);
   check('...flex boxes throughout', badFlex(scard), 0);
-  const big = Object.assign({}, sb, { songs: Array.from({ length: 30 }, (_, i) => ({ title: 'Song ' + (i + 1), key: 'G', section: '', medley: '', focus: false })), focus: '' });
-  const bt = C.textsOf(C.songbookCard(big, W, H, {}));
-  const shown = bt.filter((t) => /^Song \d+$/.test(t)).length, bm = bt.filter((t) => /more songs? in the book$/.test(t))[0] || '';
-  check('a long book shows what fits and counts the rest', [shown > 5, shown + parseInt((bm.match(/\d+/) || ['0'])[0], 10)], [true, 30]);
-  check('a flat key\'s chords are written with flats', [C.progressionOf('F'), C.progressionOf('G'), C.progressionOf('Am')], [['F', 'C', 'Dm', 'Bb'], ['G', 'D', 'Em', 'C'], ['Am', 'F', 'C', 'G']]);
+  const plainSb = L.songbookFromOrder(ORDER, ITEMS, LIB_SONGS, null, '');
+  const pt = C.textsOf(C.songbookCard(plainSb, W, H, {}));
+  check('a book whose first song has no words opens at its contents: every song, in order',
+    [pt.indexOf('CONTENTS') >= 0, ['Opening Song', 'Bright Star Song', 'River Hymn', 'Quiet Hills', 'Waiting Carol'].map((t) => pt.indexOf(t)).every((v, i, a) => v >= 0 && (!i || v > a[i - 1]))], [true, true]);
+  const longWords = '[Verse 1]\n' + Array.from({ length: 20 }, (_, i) => 'G       D\nLine of words number ' + (i + 1)).join('\n');
+  const big = Object.assign({}, sb, { songs: Array.from({ length: 30 }, (_, i) => ({ title: 'Song ' + (i + 1), key: 'G', section: '', medley: '', focus: false })), focus: '',
+    opening: { num: 1, title: 'Song 1', key: 'G', blocks: L.openingLines(longWords, 0, 16) } });
+  const bc = C.songbookCard(big, W, H, {}), bt = C.textsOf(bc);
+  const shown = bt.filter((t) => /^Song \d+$/.test(t)).length - 1, bm = bt.filter((t) => /more songs?, each with its chords$/.test(t))[0] || '';
+  check('a long book lists what fits under the song and counts the rest', [shown > 3 && shown < 10, shown + parseInt((bm.match(/\d+/) || ['0'])[0], 10)], [true, 29]);
+  const drawn = bt.filter((t) => /^Line of words number \d+$/.test(t)).length;
+  check('...a long song shows its first lines, the next cut off under a fade',
+    [drawn >= 4 && drawn < 16, find(bc, (k) => k.props.style && /linear-gradient\(180deg, rgba\(255,255,255,0\.2\)/.test(k.props.style.backgroundImage || '')).length], [true, 1]);
+  const wideLine = Object.assign({}, sb, { opening: { num: 1, title: 'X', key: '', blocks: [{ section: '', pairs: [{ chords: 'G', words: 'w'.repeat(70) }] }] } });
+  const wl = textEl(C.songbookCard(wideLine, W, H, {}), 'w'.repeat(70));
+  check('...a long line set smaller to fit the sheet, never under 22px', wl && wl.props.style.fontSize < 33 && wl.props.style.fontSize >= 22, true);
+  const ws = C.songbookCard(sb, 1200, 630, {});
+  check('a wide card puts the song and the list side by side', [C.textsOf(ws).indexOf('Quiet hills (2x)') >= 0, C.textsOf(ws).indexOf('Waiting Carol') >= 0, badFlex(ws)], [true, true, 0]);
   const app = C.appCard(W, H, { target: { kind: 'liturgy', id: 'x', view: 'liturgy' } });
   check('the app\'s own card names the app, and what the link was for', [C.textsOf(app).indexOf('LHC Worship Prep') >= 0, C.textsOf(app).indexOf('AN ORDER OF WORSHIP') >= 0, badFlex(app)], [true, true, 0]);
+  check('every shape of every card is flex boxes throughout', Object.keys(L.SIZES).map((k) => { const [w, h] = L.SIZES[k]; return badFlex(C.liturgyCard(lit, w, h, {})) + badFlex(C.songbookCard(sb, w, h, {})) + badFlex(C.songbookCard(plainSb, w, h, {})); }), Object.keys(L.SIZES).map(() => 0));
 }
 
 // ---------------------------------------------------------------- 4. the picture
@@ -491,12 +600,13 @@ async function ogChecks() {
   let r = await run('order=order_test_1&view=builder&v=1796896800000');
   check('a liturgy\'s picture is the liturgy card, at the shape the tags say', [C.textsOf(r.el).indexOf('ORDER OF WORSHIP') >= 0, r.opts.width, r.opts.height], [true, W, H]);
   check('...set in the faces it asked for', (r.opts.fonts || []).map((f) => f.name).filter((v, i, a) => a.indexOf(v) === i), ['Tinos', 'Lato', 'Playfair Display', 'Roboto Mono']);
-  check('...the Luther rose in it, from the app\'s own folder', JSON.stringify(r.el).indexOf('data:image/png;base64,') >= 0, true);
   check('...kept a day for that version of the order', r.opts.headers['Cache-Control'], 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
-  r = await run('sb=order-order_test_1&sbSong=i_c&shape=square');
-  check('a songbook\'s picture is the songbook card, at the shape asked', [C.textsOf(r.el).indexOf('SONGBOOK') >= 0, r.opts.width, r.opts.height], [true, 1080, 1080]);
+  r = await run('sb=order-order_test_1&sbSong=i_c&shape=portrait');
+  check('a songbook\'s picture is the songbook card, at the shape asked', [C.textsOf(r.el).indexOf('SONGBOOK') >= 0, r.opts.width, r.opts.height], [true, 1080, 1350]);
+  check('...open at the song the link names, with its words', C.textsOf(r.el).indexOf('Quiet hills (2x)') >= 0, true);
   r = await run('order=order_nope');
   check('an order that cannot be read draws the app\'s card, and is asked for again soon', [C.textsOf(r.el).indexOf('LHC Worship Prep') >= 0, r.opts.headers['Cache-Control']], [true, 'public, max-age=60, s-maxage=60']);
+  check('...the Luther rose in it, from the app\'s own folder', JSON.stringify(r.el).indexOf('data:image/png;base64,') >= 0, true);
   r = await run('', fetchStub({ noFonts: true }), true);
   check('with no faces to be had it still draws, in next/og\'s own', [C.textsOf(r.el).indexOf('LHC Worship Prep') >= 0, r.opts.fonts], [true, undefined]);
   const src = fs.readFileSync(OG, 'utf8') + fs.readFileSync(PAGE, 'utf8');

@@ -721,19 +721,36 @@ console.log('\n[service liturgies]');
   check('the pickers\' rows are told apart by a firmer border',
     has(/\.lbd-result \{\r?\n\s*display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; text-align: left;\r?\n\s*border: 2px solid #d6e4da;/));
   // Sharing the liturgy on WhatsApp: the message itself, run.
-  const msgSrc = extractFn('_lbdShareMessage', true);
-  check('the liturgy\'s WhatsApp message is built by a pure function', !!msgSrc);
-  if (msgSrc) {
-    const msg = new Function(msgSrc + '\nreturn _lbdShareMessage;')();
+  const msgSrc = extractFn('_lbdShareMessage', true), headSrc = extractFn('_lbdShareHead', true), hasDateSrc = extractFn('_lbdTitleHasDate', true);
+  check('the liturgy\'s WhatsApp message is built by a pure function', !!(msgSrc && headSrc && hasDateSrc));
+  if (msgSrc && headSrc && hasDateSrc) {
+    const msg = new Function(hasDateSrc + '\n' + headSrc + '\n' + msgSrc + '\nreturn _lbdShareMessage;')();
+    const head = new Function(hasDateSrc + '\n' + headSrc + '\nreturn _lbdShareHead;')();
     const sections = [
       { title: '1. Invocation', lines: [{ text: 'Invocation', words: 'L: In the Name of the Father.\n\nC: Amen.' }] },
       { title: '4. Praise', lines: [{ text: '\u266a Medley: A (D) + B (G)', words: '' }] },
       { title: '6. Readings', lines: [{ text: 'Gospel: Matthew 25:1-13', words: '' }] },
       { title: '8. Sermon', lines: [] }
     ];
-    const outline = msg({ title: 'Service - Nov 8', sub: 'Sunday, 8 November 2026', sections: sections, link: 'https://x/?order=o1&view=builder' });
-    check('the order of service: the title, the date and a link that opens it in the Liturgy Builder, and none of what is in it',
-      outline === '*Service - Nov 8*\n_Sunday, 8 November 2026_\n\nThe order of service, in the Liturgy Builder:\nhttps://x/?order=o1&view=builder\n\n_LHC Worship Prep_', JSON.stringify(outline));
+    const outline = msg({ title: 'Service - 24 Dec 2026', sub: 'Thursday, 24 December 2026 · Christmas Eve', date: '24 Dec 2026', occasion: 'Christmas Eve',
+      sections: sections, link: 'https://x/?order=o1&view=builder' });
+    check('a link to the order of service: "The Liturgy for <service - date - occasion>." in bold, one line, then the link, and nothing else',
+      outline === '*The Liturgy for Service - 24 Dec 2026 - Christmas Eve.*\nClick link to open full\nhttps://x/?order=o1&view=builder', JSON.stringify(outline));
+    check('...the date added when the service\'s name has none, and the day left out when the name says it',
+      head('Christmas Eve Candlelight', '24 Dec 2026', 'Christmas Eve') === 'Christmas Eve Candlelight - 24 Dec 2026' &&
+      head('Lessons and Carols.', '20 Dec 2026', '') === 'Lessons and Carols - 20 Dec 2026', head('Christmas Eve Candlelight', '24 Dec 2026', 'Christmas Eve'));
+    check('...a name that already has its date, however written, is not given it again',
+      ['Service - 24 Dec 2026', 'Service - Nov 8', 'Carols 24/12', 'Service 2026-12-24', 'Advent Sunday 29th November'].every((t) => head(t, '9 Sep 2027', '') === t.replace(/[\s.]+$/, '')),
+      ['Service - 24 Dec 2026', 'Service - Nov 8', 'Carols 24/12'].map((t) => head(t, '9 Sep 2027', '')).join(' | '));
+    check('...a month in a word is no date ("Service of May praise"), and asterisks cannot break the bold',
+      head('Service of May praise', '3 May 2027', '') === 'Service of May praise - 3 May 2027' && head('*Bold* Service', '1 Jan 2027', 'Watchnight') === 'Bold Service - 1 Jan 2027 - Watchnight' &&
+      head('', '', '') === 'Order of Worship', head('*Bold* Service', '1 Jan 2027', 'Watchnight'));
+    check('...and the sender passes the short date and the day, and the old lines are gone',
+      has(/var occ = _lbdOccasion\(\), sub = \[_lbdLongDate\(o\), occ\]\.filter\(Boolean\)\.join\(' · '\);/) &&
+      has(/sub: sub, date: _lbdShortDate\(o\), occasion: occ, words: !!words,/) && !has(/'The order of service, in the Liturgy Builder:'/));
+    const sdSrc = extractFn('_lbdShortDate', true), sdayVar = extractVar('_LBD_MON3', true);
+    check('the short date is written out by hand: "24 Dec 2026"', !!(sdSrc && sdayVar) &&
+      new Function('_lbdServiceDay', sdayVar + '\n' + sdSrc + '\nreturn _lbdShortDate;')(() => new Date(2026, 11, 24))({ serviceDate: 'Dec 24' }) === '24 Dec 2026');
     const words = msg({ title: 'Service - Nov 8', words: true, sections: sections, link: 'https://x/?order=o1&view=liturgy' });
     check('every word: each part by name and then its words, a reading by its reference, and no run of empty lines',
       words.indexOf('*1. Invocation*\n_Invocation_\nL: In the Name of the Father.\n\nC: Amen.\n\n*4. Praise*\n\u266a Medley') > 0 &&
