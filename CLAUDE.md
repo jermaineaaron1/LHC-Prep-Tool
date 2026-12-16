@@ -198,7 +198,13 @@ than a bash heredoc, which quietly eats a level of backslashes.
      songs, liturgy, readings and the liturgist's notes, as a word processor.
      Its page is laid out as the exported PDF and is typed on as it is: the
      service's name, a live overview, Times, who speaks in a column of their
-     own, the people's lines bold, a song's words under it (gotcha 145).
+     own, the people's lines bold, a song's words under it (gotcha 145) --
+     every font and space 3px smaller than the export's, since 2026-12-16.
+     Its overview's parts are lines of their own: a double-tap (on the page
+     too) opens one in a window of its own to edit and Save or Cancel -- a
+     song's with a paste from any website, tidied, and its arrangement --
+     its grip moves it within its section or into another, and a + on each
+     row adds to that section (gotcha 178).
      On a desk, three columns: the Order Outline (numbered sections, drag
      to reorder), the page under a formatting bar (Speaker L:/P:/C:/All:,
      size, bold, italic, underline, colour), and Add to Order (the library by
@@ -5996,9 +6002,9 @@ the anon key -- verify as `postgres`, not as the app.
       button (`lbw-rb--book`), first after Add Item (at the end a tablet
       scrolled it out of sight), and keeps its words on a laptop and tablet.
     - **A double-tap opens a part** (`_lbdDoubleTap`, from `_lbdOnClick`): two
-      clicks within 400ms and 32px on one part -- a song opens in the
-      Songbook at it (`soOpenInSongbook`), a liturgy, reading or text part in
-      its own All Slides (`lbdAllSlides(id)`). Never on the words being typed
+      clicks within 400ms and 32px on one part -- since 2026-12-16 its own
+      window (`lbdEditPart`, gotcha 178); until then a song opened in the
+      Songbook and any other part in its All Slides. Never on the words being typed
       (`[data-field="slide"]`, `content-text`), a button, field or note, where
       a double-click selects a word. `.lbw-el` is `touch-action:
       manipulation`, so the second tap is not a zoom.
@@ -10628,6 +10634,216 @@ the anon key -- verify as `postgres`, not as the app.
     song view's own formatter, the tap's timing, the draft, the save over a
     stand-in store, the takes' names, and In context's lines and taps (137
     checks), with 33 mutation cases.
+
+175. **A paste into the Lyrics & Chords editor is placed, not dropped where the
+    cursor happens to be; the editor's words are read one way.** From the
+    operator (2026-12-15): on a phone, copying and pasting was "very
+    troublesome as the cursor point keeps moving and the header (e.g.
+    Refrain, Chorus, Verse) goes out of place ... sometimes the user has to
+    double space from where he is to make the paste land nicely". Measured
+    in the code, four causes:
+    - **A paste ignored the selection.** A phone highlights a word under the
+      finger; the paste went in beside it. It now replaces what is selected
+      (`_lyrSelOffsets`).
+    - **A block landed mid-line.** `[Chorus]` pasted at the end of
+      "...joyous strains" was stuck to it, which is what the double Enter
+      was for. `_lyrPastePlace` (pure): one line pasted goes in where the
+      cursor is; several lines -- or one bracketed heading -- start a line of
+      their own, a heading with a blank line above it (never at the top of a
+      song); the words after the cursor go to the next line (their leading
+      space dropped, unless they are chords, whose spaces are their places),
+      with a blank line before them when they are a heading; spaces alone
+      around the cursor go. The cursor ends at the end of the paste, put back
+      by line and column (`_lyrCaretAtLine`: "Verse:" is drawn "[Verse]", so
+      a count of characters drifted), and kept in sight above a phone's
+      keyboard (`_lyrRevealCaret`, `visualViewport`).
+    - **What is pasted is tidied** (`_lyrPasteTidy`): line endings, no-break
+      and zero-width spaces, a tab to the next column of four; a block's
+      section lines written as tags (gotcha 123), trailing spaces and the
+      blank lines at its ends taken off, one blank line at most, one before
+      every heading inside it. One word pasted is words -- "Bridge" into
+      "London " is not a heading.
+    - **A line broken by a phone's keyboard.** Android sends Enter as key 229,
+      so the editor's own Enter handling never runs and the browser splits
+      the line: the new line kept the class of the old -- typed under
+      [CHORUS] it looked like a heading -- and Shift+Enter left a `<br>` in a
+      line, which the old reader (each line's `textContent`) ran into the
+      line before. `_lyrReadText` / `_lyrLineText` (pure over any node tree)
+      read a top-level block as a line and a `<br>` in it as a line, a
+      trailing `<br>` as the browser's placeholder, and a point in the words
+      by reading what lies before it the same way (`_lyrOffsetAt`, a range
+      cloned -- the cut keeps a `<br>` the cursor is just after). Every input
+      gives each line its look from its words (`_lyrReclass`: classes only,
+      never text, so the cursor stays).
+    Every way a paste arrives goes through `_lyrPasteInsert`: the paste event
+    (a clipboard with no plain text left to the browser), a keyboard's paste
+    that comes as input (`beforeinput`: `insertFromPaste`, or several lines
+    of `insertText` / `insertReplacementText`, placed at
+    `getTargetRanges()`), and the green Paste button, whose press took the
+    focus -- the editor now keeps its whole selection when it loses focus
+    (`_savedSel`, beside `_savedCaretPos`). One editor, every way in: the song
+    form's, Add Song's, and the Songbook's Edit, which borrows it.
+    `tools/editor-paste-list-drag-harness.js` runs the reading, the tidy, the
+    placing and the line looks over a small DOM with text nodes.
+
+176. **The Songbook's Song List is dragged by pointer events: a mouse at once,
+    a finger after a hold.** From the operator (2026-12-15), on the Song
+    List: "drag & hold reorder". It was the browser's own drag
+    (`draggable`), which a phone does not have -- a finger on a song only
+    ever scrolled, and the phone list's only way was Reorder's arrows (kept).
+    Rows carry `data-sbm-ld` (not while ticking a medley, in Reorder, or a
+    blank page); `_sbmLDBind` binds each list after every `_sbmRender`. A
+    mouse lifts a song after 6px; a finger or pen holds `_SBM_LD_HOLD`
+    (360ms) first, and moving 10px before that is a scroll and is let go. A
+    lifted song is a copy following the finger (`.sbm-ld-ghost`, on
+    `<body>`), the row it came from dimmed, a teal line before or after the
+    row it would take the place of -- after it going down, before it going
+    up, as `_woDropInSeq` moves it -- red on a song in another section, which
+    refuses with the arrows' own toast (`_sbmSameSection`). The list scrolls
+    at its top and foot (`_sbmLDEdge`, the nearest scrolling box, above a
+    phone's keyboard). The drop is `_sbReorderSongs` (a medley moves as one,
+    one Builder Undo); Escape or a cancelled pointer changes nothing. The page
+    does not scroll under a lifted song because each list has a BLOCKING
+    `touchmove` listener of its own, bound before any touch starts (gotcha
+    85's reason) -- never the whole songbook, whose words scroll freely. No
+    redraw lands while a song is held (`_sbmRender` waits), and the click a
+    drag ends in is swallowed. `tools/editor-paste-list-drag-harness.js`
+    section 6.
+
+177. **A drawing on a song's standard version is its songbook's; a named
+    version's is every songbook's that chooses it.** From the operator
+    (2026-12-15), on the 24 Dec songbook showing a "2x" and a crossed-out
+    verse 3 that Patrina drew for 25 Dec: "These arrangements and the
+    annotations are tailored to that songbook, it shouldn't be in another
+    songbook unless the user has consciously opted those versions by
+    selecting a pre-save version from other songbooks". `song_marks` was keyed
+    by song and version only (gotcha 46), so every songbook singing Standard
+    showed every Standard drawing.
+    - **`song_marks.book`** (`migrations/2026-12-16_song_marks_book.sql`):
+      the songbook a drawing was drawn in -- a service's order id, or a
+      standalone songbook's pseudo-order (`standalone_<id>`, gotcha 15);
+      `_sbmBookNow()` answers it for the songbook in front. Probed with the
+      drawings (`_sbmBookOk`); until the column exists nothing changes.
+    - **One filter** (`_sbVerMarks(marks, versionId, book)`, under every
+      `_sbmMarksOf`): on STANDARD, the drawings of `book` (the songbook in
+      front when not given) and those with no book; on a NAMED version, all of
+      its drawings, whatever their book -- choosing a version is the opting
+      in. Two copies of a song in one service still share their Standard
+      drawings (gotcha 55): they are one songbook.
+    - **Opting in to another songbook's way**: Use on an earlier service's
+      copy in the Versions sheet (`sbArrCopy`) copies that songbook's
+      Standard drawings into this one (`_sbArrBringMarks`: whose each is and
+      who it is for kept; never onto a copy singing a named version, never
+      from itself), and its Undo deletes exactly those copies
+      (`_sbArrDropMarks`). An earlier copy opened read-only shows, and the
+      sheet counts, the drawings of ITS songbook (`temp.__book`,
+      `drawN(vid, book)`).
+    - **The drawings from before** were filed by the migration (2026-12-16,
+      144 strokes): "O Come All Ye Faithful"'s with 25 Dec and "O Holy
+      Night"'s (drawn on its choir score) with LHC Caroling 2026, as the
+      operator chose; every other Standard drawing with the one songbook that
+      sings the song there. Drawings on named versions (16) and on a song in
+      no songbook ("It Came Upon A Midnight Clear", 38) keep no book and show
+      wherever the song is sung on that version, as before.
+    `tools/drawings-per-songbook-harness.js` runs the filter, the copy and
+    its Undo against stand-ins, and holds the migration.
+
+178. **The builder's front page: 3px smaller, its overview's parts moved,
+    added to and opened in a window of their own.** From the operator
+    (2026-12-16), the 24 Dec builder with "Drag to reorder", "Add", "Double
+    tap to open" and "Song editor" written over its overview: "make all the
+    spaces and fonts smaller by 3px so that more content can be seen", drag
+    the subsections of each section, add more into the sections, and a
+    double-tap opening "the editor for that section ... in a more focused
+    window ... save or cancel", for songs too -- "copy and paste from online
+    the chords, lyrics or chords and lyrics ... edit the arrangement".
+    - **3px smaller.** Every font and space of the page's own sheet
+      (`lbw-doc-look-css`): the words 15px on a 22.3px lead (were the
+      export's 18 / 25.3), a section's heading 19.7px, a part's name 16.3px,
+      its kind 9.7px, the margins 61 / 82 / 53px, between sections 13 / 5px,
+      a paragraph's gap 5px; a phone's sizes too. A page with a design reads
+      each size as `calc(var(--ld-<x>-s) - 3px)`, so the design's choices
+      shrink with it. The outline beside the page: rows 31px tall and 12px
+      (14 less 2, kept legible). The exports (PDF, Word, the Liturgy Book)
+      are NOT smaller: the builder no longer measures as the PDF does, by
+      the operator's choice.
+    - **The overview's row** is a `<div class="lbw-ov-row">` now, not one
+      button: its number and name are the button that goes to the section
+      (`.lbw-ov-go`, `ov-go`), and each part is a line of its own
+      (`_lbdOvPartHtml`: `data-ov-part` = 'song:<entry id>' / 'item:<id>',
+      the export model's `id` and `type`). A part's single tap marks it
+      (`is-picked`; the first time on a device a tap left single says what
+      a part can do); two within 400ms and 32px open it (`_lbdOvPartTap` ->
+      `lbdEditPart`). Single taps never jump the page: the second tap would
+      land somewhere else. Enter on a part reached by Tab opens it too.
+    - **A part's grip** (`data-grip="ovp"`, not a reading in its template
+      slot -- `p.slot` -- which keeps its slot's place, gotcha 121) drags it
+      among the parts of the row under the pointer, its own section's or
+      another's (`_lbdOvpDown` / `_lbdOvpMove` / `_lbdOvpPlace` /
+      `_lbdOvpEnd`; the held line `pointer-events: none`, so
+      `elementFromPoint` finds what is under it). The drop is the page's own
+      move (`_lbdOvpDrop`): within the section `_lbdElMoveMixed` (its one
+      order, gotcha 154), into another `_lbdElSongAcross` for a song (its
+      medley with it) or `_lbdElItemAcross` for any other part -- one Undo,
+      refusals as on the page. The overview leaves out a text part with no
+      words, so the keys it shows are laid over the section's whole order
+      (`_lbdOvpRefs` over `_lbdOvpMerge`, pure): a part it did not show keeps
+      its place. Nothing redraws under a held part (`lbdRender`,
+      `_lbdOvSoon`); Escape lets it go; its click is swallowed.
+    - **A + on every row** (`ov-add`, `.lbw-ov-add`: the page's right
+      margin on a desk, under the bin on a phone) opens the Insert menu (a
+      phone its sheet) for that section with the cursor let go, so what is
+      added goes last there (`_lbdMixAdd`). The + on the line between rows
+      still adds a SECTION.
+    - **The window** (`#lbdFocus`, `.lbf`, z-index 3550 -- over the builder,
+      its sheets and the Liturgy Book; under the lent Lyrics editor, 20000,
+      and the questions). `lbdEditPart(key)` opens it from the overview and
+      from the page's double-tap (`_lbdDoubleTap`, which opened the Songbook
+      or All Slides until now; both are a button away). Nothing changes
+      until Save (Ctrl+S): Cancel, Escape, the X or a tap outside with
+      changes asks first (`lhcAskToast`, Discard / Keep editing). It counts
+      as a dialog for the builder's own keys (`_lbdModalOpen`). On a phone
+      it is the whole screen, its buttons on one line, and it does not
+      focus a field by itself (the keyboard would cover it).
+    - **A liturgy, prayer, reading or text part**: its name and its slides,
+      a box each; Shift/Ctrl+Enter or Split here cuts a slide at the cursor
+      (`_lbfSplitAt`), Backspace at a slide's start joins it to the one
+      before (`_lbfJoinAt`), + Slide and the bin add and take one out.
+      Saved by All Slides' own rule (`_lbdAsPut` in one `_lbdChange`): a
+      slide left as it was keeps its formatting and background, a changed
+      one is plain words with its place's background; empty slides between
+      are dropped; a text part's second slide is a text part of its own.
+      A reading's name is its reference: a new one is looked up and put on
+      the Roster first (`lbdSetReading`, gotcha 143) and the words typed in
+      the window go -- the window says so as the reference is typed.
+    - **A song**: this service's copy (never the library song -- "Changes
+      are for this service only"), in the key sung (`_woLibSongWords`, the
+      Songbook editor's view), with how it reads beside it
+      (`formatLyricsWithHighlights`). A paste of more than a line is tidied
+      by the Add Song form's own `lhcPasteSong` and goes in place of
+      everything when the box is empty or all of it is chosen, else at the
+      cursor (`_lbfPastePlan`, pure); the note says what was tidied, offers
+      Paste exactly as copied, and -- when the page names another key than
+      the one sung (`_lbfKeySteps`, the short way) -- Move the chords to it
+      (`_sbLyrShown`). Paste a song reads the clipboard where the browser
+      lets it, else chooses everything for Ctrl+V. **Arrangement** lists
+      the song's labelled sections as the LCD rail reads them
+      (`_lcdLyricBlocks`, gotcha 170) -- moved by arrows or a drag, repeated
+      straight after (`_lbfArrRepeat`), taken out -- chords travelling with
+      their words. The window keeps its own Undo (typing once it stops, a
+      paste or an arrangement change at once); Full editor lends the Lyrics
+      & Chords editor (`lhcLyricsLend`, its save handed back here). Save is
+      the Songbook editor's: the song held while the window is open
+      (`_sbEditClaim`, let go on close), refused when the stored words
+      changed since it opened or another device holds the song, section
+      names made brackets (`lhcNormaliseSectionTags`), put back into the
+      copy's own key (`_woLibSongBack`) and written by `_sbSetCopyWords`
+      inside one `_lbdChange` -- its LCD slides split again when the
+      projected words changed, and the Builder's Undo takes the words back
+      (gotcha 133).
+    `tools/builder-front-page-harness.js` checks it (81 checks, running the
+    rows, the merge, the drop, the taps, the window's saves, the paste, the
+    key and the arrangement), with 28 mutation cases.
 
 ## Quick Commands for Claude Code
 

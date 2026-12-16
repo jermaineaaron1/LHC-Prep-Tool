@@ -145,6 +145,7 @@ run('the rows', () => {
     function _lbdOvLabel(p) { return p.t; }
     function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
     ${fn('_lbdEsc')}
+    ${fn('_lbdOvPartHtml')}
     ${fn('_lbdOvRowsHtml')}
     return _lbdOvRowsHtml;`);
   const html = env()();
@@ -261,7 +262,7 @@ check('Word: a double border in the design\'s gold, before the page break',
 check('the plain PDF (when the designed one cannot be made): two gold lines before the page turns',
   /doc\.line\(L, y, R, y\); doc\.line\(L, y \+ 5, R, y \+ 5\);\r?\n\s*doc\.addPage\(\); y = TOP;/.test(SRC));
 check('the look: nine pixels of double rule in the design\'s gold, on the screen and the page',
-  /\.lbw \.lbw-ov-end \{ height: 0; margin: 16px 0 0; border-top: 9px double var\(--ld-gold, var\(--lbw-d-gold\)\); \}/.test(SRC) &&
+  /\.lbw \.lbw-ov-end \{ height: 0; margin: 13px 0 0; border-top: 9px double var\(--ld-gold, var\(--lbw-d-gold\)\); \}/.test(SRC) &&
   /\.ldoc \.ldoc-ov-end \{ height: 0; margin: 14px 0 0; border-top: 9px double var\(--ld-gold, #b88e2f\); \}/.test(SRC));
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
