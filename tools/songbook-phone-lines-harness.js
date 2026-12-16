@@ -168,7 +168,8 @@ check('...read back on every load (the order, the shared link, a standalone book
   (SRC.match(/lineFmt: cust\.lineFmt \|\| null/g) || []).length >= 2 && has(/lineFmt: saved\.lineFmt \|\| null/) &&
   (SRC.match(/if \(c\.lineFmt !== undefined\) song\.lineFmt = c\.lineFmt \|\| null;/g) || []).length >= 2);
 check('...on both polls, the quick sync and the Phone view',
-  (SRC.match(/lineFmt:\s+c\.lineFmt \|\| null/g) || []).length >= 2 && has(/lineFmt:\s+s\.lineFmt \|\| null,/) &&
+  (SRC.match(/lineFmt:\s+c\.lineFmt \|\| null/g) || []).length >= 1 && (SRC.match(/songs: result\.items\.map\(_sbIncomingOf\), src: 'db'/g) || []).length === 2 &&
+  has(/lineFmt:\s+s\.lineFmt \|\| null,/) &&
   has(/\{ k: 'format',\s+label: 'formatting lines', fields: \['lineFmt'\] \}/) && /'lineFmt'/.test(varLine('_SBM_PHONE_FIELDS')));
 check('...and another device\'s change is drawn here at once', has(/if \(inc\.lineFmt !== undefined && JSON\.stringify\(inc\.lineFmt \|\| null\) !== JSON\.stringify\(song\.lineFmt \|\| null\)\)/) &&
   /p\.fmt/.test(fn('_sbmRemoteRedraw')));
