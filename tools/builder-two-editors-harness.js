@@ -140,9 +140,9 @@ function makeDevice(db) {
       backgrounds: clone(r.backgrounds) })) };
   };
   dev.item = id => dev.local.items.find(i => i.id === id);
-  dev.save = function() {
-    return SBQ.saveOrder({ id: db.order.id, title: db.order.title, type: 'traditional', serviceDate: 'Dec 20',
-      template: clone(dev.local.template), items: clone(dev.local.items) }).then(r => {
+  dev.save = function(extra) {
+    return SBQ.saveOrder(Object.assign({ id: db.order.id, title: db.order.title, type: 'traditional', serviceDate: 'Dec 20',
+      template: clone(dev.local.template), items: clone(dev.local.items) }, extra || {})).then(r => {
       // As saveCurrentOrder does: the template keys the merge took are taken in.
       (r.tplTaken || []).forEach(k => { dev.local.template[k] = clone(r.template[k]); });
       return r;
@@ -356,6 +356,48 @@ check('the sync reads again for a change to the sections alone', /_orderSyncClea
     check('...nor its own key over the one moved since', db3.items.S1.customizations.transposeSteps, 5);
     check('a row this phone never read: the record is the row as written',
       P.SBQ._baseWithOwn({ id: 'x', title: 'a', customizations: { k: 1 } }, { cust: { t: 2 }, slides: [] }), { id: 'x', title: 'a', customizations: { k: 1, t: 2 }, slides: [] });
+  }
+
+  // ------------------------------------------------------------------
+  console.log('\n9. Two devices filling in the same reading write one (gotcha 188)');
+  {
+    const SRC9 = ['_lbdPfx', '_lbdUid', '_lbdReadingId', '_lbdReadingItem'].map(fn);
+    if (SRC9.some(x => !x)) check('the reading helpers are there', false);
+    else {
+      const db4 = makeDb({ id: 'o29', title: 'T', template: { sectionLayout: [sec('rd', 'Readings')] } }, [row('L1', 'liturgy', 'rd', 0, 'Invocation', { order_id: 'o29' })]);
+      db4.order.id = 'o29';
+      const readingsOf = dev => new Function('currentOrderData', 'SBQ',
+        'function _woScriptureSlides(sub, title, text) { return [{ text: title + ": " + text }]; }\n' + SRC9.join('\n') +
+        '\nreturn { item: _lbdReadingItem, id: _lbdReadingId };')(dev.order, dev.SBQ);
+      const mk = () => { const d = makeDevice(db4); d.load(); d.order = { id: 'o29', allItems: d.local.items }; d.rd = readingsOf(d); return d; };
+      const toLocal = it => ({ id: it.id, itemType: it.itemType, sectionId: it.sectionId, sortOrder: 9, sourceId: '', title: it.title, content: it.content, customizations: {}, slides: it.slides, backgrounds: {} });
+      const X = mk(), Y = mk();
+      // Both open the order at once; each fills in the Gospel.
+      X.local.items.push(toLocal(X.rd.item('rd', { title: 'John 1:1-14', subLabel: 'Gospel', text: 'In the beginning', role: 'gospel' })));
+      Y.local.items.push(toLocal(Y.rd.item('rd', { title: 'John 1:1-14', subLabel: 'Gospel', text: 'In the beginning', role: 'gospel' })));
+      await X.save(); await Y.save();
+      const gospels = () => Object.keys(db4.items).filter(k => db4.items[k].item_type === 'scripture');
+      check('both saved: one Gospel in the order, not two', gospels().length, 1);
+      check('...named for the order, the section and the role', gospels()[0], 'o29__scripture_rd_gospel');
+      check('a reading the user adds by choosing a passage keeps a name of its own', /^o29__scripture_rd_[a-z0-9]{6,}$/.test(X.rd.item('rd', { title: 'Isaiah 9', text: 'x' }).id) && X.rd.item('rd', { title: 'Isaiah 9', text: 'x' }).id !== 'o29__scripture_rd_undefined');
+      check('the name already in the order (a reading moved here keeps its id): a name of its own', X.rd.id('rd', 'gospel') !== 'o29__scripture_rd_gospel');
+      // Y deletes it; X (which had seen it) later adds the Gospel again on purpose.
+      // (Taking a part out says which kind went, as the remove button does, gotcha 122.)
+      const drop = (d, id) => { const a = d.local.items, k = a.findIndex(i => i.id === id); if (k >= 0) a.splice(k, 1); };
+      drop(Y, 'o29__scripture_rd_gospel');
+      await Y.save({ allowClearTypes: { scripture: true } });
+      check('Y took it out', gospels().length, 0);
+      drop(X, 'o29__scripture_rd_gospel');
+      X.local.items.push(toLocal(X.rd.item('rd', { title: 'John 1:1-14', subLabel: 'Gospel', text: 'In the beginning', role: 'gospel' })));
+      await X.save();
+      check('added again on purpose on a device that had seen it: saved, not taken for an echo', gospels(), ['o29__scripture_rd_gospel']);
+      // Y, which still holds its old copy without the Gospel, saves: nothing taken out it did not see.
+      await Y.save();
+      check('...and kept when the other device saves without it', gospels().length, 1);
+    }
+    const fill = fn('_lbdFillReadings') || '';
+    check('the roster fill names each reading by its role', /_lbdReadingItem\(at, \{\n\s*title: g\.title, subLabel: label, text: g\.text, role: g\.role,/.test(fill));
+    check('...and so does Add a reading in the Liturgy Book', /_lbdReadingItem\(at, \{ title: got\.title, subLabel: _lbdSlotForRole\(at, role\), text: got\.text, role: role,/.test(LF));
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

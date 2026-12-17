@@ -94964,13 +94964,34 @@ var WO = (function() {
   function _lbdReadingItem(secId, r) {
     var plan = _woScriptureSlides(r.subLabel, r.title, r.text, r.singAlleluia);
     return {
-      id: _lbdPfx() + 'scripture_' + secId + '_' + _lbdUid(),
+      id: r.role ? _lbdReadingId(secId, r.role) : _lbdPfx() + 'scripture_' + secId + '_' + _lbdUid(),
       itemType: 'scripture', sectionId: secId, sourceId: '',
       title: r.title,
       content: { reference: r.title, subLabel: r.subLabel || '' },
       customizations: {},
       slides: plan.map(function(sl, i) { return { index: i, content: sl.text, background: '' }; })
     };
+  }
+
+  // One of the four readings, by its role (gotcha 188): named for the order,
+  // the section and the role, never at random, so two devices filling in the
+  // same reading at the same moment (two people opening an order that lacks
+  // its readings) write ONE row and not two Gospels. A name already used in
+  // the order -- a reading moved here from another section, which keeps its
+  // id -- falls back to a random one, or the two would be taken for one item.
+  // Being added on purpose, the name is forgotten as "seen": seen, and gone
+  // from the database because another device deleted it, the save would take
+  // the reading for an echo of that deletion and never write it.
+  function _lbdReadingId(secId, role) {
+    var id = _lbdPfx() + 'scripture_' + secId + '_' + String(role).replace(/[^A-Za-z0-9-]/g, '');
+    var all = (currentOrderData && currentOrderData.allItems) || [];
+    for (var i = 0; i < all.length; i++) {
+      if (all[i] && all[i].id === id) return _lbdPfx() + 'scripture_' + secId + '_' + _lbdUid();
+    }
+    var oid = currentOrderData && currentOrderData.id;
+    var seen = oid && typeof SBQ !== 'undefined' && SBQ._knownItems && SBQ._knownItems[oid];
+    if (seen) delete seen[id];
+    return id;
   }
 
   function _lbdReadingTaken(secId, title) {
@@ -95216,7 +95237,7 @@ var WO = (function() {
             var label = _lbdSlotForRole(at, g.role);
             if (_lbdReadingTaken(at, g.title)) return;
             currentOrderData.allItems.push(_lbdReadingItem(at, {
-              title: g.title, subLabel: label, text: g.text,
+              title: g.title, subLabel: label, text: g.text, role: g.role,
               singAlleluia: g.role === 'gospel' && getOrderType() === 'traditional'
             }));
             labels.push(label);
@@ -105538,7 +105559,7 @@ var WO = (function() {
       if (!has(at)) at = secId;
       if (!has(at)) throw _woSayErr('That section is no longer in the order.');
       if (_lbdReadingTaken(at, got.title)) throw _woSayErr(got.title + ' is already in ' + _lbdSecTitle(at) + '.');
-      var item = _lbdReadingItem(at, { title: got.title, subLabel: _lbdSlotForRole(at, role), text: got.text,
+      var item = _lbdReadingItem(at, { title: got.title, subLabel: _lbdSlotForRole(at, role), text: got.text, role: role,
         singAlleluia: role === 'gospel' && getOrderType() === 'traditional' });
       var ok = _lbdChange(function() {
         var spot = _woReadingSpot(_woSectionItems(at), role), all = currentOrderData.allItems, bi = -1;

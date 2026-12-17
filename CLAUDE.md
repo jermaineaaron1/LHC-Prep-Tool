@@ -11585,7 +11585,32 @@ the anon key -- verify as `postgres`, not as the app.
     stand-ins over a small DOM with text nodes, run against stand-ins; the
     print window's wiring by its source), with 44 mutation cases.
 
-188. **The Program/Live preview is the wall at a smaller size, so its words
+188. **A reading filled in from the Roster is named for its role, so two
+    devices filling it at once write one row.** Found 2026-12-17 checking
+    what #631/#632 left open: two people opening an upcoming order that lacks
+    its readings each had the Builder fill them in (`_lbdFillReadings`, gotcha
+    48), and each reading was given a random id -- two rows, two Gospels,
+    which the order kept (an item another device added is never deleted,
+    gotcha 40's rails). LCD Projection names its readings by place when it
+    saves, so two LCD screens already wrote the same rows; the Builder did
+    not. Now a reading of one of the four roles (the fill, and the Liturgy
+    Book's Add a reading) is `<order>__scripture_<section>_<role>`
+    (`_lbdReadingId`); a reading the user adds by choosing a passage keeps a
+    random id. Two things that name has to get right: an item with that id
+    already in the order (a reading moved here from another section keeps its
+    id) makes it fall back to a random one, or `_woUniqueItems` would take
+    the two for one and drop one; and the name is forgotten as SEEN when it
+    is made (`SBQ._knownItems`), because the save skips an id this device
+    has seen that is no longer stored, taking it for an echo of another
+    device's deletion -- and a reading added again on purpose, after
+    somebody else took it out, would never be written. A fill never re-adds
+    a reading somebody took out (the roles noted in
+    `template.rosterReadings`); the ribbon's Roster readings button does,
+    as it is asked to. `tools/builder-two-editors-harness.js` section 9 runs
+    two devices filling the same Gospel through the real save, a delete
+    elsewhere and a deliberate re-add; 5 mutation cases.
+
+189. **The Program/Live preview is the wall at a smaller size, so its words
     are the same fraction of it.** From the operator (2026-12-15), on a
     screenshot of the console with the Media Tray open: "the words in the
     projection window preview gets cutoff ... I want the words to be shrinked
@@ -11632,7 +11657,7 @@ the anon key -- verify as `postgres`, not as the app.
     - Measured after: tray open 10.00px, tray collapsed 11.52px, a 375px phone
       7.64px, nothing clipped in any of the three.
 
-189. **Every projected word is bold with a shadow, and one value says what
+190. **Every projected word is bold with a shadow, and one value says what
     the shadow is.** From the operator (2026-12-15): "can you make all the
     letters bold and have a shadow to give the texts a more pop out effect".
     - **Three surfaces showed the same words three ways**: the wall had a px
@@ -11658,9 +11683,9 @@ the anon key -- verify as `postgres`, not as the app.
       the overlay -- which IS the output where the projection window cannot be
       opened (gotcha 75) -- had neither either. Both take the family, colour,
       weight and style; the preview does NOT take the size, which is the fit's
-      (gotcha 188), and the overlay keeps its own fixed 2.8rem.
+      (gotcha 189), and the overlay keeps its own fixed 2.8rem.
 
-190. **The order poll compares the items and, now, the half of an order that
+191. **The order poll compares the items and, now, the half of an order that
     is not an item.** From the operator (2026-12-15): "When multiple users are
     in the same LCD projection order, the other devices don't see the change
     unless they refresh the whole entire app ... a banner refresh will appear

@@ -5752,7 +5752,18 @@ const CASES = [
     s => s.replace("            ownOf[snap.id] = { cust: cust, cont: cont, slides: mine('slides') ? (snap.slides || []) : undefined };", "")],
   ['builder-two-editors-harness.js', "the phone's copy keeps the old customizations after its own write",
     s => s.replace("    if (own.cust) o.customizations = Object.assign({}, o.customizations || {}, JSON.parse(JSON.stringify(own.cust)));", "")],
-  // ---- The LCD projection, 2026-12-15 (gotchas 188-190) --------------
+  // Two devices filling in the same reading write one row (gotcha 188).
+  ['builder-two-editors-harness.js', "a filled-in reading is named at random again, so two devices write two",
+    s => s.replace("      id: r.role ? _lbdReadingId(secId, r.role) : _lbdPfx() + 'scripture_' + secId + '_' + _lbdUid(),", "      id: _lbdPfx() + 'scripture_' + secId + '_' + _lbdUid(),")],
+  ['builder-two-editors-harness.js', "a reading added again after another device deleted it is taken for an echo",
+    s => s.replace("    if (seen) delete seen[id];\r\n    return id;", "    return id;")],
+  ['builder-two-editors-harness.js', "a reading's name already in the order is used twice",
+    s => s.replace("      if (all[i] && all[i].id === id) return _lbdPfx() + 'scripture_' + secId + '_' + _lbdUid();", "      if (false) return _lbdPfx() + 'scripture_' + secId + '_' + _lbdUid();")],
+  ['builder-two-editors-harness.js', "the roster fill names its readings at random",
+    s => s.replace("              title: g.title, subLabel: label, text: g.text, role: g.role,", "              title: g.title, subLabel: label, text: g.text,")],
+  ['builder-two-editors-harness.js', "the Liturgy Book's Add a reading names it at random",
+    s => s.replace("text: got.text, role: role,\r\n        singAlleluia:", "text: got.text,\r\n        singAlleluia:")],
+  // ---- The LCD projection, 2026-12-15 (gotchas 189-191) --------------
   ["projection-look-harness.js", "the template baseline is seeded from a failed read",
     s => s.replace("      if (!seen) { _orderSyncSeen[oid] = live; return; }",
                    "      if (!seen) { _orderSyncSeen[oid] = live; _orderSyncSeenTpl[oid] = liveTpl; return; }")],
