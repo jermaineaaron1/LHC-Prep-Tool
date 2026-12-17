@@ -40529,6 +40529,14 @@ var SBQ = {
             if (mine('transposeSteps')) cust.transposeSteps   = snap.transposeSteps || 0;
             if (mine('liturgistNotes')) cust.liturgistNotes   = snap.liturgistNotes || '';
             if (mine('richLyrics'))     cust.customRichLyrics = snap.richLyrics != null ? snap.richLyrics : null;
+            // A standalone songbook's words with its drawn words (gotcha 194),
+            // marked as the book's: its older rows hold words left from old
+            // full saves. Only when named: a service's go with its full save.
+            if (/^standalone_/.test(orderId) && snap.__fields && snap.__fields.indexOf('customLyrics') !== -1 &&
+                typeof snap.customLyrics === 'string') {
+              cust.customLyrics = snap.customLyrics;
+              cust.sbWords = true;
+            }
             // The version the copy sings: written when there is one, or when
             // there was and it went back to Standard, so every other row
             // merges to exactly what is stored and is not sent.
@@ -42829,7 +42837,101 @@ var SBQ_SONGBOOKS = {
     });
   },
 
-  save: function(sbObj) {
+  // -- A songbook open on a stale copy (2026-12-17, gotcha 194) ---------------
+  // A standalone songbook's full save wrote the whole row -- every song's
+  // words, drawings, key and links -- from this device's copy, so a book left
+  // open on one phone put back what another had changed since. Now the open
+  // book's save is MERGED with what is stored: a song's field this device did
+  // not change since it opened or last saved the book (_base) is taken as
+  // stored. Its words travel as one (customLyrics, hasCustomLyrics,
+  // richLyrics). The songs and their order are this device's when it changed
+  // them, else as stored; changed on both, its order, less the songs taken out
+  // elsewhere, with the songs added elsewhere after the one before them there.
+  _base: {},   // songbook id -> { name, songIds, items } as this device has it
+  noteBase: function(id, book) {
+    if (!id || !book) return;
+    SBQ_SONGBOOKS._base[id] = JSON.parse(JSON.stringify({
+      name: book.name || '', songIds: book.songIds || [], items: book.items || [] }));
+  },
+  // (pure) Each entry's key: its song and which time it comes ('song_1#2').
+  _bookKeys: function(list, songOf) {
+    var n = {};
+    return (list || []).map(function(x) {
+      var sid = String(songOf ? songOf(x) : x);
+      n[sid] = (n[sid] || 0) + 1;
+      return sid + '#' + n[sid];
+    });
+  },
+  // This device took these fields of one song from another device (the
+  // Songbook's live layer): they are its own copy from here on.
+  takeFields: function(id, key, vals) {
+    var b = SBQ_SONGBOOKS._base[id];
+    if (!b || !vals) return;
+    var keys = SBQ_SONGBOOKS._bookKeys(b.items, function(it) { return it && it.songId; });
+    var i = keys.indexOf(key);
+    if (i < 0) return;
+    Object.keys(vals).forEach(function(f) {
+      if (vals[f] === undefined) delete b.items[i][f];
+      else b.items[i][f] = JSON.parse(JSON.stringify(vals[f]));
+    });
+    if (Object.prototype.hasOwnProperty.call(vals, 'customLyrics')) b.items[i].hasCustomLyrics = !!vals.customLyrics;
+  },
+  _BOOK_GROUPS: [['customLyrics', 'hasCustomLyrics', 'richLyrics']],
+  // (pure) L this device's book, S the stored one, B this device's base.
+  _mergeBook: function(L, S, B) {
+    var J = function(v) { return JSON.stringify(v === undefined ? null : v, SBQ._stableKeys); };
+    var K = SBQ_SONGBOOKS._bookKeys, songOf = function(it) { return it && it.songId; };
+    var set = function(l) { var o = {}; l.forEach(function(k) { o[k] = 1; }); return o; };
+    var mapOf = function(items) {
+      var m = {}, ks = K(items || [], songOf);
+      ks.forEach(function(k, i) { if (!m[k]) m[k] = (items || [])[i]; });
+      return m;
+    };
+    var Lk = K(L.songIds), Sk = K(S.songIds), Bk = K(B.songIds);
+    var order;
+    if (J(Lk) === J(Bk)) order = Sk;
+    else if (J(Sk) === J(Bk)) order = Lk;
+    else {
+      var inB = set(Bk), inS = set(Sk), inL = set(Lk);
+      order = Lk.filter(function(k) { return !(inB[k] && !inS[k]); });
+      Sk.forEach(function(k, i) {
+        if (inB[k] || inL[k]) return;
+        var at = i ? order.indexOf(Sk[i - 1]) : -1;
+        order.splice(at + 1, 0, k);
+      });
+    }
+    var Li = mapOf(L.items), Si = mapOf(S.items), Bi = mapOf(B.items);
+    var grouped = {};
+    SBQ_SONGBOOKS._BOOK_GROUPS.forEach(function(g) { g.forEach(function(f) { grouped[f] = g; }); });
+    var items = order.map(function(k) {
+      var l = Li[k], st = Si[k], b = Bi[k];
+      if (!l) return st || { songId: k.slice(0, k.lastIndexOf('#')) };
+      if (!st || !b) return l;
+      var out = {}, fields = {}, done = {};
+      [l, st, b].forEach(function(x) { Object.keys(x).forEach(function(f) { fields[f] = 1; }); });
+      Object.keys(fields).forEach(function(f) {
+        if (done[f]) return;
+        var g = grouped[f] || [f];
+        var mine = g.some(function(x) { return J(l[x]) !== J(b[x]); });
+        g.forEach(function(x) {
+          done[x] = 1;
+          var v = mine ? l[x] : st[x];
+          if (v !== undefined) out[x] = v;
+        });
+      });
+      return out;
+    });
+    return {
+      name: J(L.name) !== J(B.name) ? L.name : S.name,
+      songIds: order.map(function(k) { return k.slice(0, k.lastIndexOf('#')); }),
+      items: items
+    };
+  },
+
+  // opts.base: this device's copy of the book (SBQ_SONGBOOKS._base) -- the
+  // save is then merged with what is stored, read first (gotcha 194). A read
+  // that fails writes nothing (gotcha 181). Without one, the row as given.
+  save: function(sbObj, opts) {
     SBQ.invalidateUsageIndex();   // song_ids is where songbook membership lives
     var sb = SBQ_SONGBOOKS._sb();
     if (!sb) return Promise.reject(new Error('Supabase not ready'));
@@ -42841,13 +42943,31 @@ var SBQ_SONGBOOKS = {
       created_date: sbObj.createdDate  || new Date().toISOString(),
       created_by:   sbObj.createdBy    || ''
     };
-    return sb.from('songbooks').upsert([row]).then(function(r) {
-      if (r.error) {
-        SBQ_SONGBOOKS._tableExists = false;
-        throw new Error(r.error.message);
-      }
-      SBQ_SONGBOOKS._tableExists = true;
-    });
+    var write = function() {
+      return sb.from('songbooks').upsert([row]).then(function(r) {
+        if (r.error) {
+          SBQ_SONGBOOKS._tableExists = false;
+          throw new Error(r.error.message);
+        }
+        SBQ_SONGBOOKS._tableExists = true;
+      });
+    };
+    var base = opts && opts.base;
+    if (!base) return write();
+    return sb.from('songbooks').select('id,name,song_ids,items,created_date').eq('id', sbObj.id).maybeSingle()
+      .then(function(r) {
+        if (!r || r.error) throw new Error('Could not read the songbook to merge into' + (r && r.error ? ': ' + r.error.message : ''));
+        if (r.data) {
+          var m = SBQ_SONGBOOKS._mergeBook({ name: row.name, songIds: row.song_ids, items: row.items },
+            { name: r.data.name || '', songIds: r.data.song_ids || [], items: r.data.items || [] }, base);
+          row.name = m.name || row.name;
+          row.song_ids = m.songIds;
+          row.items = m.items;
+          if (r.data.created_date) row.created_date = r.data.created_date;
+          if (!sbObj.createdBy) delete row.created_by;   // never a blank over the maker
+        }
+        return write();
+      });
   },
 
   remove: function(id) {
@@ -47208,6 +47328,46 @@ var WO = (function() {
   }
   // ── End mobile preview ────────────────────────────────────────────────
 
+  // A standalone songbook's songs as its songbooks row keeps them (items).
+  // The full save writes them; the open notes them as this device's copy
+  // (gotcha 194).
+  function _sbStandaloneItems() {
+    return songOrderSections.map(function(s) {
+      return {
+        songId:                  s.songId,
+        pageMargin:              sbPageMargins[s.songId] || 0,
+        manualBreaks:            sbManualBreaks[s.songId] || null,
+        fontOverride:            sbSongFontOverrides[s.songId] || null,
+        transposeSteps:          s.transposeSteps || 0,
+        customLyrics:            s.customLyrics || '',
+        hasCustomLyrics:         !!(s.customLyrics),
+        annotations:             s.annotations || [],
+        imgAnnotations:          s.imgAnnotations || {},
+        customYoutube:           s.customYoutube || [],
+        customDocs:              s.customDocs || [],
+        sbFiles:                 s.sbFiles || [],
+        sbLinks:                 s.sbLinks || [],
+        removedLibraryDocUrls:   s.removedLibraryDocUrls || [],
+        removedLibraryYoutubeUrls: s.removedLibraryYoutubeUrls || [],
+        sbLyricsColumns:         s.sbLyricsColumns || 1,
+        textAnnotations:         s.textAnnotations || [],
+        slides:                  s.slides || [],
+        savedSlides:             s.savedSlides || [],
+        backgrounds:             s.backgrounds || {},
+        richLyrics:              s.richLyrics || null,
+        liturgistNotes:          s.liturgistNotes || '',
+        // its name, so a song later deleted from the library is still named
+        title:                   s.libTitle || s.title || '',
+        artist:                  s.artist || '',
+        lineFmt:                 s.lineFmt || null,
+        versionId:               s.versionId || '',
+        // The book's shared choice of pages (gotcha 16): left out, every
+        // close of the book put everyone back on Choir (review, 2026-11-12).
+        choirView:               s.choirView || ''
+      };
+    });
+  }
+
   function saveCurrentOrder(silent) {
     if (!currentOrderData) return;
     // The songbook's changes taken before now are in this save (gotcha 185).
@@ -47293,48 +47453,19 @@ var WO = (function() {
       }
 
       // Save full per-song data so transpositions, custom lyrics etc. survive reload
-      var items = songOrderSections.map(function(s) {
-        return {
-          songId:                  s.songId,
-          pageMargin:              sbPageMargins[s.songId] || 0,
-          manualBreaks:            sbManualBreaks[s.songId] || null,
-          fontOverride:            sbSongFontOverrides[s.songId] || null,
-          transposeSteps:          s.transposeSteps || 0,
-          customLyrics:            s.customLyrics || '',
-          hasCustomLyrics:         !!(s.customLyrics),
-          annotations:             s.annotations || [],
-          imgAnnotations:          s.imgAnnotations || {},
-          customYoutube:           s.customYoutube || [],
-          customDocs:              s.customDocs || [],
-          sbFiles:                 s.sbFiles || [],
-          sbLinks:                 s.sbLinks || [],
-          removedLibraryDocUrls:   s.removedLibraryDocUrls || [],
-          removedLibraryYoutubeUrls: s.removedLibraryYoutubeUrls || [],
-          sbLyricsColumns:         s.sbLyricsColumns || 1,
-          textAnnotations:         s.textAnnotations || [],
-          slides:                  s.slides || [],
-          savedSlides:             s.savedSlides || [],
-          backgrounds:             s.backgrounds || {},
-          richLyrics:              s.richLyrics || null,
-          liturgistNotes:          s.liturgistNotes || '',
-          // its name, so a song later deleted from the library is still named
-          title:                   s.libTitle || s.title || '',
-          artist:                  s.artist || '',
-          lineFmt:                 s.lineFmt || null,
-          versionId:               s.versionId || '',
-          // The book's shared choice of pages (gotcha 16): left out, every
-          // close of the book put everyone back on Choir (review, 2026-11-12).
-          choirView:               s.choirView || ''
-        };
-      });
+      var items = _sbStandaloneItems();
 
-      SBQ_SONGBOOKS.save({
-        id: _sbStandaloneId,
-        name: currentOrderData.title || 'Untitled Songbook',
-        songIds: songIds,
-        items: items,
+      // Merged, song by song and field by field, with what is stored, against
+      // this device's copy as it opened or last saved the book (gotcha 194):
+      // a book left open on a stale copy no longer writes every song's old
+      // words, drawings and key back over everyone's.
+      var _sbId = _sbStandaloneId;
+      var _sbMine = { id: _sbId, name: currentOrderData.title || 'Untitled Songbook',
+        songIds: songIds, items: items };
+      SBQ_SONGBOOKS.save(Object.assign({}, _sbMine, {
         createdDate: currentOrderData.createdDate || new Date().toISOString()
-      }).then(function() {
+      }), { base: SBQ_SONGBOOKS._base[_sbId] }).then(function() {
+        SBQ_SONGBOOKS.noteBase(_sbId, _sbMine);   // this device's copy, the base of its next save
         _sbOriginalSongIds = songIds.slice(); // update guard after successful save
         sbSetSaveStatus('saved');
       }).catch(function() {
@@ -62121,6 +62252,15 @@ var WO = (function() {
             if (Array.isArray(c.annotations)) song.annotations = c.annotations;
             if (c.imgAnnotations && typeof c.imgAnnotations === 'object') song.imgAnnotations = c.imgAnnotations;
             if (c.customRichLyrics != null) song.richLyrics = c.customRichLyrics;
+            // The words with them, when a quick save wrote them (gotcha 194):
+            // the drawn words alone, over the songbook row's older words, were
+            // what a stale copy then saved back. Unmarked, a row's words are
+            // left from an old full save and are not the book's.
+            if (c.sbWords && typeof c.customLyrics === 'string') {
+              song.customLyrics = c.customLyrics;
+              song.hasCustomLyrics = !!c.customLyrics;
+              song.lyrics = c.customLyrics || song.masterLyrics || song.lyrics || '';
+            }
             if (typeof c.transposeSteps === 'number') song.transposeSteps = c.transposeSteps;
             if (c.liturgistNotes != null) song.liturgistNotes = c.liturgistNotes;
             if (typeof c.versionId === 'string') song.versionId = c.versionId;
@@ -62175,6 +62315,13 @@ var WO = (function() {
             });
           }
         });
+        // This device's copy of the book as it opened: the base its full save
+        // is merged against (gotcha 194). Not a copy from the device's list.
+        if (!_sbListFromDevice && currentOrderData && currentOrderData.id === 'standalone_' + sbId) {
+          SBQ_SONGBOOKS.noteBase(sbId, { name: currentOrderData.title || '',
+            songIds: songOrderSections.map(function(s) { return s.songId; }).filter(function(id) { return id && typeof id === 'string'; }),
+            items: _sbStandaloneItems() });
+        }
         // Allow opening even if empty — songbook will show empty state
         _openSongbookModal();
       });
@@ -82628,8 +82775,18 @@ var WO = (function() {
       sbLinks:         Array.isArray(cont.sbLinks)        ? cont.sbLinks       : [],
       versionId:       typeof c.versionId === 'string' ? c.versionId : '',
       lineFmt:         c.lineFmt || null,
-      customLyrics:    c.customLyrics || ''
+      customLyrics:    _sbRowWords(c)
     };
+  }
+  // What a stored row says of a copy's own words (gotcha 194). A service's
+  // rows always carry them; a standalone songbook's carry them only when the
+  // quick save wrote them (sbWords) -- an unmarked or missing value there is
+  // nothing said, and was read as "no words of its own": a check that found
+  // another device's drawing wiped every song's own words on this device.
+  function _sbRowWords(c) {
+    var standalone = (typeof _sbStandaloneId !== 'undefined') && !!_sbStandaloneId;
+    if (!standalone) return c.customLyrics || '';
+    return (c.sbWords && typeof c.customLyrics === 'string') ? c.customLyrics : undefined;
   }
 
   // 349 — Start fast sync when Songbook is open
@@ -83612,11 +83769,17 @@ var WO = (function() {
   // whole by syncItems), each naming the quick-save fields this phone
   // changed and has not seen saved (__fields).
   function _sbLiveDbSnaps(now) {
+    // A standalone songbook's quick save carries the words too (gotcha 194):
+    // its full save goes to the songbooks row, so another device's check
+    // otherwise saw the drawn words change and not the words. A service's
+    // words stay with its full save, which stores a transposed copy's
+    // words in its own way (gotcha 46).
+    var dbf = ((typeof _sbStandaloneId !== 'undefined') && _sbStandaloneId) ? _SB_LIVE_DB.concat(['customLyrics']) : _SB_LIVE_DB;
     return songOrderSections
       .filter(function(s) { return !!s.id; })
       .map(function(s, idx) {
         var snap = sbBuildSongSnapshot(s, idx), pend = _sbLive.pend[s.id] || {};
-        snap.__fields = _SB_LIVE_DB.filter(function(f) { return pend[f] != null && pend[f] <= now; });
+        snap.__fields = dbf.filter(function(f) { return pend[f] != null && pend[f] <= now; });
         return snap;
       });
   }
@@ -83646,7 +83809,8 @@ var WO = (function() {
     var snap = sbBuildSongSnapshot(song, idx), base = _sbLive.base[song.id];
     var pend = _sbLive.pend[song.id] || {}, out = { id: inc.id }, any = false;
     Object.keys(inc).forEach(function(f) {
-      if (f === 'id' || _SB_LIVE_FIELDS.indexOf(f) === -1) return;
+      // Nothing said of a field (undefined) is no news of it (gotcha 194).
+      if (f === 'id' || _SB_LIVE_FIELDS.indexOf(f) === -1 || inc[f] === undefined) return;
       var I = _sbLiveJson(inc[f]);
       var v = _sbLiveVerdict({ inc: I, local: _sbLiveJson(snap[f]), base: base[f],
         pend: pend[f] != null ? pend[f] : null, src: src, at: at, cid: cid, me: _edClientId });
@@ -83692,6 +83856,14 @@ var WO = (function() {
       out[p] = raw ? SBQ._pathGet(raw, p) : inc[f];
     });
     return out;
+  }
+
+  // A standalone songbook song's key in its row: its song, and which time it
+  // comes in the book ('song_1#2').
+  function _sbBookKey(song) {
+    var n = 0, i = songOrderSections.indexOf(song);
+    for (var k = 0; k <= i; k++) if (songOrderSections[k] && songOrderSections[k].songId === song.songId) n++;
+    return String(song.songId) + '#' + Math.max(1, n);
   }
 
   // The live broadcast and the same-browser channel are one send now.
@@ -83905,6 +84077,12 @@ var WO = (function() {
       var took = _sbTookPaths(sbBuildSongSnapshot(song, songOrderSections.indexOf(song)), inc0,
         src === 'db' ? (_rawOf[inc0.id] || null) : null);
       SBQ._takePaths(currentOrderData.id, song.id, took);
+      // A standalone songbook's row keeps them under the same names.
+      if (typeof _sbStandaloneId !== 'undefined' && _sbStandaloneId && window.SBQ_SONGBOOKS) {
+        var vals = {};
+        Object.keys(_SB_ROW_PATH).forEach(function(f) { if (took.hasOwnProperty(_SB_ROW_PATH[f])) vals[f] = inc0[f]; });
+        SBQ_SONGBOOKS.takeFields(_sbStandaloneId, _sbBookKey(song), vals);
+      }
     });
 
     _sbLastRealtimeBroadcastTs = Date.now();

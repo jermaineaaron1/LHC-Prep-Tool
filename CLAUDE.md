@@ -12110,15 +12110,44 @@ the anon key -- verify as `postgres`, not as the app.
       poll's way: `sbApplyBroadcast(..., src: 'db', rows: result._rows)`, the
       words with the chords, and what the phone changed and has not saved yet
       left as it is.
+    - **A standalone songbook (LHC Caroling) saved every song whole** to
+      `songbooks.items` (`SBQ_SONGBOOKS.save`), so a book left open on a stale
+      copy put back every song's old words, drawings and key. Its full save is
+      now merged with what is stored (`save(sbObj, { base })`, read first; a
+      read that fails writes nothing) against this device's copy
+      (`SBQ_SONGBOOKS._base`: noted when the book opens -- after its rows are
+      taken in, from `_sbStandaloneItems()`, the full save's own builder, never
+      from the device's list -- and after each save of it; `takeFields` for
+      what the Songbook takes). `_mergeBook` (pure): a song's field this device
+      did not change is as stored; its words travel as one (`_BOOK_GROUPS`:
+      customLyrics, hasCustomLyrics, richLyrics); a song is its song and which
+      time it comes (`_bookKeys`, 'song_1#2'); the songs and their order are
+      this device's when it changed them, else as stored, and changed on both,
+      its order less the songs taken out elsewhere, with the songs added there
+      after the one before them; the name likewise; never a blank over
+      `created_by`. The read-modify-write callers (rename, add a song, a song's
+      pages) still write the row they have just read, as before.
+    - **A standalone songbook's stored rows did not hold its words, and that
+      read as "none".** Its quick save (`syncItems` into `standalone_<id>`)
+      wrote the drawn words (`customRichLyrics`) and never the words, its older
+      rows hold `customLyrics: ''` from old full saves, and `_sbIncomingOf` read
+      a missing or empty value as no words of its own -- so a check that found
+      another device's drawing could take every song's own words away on this
+      device, and its next save away for everyone. Now its quick save carries
+      the words when they changed (`_sbLiveDbSnaps` adds `customLyrics` for a
+      standalone book only: a service's words stay with its full save, which
+      stores a transposed copy's words its own way, gotcha 46), marked
+      `sbWords: true`; a standalone row's words are read only when marked
+      (`_sbRowWords`; a service's as before), by the poll and by the open; and
+      `_sbLiveIn` takes a field the news says nothing of (undefined) as no news.
     - Known limit, stated: a value taken by a path that does not say so, and
       then deliberately set back to the device's earlier value, is not saved
       (it looks like no change). Every path known to take a read says so.
-      Standalone songbooks (LHC Caroling) save their songs whole to
-      `songbooks.items` and are not covered here.
     `tools/stale-copy-writeback-harness.js` replays the practice with two
     devices through the page's own `loadOrder`, `saveOrder` and `syncItems`
     against one stand-in database, then the record's rules, the Songbook's
-    marks and Refresh RUN, and the wiring (53 checks), with 19 mutation cases;
+    marks and Refresh RUN, the wiring, and a standalone songbook's merge, its
+    save with two phones and its words (78 checks), with 37 mutation cases;
     against master its replay fails 6 checks (`--expect-broken`).
     `songbook-live-changed-only-harness.js` section 10 runs a phone taking a
     change by its poll and from another phone.

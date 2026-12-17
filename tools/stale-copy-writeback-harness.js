@@ -386,6 +386,109 @@ function practice() {
   check('the quick save notes its read, and its copy as the phone has it',
     /SBQ\._noteRead\(orderId, cur\.data \|\| \[\]\);/.test(sync) && /if \(prev\) SBQ\._setBase\(orderId, SBQ\._baseWithOwn\(prev, own\), paths\);/.test(sync) && !/SBQ\._noteStored\(/.test(sync));
 
+  // ------------------------------------------------------------------
+  console.log('\n6. A standalone songbook (LHC Caroling): its save merged, its words read only when marked');
+  const bookSrc = ['_base', '_bookKeys', 'noteBase', 'takeFields', '_BOOK_GROUPS', '_mergeBook', 'save']
+    .map(n => n === '_base' ? '_base: {}' : (n === '_BOOK_GROUPS' ? prop(n)
+      : (n === 'save' ? (block(/^\s*save: function\(sbObj, opts\)/) || '').replace(/,\s*$/, '') || null : method(n))));
+  check('the songbook store\'s merge is there', bookSrc.every(Boolean));
+  if (bookSrc.every(Boolean)) {
+    const makeBooks = (client) => new Function('SBQ', 'client', 'getSupabaseClient',
+      'var SBQ_SONGBOOKS = {' + bookSrc.join(',\n') + ',\n_sb: function() { return client; }, _tableExists: true };\nreturn SBQ_SONGBOOKS;')(
+      { _stableKeys: S._stableKeys, invalidateUsageIndex() {} }, client, () => client);
+    const item = (songId, extra) => Object.assign({ songId, transposeSteps: 0, customLyrics: '', hasCustomLyrics: false,
+      richLyrics: null, annotations: [] }, extra || {});
+    const book = (ids, items, name) => ({ name: name || 'LHC Caroling 2026', songIds: ids, items });
+    let SB = makeBooks(null);
+    const B0 = book(['a', 'b'], [item('a', { customLyrics: 'A three verses', hasCustomLyrics: true }), item('b')]);
+    // A stale copy (nothing changed here) keeps what another device stored.
+    let m = SB._mergeBook(clone(B0), book(['a', 'b'], [item('a', { customLyrics: 'A two verses', hasCustomLyrics: true }), item('b')]), clone(B0));
+    check('a song this device did not change keeps the stored words', m.items[0].customLyrics, 'A two verses');
+    // This device moved a key; another took a verse out of the same song.
+    const L1 = clone(B0); L1.items[0].transposeSteps = 2;
+    m = SB._mergeBook(L1, book(['a', 'b'], [item('a', { customLyrics: 'A two verses', hasCustomLyrics: true }), item('b')]), clone(B0));
+    check('...its own change goes in, the other\'s words stay', [m.items[0].transposeSteps, m.items[0].customLyrics], [2, 'A two verses']);
+    // The words travel as one: changed here, all three are this device's.
+    const L2 = clone(B0); L2.items[1].customLyrics = 'B mine'; L2.items[1].hasCustomLyrics = true;
+    m = SB._mergeBook(L2, book(['a', 'b'], [item('a'), item('b', { richLyrics: '<i>B theirs</i>' })]), clone(B0));
+    check('...the words, whether it has words and the drawn words go together (never theirs drawn over mine)',
+      [m.items[1].customLyrics, m.items[1].hasCustomLyrics, m.items[1].richLyrics], ['B mine', true, null]);
+    // The songs and their order.
+    m = SB._mergeBook(clone(B0), book(['b', 'a', 'c'], [item('b'), item('a'), item('c')]), clone(B0));
+    check('songs reordered and added elsewhere: as stored', m.songIds, ['b', 'a', 'c']);
+    const L3 = clone(B0); L3.songIds = ['b', 'a']; L3.items = [L3.items[1], L3.items[0]];
+    m = SB._mergeBook(L3, book(['a', 'b'], [item('a'), item('b')]), clone(B0));
+    check('songs reordered here: this device\'s order', m.songIds, ['b', 'a']);
+    const L4 = clone(B0); L4.songIds = ['b', 'a']; L4.items = [L4.items[1], L4.items[0]];
+    m = SB._mergeBook(L4, book(['a', 'c'], [item('a'), item('c')]), clone(B0));
+    check('both changed: this device\'s order, less a song taken out elsewhere, with one added there', m.songIds, ['a', 'c']);
+    m = SB._mergeBook(book(['a', 'a'], [item('a', { transposeSteps: 1 }), item('a', { transposeSteps: 5 })]),
+      book(['a', 'a'], [item('a', { transposeSteps: 1 }), item('a', { transposeSteps: 3 })]),
+      book(['a', 'a'], [item('a', { transposeSteps: 1 }), item('a', { transposeSteps: 3 })]));
+    check('a song sung twice is two entries, each its own', m.items.map(x => x.transposeSteps), [1, 5]);
+    check('the name: this device\'s when it renamed the book, else as stored',
+      [SB._mergeBook(book(['a'], [], 'New name'), book(['a'], [], 'Stored'), book(['a'], [], 'Old')).name,
+       SB._mergeBook(book(['a'], [], 'Old'), book(['a'], [], 'Stored'), book(['a'], [], 'Old')).name], ['New name', 'Stored']);
+    SB.noteBase('sb1', clone(B0));
+    SB.takeFields('sb1', 'b#1', { customLyrics: 'Taken', transposeSteps: 4 });
+    check('what this device takes from another goes into its copy', [SB._base.sb1.items[1].customLyrics, SB._base.sb1.items[1].hasCustomLyrics, SB._base.sb1.items[1].transposeSteps], ['Taken', true, 4]);
+
+    // Two devices, the real save, one stand-in table.
+    const tbl = { row: { id: 'sb1', name: 'LHC Caroling 2026', song_ids: ['a', 'b'], items: clone(B0.items), created_date: 'd0', created_by: 'Aaron' }, failRead: false, writes: 0 };
+    const client = { from() { return {
+      select() { return { eq() { return { maybeSingle() { return Promise.resolve(tbl.failRead ? { error: { message: 'offline' } } : { data: clone(tbl.row), error: null }); } }; } }; },
+      upsert(rows) { tbl.writes++; Object.assign(tbl.row, clone(rows[0])); return Promise.resolve({ error: null }); }
+    }; } };
+    const PA = makeBooks(client), PB = makeBooks(client);
+    PA.noteBase('sb1', clone(B0)); PB.noteBase('sb1', clone(B0));
+    const A1 = clone(B0); A1.items[0].customLyrics = 'A two verses';
+    await PA.save(Object.assign({ id: 'sb1' }, A1), { base: PA._base.sb1 });
+    PA.noteBase('sb1', A1);
+    const B1 = clone(B0); B1.items[1].transposeSteps = -2;           // the stale phone moves another song's key
+    await PB.save(Object.assign({ id: 'sb1' }, B1), { base: PB._base.sb1 });
+    check('a stale phone\'s save keeps the verse another took out', tbl.row.items[0].customLyrics, 'A two verses');
+    check('...and saves its own change', tbl.row.items[1].transposeSteps, -2);
+    check('...never a blank over who made the book, nor its date', [tbl.row.created_by, tbl.row.created_date], ['Aaron', 'd0']);
+    tbl.failRead = true; const w0 = tbl.writes;
+    let refused = false;
+    try { await PB.save(Object.assign({ id: 'sb1' }, B1), { base: PB._base.sb1 }); } catch (e) { refused = /Could not read/.test(e.message); }
+    check('a read that fails writes nothing, and says so', [refused, tbl.writes], [true, w0]);
+  }
+  // What a stored row says of a copy's own words.
+  const rw = fn('_sbRowWords');
+  check('the reader of a row\'s words is there', !!rw);
+  if (rw) {
+    const W = sa => new Function('_sbStandaloneId', rw + '\nreturn _sbRowWords;')(sa);
+    check('a service\'s row: its words, or none', [W(null)({ customLyrics: 'X' }), W(null)({})], ['X', '']);
+    check('a standalone songbook\'s row: nothing said unless the quick save marked them',
+      [W('sb1')({ customLyrics: '' }), W('sb1')({}), W('sb1')({ customLyrics: 'X', sbWords: true }), W('sb1')({ customLyrics: '', sbWords: true })],
+      [undefined, undefined, 'X', '']);
+  }
+  // The quick save writes them, marked, for a standalone songbook only.
+  for (const oid of ['standalone_sb1', 'o25']) {
+    const qdb = makeDb({ id: oid, title: 'x', template: {}, last_edited: 't0' }, [Object.assign(row('q1', 'song', 0, 'Q'), { order_id: oid })]);
+    const Q = makeDevice(qdb);
+    await Q.SBQ.syncItems(oid, [{ id: 'q1', customLyrics: 'Two verses', annotations: [], __fields: ['customLyrics', 'annotations'] }]);
+    const c = qdb.items.q1.customizations;
+    check(oid === 'o25' ? '...a service\'s quick save leaves its words to the full save'
+                        : 'a standalone songbook\'s quick save writes the words, marked as the book\'s',
+      [c.customLyrics, c.sbWords], oid === 'o25' ? [undefined, undefined] : ['Two verses', true]);
+  }
+  const dbs = fn('_sbLiveDbSnaps') || '';
+  check('...and names them only for a standalone songbook',
+    /var dbf = \(\(typeof _sbStandaloneId !== 'undefined'\) && _sbStandaloneId\) \? _SB_LIVE_DB\.concat\(\['customLyrics'\]\) : _SB_LIVE_DB;/.test(dbs));
+  check('a field a read says nothing of is no news', /if \(f === 'id' \|\| _SB_LIVE_FIELDS\.indexOf\(f\) === -1 \|\| inc\[f\] === undefined\) return;/.test(fn('_sbLiveIn') || ''));
+  const sbOpen = fn('openSongbookStandalone') || '';
+  check('opening a standalone songbook takes the marked words with the drawn words',
+    /if \(c\.sbWords && typeof c\.customLyrics === 'string'\) \{\n\s*song\.customLyrics = c\.customLyrics;/.test(sbOpen));
+  check('...and notes the book as it opened as this device\'s copy',
+    /if \(!_sbListFromDevice && currentOrderData && currentOrderData\.id === 'standalone_' \+ sbId\) \{\n\s*SBQ_SONGBOOKS\.noteBase\(sbId, \{/.test(sbOpen) && /items: _sbStandaloneItems\(\) \}\);/.test(sbOpen));
+  const fsave = fn('saveCurrentOrder') || '';
+  check('the open songbook\'s save is merged against that copy, and the copy moves on',
+    /\}\), \{ base: SBQ_SONGBOOKS\._base\[_sbId\] \}\)\.then\(function\(\) \{\n\s*SBQ_SONGBOOKS\.noteBase\(_sbId, _sbMine\);/.test(fsave) && /var items = _sbStandaloneItems\(\);/.test(fsave));
+  check('what the Songbook takes goes into a standalone book\'s copy too',
+    /SBQ_SONGBOOKS\.takeFields\(_sbStandaloneId, _sbBookKey\(song\), vals\);/.test(fn('sbApplyBroadcast') || ''));
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(EXPECT_BROKEN ? 0 : 1); });

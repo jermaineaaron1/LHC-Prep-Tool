@@ -125,7 +125,7 @@ function makeSBQ(db) {
 const VARS = ['_SB_LIVE_FIELDS', '_SB_LIVE_DB', '_sbLive', '_SB_EDIT_KINDS'].map(varBlock);
 if (VARS.some(v => !v)) { console.log('FAIL  a live var is missing'); process.exit(1); }
 // What the phone takes is its own copy (gotcha 194). Optional, for source from before.
-const TOOK = [varBlock('_SB_ROW_PATH'), fn('_sbTookPaths')].filter(Boolean);
+const TOOK = [varBlock('_SB_ROW_PATH'), fn('_sbTookPaths'), fn('_sbRowWords'), fn('_sbBookKey')].filter(Boolean);
 const BODY = VARS.concat(TOOK).join('\n') + '\n' + NEED.map(fn).join('\n') +
   '\nreturn { take: _sbLiveTake, send: _sbLiveSend, apply: sbApplyBroadcast, dbSnaps: _sbLiveDbSnaps,' +
   ' wrote: _sbLiveWrote, saved: _sbLiveSaved, seed: _sbLiveSeed, verdict: _sbLiveVerdict,' +
