@@ -46,7 +46,10 @@ const ROOT = path.join(__dirname, '..');
 const src = fs.readFileSync(path.join(ROOT, 'Index.html'), 'utf8');
 const U = src.match(/LHC_SUPABASE_URL\s*=\s*'([^']+)'/)[1];
 const K = src.match(/LHC_SUPABASE_ANON_KEY\s*=\s*'([^']+)'/)[1];
-const H = { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' };
+// x-lhc-save: the save version of this copy of the app (gotcha 192). The
+// database refuses order writes from a copy below its minimum, this tool too.
+const H = { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json',
+            'x-lhc-save': src.match(/var SAVE = (\d+);/)[1] };
 const BACKUP = path.join(__dirname, 'backups', 'orphan-songbook-orders.json');
 
 // Surveyed 2026-10-19. Written out rather than discovered, so this can only

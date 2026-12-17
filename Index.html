@@ -225,9 +225,20 @@
      watched, for the same reason. */
   (function () {
     var SUPA = 'jypzhumcdifxnazexdcu.supabase.co';
+    /* THE SAVE VERSION (gotcha 192). Every write this copy of the app makes
+       to the database carries it in the header x-lhc-save, and the database
+       refuses a write to orders or order_items from a copy below
+       app_guard.min_save (migrations/2026-12-17_refuse_outdated_saves.sql):
+       a tab left open for days runs the code it was loaded with, and an old
+       copy wrote its stale order back over other people's work three times
+       on 16 Dec. Raise it in a release whose saves must not be mixed with
+       older copies' -- and with it SAVE in app/api/app-version/route.ts --
+       then, once that release is live, raise min_save. */
+    var SAVE = 1;
+    window.LHC_SAVE_VERSION = SAVE;
     /* null, not false: "not asked yet" is not "offline", and the banner must
        not shout during boot. */
-    var reachable = null, since = 0, lastOk = 0, lastFail = 0;
+    var reachable = null, since = 0, lastOk = 0, lastFail = 0, outdated = false;
 
     function mark(ok) {
       var was = reachable;
@@ -250,23 +261,64 @@
       since: function () { return since; },
       lastOk: function () { return lastOk; },
       lastFail: function () { return lastFail; },
-      mark: mark
+      mark: mark,
+      saveVersion: SAVE,
+      /* True once the database has turned a save away as coming from an
+         out-of-date copy of the app. */
+      outdated: function () { return outdated; }
     };
+
+    /* A write's request with the save version added to its headers. The
+       caller's headers are kept, whatever shape they came in; a Request
+       given without init keeps its own method and body. */
+    function withSave(input, init) {
+      var o = {}, k, h;
+      if (init) for (k in init) o[k] = init[k];
+      try {
+        h = new Headers(o.headers || (input && typeof input !== 'string' && input.headers) || {});
+        h.set('x-lhc-save', String(SAVE));
+      } catch (e) { return init; }
+      o.headers = h;
+      return o;
+    }
+
+    /* The database's answer to an out-of-date copy: HTTP 426 and a message
+       starting LHC_APP_OUTDATED (the trigger's own words). Said once, to the
+       bar that asks for a refresh (lhc:app-outdated). Any other refusal is
+       somebody else's business. */
+    function seeRefusal(res) {
+      if (!res || res.ok) return;
+      var st = res.status;
+      try {
+        res.clone().text().then(function (t) {
+          if (String(t).indexOf('LHC_APP_OUTDATED') === -1 && st !== 426) return;
+          var first = !outdated;
+          outdated = true;
+          if (!first) return;
+          try {
+            window.dispatchEvent(new CustomEvent('lhc:app-outdated', { detail: { why: 'refused' } }));
+          } catch (e) {}
+        }, function () {});
+      } catch (e) {}
+    }
 
     var _fetch = window.fetch;
     if (typeof _fetch !== 'function') return;
     window.fetch = function (input, init) {
       var url = (typeof input === 'string') ? input : (input && input.url) || '';
       var method = (init && init.method) || (input && input.method) || 'GET';
+      var rest = String(url).indexOf(SUPA) !== -1 && String(url).indexOf('/rest/v1/') !== -1;
       /* Only a DATABASE read answers the question. A Storage picture served
          from the offline cache says nothing about whether the database is
          there, and counting it was one of two ways this flag lied. */
-      var watch = String(method).toUpperCase() === 'GET' &&
-                  String(url).indexOf(SUPA) !== -1 &&
-                  String(url).indexOf('/rest/v1/') !== -1;
+      var watch = String(method).toUpperCase() === 'GET' && rest;
+      /* Every database write says which save version made it (gotcha 192). */
+      var write = rest && !/^(GET|HEAD)$/i.test(String(method));
+      var args = write ? [input, withSave(input, init)] : arguments;
       var p;
-      try { p = _fetch.apply(this, arguments); }
+      try { p = _fetch.apply(this, args); }
       catch (e) { if (watch) mark(false); throw e; }
+      if (write && p && p.then) return p.then(function (res) { seeRefusal(res); return res; });
       if (!watch || !p || !p.then) return p;
       return p.then(function (res) { judge(res); return res; },
                     function (err) { mark(false); throw err; });
@@ -6443,6 +6495,35 @@
     #lhcOfflineBanner .lhc-off-x:hover { opacity: 1; }
     @media (max-width: 600px) {
       #lhcOfflineBanner { font-size: .72em; padding: 7px 40px 7px 10px; gap: 6px; }
+    }
+
+    /* An out-of-date copy of the app (gotcha 192). Over the offline bar,
+       under the presenter overlay (10000): never on a screen the
+       congregation can see. Red when the database has turned a save away,
+       blue when a newer version is simply out. */
+    #lhcOutdatedBar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+      background: linear-gradient(90deg,#1e3a8a,#1d4ed8); color: #fff;
+      font-size: 0.8em; font-weight: 600; letter-spacing: 0.01em;
+      padding: 8px 44px 8px 16px; display: none; align-items: center;
+      justify-content: center; gap: 10px; text-align: center;
+    }
+    #lhcOutdatedBar.show { display: flex; }
+    #lhcOutdatedBar.is-refused { background: linear-gradient(90deg,#b91c1c,#dc2626); }
+    #lhcOutdatedBar .lhc-od-btn {
+      flex: none; border: none; border-radius: 999px; padding: 5px 14px;
+      font: inherit; font-weight: 700; background: #fff; color: #1e3a8a;
+      cursor: pointer; white-space: nowrap;
+    }
+    #lhcOutdatedBar.is-refused .lhc-od-btn { color: #991b1b; }
+    #lhcOutdatedBar .lhc-od-btn[disabled] { opacity: .75; cursor: default; }
+    #lhcOutdatedBar .lhc-od-x {
+      position: absolute; top: 0; right: 0; bottom: 0; width: 40px;
+      border: none; background: none; color: inherit; cursor: pointer;
+      font-size: 1.15em; line-height: 1; opacity: .8;
+    }
+    @media (max-width: 600px) {
+      #lhcOutdatedBar { font-size: .74em; padding: 7px 40px 7px 10px; gap: 8px; }
     }
 
     /* ==================== PHASE 4: SHARE BOTTOM SHEET ==================== */
@@ -37665,6 +37746,20 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
                   window.WO.openLiturgyBook();
                 }
               }, 500);
+            } else if (deepView === 'lcd') {
+              // A copy of the app refreshed for a newer version comes back to
+              // LCD Projection (gotcha 192). The projector opens only on
+              // Project, as ever.
+              var lcdViewAttempts = 0;
+              var lcdViewInterval = setInterval(function() {
+                lcdViewAttempts++;
+                if (lcdViewAttempts > 15) { clearInterval(lcdViewInterval); return; }
+                var editor = document.getElementById('woEditor');
+                if (editor && editor.style.display !== 'none' && window.WO.selectOrder) {
+                  clearInterval(lcdViewInterval);
+                  window.WO.selectOrder('service');
+                }
+              }, 500);
             } else if (deepView === 'builder') {
               // The order of service shared on WhatsApp opens in the
               // Liturgy Builder, as the order is now.
@@ -46570,6 +46665,23 @@ var WO = (function() {
      the same thing to anybody about to reload the page. */
   var _soUnsaved = false, _soState = '';
   function unsavedWork() { return !!(_soUnsaved && currentOrderData); }
+
+  // Where this screen is, as the link the app opens on load (gotcha 192): a
+  // copy of the app refreshed to load a newer version comes back here, not
+  // to Home. -> { sb } | { order, view } | { order } | null.
+  function updatePlace() {
+    if (_sbmBookOpen() && _sbStandaloneId) return { sb: 'sb-' + _sbStandaloneId };
+    var oid = currentOrderData && currentOrderData.id;
+    if (!oid || /^standalone_/.test(String(oid))) return null;
+    if (_sbmBookOpen()) return { order: oid, view: 'songs' };
+    var view = $('worshipOrderView');
+    if (!view || !view.getClientRects().length) return null;
+    if (_lb2Open()) return { order: oid, view: 'liturgy' };
+    var where = _orderSyncWhere();
+    if (where === 'service') return { order: oid, view: 'lcd' };
+    if (where === 'liturgy') return { order: oid, view: 'builder' };
+    return { order: oid };
+  }
 
   function _soSetSaveStatus(state) {
     _soState = state || '';
@@ -124240,6 +124352,8 @@ var WO = (function() {
     saveImmediately: saveImmediately,
     unsavedWork: unsavedWork,
     refreshHere: refreshHere,
+    updatePlace: updatePlace,
+    onAir: function() { return _lcdOnAir(); },
     _replayPendingOrderSave: _replayPendingOrderSave,
     _rescueDeletedOrderAsNew: _rescueDeletedOrderAsNew,
     saveOrderAs: saveOrderAs,
@@ -171876,6 +171990,120 @@ window.LHC_Install = (function() {
   }
 
   return { init: init, dismiss: dismiss, dismissPermanent: dismissPermanent };
+})();
+</script>
+
+<!-- ==================== AN OUT-OF-DATE COPY OF THE APP (gotcha 192) ==================== -->
+<script>
+(function () {
+  /* A tab left open for days runs the code it was loaded with: on 16 Dec a
+     copy from before 15 Dec wrote its old order back over Margaret's work
+     three times. The database now refuses order saves from a copy below
+     its minimum save version (the x-lhc-save header, LHC_Net), and
+     /api/app-version says which save version is live. Either way only
+     loading the page again gives this copy the new code, so this bar asks
+     for it -- and does it by itself, for a newer version, while the page is
+     hidden and nothing would be lost. It comes back to the same place
+     (WO.updatePlace, read by the deep links the app already has), never
+     Home. Never inside a frame (the desk's Phone view). */
+  if (window.top !== window) return;
+  var SAVE = window.LHC_SAVE_VERSION || 0;
+  var state = null, bar = null, closed = false;
+
+  function shown(id) { var v = document.getElementById(id); return !!(v && v.getClientRects().length); }
+
+  // The link the page opens on load to come back here.
+  function placeUrl() {
+    var q = [], pl = null;
+    try { pl = window.WO && window.WO.updatePlace ? window.WO.updatePlace() : null; } catch (e) { pl = null; }
+    if (pl && pl.sb) q.push('sb=' + encodeURIComponent(pl.sb));
+    else if (pl && pl.order) {
+      q.push('order=' + encodeURIComponent(pl.order));
+      if (pl.view) q.push('view=' + encodeURIComponent(pl.view));
+    } else {
+      var v = ['songFinderView', 'worshipRosterView', 'liturgyView'].filter(shown)[0];
+      if (v) q.push('view=' + v);
+    }
+    return location.origin + '/' + (q.length ? '?' + q.join('&') : '');
+  }
+
+  /* Nothing would be lost by loading the page again now: no save waiting or
+     failed, nothing projected, no take being recorded, nobody typing. */
+  function safe() {
+    var W = window.WO;
+    try { if (W && W.unsavedWork && W.unsavedWork()) return false; } catch (e) { return false; }
+    try { if (W && W.onAir && W.onAir()) return false; } catch (e) { return false; }
+    if (window.lhcRecAudio && window.lhcRecAudio._wakeWant) return false;
+    var a = document.activeElement;
+    if (a && a !== document.body && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return false;
+    return true;
+  }
+
+  function go() { location.replace(placeUrl()); }
+
+  function draw() {
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'lhcOutdatedBar';
+      bar.setAttribute('role', 'alert');
+      document.body.appendChild(bar);
+    }
+    var refused = state === 'refused';
+    bar.className = 'show' + (refused ? ' is-refused' : '');
+    bar.innerHTML = '<i class="fa-solid fa-rotate"></i><span class="lhc-od-msg"></span>'
+      + '<button type="button" class="lhc-od-btn">Refresh now</button>'
+      + (refused ? '' : '<button type="button" class="lhc-od-x" aria-label="Close" title="Close">&times;</button>');
+    bar.querySelector('.lhc-od-msg').textContent = refused
+      ? 'This copy of the app is out of date, so your last change was not saved. Refresh to load the new version: you will come back to this page.'
+      : 'A new version of the app is out. Refresh to load it: you will come back to this page.';
+    bar.querySelector('.lhc-od-btn').onclick = function () {
+      this.disabled = true;
+      this.textContent = 'Refreshing...';
+      go();
+    };
+    var x = bar.querySelector('.lhc-od-x');
+    if (x) x.onclick = function () { closed = true; bar.className = ''; };
+  }
+
+  // By itself only for a newer version, only while hidden, only when safe.
+  // A refused save is something the person did: they press Refresh.
+  function maybeGo() {
+    if (state !== 'newer' || !document.hidden || window.__SBM_PREVIEW) return;
+    if (safe()) go();
+  }
+
+  function outdated(why) {
+    if (state === 'refused') return;            // the stronger word stays
+    if (why === 'newer' && state === 'newer') { maybeGo(); return; }
+    state = why;
+    if (!(why === 'newer' && closed)) draw();
+    maybeGo();
+  }
+
+  function check() {
+    if (state || typeof fetch !== 'function') return;
+    fetch('/api/app-version?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .then(function (j) {
+        var live = j ? parseInt(j.save, 10) : 0;
+        if (live > SAVE) outdated('newer');
+      })
+      .catch(function () {});
+  }
+
+  window.addEventListener('lhc:app-outdated', function () { outdated('refused'); });
+  window.addEventListener('lhc:net', function (e) { if (e && e.detail && e.detail.reachable) check(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) maybeGo(); else check();
+  });
+  setTimeout(check, 30000);
+  setInterval(check, 30 * 60 * 1000);
+  if (window.LHC_Net && window.LHC_Net.outdated && window.LHC_Net.outdated()) outdated('refused');
+
+  window.lhcAppUpdate = {
+    placeUrl: placeUrl, safe: safe, check: check, go: go,
+    state: function () { return state; }
+  };
 })();
 </script>
 

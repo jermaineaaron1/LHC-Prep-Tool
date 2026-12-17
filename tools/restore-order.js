@@ -35,6 +35,15 @@ const FROM = path.resolve(ROOT, val('--from', 'backups'));
 const ORDER = val('--order', null);
 const APPLY = has('--apply');
 
+// The save version this copy of the app writes with (gotcha 192): the
+// database refuses order writes from a copy below its minimum, this tool too.
+function saveVersion() {
+  const src = fs.readFileSync(path.join(ROOT, 'Index.html'), 'utf8');
+  const m = src.match(/var SAVE = (\d+);/);
+  if (!m) throw new Error('No save version (var SAVE = n;) in Index.html.');
+  return m[1];
+}
+
 function credentials() {
   let url = process.env.SUPABASE_URL;
   let key = process.env.SUPABASE_ANON_KEY;
@@ -67,6 +76,7 @@ async function upsert(url, key, table, rows) {
       headers: {
         apikey: key, Authorization: 'Bearer ' + key,
         'Content-Type': 'application/json',
+        'x-lhc-save': saveVersion(),
         Prefer: 'resolution=merge-duplicates,return=minimal'
       },
       body: JSON.stringify(batch)
