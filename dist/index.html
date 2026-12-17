@@ -39485,16 +39485,140 @@ var SBQ = {
     return (h >>> 0).toString(36);
   },
 
+  // These rows are what this device now HAS: it wrote them, or it has just
+  // drawn its screen from them. The base of its next save (gotcha 194).
   _noteStored: function(orderId, rows) {
     if (!orderId || !rows) return;
-    var m = SBQ._lastWritten[orderId] || (SBQ._lastWritten[orderId] = {});
-    var b = SBQ._baseRows[orderId] || (SBQ._baseRows[orderId] = {});
     for (var i = 0; i < rows.length; i++) {
-      if (rows[i] && rows[i].id) {
-        m[rows[i].id] = SBQ._rowFingerprint(rows[i]);
-        b[rows[i].id] = SBQ._rowCopy(rows[i]);
-      }
+      if (rows[i] && rows[i].id) SBQ._setBase(orderId, SBQ._rowCopy(rows[i]));
     }
+  },
+
+  // -- A read is not a copy taken (2026-12-17, gotcha 194) -------------------
+  // Every 2 to 4 seconds the Songbook, the Liturgy Builder, the Liturgy Book
+  // and LCD Projection read the order back -- and that read used to become
+  // the device's record of what it had (_lastWritten) and the base of its
+  // next save's merge (_baseRows), whether or not its screen took in what it
+  // read. A Liturgy Book left open, or a Songbook whose Refresh took the new
+  // chords and not the new words, then held words older than what it had
+  // just read: its next save, for anything at all, measured them against the
+  // read, took them for a change made HERE and wrote them back. Verses
+  // removed at practice on 17 Dec came back four times that way, and a
+  // chord changed in the Amen twice.
+  //
+  // So a read only notes what it saw. The base moves to a stored value only
+  // when this device takes it -- it draws its screen from the read
+  // (_adoptRows), the Songbook takes a field (_takePaths), or at a save its
+  // copy holds a value it had read (_agree) -- and when it writes. A device
+  // that never took another's change has not changed that field, and does
+  // not write it.
+  _seenVals: {},   // orderId -> rowId -> path -> hashes of the values read there since the base took that path
+  _J: function(v) { return JSON.stringify(v === undefined ? null : v, SBQ._stableKeys); },
+  _H: function(s) {
+    var h = 5381, i = s.length;
+    while (i) { h = (h * 33) ^ s.charCodeAt(--i); }
+    return (h >>> 0).toString(36) + '.' + s.length;
+  },
+  // (pure) Every column, and every key of content / customizations /
+  // backgrounds, either row has: 'title', 'customizations.customLyrics'...
+  _rowPaths: function(a, b) {
+    var out = SBQ._ROW_COLS.slice();
+    SBQ._ROW_MAPS.forEach(function(c) {
+      var keys = {};
+      [a, b].forEach(function(r) {
+        if (r && r[c] && typeof r[c] === 'object') Object.keys(r[c]).forEach(function(k) { keys[k] = 1; });
+      });
+      Object.keys(keys).sort().forEach(function(k) { out.push(c + '.' + k); });
+    });
+    return out;
+  },
+  _pathGet: function(r, p) {
+    if (!r) return undefined;
+    var i = p.indexOf('.');
+    if (i < 0) return r[p];
+    var m = r[p.slice(0, i)];
+    return (m && typeof m === 'object') ? m[p.slice(i + 1)] : undefined;
+  },
+  _pathSet: function(r, p, v) {
+    var i = p.indexOf('.');
+    if (i < 0) { if (v === undefined) delete r[p]; else r[p] = v; return; }
+    var c = p.slice(0, i), k = p.slice(i + 1);
+    var m = (r[c] && typeof r[c] === 'object') ? r[c] : (r[c] = {});
+    if (v === undefined) delete m[k]; else m[k] = v;
+  },
+  // A row's base, and the record a save compares with, set together. The
+  // values read since are forgotten (all of them, or those of `paths`).
+  _setBase: function(orderId, row, paths) {
+    var b = SBQ._baseRows[orderId] || (SBQ._baseRows[orderId] = {});
+    var m = SBQ._lastWritten[orderId] || (SBQ._lastWritten[orderId] = {});
+    var s = SBQ._seenVals[orderId] || (SBQ._seenVals[orderId] = {});
+    b[row.id] = row;
+    m[row.id] = SBQ._rowFingerprint(row);
+    if (!paths) delete s[row.id];
+    else if (s[row.id]) paths.forEach(function(p) { delete s[row.id][p]; });
+  },
+  // A read: what is stored now, which this device may or may not take. A row
+  // it has no base for yet (it never had this order, or another device added
+  // the row) is taken as read. For the rest, each value that differs from the
+  // base is remembered, so a save can tell a value this device took from one
+  // it made (_agree) -- and the base is left where it was.
+  _noteRead: function(orderId, rows) {
+    if (!orderId || !rows) return;
+    var b = SBQ._baseRows[orderId] || (SBQ._baseRows[orderId] = {});
+    var s = SBQ._seenVals[orderId] || (SBQ._seenVals[orderId] = {});
+    rows.forEach(function(r) {
+      if (!r || !r.id) return;
+      var base = b[r.id];
+      if (!base) { SBQ._setBase(orderId, SBQ._rowCopy(r)); return; }
+      var m = SBQ._lastWritten[orderId];
+      if (m && m[r.id] === SBQ._rowFingerprint(r)) return;   // as this device has it
+      SBQ._rowPaths(base, r).forEach(function(p) {
+        var v = SBQ._J(SBQ._pathGet(r, p));
+        if (v === SBQ._J(SBQ._pathGet(base, p))) return;
+        var seen = s[r.id] || (s[r.id] = {}), l = seen[p] || (seen[p] = []), h = SBQ._H(v);
+        if (l.indexOf(h) === -1) { l.push(h); if (l.length > 8) l.shift(); }
+      });
+    });
+  },
+  // This device has drawn its screen from these stored rows (all, or those
+  // ids): they are its base now.
+  _adoptRows: function(orderId, rows, ids) {
+    if (!orderId || !Array.isArray(rows)) return;
+    var want = null;
+    if (ids) { want = {}; ids.forEach(function(x) { want[x] = 1; }); }
+    rows.forEach(function(r) {
+      if (r && r.id && (!want || want[r.id])) SBQ._setBase(orderId, SBQ._rowCopy(r));
+    });
+  },
+  // This device took these values of one row -- { path: value as stored } --
+  // from a read or from another device: from now on they are its own.
+  _takePaths: function(orderId, rowId, vals) {
+    var b = SBQ._baseRows[orderId], base = b && b[rowId];
+    if (!base || !vals) return;
+    var paths = Object.keys(vals);
+    if (!paths.length) return;
+    var row = SBQ._rowCopy(base);
+    paths.forEach(function(p) {
+      var v = vals[p];
+      SBQ._pathSet(row, p, v === undefined ? undefined : JSON.parse(SBQ._J(v)));
+    });
+    SBQ._setBase(orderId, row, paths);
+  },
+  // At a save: a value this device's copy holds that it had READ there since
+  // its base took that path is a value it took, not one it made -- so the
+  // base takes it too, and the save measures nothing against it.
+  _agree: function(orderId, local) {
+    if (!local || !local.id) return;
+    var b = SBQ._baseRows[orderId], base = b && b[local.id];
+    var seen = SBQ._seenVals[orderId] && SBQ._seenVals[orderId][local.id];
+    if (!base || !seen) return;
+    var vals = {}, any = false;
+    Object.keys(seen).forEach(function(p) {
+      var v = SBQ._pathGet(local, p), j = SBQ._J(v);
+      if (j === SBQ._J(SBQ._pathGet(base, p))) return;
+      if (seen[p].indexOf(SBQ._H(j)) !== -1) { vals[p] = v; any = true; }
+    });
+    if (any) SBQ._takePaths(orderId, local.id, vals);
   },
 
   // -- Two people in one order (2026-12-16, gotcha 186) ----------------------
@@ -39876,17 +40000,18 @@ var SBQ = {
         throw _unread;
       }
       var order = SBQ._orderFromRow(or.data);
-      // Straight from the database, so these fingerprints are the truth about
-      // what is stored right now. Taken from the raw rows, before they are
-      // mapped to camelCase, so they are comparable with the rows a save builds.
-      SBQ._noteStored(id, ir.data || []);
+      // What is stored right now -- READ, not taken (gotcha 194): a caller
+      // that draws its screen from these rows says so with SBQ._adoptRows(id,
+      // result._rows). The raw rows, before they are mapped to camelCase, so
+      // they are comparable with the rows a save builds.
+      SBQ._noteRead(id, ir.data || []);
       var items = (ir.data || []).map(SBQ._itemFromRow);
       // Note: reading an order does NOT make its items "known". Most callers
       // here never draw a thing -- the sync poll, the Songbook poll, the
       // add-to-order flows -- and an item this client has not drawn is not one
       // it can have decided to delete. openOrderInEditor records them when the
       // order reaches the screen, and the sync poll records the ones it draws.
-      return { order: order, items: items, backgrounds: {}, sectionStates: {} };
+      return { order: order, items: items, backgrounds: {}, sectionStates: {}, _rows: ir.data || [] };
     });
   },
 
@@ -40164,7 +40289,10 @@ var SBQ = {
             }
             _sparedCount = spared.length;
 
-            // Only rows that actually differ from what is stored. The id list
+            // A value this device holds that it had read is not its own change
+            // (gotcha 194): its base takes it first.
+            rows.forEach(function(row) { SBQ._agree(id, row); });
+            // Only rows this device changed since it last had them. The id list
             // above is still the complete one -- pruning has to see every item
             // the order has, or an item left out would look deleted.
             var storedFp = SBQ._lastWritten[id];
@@ -40380,6 +40508,7 @@ var SBQ = {
         }
         var stored = {};
         (cur.data || []).forEach(function(r) { stored[r.id] = r; });
+        SBQ._noteRead(orderId, cur.data || []);   // seen, not taken (gotcha 194)
 
         // A row that is not there yet is CREATED, thin -- that is how a
         // standalone songbook's rows come into being, lazily, on its first sync.
@@ -40451,26 +40580,23 @@ var SBQ = {
             // row with no item_type, section_id, sort_order, source_id or
             // title, which never matches anything and made every Songbook
             // visit report four changes it had not made.
-            if (typeof SBQ._noteStored === 'function') {
-              // This phone's own copy of each row, before the record below
-              // replaces it: the base of the full save's merge (gotcha 186).
-              var bb = SBQ._baseRows && SBQ._baseRows[orderId], prev = {};
-              rows.forEach(function(row) { if (bb && bb[row.id]) prev[row.id] = bb[row.id]; });
-              SBQ._noteStored(orderId, rows.map(function(row) {
-                return Object.assign({}, stored[row.id] || { id: row.id }, {
-                  content: row.content,
-                  customizations: row.customizations,
-                  slides: row.slides
-                });
-              }));
-              // ...then the base is put back as this phone has the row: the
-              // copy it had, and what it wrote. Recorded as stored, another
-              // device's newer title or key would read as changed here and
-              // be written back by this phone's next full save.
-              bb = SBQ._baseRows && SBQ._baseRows[orderId];
-              if (bb && typeof SBQ._baseWithOwn === 'function') {
-                rows.forEach(function(row) { if (prev[row.id]) bb[row.id] = SBQ._baseWithOwn(prev[row.id], ownOf[row.id]); });
-              }
+            // This phone's own copy of each row is its base now: the copy it
+            // had, and what it wrote (gotcha 186). Never the row as stored --
+            // that holds other devices' newer values, which this phone has not
+            // taken, and the next full save would take them for changes made
+            // here and write the old ones back (gotcha 194).
+            if (typeof SBQ._setBase === 'function') {
+              var bb = SBQ._baseRows && SBQ._baseRows[orderId];
+              rows.forEach(function(row) {
+                var own = ownOf[row.id] || {}, prev = bb && bb[row.id], paths = [];
+                Object.keys(own.cust || {}).forEach(function(k) { paths.push('customizations.' + k); });
+                Object.keys(own.cont || {}).forEach(function(k) { paths.push('content.' + k); });
+                if (own.slides !== undefined) paths.push('slides');
+                if (prev) SBQ._setBase(orderId, SBQ._baseWithOwn(prev, own), paths);
+                else SBQ._setBase(orderId, SBQ._rowCopy(Object.assign({}, stored[row.id] || { id: row.id }, {
+                  content: row.content, customizations: row.customizations, slides: row.slides
+                })));
+              });
             }
             // Touch the order row's last_edited so the poll's timestamp check
             // fires on other devices. The rows are saved whatever this does.
@@ -44530,6 +44656,7 @@ var WO = (function() {
           if (result && result.order) {
             _tplLoadedForOrder = result.order.id;   // this template IS the stored one
             SBQ._tplNote(result.order.id, result.order.template);   // what the save compares with
+            SBQ._adoptRows(result.order.id, result._rows);            // and its parts, as the screen is drawn from them (gotcha 194)
             _ologNoteLoaded(result.order, result.items || []);        // the change log's first file, if it needs one
             setTimeout(function() { _sbProjHydrate(result.order.id); }, 0);
             // Build complete order from Supabase data
@@ -45748,8 +45875,10 @@ var WO = (function() {
         applied.applied.forEach(function(k) {
           if (live[k]) { base[k] = live[k]; drawn.push(k); } else delete base[k];
         });
-        // Drawn on this screen, so from here on this client may delete them.
+        // Drawn on this screen, so from here on this client may delete them --
+        // and they are this device's copy now (gotcha 194).
         SBQ._noteKnownItems(oid, drawn);
+        SBQ._adoptRows(oid, res._rows, drawn);
         var _tgt = _orderSyncTargetFor(res.items, [], applied.applied, [], seen);
         var _desc = [applied.desc, _orderSyncBgDesc(tookBg)].filter(Boolean).join(', ');
         if (_desc) showToast('Updated from another device — ' + _desc, 'info');
@@ -61828,6 +61957,13 @@ var WO = (function() {
         currentOrderData.serviceSectionItems = _scr.serviceSectionItems;
         window.serviceSectionItems = _scr.serviceSectionItems;
         if (SBQ._noteKnownItems) SBQ._noteKnownItems(orderMeta.id, (result.items || []).map(function(it) { return it.id; }));
+        // What this rebuilt is this device's now (gotcha 194): the songs, and
+        // the other parts unless LCD Projection's schedule is in the page --
+        // a save collects those from the schedule, which this did not redraw.
+        var _lcdUp = !!document.querySelector('#woWorshipOrder .wo-worship-section');
+        SBQ._adoptRows(orderMeta.id, result._rows, (result.items || []).filter(function(it) {
+          return !_lcdUp || it.itemType === 'song' || it.itemType === 'blank';
+        }).map(function(it) { return it.id; }));
         songOrderSections = songs;
         _woSplitSharedSongs(songOrderSections, _woSectionList());
         openSongbook();
@@ -82266,28 +82402,15 @@ var WO = (function() {
     if (btn) { btn.disabled = true; btn.querySelector('i').className = 'fa-solid fa-spinner fa-spin'; }
 
     SBQ.loadOrder(currentOrderData.id).then(function(result) {
-      if (result && result.items) {
-        result.items.forEach(function(item) {
-          var song = songOrderSections.find(function(s) { return s.id === item.id; });
-          if (!song) return;
-          var c = item.customizations || {};
-          if (Array.isArray(c.annotations)) {
-            song.annotations = c.annotations;
-            sbPaths[song.id] = c.annotations.slice();
-          }
-          if (c.imgAnnotations && typeof c.imgAnnotations === 'object') {
-            song.imgAnnotations = c.imgAnnotations;
-            sbImgPaths[song.id] = {};
-            Object.keys(c.imgAnnotations).forEach(function(k) {
-              if (Array.isArray(c.imgAnnotations[k])) sbImgPaths[song.id][k] = c.imgAnnotations[k].slice();
-            });
-          }
-          if (c.customRichLyrics != null) song.richLyrics = c.customRichLyrics;
-          if (typeof c.transposeSteps === 'number') song.transposeSteps = c.transposeSteps;
-          if (c.liturgistNotes != null) song.liturgistNotes = c.liturgistNotes;  // 557
-          if (typeof c.versionId === 'string') song.versionId = c.versionId;
-          if (c.lineFmt !== undefined) song.lineFmt = c.lineFmt || null;
-        });
+      // The poll's own way in (gotcha 194). Refresh used to take the drawn
+      // words (richLyrics) and leave the words themselves (customLyrics): the
+      // phone showed another device's new chords over its own old words, took
+      // the new chords for a change of its own, and its next save wrote the old
+      // words back. A phone at practice on 17 Dec was in exactly that state
+      // when it wrote a song's earlier chords back. What this phone changed
+      // and has not saved yet is left as it is, as the poll leaves it.
+      if (result && result.items && currentOrderData) {
+        sbApplyBroadcast({ orderId: currentOrderData.id, songs: result.items.map(_sbIncomingOf), src: 'db', rows: result._rows });
       }
       sbSyncFromRemote();
       showToastWO('Synced latest changes', 'success');
@@ -82563,7 +82686,7 @@ var WO = (function() {
 
           // Apply remote state to local songs, less what this phone changed and
           // has not seen saved yet (gotcha 185).
-          sbApplyBroadcast({ orderId: currentOrderData.id, songs: result.items.map(_sbIncomingOf), src: 'db' });
+          sbApplyBroadcast({ orderId: currentOrderData.id, songs: result.items.map(_sbIncomingOf), src: 'db', rows: result._rows });
           });
         }).catch(function() { _sbPolling = false; });
       }, 2000);
@@ -82594,7 +82717,7 @@ var WO = (function() {
             if (!_sbPollTake(_visId, remoteTs)) return;
             // Apply remote state to local songs, less what this phone changed and
             // has not seen saved yet (gotcha 185).
-            sbApplyBroadcast({ orderId: currentOrderData.id, songs: result.items.map(_sbIncomingOf), src: 'db' });
+            sbApplyBroadcast({ orderId: currentOrderData.id, songs: result.items.map(_sbIncomingOf), src: 'db', rows: result._rows });
           }).catch(function() { _sbPolling = false; });
         }
 
@@ -83547,6 +83670,30 @@ var WO = (function() {
     });
   }
 
+  // Which value of a stored row each field of the Songbook's snapshot is
+  // (collectOrderItems writes them so; _sbIncomingOf reads them so).
+  var _SB_ROW_PATH = {
+    annotations: 'customizations.annotations', imgAnnotations: 'customizations.imgAnnotations',
+    textAnnotations: 'content.textAnnotations', richLyrics: 'customizations.customRichLyrics',
+    customLyrics: 'customizations.customLyrics', transposeSteps: 'customizations.transposeSteps',
+    sbLyricsColumns: 'content.sbLyricsColumns', liturgistNotes: 'customizations.liturgistNotes',
+    slides: 'slides', customYoutube: 'content.customYoutube', customDocs: 'content.customDocs',
+    sbLinks: 'content.sbLinks', versionId: 'customizations.versionId', lineFmt: 'customizations.lineFmt'
+  };
+  // Pure: what this phone holds of what it was told, as { row path: value }:
+  // each field of `inc` that its snapshot now has. raw: the stored row it was
+  // read from, whose own values are taken (src 'db'); none, the told values.
+  function _sbTookPaths(snap, inc, raw) {
+    var out = {};
+    Object.keys(_SB_ROW_PATH).forEach(function(f) {
+      if (!inc || !Object.prototype.hasOwnProperty.call(inc, f)) return;
+      if (_sbLiveJson(snap[f]) !== _sbLiveJson(inc[f])) return;
+      var p = _SB_ROW_PATH[f];
+      out[p] = raw ? SBQ._pathGet(raw, p) : inc[f];
+    });
+    return out;
+  }
+
   // The live broadcast and the same-browser channel are one send now.
   function sbBroadcastPatch() { _sbLiveSend(); }
 
@@ -83745,6 +83892,19 @@ var WO = (function() {
       }
 
       _sbLiveAfter(song, got);
+    });
+
+    // What this phone now holds of what it was told is its own copy from here
+    // on (gotcha 194): never written back as a change of its own, and a change
+    // it makes to it afterwards -- the same verse taken out again -- is one.
+    var _rawOf = {};
+    (payload.rows || []).forEach(function(r) { if (r && r.id) _rawOf[r.id] = r; });
+    payload.songs.forEach(function(inc0) {
+      var song = songOrderSections.find(function(s) { return s.id === inc0.id; });
+      if (!song) return;
+      var took = _sbTookPaths(sbBuildSongSnapshot(song, songOrderSections.indexOf(song)), inc0,
+        src === 'db' ? (_rawOf[inc0.id] || null) : null);
+      SBQ._takePaths(currentOrderData.id, song.id, took);
     });
 
     _sbLastRealtimeBroadcastTs = Date.now();
