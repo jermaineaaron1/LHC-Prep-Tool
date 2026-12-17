@@ -103,8 +103,10 @@ let R = null;
 try {
   // The news is filtered by what this phone changed itself (gotcha 185), so
   // the receiver runs with the live helpers beside it.
-  const live = ['_SB_LIVE_FIELDS', '_sbLive'].map(extractVarBlock).join('\n') + '\n' +
-    ['_sbLiveJson', '_sbLiveVerdict', '_sbLiveSeedOne', '_sbLiveIn', '_sbLiveAfter', 'sbBuildSongSnapshot'].map(extractFn).join('\n');
+  // ...and what it takes marked as its own copy (gotcha 194), where the page has it.
+  const live = ['_SB_LIVE_FIELDS', '_sbLive', '_SB_ROW_PATH'].map(extractVarBlock).filter(Boolean).join('\n') + '\n' +
+    ['_sbLiveJson', '_sbLiveVerdict', '_sbLiveSeedOne', '_sbLiveIn', '_sbLiveAfter', 'sbBuildSongSnapshot', '_sbTookPaths']
+      .map(extractFn).filter(Boolean).join('\n');
   const body = extractVar('_sbmRemoteT') + '\n' + extractFn('_sbmRemoteRedraw') + '\n' + extractFn('sbApplyBroadcast') +
     '\n' + live + '\nreturn { apply: sbApplyBroadcast };';
   R = function(env) {
@@ -132,7 +134,7 @@ function world(opts) {
     _sbmStepsOf: s => steps[s.id] != null ? steps[s.id] : (s.transposeSteps || 0),
     showToast: m => { T.toasts.push(m); },
     setTimeout: f => { f(); return 1; }, clearTimeout: () => {},
-    SBQ: { _stableKeys: (k, v) => (!v || typeof v !== 'object' || Array.isArray(v)) ? v : Object.keys(v).sort().reduce((o, x) => (o[x] = v[x], o), {}) },
+    SBQ: { _takePaths() {}, _pathGet: (r, p) => r && r[p], _stableKeys: (k, v) => (!v || typeof v !== 'object' || Array.isArray(v)) ? v : Object.keys(v).sort().reduce((o, x) => (o[x] = v[x], o), {}) },
     _edClientId: 'me'
   };
   // Another phone's news, in the shape it is sent now (gotcha 185).
