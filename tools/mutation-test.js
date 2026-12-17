@@ -4862,7 +4862,8 @@ const CASES = [
   ["practice-recording-harness.js", "a play cut short by a pause is told as a failure",
     s => s.replace("      if (_sbmPlayer !== p || (err && err.name === 'AbortError') || p.audio.__lhcWhole) return;", "      if (_sbmPlayer !== p || p.audio.__lhcWhole) return;")],
   ["practice-recording-harness.js", "play() refused without an event leaves the button on Pause",
-    s => s.replace("      p.waiting = false;\r\n      showToast('That recording would not play', 'error');", "      p.waiting = false;")],
+    s => s.replace("      p.waiting = false;\r\n      showToast('That recording would not play', 'error');", "      p.waiting = false;")]
+,
   ["section-part-order-harness.js", "the Builder reads a section with songs first, whatever order it keeps",
     s => s.replace("return { songs: songs, ordered: ordered, seq: _woMixRuns(_woMixOrder(sRefs, ordered, _woSecMix(sec.id)), md) };", "return { songs: songs, ordered: ordered, seq: _woMixRuns(_woMixOrder(sRefs, ordered, null), md) };")],
   ["section-part-order-harness.js", "a part whose id a save numbered again loses its place",
@@ -5843,7 +5844,7 @@ const CASES = [
   ['stale-copy-writeback-harness.js', "rows drawn from take every row, not only those named",
     s => s.replace("      if (r && r.id && (!want || want[r.id])) SBQ._setBase(", "      if (r && r.id) SBQ._setBase(")],
   ['stale-copy-writeback-harness.js', "opening an order no longer takes what it read",
-    s => s.replace("            SBQ._adoptRows(result.order.id, result._rows);            // and its parts", "            // and its parts")],
+    s => s.replace("            SBQ._adoptRows(result.order.id, result._rows);            // its parts", "            // its parts")],
   ['stale-copy-writeback-harness.js', "the shared Songbook takes the schedule's parts too",
     s => s.replace("          return !_lcdUp || it.itemType === 'song' || it.itemType === 'blank';", "          return true;")],
   ['stale-copy-writeback-harness.js', "LCD Projection's in-place patch is not taken",

@@ -352,7 +352,7 @@ function practice() {
   check('...and notes this device\'s own copy once written', /SBQ\._noteStored\(id, batch\.map\(function\(r\) \{ return _localOf\[r\.id\] \|\| r; \}\)\);/.test(save));
   const woLoad = fn('loadOrder') || '';
   check('opening an order in the editor takes what it read',
-    /SBQ\._tplNote\(result\.order\.id, result\.order\.template\);[^\n]*\n\s*SBQ\._adoptRows\(result\.order\.id, result\._rows\);/.test(woLoad));
+    /_ologNoteLoaded\(result\.order, result\.items \|\| \[\]\);[^\n]*\n\s*SBQ\._adoptRows\(result\.order\.id, result\._rows\);/.test(woLoad));
   const link = fn('openSongbookByOrderId') || '';
   check('the shared Songbook takes its songs, and the rest only with no schedule in the page',
     /var _lcdUp = !!document\.querySelector\('#woWorshipOrder \.wo-worship-section'\);\n\s*SBQ\._adoptRows\(orderMeta\.id, result\._rows, \(result\.items \|\| \[\]\)\.filter\(function\(it\) \{\n\s*return !_lcdUp \|\| it\.itemType === 'song' \|\| it\.itemType === 'blank';/.test(link));

@@ -44656,8 +44656,8 @@ var WO = (function() {
           if (result && result.order) {
             _tplLoadedForOrder = result.order.id;   // this template IS the stored one
             SBQ._tplNote(result.order.id, result.order.template);   // what the save compares with
-            SBQ._adoptRows(result.order.id, result._rows);            // and its parts, as the screen is drawn from them (gotcha 194)
             _ologNoteLoaded(result.order, result.items || []);        // the change log's first file, if it needs one
+            SBQ._adoptRows(result.order.id, result._rows);            // its parts, as the screen is drawn from them (gotcha 194)
             setTimeout(function() { _sbProjHydrate(result.order.id); }, 0);
             // Build complete order from Supabase data
             var completeOrder = {
