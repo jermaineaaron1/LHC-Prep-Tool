@@ -11524,10 +11524,10 @@ the anon key -- verify as `postgres`, not as the app.
       continuous section of two columns FOLLOWED BY a continuous one-column
       section, because Word balances a section's columns only when the break
       after it is continuous -- without it a short song sat in the left column
-      alone. A chord sheet is Courier New (chords bold, the songbook's chord
-      colour), sized per song so its longest line fits the column
-      (`_sbWordMonoSize`, 7-16pt): a wrapped line takes its chords off their
-      letters. Words alone are Times New Roman 16pt. `_sbDocxStyles` and every
+      alone. A chord sheet is Times New Roman like the rest (chords bold, the
+      songbook's chord colour; each on a tab stop, below), sized per song so
+      its longest line fits the column (`_sbWordSheetSize`, 7-16pt): a wrapped
+      line takes its chords off their letters. Words alone are 16pt. `_sbDocxStyles` and every
       `pPr`/`rPr` keep the schema's order; `_sbWordZip` is the package, with a
       footer, through `_lbdDownload`. Attached files are for Print only.
       Opened in Word itself on 2026-12-16 (COM, no repair; 2 Col as 2-column
@@ -11558,8 +11558,9 @@ the anon key -- verify as `postgres`, not as the app.
         `wps:wsp` path, `_sbWordInk`) in the paragraph of the line it is on,
         placed from the column's left and that paragraph's top, its pen as
         wide and coloured as on the screen. Where the words fall is worked out,
-        not measured: `_sbWordLay` (Courier New 0.6 of an em a letter; Times
-        New Roman by its own widths, `_SB_TIMES`, read from the font), `_sbWordFace`
+        not measured: `_sbWordLay` (Times New Roman by its own widths,
+        `_SB_TIMES` and `_SB_TIMES_B`, read from the font; a chord where
+        `_sbWordChordLay` puts it), `_sbWordFace`
         and `_sbWordLaid` (each line's height, ascent and spacing as Word 365
         sets them, measured on 2026-12-16: a paragraph-relative offset of 0 is
         the top of its line box), `_sbWordAt` (a word, a chord, a part's words,
@@ -11621,19 +11622,37 @@ the anon key -- verify as `postgres`, not as the app.
       with `v: 2` and honoured as it is, Georgia and the panel's presets
       (M, Normal) included -- before, choosing M or Normal never stuck. Word
       is Times New Roman throughout (`_sbDocxStyles`' defaults), the song
-      words 16pt (`SbWords`), a chord sheet still Courier New, now up to 16pt;
+      words 16pt (`SbWords`), a chord sheet up to 16pt;
       the words are laid out for the drawings by Times New Roman's own widths
       (`_SB_TIMES`, read from times.ttf) and its line as Word 365 sets it at
       1.15, measured on 2026-12-17: 1.1499 of the size a line (its line gap
       counts) and the baseline 0.9336 down, the gap above the letters. Word
       does not follow the panel: it is Times New Roman whatever is chosen.
-    `tools/songbook-print-views-harness.js` checks it (153 checks: the choice, each song's own views, the page font,
+    - **A chord sheet in Word is Times New Roman too, its chords on tab stops**
+      (the operator, 2026-12-17, on #639's Word file: "It produces it in
+      Courier New, it's supposed to be Times New Roman" -- a song with no
+      chords, set as a chord sheet). A chord line set its chords with spaces,
+      which only a fixed-width face lines up. Now `_sbWordChordLay` (pure) puts
+      each chord on a TAB STOP at the letter its column names in the words
+      under it (`_sbWordUnder`: the next line, when it is words), as Word lays
+      those words out by Times New Roman's widths; past the words' end half an
+      em a column on, over no words half an em a column, and a chord that
+      would touch the one before a quarter em after it. The paragraph carries
+      its stops (`w:tabs`, after `w:pBdr` in the schema's order; 60 at most,
+      Word keeps 64), the chords in Times New Roman Bold (`_SB_TIMES_B`). The
+      section labels, part names, kicker and footer are Times New Roman as
+      well (no Arial left; a label's line 1.1499 of its size). Measured in
+      Word 365 on the Caroling book, every view: 798 chords each within
+      0.14pt of its stop, the letters within 1.2pt of their widths (Word sets
+      16pt as 15.96). A songbook's own "BbF" is two chords written as one,
+      and stays one.
+    `tools/songbook-print-views-harness.js` checks it (156 checks: the choice, each song's own views, the page font, the chords' tab stops,
     the plan, the window, the Word lines over the real
     `formatLyricsWithHighlights`, the model, the document's sections and
     order, the package and the button, where Word sets each line, letter,
     anchor and stroke and the drawings' XML, the print's block map and the
     stand-ins over a small DOM with text nodes, run against stand-ins; the
-    print window's wiring by its source), with 82 mutation cases.
+    print window's wiring by its source), with 99 mutation cases.
 
 188. **A reading filled in from the Roster is named for its role, so two
     devices filling it at once write one row.** Found 2026-12-17 checking
