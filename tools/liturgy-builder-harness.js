@@ -996,8 +996,8 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
     note: sizeOf(d => inBody(d) && d.t === 'Kneel,'), body: sizeOf(d => inBody(d) && d.t === 'mercy'), speaker: sizeOf(d => d.t === 'Congregation:'),
     verse: sizeOf(d => inBody(d) && d.t === '18'), foot: sizeOf(d => /^Page 1 of \d+$/.test(d.t))
   };
-  const want = { kicker: 10.5, title: 26, sub: 14, head: 17, kind: 9.5, part: 14.5, meta: 12, label: 12, note: 12.5, body: 13.5, speaker: 13.5, verse: 8.37, foot: 10.5 };
-  check('every size in the PDF is 2pt larger: body and speakers 13.5, title 26, headings 17, parts 14.5, notes 12.5, labels 12, footer 10.5...',
+  const want = { kicker: 10.5, title: 26, sub: 14, head: 17, kind: 9.5, part: 14.5, meta: 12, label: 12, note: 12.5, body: 14, speaker: 14, verse: 8.68, foot: 10.5 };
+  check('every size in the PDF: body and speakers Times 14 (13.5 until 2026-12-18, gotcha 195), title 26, headings 17, parts 14.5, notes 12.5, labels 12, footer 10.5...',
     JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
 
   // The overview (the operator, 2026-12-09: "add the overview worship of
@@ -1027,8 +1027,8 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
   const medM = { service: 'S', date: '', occasion: '', notes: '', sections: Array.from({ length: 26 }, (_, i) => ({ num: i + 1, title: 'Prayer ' + (i + 1), notes: '',
     parts: [P('Liturgy', 'Response', ['L: Amen'])] })) };
   const med = runPdf(medM), mov = ovOf(med), msz = mov.nums.length ? mov.nums[0].size : 0;
-  check('...a service a little long for the first page stays on it: its overview comes down in size (not below 10.8pt)',
-    mov.pages === 1 && msz < 13.5 && msz >= 10.8 && mov.nums.length === 26 && mov.bp === 2 && clashes(med).length === 0,
+  check('...a service a little long for the first page stays on it: its overview comes down in size (not below 11.2pt)',
+    mov.pages === 1 && msz < 14 && msz >= 11.2 && mov.nums.length === 26 && mov.bp === 2 && clashes(med).length === 0,
     JSON.stringify({ pages: mov.pages, size: msz, nums: mov.nums.length }));
   // A long service: its overview comes down in size to stay in two pages.
   const longTitle = i => 'Section ' + (i + 1) + ': the Prayers of the People and the Great Thanksgiving with the Lighting of the Candles';
@@ -1036,15 +1036,15 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
     parts: [P('Song', 'O Come, All Ye Faithful', ['O come']), P('Gospel', 'Luke 2:1-20', ['[1] In those days'], { verses: true })] })) };
   const big = runPdf(bigM), bov = ovOf(big), bsz = bov.nums.length ? bov.nums[0].size : 0;
   const lastWords = bigM.sections.every(sec => hasWords(bov.list, sec.title)) && bov.list.some(d => d.t === 'Candles');
-  check('...a long service\'s overview stays in two pages: its size comes down (not below 9.45pt), and no section, name or word of one is dropped',
-    bov.pages === 2 && bsz < 13.5 && bsz >= 9.45 && bov.nums.length === 36 && bov.nums.every((d, i) => d.t === (i + 1) + '.') && lastWords && clashes(big).length === 0,
+  check('...a long service\'s overview stays in two pages: its size comes down (not below 9.8pt), and no section, name or word of one is dropped',
+    bov.pages === 2 && bsz < 14 && bsz >= 9.8 && bov.nums.length === 36 && bov.nums.every((d, i) => d.t === (i + 1) + '.') && lastWords && clashes(big).length === 0,
     JSON.stringify({ pages: bov.pages, size: bsz, nums: bov.nums.length, words: lastWords, clashes: clashes(big).slice(0, 2) }));
   // Too long even at 70%: it runs on rather than lose a line.
   const hugeM = { service: 'S', date: '', occasion: '', notes: '', sections: Array.from({ length: 130 }, (_, i) => ({ num: i + 1, title: 'Hymn of Praise ' + (i + 1), notes: '',
     parts: [P('Song', 'Joy to the World', ['Joy']), P('Liturgy', 'Response', ['L: Amen'])] })) };
   const huge = runPdf(hugeM), hov = ovOf(huge);
-  check('...and one too long even at 70% (9.45pt) runs on to a third page rather than lose a line',
-    hov.pages >= 3 && hov.nums.length === 130 && hov.nums[0].size === 9.45 && hov.nums.every((d, i) => d.t === (i + 1) + '.') && clashes(huge).length === 0,
+  check('...and one too long even at 70% (9.8pt) runs on to a third page rather than lose a line',
+    hov.pages >= 3 && hov.nums.length === 130 && hov.nums[0].size === 9.8 && hov.nums.every((d, i) => d.t === (i + 1) + '.') && clashes(huge).length === 0,
     JSON.stringify({ pages: hov.pages, nums: hov.nums.length, size: hov.nums[0] && hov.nums[0].size }));
   // The Readings page's export is no order of worship, and has none.
   const rd = runPdf(Object.assign({}, bigM, { overview: false, sections: bigM.sections.slice(0, 2) }));
@@ -1127,8 +1127,8 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
     parts: i === 0 ? [prayer] : i === 1 ? [longWho] : i === 2 ? [P('Song', 'Come', ['Come, now'], { meta: 'Key D' })] : i === 3 ? [P('Liturgy', 'Invocation', ['L: In the Name\nC: Amen.'])] : [] })) });
   const kindSz = (/<w:caps\/><w:color w:val="6B7280"\/><w:spacing w:val="20"\/><w:sz w:val="(\d+)"\/>/.exec(dxml) || [])[1] | 0;
   const metaSz = (/<w:i\/><w:color w:val="6B7280"\/><w:sz w:val="(\d+)"\/><w:szCs w:val="\d+"\/><\/w:rPr><w:t xml:space="preserve">   Key D/.exec(dxml) || [])[1] | 0;
-  check('every size in the Word document is 2pt (4 half-points) larger: body 27, title 52, headings 34 and 29, notes 25, labels 24, footer 20...',
-    JSON.stringify(dsz) === JSON.stringify({ body: 27, kicker: 21, title: 52, sub: 28, h1: 34, h2: 29, label: 24, note: 25, foot: 20 }) && kindSz === 19 && metaSz === 24,
+  check('every size in the Word document: body Times New Roman 28 half-points (14pt, gotcha 195), title 52, headings 34 and 29, notes 25, labels 24, footer 20...',
+    JSON.stringify(dsz) === JSON.stringify({ body: 28, kicker: 21, title: 52, sub: 28, h1: 34, h2: 29, label: 24, note: 25, foot: 20 }) && kindSz === 19 && metaSz === 24,
     JSON.stringify(dsz) + ' kind ' + kindSz + ' meta ' + metaSz);
   // "Congregation:" in Georgia Bold at 13.5pt is about 99pt; with the gap, 107pt.
   const cong = /<w:pStyle w:val="LbdLine"\/>(?:<w:keepNext\/>)?<w:tabs><w:tab w:val="clear" w:pos="680"\/><w:tab w:val="left" w:pos="(\d+)"\/><\/w:tabs>(?:<w:spacing[^>]*\/>)?<w:ind w:left="(\d+)" w:hanging="(\d+)"\/><\/w:pPr><w:r><w:rPr><w:b\/><w:color w:val="14532D"\/><\/w:rPr><w:t xml:space="preserve">Congregation:<\/w:t>/.exec(dxml);
@@ -1168,7 +1168,7 @@ console.log('\nThe export: nothing drawn over anything, every size 2pt larger');
   const ovSz = x => +((/<w:tbl>[\s\S]*?<w:color w:val="14532D"\/><w:sz w:val="(\d+)"\/>/.exec(x) || [])[1] || 0);
   const bigX = D._lbdDocxXml(bigM), hugeX = D._lbdDocxXml(hugeM), medX = D._lbdDocxXml(medM);
   check('...on the first page when it fits there at 80% or more, else two pages at most: a long service\'s table comes down in size (not below 70%), one too long runs on at 70%, and no section is dropped',
-    ovSz(dxml) === 27 && ovSz(medX) < 27 && ovSz(medX) >= 22 && ovSz(bigX) < 22 && ovSz(bigX) >= 19 && ovSz(hugeX) === 19 &&
+    ovSz(dxml) === 28 && ovSz(medX) < 28 && ovSz(medX) >= 22 && ovSz(bigX) < 22 && ovSz(bigX) >= 20 && ovSz(hugeX) === 20 &&
     (ovTbl(bigX).match(/<w:tr>/g) || []).length === 36 && (ovTbl(hugeX).match(/<w:tr>/g) || []).length === 130 &&
     bigM.sections.every(sec => ovTbl(bigX).indexOf('>' + sec.title + '<') > 0),
     'sizes ' + [ovSz(dxml), ovSz(medX), ovSz(bigX), ovSz(hugeX)].join(', '));

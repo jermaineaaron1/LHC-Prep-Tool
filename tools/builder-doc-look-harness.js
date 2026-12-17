@@ -272,7 +272,7 @@ if (L) {
   const ex = (SRC.match(/var words = (\(s\.hasCustomLyrics && s\.customLyrics\) \? s\.customLyrics : \(s\.lyrics \|\| s\.masterLyrics \|\| \(lib && lib\.lyrics\) \|\| ''\));/) || [])[1];
   check('...the same words the export prints', !!ex && fn('_lbdSongWordsOf').indexOf('return ' + ex + ';') > 0);
   check('...shown in Full text only, under the song\'s line, read only; the song keeps its grip and tools',
-    /var words = _lbdView === 'document' \? _lbdSongWordsHtml\(s\) : '';/.test(fn('_lbdSongHtml')) &&
+    /var two = _lbdSongIs2c\(s\.id\), words = _lbdView === 'document' \? _lbdSongWordsHtml\(s, two\) : '';/.test(fn('_lbdSongHtml')) &&
     /'<\/div>' \+ words \+ '<\/div>' \+\s*'<span class="lbw-tools">'/.test(fn('_lbdSongHtml')) && !/contenteditable/.test(fn('_lbdSongWordsHtml')));
   check('...its key and writer as the export: "Key X" first', /var kt = k \? 'Key ' \+ k : _lbdKeyText\(s\);/.test(fn('_lbdSongHtml')));
 

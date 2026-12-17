@@ -329,7 +329,8 @@ than a bash heredoc, which quietly eats a level of backslashes.
      Col, with Chords + Lyrics or Lyrics Only, and its **Word** button writes
      the same as a .docx to edit -- the drawings on the words in both, a
      drawing on a chord not shown standing in at its letters -- in Times New
-     Roman at 16pt unless the songbook's Font Style says otherwise (gotcha 187).
+     Roman at 14pt unless the songbook's Font Style says otherwise (gotchas
+     187, 195).
      **Chord cards** (2026-12-15, gotcha 174): one tap on a chord opens how it
      is played -- its notes on a keyboard and frets on a guitar, heard, with
      recordings of it and its line's chords played in order -- for that spot,
@@ -473,7 +474,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
   a document: white, black and gold, the words reflowed to the screen and
   zoomed, sections dragged, renamed and added in its contents, Shift+Enter
   a new slide at the cursor, each song as the Songbook's Lyrics, Chords or
-  Choir -- its words edited in place on a double-tap, saved for the Songbook,
+  Choir, and any song in two columns (**2 Col**, kept with the order: the
+  book, the Builder, the PDF and Word, gotcha 195) -- its words edited in
+  place on a double-tap, saved for the Songbook,
   the slides and every device -- with Open in Songbook beside it, full screen
   read only until a 2-second hold (gotcha 111). Its contents rename a part
   (the pen, or a double tap on its name), change a reading -- an upcoming
@@ -7905,7 +7908,8 @@ the anon key -- verify as `postgres`, not as the app.
       and footer 10.5; the .docx the same in half-points, +4 each (body 27,
       title 52, headings 34 and 29, notes 25, labels 24, footer 20, the
       part's kind run 19 and meta 24). Change one, change them all: the
-      harness pins every one.
+      harness pins every one. Since 2026-12-18 the words and names are
+      Times New Roman 14 on 18.6 (the .docx 28 on a line of 277, gotcha 195).
     - **A Word document wherever the PDF is** (the operator, the same day:
       "please allow to export it to word doc also"). The Builder's Export
       always offered both. A service's page's ⋯ (`spoMore`) now has
@@ -11628,6 +11632,8 @@ the anon key -- verify as `postgres`, not as the app.
       1.15, measured on 2026-12-17: 1.1499 of the size a line (its line gap
       counts) and the baseline 0.9336 down, the gap above the letters. Word
       does not follow the panel: it is Times New Roman whatever is chosen.
+      Since 2026-12-18 the default is 14pt and the words are never shrunk in
+      Word (gotcha 195).
     - **A chord sheet in Word is Times New Roman too, its chords on tab stops**
       (the operator, 2026-12-17, on #639's Word file: "It produces it in
       Courier New, it's supposed to be Times New Roman" -- a song with no
@@ -12151,6 +12157,102 @@ the anon key -- verify as `postgres`, not as the app.
     against master its replay fails 6 checks (`--expect-broken`).
     `songbook-live-changed-only-harness.js` section 10 runs a phone taking a
     change by its poll and from another phone.
+
+195. **A song in two columns in the printed liturgy, fitted to a page; and
+    Times New Roman 14 with a point less between lines.** From the operator
+    (2026-12-18), on the Liturgy Book with "2 Col" written beside a song's
+    Lyrics / Chords: the liturgy's PDF and Word able to set a song in two
+    columns, shown so in the Builder and the book too, "fits all the lyrics
+    and/or chords and lyrics into 1 page as much as possible. If it's too
+    small (like it goes below Times New Roman - 11) then make it 2 pages or
+    3"; and "the exported fonts are Times New Roman 14 instead of 16 by
+    default. And reduce the spacings in between line 1 point lesser". Asked:
+    both the liturgy and the Songbook go to 14, and a song's 2 Col is kept
+    with the order.
+    - **Where it is kept**: `template.docDesign.c2`, the song entries' ids,
+      read through `_ldocDesign` (strings, 300 at most) into `D.c2`. Changed
+      by `lb2SongTwoCol(id)` -- the song's bar in the book (`.lb2-song-2c`,
+      off in Choir) and its chip in the Builder (`.lbw-2c`,
+      `data-act="song-2col"`, after the title, where the part's tools never
+      sit on it) -- through `_ldocCommit`, one Undo, every device. More's
+      "Two columns on every song" (`lb2ToggleTwoCol`) puts every song in or
+      out. The book's old per-device Two columns (`_lb2TwoCol`) went.
+    - **On the screen** a 2 Col song is CSS columns (`column-count: 2`) in
+      the book's edit view and the Builder's words (`.lbw-sw.is-2col`), and
+      `_sbmFitChordPairsIn` halves the room for a book song in two columns.
+    - **The fit is one set of pure functions**, shared by the pages, the
+      plain PDF and Word, over units `{ h, gap, stz }` (a line, its chord
+      line and its verse's name together; `stz` where a stanza starts):
+      `_ldocColFill` (a column breaks between stanzas once it is half full),
+      `_ldocColSplit` (two columns balanced, a stanza break preferred within
+      15%, the left the taller), `_ldocColPlan`, `_ldocColSizes` (its size
+      down to 11pt by half points) and `_ldocColChoose`: where it stands, at
+      85% of its size or more; else a page of its own, down to 11pt; else the
+      fewest pages (up to 8) at the largest size that holds it; else 11pt on
+      as many as it takes. So a song is never set under 11pt to save a page.
+    - **The pages**: `_ldoc2cLayout` (in `_ldocPages`, after the overview is
+      fitted) measures each 2 Col song (`_ldoc2cSong`) at a column's width at
+      each size tried, then moves its units into rows of two columns
+      (`.ldoc-2c` > `.ldoc-2c-col` > `.ldoc-2c-u`), a page break
+      (`.ldoc-pbreak.ldoc-force`) between rows; the room on its page comes
+      from `_ldocCuts` over the blocks above the headings kept with it.
+      **Chords in a column are not the book's fixed-width grid**: shrunk pair
+      by pair to fit 299px, that took lines to 8pt. `_ldoc2cFitPairs` sets
+      them as the song view does (`_sbvFitPlace`, gotcha 155, class
+      `ldoc-2c-pl`): the words in the song's face at the one size tried, a
+      long line broken under its chords, each chord over its letter at the
+      words' size, bold; a row of chords with no words (an intro) too wide
+      for the column goes on to a second (`_ldoc2cChordRows`). A song in one
+      column keeps the grid (gotcha 111).
+    - **Every page after the first was set 21px lower than its break**, on
+      master too: the first section's 16pt top margin collapsed through the
+      page's window (`.ldoc-pg-clip > .ldoc`), and `_ldocPrune` measured
+      from inside it. A gap at a page's foot usually hid it; a two-column
+      song filled to its page's foot lost its last line. `.ldoc.ldoc--print
+      { display: flow-root; }` keeps the margin inside, in the flow measured
+      and in every window, so a page now starts exactly where its break is.
+      Up to a pixel of the next block may still show at a foot, where the
+      window's height is rounded up; it is empty line spacing.
+    - **The plain PDF** (`_lbdExportPdf`, when the designed one cannot be
+      made) has its own: `twoPick` / `paintTwoCol`, columns 20pt apart, a
+      faint line between, the same choice. It has no chords at all, as ever.
+    - **Word** cannot be measured, so it is estimated (`_lbdDocxSongUnits`
+      over `_lbdDocxSongLines`): a 2 Col song is a section of its own -- the
+      section before ends on its heading paragraph, its words a continuous
+      section of `<w:cols w:num="2" w:space="567" w:sep="1"/>`, and the
+      document's last section then continuous too -- `pageBreakBefore` on
+      its heading (the section's when it is its first part) when it needs
+      more than a page or 40% of one, never straight after a break; a
+      stanza's lines kept together. When the book shows it with Chords
+      (`_lbdSongChordLines`, the key sung) its chords go on tab stops over
+      their letters (`_sbWordChordLay`, gotcha 187), bold, `04756F`, the
+      words' size. Opened in Word 365 (COM) on the 24 Dec order with every
+      song 2 Col and Chords: no repair, 23 sections, one and two columns in
+      turn, Times New Roman 14.
+    - **Times New Roman 14, a point less between lines.** The designed
+      liturgy: `_LDOC_BASE` words, speakers, people and overview 14 (were
+      13.5), `_LDOC_SP.line` 1.33 (was 1.4: at 14pt a line 18.6pt, not
+      19.6), and `.ldoc`'s own fallbacks the same. The plain PDF: `BODY` 14,
+      `LEAD` 18.6, notes on 16, a verse's name on 15. The plain Word: Times
+      New Roman (it was Georgia; the speakers' column is still measured by
+      Georgia Bold's widths, which are wider, so it errs roomy), words 28
+      half-points on a line of 277 (was 27 on 300), the overview 28. The
+      Songbook: `_SB_FONT_DEFAULT` 1.1667rem on 1.73 (14pt; was 1.333rem on
+      1.8) with `v: 3` -- `_sbFontSettingsFrom` reads a setting kept before
+      v 3 that holds the old 1.333rem or 1.8 as today's default, so every
+      songbook moves to 14 and a choice made since stays -- and in Word
+      `_SB_FIT_SIZES = [28]` (14pt, never shrunk: it was 16 down to 14), a
+      line of words 1pt after where it was 2, words under chords 3pt where
+      4 (`SbLine` after 60, `SbWords` after 20, every style 28).
+      `tools/fixtures/ldoc-docx-plain.json` (master's plain Word, gotcha 146)
+      was written again: only the font, 27 to 28, 300 to 277 and the
+      overview's number column (504 to 514) changed.
+    Measured in the read-only preview on 24 Dec: every song 2 Col, in Lyrics
+    each one page at 14pt; in Chords 20 pages, every line one size (14pt,
+    one song 13.5), no line cut by a page, no chord past its column, none
+    overlapping. `tools/liturgy-two-col-harness.js` checks it (71 checks:
+    the fit, the size, the choice, the pages over a stub DOM, the chord rows,
+    the plain PDF, Word, the sizes and the wiring), with 31 mutation cases.
 
 
 ## Quick Commands for Claude Code
