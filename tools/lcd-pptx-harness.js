@@ -784,16 +784,27 @@ check('the menu says which engine a live deck will use',
   if (a < 0 || b < 0) { check('the projection document can be located', false); return; }
 
   const expr = SRC.slice(a + START.length, b + END.length).trim().replace(/;$/, '');
+  // Taken from the source, not invented: the stylesheet in that string is
+  // built with LCD_PROJ_SHADOW, so a made-up value here would prove the
+  // document builds and nothing about what it carries.
+  const shadowM = SRC.match(/var LCD_PROJ_SHADOW = '([^']+)';/);
   const scope = {
     left: 0, top: 0, width: 1920, height: 1080,
     _barrierConfig: { global: { top: 5, right: 5, bottom: 5, left: 5 } },
-    targetScreen: null
+    targetScreen: null,
+    LCD_PROJ_SHADOW: shadowM ? shadowM[1] : ''
   };
   let html = null, buildErr = '';
   try {
     html = new Function(...Object.keys(scope), 'return (' + expr + ');')(...Object.values(scope));
   } catch (e) { buildErr = e.message; }
   check('the projection document builds from the string that makes it', !!html, buildErr);
+  // ...and the words on the wall carry the shadow the rest of the app uses.
+  // The projector is a document of its own and reads none of this page's
+  // stylesheets, so this is the only place the two can be seen to agree.
+  check('...and the projected words carry the shared shadow',
+    !!html && !!shadowM && html.indexOf('text-shadow: ' + shadowM[1] + ';') !== -1,
+    shadowM ? shadowM[1] : 'LCD_PROJ_SHADOW not in the source');
   if (!html) return;
 
   const m = html.match(/<script>([\s\S]*?)<\/script>/);

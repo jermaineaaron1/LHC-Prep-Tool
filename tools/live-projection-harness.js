@@ -415,8 +415,14 @@ check('  a songbook\'s pseudo-order is left alone', /_sbStandaloneId/.test(confi
 
 console.log('\nthe receiver asks before it does anything at all');
 const tick2 = extractFn('_orderSyncTick');
+// This pinned `_lbdTypingHeld(res.template && ...)` -- and SBQ.loadOrder
+// answers { order, items, backgrounds, sectionStates }, so res.template is
+// ALWAYS undefined and this hold had never once fired. The check was
+// holding the bug in place. It now pins the call AND where the mark comes
+// from (measured 2026-12-15 against the live 29 Nov order).
 check('the tick asks whether somebody is typing',
-  /_lbdTypingHeld\(res\.template && res\.template\.lbdTyping/.test(tick2), true);
+  /_lbdTypingHeld\(tpl && tpl\.lbdTyping/.test(tick2) &&
+  /var tpl = \(res\.order && res\.order\.template\) \|\| null;/.test(tick2), true);
 // Before the diff: so there is no banner either, and the baseline stays
 // put -- the tick after Done then sees the whole change at once.
 check('  before it works out what changed',

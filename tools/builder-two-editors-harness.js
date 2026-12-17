@@ -316,8 +316,13 @@ const row = (id, type, secId, sort, title, extra) => Object.assign({ id, order_i
   // ------------------------------------------------------------------
   console.log('\n7. Every way in goes through it');
   const tick = fn('_orderSyncTick') || '';
-  check('the sync reads again for a change to the sections alone', /_orderSyncClearBanner\(\);\n(?:\s*\/\/[^\n]*\n)*\s*_orderSyncBuilderCatchUp\(oid, res\.template, false\);\n\s*return;/.test(tick));
-  check('...and for a change to a part before announcing it', /if \(_orderSyncBuilderCatchUp\(oid, res\.template, true\)\) return;\n\s*_orderSyncShowBanner\(/.test(tick));
+  // NOT res.template: SBQ.loadOrder answers { order, items, ... }, so that is
+// always undefined and tplMoved came out true on every tick -- an idle
+// builder read the whole order again every ten seconds. Measured on the
+// live 29 Nov order: "" against an 87KB base. The tick's own `tpl`.
+check('the sync reads again for a change to the sections alone', /_orderSyncClearBanner\(\);\n(?:\s*\/\/[^\n]*\n)*\s*_orderSyncBuilderCatchUp\(oid, tpl, false\);\n\s*return;/.test(tick) &&
+  /var tpl = \(res\.order && res\.order\.template\) \|\| null;/.test(tick));
+  check('...and for a change to a part before announcing it', /if \(_orderSyncBuilderCatchUp\(oid, tpl, true\)\) return;\n\s*_orderSyncShowBanner\(/.test(tick));
   check('the reload says it was another device\'s change, once it has landed',
     /if \(quiet\) _orderSyncQuietLoad = true;\n\s*else showToast\('Reloading order/.test(fn('_orderSyncReload') || '') &&
     /var _quietLoad = _orderSyncQuietLoad; _orderSyncQuietLoad = false;/.test(fn('loadOrder') || '') &&

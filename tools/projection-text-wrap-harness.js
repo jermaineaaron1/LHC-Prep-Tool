@@ -151,7 +151,10 @@ if (projFitSrc) {
 // The CSS that makes wrapping possible
 // ---------------------------------------------------------------------------
 console.log('\nThe cap that gives overflow-wrap something to break against');
-const projCss = (SRC.match(/'\.projection-text \{[^']*\}' \+/) || [''])[0];
+// NOT [^']*: the rule now splices LCD_PROJ_SHADOW in (gotcha 190), so a
+// slice that stops at the first quote came back empty and every check
+// below it read ''. The rule is one line in the source, so take the line.
+const projCss = (SRC.match(/'\.projection-text \{[^\r\n]*\}' \+/) || [''])[0];
 check('.projection-text is capped at the safe zone width',
   /max-width: 100%/.test(projCss), projCss);
 check('...wraps at spaces, and breaks a word that has none',
