@@ -324,6 +324,10 @@ than a bash heredoc, which quietly eats a level of backslashes.
      Record, Playback, YouTube, Files / Links, Draw, Edit, Save Versions),
      then Attached Resources (each opened where the words are, gotcha 183)
      and Liturgist Notes.
+     **Print, PDF or Word** (More) sets every song out as Words, Choir or 2
+     Col, with Chords + Lyrics or Lyrics Only, and its **Word** button writes
+     the same as a .docx to edit -- the drawings on the words in both, a
+     drawing on a chord not shown standing in at its letters (gotcha 187).
      **Chord cards** (2026-12-15, gotcha 174): one tap on a chord opens how it
      is played -- its notes on a keyboard and frets on a guitar, heard, with
      recordings of it and its line's chords played in order -- for that spot,
@@ -1328,8 +1332,9 @@ the anon key -- verify as `postgres`, not as the app.
     SVG stretched over the block or moment that holds their words
     (`_sbMarkSvg`, a 1x1 viewBox with `non-scaling-stroke`). A printed
     lyrics block may hold several source lines, so a mark is squeezed into
-    its line's share of the block; a song shown as rich lyrics has no
-    source lines to match and its lyric marks stay on the screen.
+    its line's share of the block; a song shown as rich lyrics is placed by
+    the lines each of its blocks printed as (gotcha 187), and only one whose
+    printed text is not the song view's keeps its lyric marks on the screen.
 
 32. **The reading view learns of other devices' changes by nudge and by
     poll.** `sbm-live-<songbook>` is a Supabase BROADCAST channel (no
@@ -11465,6 +11470,120 @@ the anon key -- verify as `postgres`, not as the app.
     stand-in database, then the merges' rules, the catch-up's conditions and a
     Songbook phone's quick save then full save (54 checks), with 19 mutation
     cases.
+
+187. **The Songbook's print chooses how the songs are set out, and Word
+    writes the same.** From the operator (2026-12-16), on the LHC Caroling
+    2026 songbook: "Allow to export word doc. And allow the user to select
+    which view to print (choir, chords, 2 col)". The print window printed every
+    song's words in the song's own column setting AND the choir pages of every
+    song with parts; nothing chose.
+    - **The choice** is the song view's two controls, at the top of the print
+      window (`#sbPrintView`, `_sbPrintViewHtml`): View -- Words, Choir, 2 Col
+      -- and Chords -- Chords + Lyrics, Lyrics Only. This device's
+      (`lhc_sb_print_view`, read through `_sbPrintViewOf`: anything it does not
+      know is Words with chords), for print and Word alike. What a song prints
+      as is `_sbPrintPlan(pv, hasChoir)` (pure): its choir score when Choir is
+      chosen and it has parts in this songbook (gotcha 179), else its words --
+      two columns for 2 Col, a choir song too. Each song's row says what it
+      will print as (`#sbp-what-<i>`, `_sbPrintWhat`, drawn by `_sbPrintPaint`),
+      and Choir says how many songs have parts.
+    - **Print** (`_sbPrintBuildAndOpen`, handed the choice by
+      `sbGeneratePrint`, which reads the choir parts first --
+      `_sbPrintLinesReady`): Choir is the score IN PLACE OF the words, under
+      the song's own head (number, title, writer, section) -- it was the words
+      and then the score -- and a song whose parts cannot be read prints its
+      words rather than nothing. 2 Col is `sp-lyrics-wrap--two-col` by the
+      choice, not `song.sbLyricsColumns`. Lyrics Only is a class, never words
+      taken out: every line keeps the source index the drawn remarks are
+      placed by (gotcha 31). Its rules hide the chords and run the pieces a
+      chord line cut the words into back together as plain text, so the
+      spaces that made room for a chord fold into one; they are written with
+      TWO classes (`.sp-lyrics-wrap.sp-lyrics-wrap--nochords`), because the
+      chord grid's own rules come later in the same stylesheet and win at one
+      class -- with one, the words came out "Afamily / hiding / fromthestorm".
+      Choir's chords are hidden by `sb-choir--noch`, as the song view's.
+      **The song's own page breaks and its old page drawings apply only when it
+      is laid out as its A4 page is** (`_asPage`: words, chords, its own
+      columns): they were measured on that layout. Any other way, the pages
+      flow, a block never cut. A song with no page view drawn prints its words
+      in the key sung (`_sbPrintText`), where it printed `song.lyrics`, the
+      copy's own key.
+    - **Word** (the window's Word button, `sbExportWord`): the ticked songs in
+      the song list's order and numbers, a notes page after the song before
+      it (`_sbWordModel`), each line read from the song view's blocks by their
+      classes (`_sbWordBlocksOf` -- a line drawn as words stays words: "Am I
+      not..." is no chord line), or from the choir pad's text, the chords in
+      the key sung (`_sbWordChoirLines` over `_sbCpText` / `_sbCpRead`, the
+      parts and the purple bar where parts sing at once). `_sbWordLines` (pure)
+      leaves chord lines out for Lyrics Only and folds the room made for a
+      chord there, and keeps every space in a chord sheet. `_sbDocxXml` (pure)
+      writes a front page listing the songs, then each song on a page of its
+      own as a SECTION (`w:type nextPage`); 2 Col is the song's body as a
+      continuous section of two columns FOLLOWED BY a continuous one-column
+      section, because Word balances a section's columns only when the break
+      after it is continuous -- without it a short song sat in the left column
+      alone. A chord sheet is Courier New (chords bold, the songbook's chord
+      colour), sized per song so its longest line fits the column
+      (`_sbWordMonoSize`, 7-11pt): a wrapped line takes its chords off their
+      letters. Words alone are the song face. `_sbDocxStyles` and every
+      `pPr`/`rPr` keep the schema's order; `_sbWordZip` is the package, with a
+      footer, through `_lbdDownload`. Attached files are for Print only.
+      Opened in Word itself on 2026-12-16 (COM, no repair; 2 Col as 2-column
+      sections, balanced).
+    - **The drawings, in every view and in Word** (the operator, the same day:
+      "also make sure the annotations are there"; the window's Include drawn
+      remarks box decides for both). The print already placed them by word
+      (gotcha 31), but missed three cases:
+      - **A drawing on a chord that is not shown** -- Lyrics Only, or Choir
+        with its chords hidden -- had nothing to sit on. It stands in at the
+        letters the chord is played over, as wide as the chord, as the song
+        view does (gotcha 160): Lyrics Only puts an empty box at the start of
+        the chord's syllable (`_sbMarkPrintStandIn`, `.wo-chord-token` being
+        `position: relative`); the score puts one at the chord's column in the
+        words of the line under its chord row, a chord riding on the words
+        not counted (`_sbMarkPrintScoreStand`, `_sbMarksInjectScore(...,
+        noCh)`). A chord over no words stands in for nothing.
+      - **A song the song view shows as formatted words printed none of its
+        word drawings** -- Joy to the World's 19 in the Caroling book. A drawing is kept
+        against a song view BLOCK (`l:<i>`, gotcha 31) and the print counts
+        text LINES, and a formatted block may be a chord line and its words.
+        `_sbPrintLineMap(song, srcTxt)` reads each block's lines as the print
+        does (`sbExtractLyricsText`) with how many words or chords each holds,
+        and `_sbPrintLineAt` turns `l:<i>/w:<k>` into the printed line holding
+        that word; a print whose text is not the song view's (a Page view's
+        own) gets no map, and a formatted song then prints none, as before.
+      - **Word had none.** Each stroke is a Word drawing (`wp:anchor` with a
+        `wps:wsp` path, `_sbWordInk`) in the paragraph of the line it is on,
+        placed from the column's left and that paragraph's top, its pen as
+        wide and coloured as on the screen. Where the words fall is worked out,
+        not measured: `_sbWordLay` (Courier New 0.6 of an em a letter; Georgia
+        by its own widths, `_SB_GEORGIA`, read from the font), `_sbWordFace`
+        and `_sbWordLaid` (each line's height, ascent and spacing as Word 365
+        sets them, measured on 2026-12-16: a paragraph-relative offset of 0 is
+        the top of its line box), `_sbWordAt` (a word, a chord, a part's words,
+        a moment, a chord not shown standing in at its letters by where the
+        folding of Lyrics Only put them, `cm`), `_sbWordPts` (gotcha 31's
+        formulas). `_sbWordLines` carries each line's anchor (`a`, `t0`, `p`)
+        and keeps a dropped chord line on the words under it (`st`); the choir
+        lines are named by their moment from `lineNumbers`. `_sbWordInks`
+        fits what was written beside the words inside the page (`_sbmMarkFit`,
+        one scale a drawing), leaves out a stroke wholly above the song's first
+        line or below its last -- a stray tap stored 23 chord-widths up, which
+        the song view never shows as it is outside the card of words -- and
+        keeps the lines a drawing spans on one page (`w:keepNext`), because
+        Word draws a drawing on the page of its own line and a box round a
+        verse that crossed a page was cut. Not when they are most of a page.
+      Checked on the Caroling book: Make Room's ring and arrow on "story",
+      Joy to the World's bars between words and the X over its third verse,
+      in Word (COM, then the PDF drawn) beside the song view and the print, in
+      Chords + Lyrics, Lyrics Only, Choir with and without chords, and 2 Col.
+    `tools/songbook-print-views-harness.js` checks it (108 checks: the choice,
+    the plan, the window, the Word lines over the real
+    `formatLyricsWithHighlights`, the model, the document's sections and
+    order, the package and the button, where Word sets each line, letter,
+    anchor and stroke and the drawings' XML, the print's block map and the
+    stand-ins over a small DOM with text nodes, run against stand-ins; the
+    print window's wiring by its source), with 44 mutation cases.
 
 ## Quick Commands for Claude Code
 
