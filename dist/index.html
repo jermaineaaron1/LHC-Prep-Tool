@@ -1173,13 +1173,15 @@
          Said in EM so one value serves all three. A px shadow written for
          125px letters on a projector is a smear at 14px in the preview; in em
          it is the same shadow at every size. Two layers: an offset drop that
-         lifts the words off a lit photograph, and a tight halo that keeps a
-         thin stroke legible over a bright one.
+         lifts the words off a lit photograph, a tight opaque halo that seals
+         the glyph's edge, and a wider soft one that carries it over a sunlit
+         lake -- the hardest ground the church projects onto, and the one the
+         operator photographed on 2026-12-16 when they asked for more.
 
          The projector is a document of its own and cannot read this, so it
          carries the same value as a literal -- LCD_PROJ_SHADOW in the script.
          The harness holds the two equal. */
-      --lhc-proj-shadow: 0.035em 0.035em 0.07em rgba(0,0,0,0.95), 0 0 0.14em rgba(0,0,0,0.7);
+      --lhc-proj-shadow: 0.05em 0.055em 0.09em rgba(0,0,0,0.98), 0 0 0.11em rgba(0,0,0,0.95), 0 0 0.26em rgba(0,0,0,0.75);
     }
 
     /* ==================== BASE STYLES ==================== */
@@ -13844,6 +13846,35 @@ window.lhcTitleColor = function() {
 };
 window.lhcSetTitleColor = function(c) {
   window._lhcTitleColor = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(c || '')) ? String(c) : '';
+};
+
+// ---- How bold the projected words are --------------------------------
+// "Make all the letters bold and have a shadow" was answered on
+// 2026-12-15 with font-weight and a shadow. On 2026-12-16 the operator
+// sent the same screen back marked "Bolder" and "Shadow behind", so
+// font-weight had to give more -- and it had nothing left: the projected
+// face is Georgia, which ships 400 and 700 and no 800, so `font-weight`
+// past bold is the same bold. The letters are thickened with a STROKE in
+// their own colour instead, which works in any face the operator picks.
+//
+// paint-order puts that stroke under the fill, so it widens the glyph
+// without closing up its counters; a browser without paint-order draws it
+// centred on the outline, which is the same look a shade thinner
+// (measured side by side at 1920x1080 -- indistinguishable at that size).
+//
+// It rides on BOLD, not on the base style: Text settings > Bold off still
+// means thin letters.
+window.LHC_PROJ_STROKE = '0.018em';
+window.lhcProjStroke = function(bold) {
+  return bold ? window.LHC_PROJ_STROKE + ' currentColor' : '0';
+};
+// Weight and stroke are one decision, so one function makes it. Six call
+// sites each said "bold or normal" on their own before this, which is how
+// the shadow came to differ between the wall, the overlay and the preview.
+window.lhcApplyBold = function(el, bold) {
+  if (!el || !el.style) return;
+  el.style.fontWeight = bold ? 'bold' : 'normal';
+  el.style.setProperty('-webkit-text-stroke', window.lhcProjStroke(bold));
 };
 window.lhcTitleStyle = function() {
   var c = window.lhcTitleColor();
@@ -45279,6 +45310,7 @@ var WO = (function() {
     },
     lookUpgrade: function(x) { return _textLookUpgrade(x); },
     projShadow: function() { return LCD_PROJ_SHADOW; },
+    projStroke: function() { return LCD_PROJ_STROKE; },
     flashMs: function() { return ORDER_SYNC_FLASH_MS; }
   };
 
@@ -56133,7 +56165,10 @@ var WO = (function() {
   // document of its own and reads none of this page's stylesheets. The two
   // are held equal by tools/projection-look-harness.js: change one, change
   // both.
-  var LCD_PROJ_SHADOW = '0.035em 0.035em 0.07em rgba(0,0,0,0.95), 0 0 0.14em rgba(0,0,0,0.7)';
+  // The stroke that thickens the projected letters, as a literal for the
+  // projector document, which cannot read window globals either.
+  var LCD_PROJ_STROKE = '0.018em';
+  var LCD_PROJ_SHADOW = '0.05em 0.055em 0.09em rgba(0,0,0,0.98), 0 0 0.11em rgba(0,0,0,0.95), 0 0 0.26em rgba(0,0,0,0.75)';
   var TEXT_SETTINGS_KEY = 'lhc_projection_text_settings';
   var textSettings = {
     fontFamily: 'Georgia, serif',
@@ -56268,7 +56303,7 @@ var WO = (function() {
     preview.style.fontFamily = fontFamily;
     preview.style.fontSize = (fontSize * 0.4) + 'rem'; // Scale down for preview
     preview.style.color = color;
-    preview.style.fontWeight = isBold ? 'bold' : 'normal';
+    window.lhcApplyBold(preview, isBold);
     preview.style.fontStyle = isItalic ? 'italic' : 'normal';
   }
 
@@ -56373,7 +56408,7 @@ var WO = (function() {
     screen.style.fontFamily = textSettings.fontFamily;
     screen.style.fontSize = textSettings.fontSize + 'vw';
     screen.style.color = textSettings.color;
-    screen.style.fontWeight = textSettings.bold ? 'bold' : 'normal';
+    window.lhcApplyBold(screen, textSettings.bold);
     screen.style.fontStyle = textSettings.italic ? 'italic' : 'normal';
   }
 
@@ -56387,6 +56422,7 @@ var WO = (function() {
            'font-size: ' + textSettings.fontSize + 'vw; ' +
            'color: ' + textSettings.color + '; ' +
            'font-weight: ' + (textSettings.bold ? 'bold' : 'normal') + '; ' +
+           '-webkit-text-stroke: ' + window.lhcProjStroke(textSettings.bold) + '; ' +
            'font-style: ' + (textSettings.italic ? 'italic' : 'normal') + ';';
   }
 
@@ -58451,7 +58487,7 @@ var WO = (function() {
       if (innerEl) {
         innerEl.style.fontFamily = textSettings.fontFamily;
         innerEl.style.color = textSettings.color;
-        innerEl.style.fontWeight = textSettings.bold ? 'bold' : 'normal';
+        window.lhcApplyBold(innerEl, textSettings.bold);
         innerEl.style.fontStyle = textSettings.italic ? 'italic' : 'normal';
       }
       box.appendChild(contentEl);
@@ -58536,7 +58572,7 @@ var WO = (function() {
       // out 3374px wide in a 1728px safe zone, 823px of it clipped off the
       // left and the rest off the right -- the word simply gone from the wall.
       // The old shrink-to-fit hid this by making the whole slide smaller.
-      '.projection-text { font-size: 6.5vw; line-height: 1.6; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: ' + LCD_PROJ_SHADOW + '; text-align: left; }' +
+      '.projection-text { font-size: 6.5vw; line-height: 1.6; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: ' + LCD_PROJ_SHADOW + '; paint-order: stroke fill; text-align: left; }' +
       // A presentation slide gets a layer of its OWN, outside
       // .projection-content and so outside the safe-zone barrier.
       //
@@ -58730,6 +58766,7 @@ var WO = (function() {
       '    style += "font-size:" + (s.fontSize || 6.5) + "vw;";' +
       '    style += "color:" + (s.color || "#ffffff") + ";";' +
       '    style += "font-weight:" + (s.bold ? "bold" : "normal") + ";";' +
+      '    style += "-webkit-text-stroke:" + (s.bold ? "' + LCD_PROJ_STROKE + ' currentColor" : "0") + ";";' +
       '    style += "font-style:" + (s.italic ? "italic" : "normal") + ";";' +
       '    style += "text-align:" + (data.align || window._projAlign || "left") + ";";' +
       '    content.innerHTML = "<div class=\\"projection-text\\" style=\\"" + style + "\\">" + data.text + "</div>";' +
@@ -58829,6 +58866,7 @@ var WO = (function() {
       '      textEl.style.fontSize = s.fontSize + "vw";' +
       '      textEl.style.color = s.color;' +
       '      textEl.style.fontWeight = s.bold ? "bold" : "normal";' +
+      '      textEl.style.setProperty("-webkit-text-stroke", s.bold ? "' + LCD_PROJ_STROKE + ' currentColor" : "0");' +
       '      textEl.style.fontStyle = s.italic ? "italic" : "normal";' +
       '    }' +
       '    window._textSettings = s;' +
@@ -121052,7 +121090,7 @@ var WO = (function() {
     // its own: a fixed 2.8rem, deliberately not the wall's vw.
     textEl.style.fontFamily = textSettings.fontFamily;
     textEl.style.color = textSettings.color;
-    textEl.style.fontWeight = textSettings.bold ? 'bold' : 'normal';
+    window.lhcApplyBold(textEl, textSettings.bold);
     textEl.style.fontStyle = textSettings.italic ? 'italic' : 'normal';
     textEl.style.maxWidth = Math.round(maxW) + 'px';
     var fs = 2.8;
@@ -144484,7 +144522,7 @@ function filterLiturgyItems() {
   .wo-preview-content { color: white; }
   /* --lcd-prog-fs is written by _lcdFitProgramText; 1.3rem is what it was
      before there was a fit, and is what a browser that never runs it gets. */
-  .wo-preview-inner { display: block; white-space: pre-wrap; text-align: inherit; font-size: var(--lcd-prog-fs, 1.3rem); line-height: 1.7; color: white; padding: 10px; text-shadow: var(--lhc-proj-shadow); }
+  .wo-preview-inner { display: block; white-space: pre-wrap; text-align: inherit; font-size: var(--lcd-prog-fs, 1.3rem); line-height: 1.7; color: white; padding: 10px; text-shadow: var(--lhc-proj-shadow); paint-order: stroke fill; }
   .wo-preview-slide-img { max-width: 100%; max-height: 100%; object-fit: contain; }
   .wo-preview-hint { color: #6b7280; font-size: 0.7rem; text-align: center; margin-top: 10px; padding: 8px; background: rgba(255,255,255,0.05); border-radius: 6px; }
   /* ===== LCD Projection design tokens (Chunk 9 -- redesign) =====
@@ -146172,8 +146210,8 @@ function filterLiturgyItems() {
   .wo-fullscreen-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; color: white; display: none; align-items: center; justify-content: center; z-index: 10000; font-family: Georgia, serif; font-size: 2.8rem; line-height: 1.6; padding: 60px 100px; overflow: hidden; }
   .wo-fullscreen-overlay.show { display: flex; }
   .wofs-bg { position: absolute; inset: 0; z-index: 0; background-size: cover; background-position: center; }
-  .wo-fullscreen-content { position: relative; z-index: 1; text-align: left; max-width: 90%; white-space: pre-wrap; text-shadow: var(--lhc-proj-shadow); }
-  .wofs-inner { display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: var(--lhc-proj-shadow); line-height: 1.6; }
+  .wo-fullscreen-content { position: relative; z-index: 1; text-align: left; max-width: 90%; white-space: pre-wrap; text-shadow: var(--lhc-proj-shadow); paint-order: stroke fill; }
+  .wofs-inner { display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: var(--lhc-proj-shadow); paint-order: stroke fill; line-height: 1.6; }
   .wo-close-fullscreen { position: absolute; top: 20px; right: 30px; font-size: 1.6rem; cursor: pointer; color: rgba(255,255,255,0.5); background: none; border: none; z-index: 8; opacity: 0; transition: color .2s, opacity .3s; }
   .wo-fullscreen-overlay:hover .wo-close-fullscreen { opacity: 1; }
   .wo-close-fullscreen:hover { color: white; }

@@ -298,7 +298,7 @@ check('the upgrade runs on the way in, and is kept', has(
 // no weight and no colour, and the overlay -- which IS the output where the
 // projection window cannot be opened (gotcha 75) -- had neither either.
 check('the preview wears the wall\'s family, colour, weight and style',
-  has(/innerEl\.style\.fontWeight = textSettings\.bold \? 'bold' : 'normal';/) &&
+  has(/window\.lhcApplyBold\(innerEl, textSettings\.bold\);/) &&
   has(/innerEl\.style\.fontFamily = textSettings\.fontFamily;/) &&
   has(/innerEl\.style\.color = textSettings\.color;/));
 // On the WORDS, not the box round them: .wo-preview-inner sets `color: white`
@@ -308,7 +308,7 @@ check('the preview wears the wall\'s family, colour, weight and style',
 check('...written on the words, where it is not beaten by the shared rule',
   has(/\.wo-preview-inner \{[^}]*color: white;/));
 check('the presenter overlay wears them too',
-  has(/textEl\.style\.fontWeight = textSettings\.bold \? 'bold' : 'normal';/) &&
+  has(/window\.lhcApplyBold\(textEl, textSettings\.bold\);/) &&
   has(/textEl\.style\.fontFamily = textSettings\.fontFamily;/));
 check('...and the preview still takes its SIZE from the fit, not from the wall',
   !has(/innerEl\.style\.fontSize = textSettings\.fontSize/) &&
@@ -607,6 +607,86 @@ check('every caller hands the passage on',
   (SRC.match(/_orderSyncRailRowFor\([^)]*target\.title\)/g) || []).length >= 5,
   (SRC.match(/_orderSyncRailRowFor\([^)]*target\.title\)/g) || []).length);
 check('the slide-box reveal finds a reading too', has(/_orderSyncScrBox\(target\);/));
+
+// ===========================================================================
+// 10. Bolder than bold
+// ===========================================================================
+console.log('\n10. Bolder than bold (run)');
+
+// Georgia ships 400 and 700 and no 800, so when the operator asked for
+// BOLDER on 2026-12-16 font-weight had nothing left to give. The letters are
+// thickened with a stroke in their own colour instead.
+const strokeGlobal = SRC.match(/window\.LHC_PROJ_STROKE = '([^']+)';/);
+const strokeConst  = SRC.match(/var LCD_PROJ_STROKE = '([^']+)';/);
+check('the stroke width is a global', !!strokeGlobal);
+check('...and the projector carries the same value as a literal', !!strokeConst);
+check('...and the two agree', !!strokeGlobal && !!strokeConst && strokeGlobal[1] === strokeConst[1],
+  strokeGlobal && strokeConst ? strokeGlobal[1] + ' vs ' + strokeConst[1] : 'missing');
+// In em for the same reason the shadow is: one value for a 125px wall and a
+// 10px preview.
+check('...and it is written in em', !!strokeGlobal && /em$/.test(strokeGlobal[1]), strokeGlobal && strokeGlobal[1]);
+
+const strokeFn = SRC.match(/window\.lhcProjStroke = function[^]*?\n};/);
+const applyFn  = SRC.match(/window\.lhcApplyBold = function[^]*?\n};/);
+check('lhcProjStroke is in the source', !!strokeFn);
+check('lhcApplyBold is in the source', !!applyFn);
+if (strokeFn && applyFn) {
+  const win = { LHC_PROJ_STROKE: strokeGlobal ? strokeGlobal[1] : '0.018em' };
+  new Function('window', strokeFn[0] + applyFn[0])(win);
+  check('bold gets a stroke in the text\'s own colour',
+    win.lhcProjStroke(true) === win.LHC_PROJ_STROKE + ' currentColor', win.lhcProjStroke(true));
+  // It rides on bold, so Text settings > Bold off still means thin letters.
+  check('...and not bold gets none', win.lhcProjStroke(false) === '0');
+
+  function el() {
+    const props = {};
+    return { props, style: { setProperty: (k, v) => { props[k] = v; } } };
+  }
+  const a = el(); win.lhcApplyBold(a, true);
+  check('lhcApplyBold sets the weight and the stroke together',
+    a.style.fontWeight === 'bold' && a.props['-webkit-text-stroke'] === win.LHC_PROJ_STROKE + ' currentColor',
+    JSON.stringify([a.style.fontWeight, a.props['-webkit-text-stroke']]));
+  const b = el(); win.lhcApplyBold(b, false);
+  check('...and takes both off again',
+    b.style.fontWeight === 'normal' && b.props['-webkit-text-stroke'] === '0');
+  let threw = false;
+  try { win.lhcApplyBold(null, true); win.lhcApplyBold({}, true); } catch (e) { threw = true; }
+  check('...and an element that is not there is not an error', !threw);
+}
+
+// One function, because six call sites each saying "bold or normal" is how
+// the shadow came to differ between the wall, the overlay and the preview.
+check('every surface that bolds the projected words goes through it',
+  (SRC.match(/window\.lhcApplyBold\(/g) || []).length === 4,
+  (SRC.match(/window\.lhcApplyBold\(/g) || []).length);
+check('...and none of them still writes the weight on its own',
+  !has(/(innerEl|textEl|screen|preview)\.style\.fontWeight = \w+(\.\w+)*\.?bold \? 'bold' : 'normal'/));
+
+// The projector document cannot read a window global, so the value is baked
+// in -- but from the constant, never typed a second time.
+check('the projector bakes the stroke from the constant',
+  (SRC.match(/LCD_PROJ_STROKE \+ ' currentColor"/g) || []).length === 2,
+  (SRC.match(/LCD_PROJ_STROKE \+ ' currentColor"/g) || []).length);
+check('...for the slide it draws and for a settings change',
+  has(/style \+= "-webkit-text-stroke:" \+ \(s\.bold \?/) &&
+  has(/textEl\.style\.setProperty\("-webkit-text-stroke", s\.bold \?/));
+
+// paint-order puts the stroke under the fill, so it widens the glyph without
+// closing up its counters. A browser without it draws the stroke centred,
+// which is the same look a shade thinner -- measured side by side at
+// 1920x1080 and indistinguishable, so no fallback is needed.
+check('paint-order on .projection-text',
+  has(/\.projection-text \{[^}]*paint-order: stroke fill;/));
+['.wo-preview-inner', '.wofs-inner', '.wo-fullscreen-content'].forEach(function(sel) {
+  const re = new RegExp(sel.replace('.', '\\.') + ' \\{[^}]*paint-order: stroke fill;');
+  check('paint-order on ' + sel, re.test(SRC));
+});
+
+// Three layers: a drop that lifts the words off the picture, a tight opaque
+// seal on the glyph's edge, and a wider soft one that carries it over a
+// sunlit lake. One layer could not do all three.
+check('the shadow carries the words over a bright photograph',
+  !!shadowVar && shadowVar[1].split('),').length >= 3, shadowVar && shadowVar[1]);
 
 // ===========================================================================
 console.log('\n' + '='.repeat(64));
