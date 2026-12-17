@@ -69,7 +69,7 @@ function need(name) {
 }
 
 if (EXPECT_BROKEN) {
-  if (!fn('_sbPrintPlans') || !fn('sbPrintSongView')) { console.log('--expect-broken: each song\'s own views are missing, as expected.'); process.exit(0); }
+  if (!fn('_sbPrintPlans') || !fn('sbPrintSongView') || !fn('_sbFontSettingsFrom')) { console.log('--expect-broken: each song\'s own views, or the Times New Roman default, are missing, as expected.'); process.exit(0); }
   console.log('--expect-broken given, but the print view is present.'); process.exit(1);
 }
 
@@ -98,8 +98,8 @@ const isChordLineGlobal = (line) => { const t = String(line || '').trim().split(
 const PURE = ['_sbPrintViewOf', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtml', '_SB_PV_ORDER', '_sbPrintViewsOf', '_sbPrintSongViews', '_sbPrintPlans',
   '_sbPrintPlanViews', '_sbPrintViewToggle', '_sbPrintViewName', '_sbPrintWhatOf', '_sbPrintSongViewsHtml', '_sbPrintSongsOf', '_sbPrintSongsPut', '_sbWordFold', '_sbWordLines', '_sbWordChoirOf', '_sbWordMonoSize',
   '_sbIsPadFurniture', '_sbWordBlocksOf', '_sbWordTextBlocks', '_lbdX', '_lbdDocxRun', '_sbDocxXml', '_sbDocxStyles', '_sbWordName', 'formatLyricsWithHighlights',
-  '_SB_GEORGIA', '_sbWordCharW', '_sbWordLay', '_sbWordFace', '_sbWordLaid', '_sbWordToks', '_sbWordTokBox', '_sbWordTok', '_sbWordStand', '_sbWordBoxOf',
-  '_sbWordAt', '_sbWordPts', '_sbWordInk', '_sbWordInks', '_sbmKeyParts', '_sbmMarkFit', '_sbPrintLineAt'];
+  '_SB_TIMES', '_sbWordCharW', '_sbWordLay', '_sbWordFace', '_sbWordLaid', '_sbWordToks', '_sbWordTokBox', '_sbWordTok', '_sbWordStand', '_sbWordBoxOf',
+  '_sbWordAt', '_sbWordPts', '_sbWordInk', '_sbWordInks', '_sbmKeyParts', '_sbmMarkFit', '_sbPrintLineAt', '_SB_FONT_DEFAULT', '_sbFontSettingsFrom'];
 const lib = new Function('document', 'escapeHtml', 'isChordLineGlobal', 'sbExtractLyricsText',
   PURE.map(need).join('\n') + '\nreturn {' + PURE.filter(n => n.charAt(1) !== 'S').map(n => n + ':' + n).join(',') + '};')(documentStub, escapeHtml, isChordLineGlobal, () => '');
 
@@ -110,6 +110,35 @@ check('a stored choice is read back', lib._sbPrintViewOf('{"v":"choir","ch":fals
 check('2 Col is read back, chords on unless said off', lib._sbPrintViewOf({ v: 'cols' }), { v: 'cols', ch: true });
 check('a view it does not know is Words', lib._sbPrintViewOf('{"v":"book","ch":true}'), { v: 'words', ch: true });
 check('junk is Words with chords', lib._sbPrintViewOf('{not json'), { v: 'words', ch: true });
+
+// ===== 1b. the page font (the operator, 2026-12-17) =====
+console.log('\n1b. The page font: Times New Roman 16pt unless the songbook chose another');
+const fs0 = lib._sbFontSettingsFrom, TNR = { family: "'Times New Roman',serif", size: '1.333rem', lineHeight: '1.8', padding: '34px 50px 50px', v: 2 };
+check('nothing kept: Times New Roman at 16pt, the spacing and margins as they were', fs0(null), TNR);
+check('kept before with the defaults of its day -- as every songbook that kept one had: read as the default',
+  fs0({ size: '1.25rem', family: 'Georgia,serif', padding: '34px 50px 50px', lineHeight: '1.8' }), TNR);
+check('...the older defaults too (25 Dec\'s)', fs0({ size: '1.05rem', family: 'Georgia,serif', lineHeight: '1.9' }), TNR);
+check('kept before, a choice of its own: kept', fs0({ family: 'Lato,sans-serif', size: '1.2rem', lineHeight: '2.3', padding: '20px 28px 32px' }),
+  { family: 'Lato,sans-serif', size: '1.2rem', lineHeight: '2.3', padding: '20px 28px 32px', v: 2 });
+check('chosen from now (v 2): kept as it is, Georgia and the panel\'s presets included',
+  fs0({ family: 'Georgia,serif', size: '1.05rem', lineHeight: '1.9', padding: '24px 36px 40px', v: 2 }),
+  { family: 'Georgia,serif', size: '1.05rem', lineHeight: '1.9', padding: '24px 36px 40px', v: 2 });
+check('16pt as the panel\'s own pt box counts it', Math.round(parseFloat(fs0(null).size) * 12 * 10) / 10, 16);
+check('junk is the default', [fs0('Georgia'), fs0([])], [TNR, TNR]);
+const loadFs = need('sbLoadFontSettings');
+// The loader, run: the songbook before had Lato; this one kept nothing, then the old default.
+const runLoad = tpl => new Function('currentOrderData', 'document', 'sbApplySongFontOverrides',
+  need('_SB_FONT_DEFAULT') + '\n' + need('_sbFontSettingsFrom') + '\nvar _sbFontSettings = { family: "Lato,sans-serif", size: "1.2rem", lineHeight: "2.3", padding: "0", v: 2 };\n' + loadFs + '\nsbLoadFontSettings(); return _sbFontSettings;')(
+  { template: tpl }, { querySelectorAll: () => [], getElementById: () => null }, () => {});
+check('the songbook starts on it, and a songbook opened reads its own through it, never the last one\'s',
+  [/^\s*var _sbFontSettings = _sbFontSettingsFrom\(null\);$/m.test(LF), runLoad({}), runLoad({ sbFontSettings: { family: 'Georgia,serif', size: '1.25rem' } }), /Georgia/.test(loadFs)],
+  [true, TNR, TNR, false]);
+const famBtn = v => (new RegExp('<button class="([^"]*)" data-family="' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"').exec(LF) || [])[1];
+check('the Font Style panel starts on Times (its button the default\'s very family), no preset size, 16 in the pt box',
+  [famBtn(TNR.family), famBtn('Georgia,serif'), /<button class="sb-font-opt-btn active" data-size=/.test(LF), /id="sbFontSizePtInput"[^>]*value="16"/.test(LF)],
+  ['sb-font-opt-btn active', 'sb-font-opt-btn', false, true]);
+check('the print and the page breaks read it', /\.sp-lyrics-wrap\{position:relative;font-family:' \+ _sbFontSettings\.family \+ ';font-size:' \+ _sbFontSettings\.size/.test(need('_sbEnsurePrintMeasureCss')) &&
+  /\|\| _sbFontSettings\.family;/.test(LF) && !/getPropertyValue\('--sb-font-family'\)\) \|\| 'Georgia,serif'/.test(LF));
 
 console.log('\n2. What each song prints as');
 const pl = lib._sbPrintPlan;
@@ -215,8 +244,8 @@ check('...and the choir pad\'s lines their moment, part and words as the score h
 
 const ms = lib._sbWordMonoSize;
 const ln = n => [{ k: 'words', t: 'x'.repeat(n) }];
-check('a chord sheet\'s size: 11pt when its longest line fits, smaller when not, never under 7pt; two columns narrower',
-  [ms(ln(40), false), ms(ln(90), false), ms(ln(400), false), ms(ln(40), true), ms([], false)], [22, 17, 14, 18, 22]);
+check('a chord sheet\'s size: 16pt when its longest line fits, smaller when not, never under 7pt; two columns narrower',
+  [ms(ln(40), false), ms(ln(50), false), ms(ln(90), false), ms(ln(400), false), ms(ln(40), true), ms([], false)], [32, 31, 17, 14, 18, 32]);
 
 // ===== 3b. where Word sets the drawings =====
 console.log('\n3b. The drawings in Word: where each line, letter and stroke goes');
@@ -224,12 +253,12 @@ const near = (a, b) => Math.abs(a - b) < 0.01;
 const lay = lib._sbWordLay('ab cd', 10, true, 1000), wrapd = lib._sbWordLay('aaaa bbbb', 10, true, 50);
 check('fixed width: every letter 0.6 of the size along, on one line', [lay.x.map(v => +v.toFixed(3)), lay.li, lay.lines], [[0, 6.001, 12.002, 18.003, 24.004], [0, 0, 0, 0, 0], 1]);
 check('...a word that would pass the column\'s end starts the next line', [wrapd.lines, wrapd.li[5], wrapd.x[5], wrapd.li[3]], [2, 1, 0, 0]);
-check('Georgia by its own widths; a letter it has not, the width of an average one',
-  [lib._sbWordCharW('W', false) > lib._sbWordCharW('i', false), lib._sbWordCharW('☃', false), lib._sbWordCharW('W', true)], [true, 0.52, 0.6001]);
+check('Times New Roman by its own widths, read from times.ttf; a letter it has not, the width of an average one',
+  [lib._sbWordCharW('W', false), lib._sbWordCharW('i', false), lib._sbWordCharW('a', false), lib._sbWordCharW(' ', false), lib._sbWordCharW('☃', false), lib._sbWordCharW('W', true)], [0.944, 0.278, 0.444, 0.25, 0.5, 0.6001]);
 const fCh = lib._sbWordFace({ k: 'chord' }, { chords: true }, 22), fW = lib._sbWordFace({ k: 'words' }, { chords: false }, 0), fS = lib._sbWordFace({ k: 'sec' }, {}, 22);
-check('the faces, as measured in Word: Courier New, Georgia, the section heading',
-  [fCh.mono, fCh.size, near(fCh.lh, 12.4608), near(fCh.asc, 9.1575), fCh.after, fW.mono, fW.size, near(fW.lh, 16.33), fW.after, fS.before, near(fS.h, 12.2054), fS.after],
-  [true, 11, true, true, 0, false, 12.5, true, 2, 10, true, 3]);
+check('the faces, as measured in Word: Courier New, Times New Roman 16pt (lines 21.16pt apart, the baseline 14.94pt down), the section heading',
+  [fCh.mono, fCh.size, near(fCh.lh, 12.4608), near(fCh.asc, 9.1575), fCh.after, fW.mono, fW.size, Math.abs(fW.lh - 21.158) < 0.01, Math.abs(fW.asc - 14.9376) < 0.01, fW.after, fS.before, near(fS.h, 12.2054), fS.after],
+  [true, 11, true, true, 0, false, 16, true, true, 2, 10, true, 3]);
 const song = { chords: true, lines: [{ k: 'sec', t: 'Verse 1', a: 'l:0' }, { k: 'chord', t: 'G   C', a: 'l:1', t0: 0 }, { k: 'words', t: 'Amazing grace', a: 'l:2', t0: 0 }, { k: 'blank', t: '' }, { k: 'words', t: 'how sweet', a: 'l:4', t0: 0 }] };
 const laid = lib._sbWordLaid(song, 22, 481.9);
 check('each line\'s top: a line\'s height and the space after it, the space before the next',
@@ -246,10 +275,10 @@ check('...a block of two lines counts its chords first, then its words',
 const offL = lib._sbWordLines([{ k: 'sec', t: 'Verse 1' }, { k: 'chord', t: '   G     C               D', a: 'l:1', t0: 0 }, { k: 'words', t: '   Amazing   grace', a: 'l:2', t0: 0 }], false);
 const offLaid = lib._sbWordLaid({ chords: false, lines: offL }, 0, 481.9);
 const sC = lib._sbWordAt(offLaid, { base: 'l:1', sub: 'w:1' }, 481.9), sD = lib._sbWordAt(offLaid, { base: 'l:1', sub: 'w:2' }, 481.9);
-const gw = t => t.split('').reduce((a, ch) => a + lib._sbWordCharW(ch, false) * 12.5, 0);
+const gw = t => t.split('').reduce((a, ch) => a + lib._sbWordCharW(ch, false) * 16, 0);
 check('Lyrics Only: a chord not shown stands in at the letter it is played over, where folding put it, as wide as the chord',
-  [sC.kind, sC.j, near(sC.x, gw('Amazin')), near(sC.w, 6.25)], ['token', 1, true, true]);
-check('...one past the words\' end at its distance in letters', near(sD.x, gw('Amazing grace') + 7 * 6.25), true);
+  [sC.kind, sC.j, near(sC.x, gw('Amazin')), near(sC.w, 8)], ['token', 1, true, true]);
+check('...one past the words\' end at its distance in letters', near(sD.x, gw('Amazing grace') + 7 * 8), true);
 const choirLines = [{ k: 'sec', t: 'Verse 1' }, { k: 'part', t: 'WOMEN', a: 's:Verse 1|1' }, { k: 'chord', t: 'G    C', a: 's:Verse 1|1' },
   { k: 'words', t: 'Silent night', a: 's:Verse 1|1', p: 'women' }, { k: 'words', t: 'Holy night', a: 's:Verse 1|1', p: 'men' }];
 const cLaid = lib._sbWordLaid({ chords: true, lines: choirLines }, 22, 481.9);
@@ -395,8 +424,8 @@ check('every section on A4 with the footer', sects.every(x => /<w:footerReferenc
 check('a paragraph\'s settings in the schema\'s order: its style, the sung-together bar, the section',
   paras.every(p => { const pp = (/<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(p) || [])[1] || ''; const a = pp.indexOf('w:pStyle'), b = pp.indexOf('<w:pBdr'), c = pp.indexOf('<w:sectPr'); return a === 1 && (b < 0 || b > a) && (c < 0 || (c > a && c > b)); }));
 const one = paras.filter(p => /Words here|G    C/.test(p)), four = paras.find(p => /Plain words/.test(p));
-check('chords and the words under them fixed width, sized to fit; words alone in the song face',
-  [one.map(styleOf), one.every(p => /<w:sz w:val="22"\/>/.test(p)), styleOf(four), /<w:sz /.test(four)], [['SbChord', 'SbLine'], true, 'SbWords', false]);
+check('chords and the words under them fixed width, sized to fit (a short song 16pt); words alone in the song face',
+  [one.map(styleOf), one.every(p => /<w:sz w:val="32"\/>/.test(p)), styleOf(four), /<w:sz /.test(four)], [['SbChord', 'SbLine'], true, 'SbWords', false]);
 const three = paras.filter(p => /7C3AED/.test(p)).map(styleOf);
 check('a choir\'s part, chords and words sung together carry the bar', three, ['SbPart', 'SbChord', 'SbLine']);
 check('a song with no words says so', paras.some(p => /No words yet\./.test(p) && /<w:i\/>/.test(p)));
@@ -416,6 +445,9 @@ check('the styles\' settings in the schema\'s order (keepNext, pBdr, tabs, spaci
     return order.every((v, i) => !i || v > order[i - 1]);
   }));
 check('the chord lines\' face is Courier New, the songbook\'s chord colour', /w:styleId="SbChord"[\s\S]*?Courier New[\s\S]*?04756F/.test(sty));
+check('the document is in Times New Roman, the song words 16pt; no Georgia left in it',
+  [/<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"\/>/.test(sty),
+   /w:styleId="SbWords"[\s\S]*?<w:sz w:val="32"\/><w:szCs w:val="32"\/><\/w:rPr><\/w:style>/.test(sty), /Georgia/.test(sty + xml)], [true, true, false]);
 check('the file\'s name', lib._sbWordName('LHC Caroling: 2026'), 'LHC Caroling- 2026 - Songbook.docx');
 check('a stroke\'s drawing XML well formed', wellFormed(wrapDoc(ink)), '');
 const inkModel = { title: 'Ink', sub: '', kicker: 'Worship Songbook', songs: [

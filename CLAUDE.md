@@ -328,7 +328,8 @@ than a bash heredoc, which quietly eats a level of backslashes.
      **Print, PDF or Word** (More) sets every song out as Words, Choir or 2
      Col, with Chords + Lyrics or Lyrics Only, and its **Word** button writes
      the same as a .docx to edit -- the drawings on the words in both, a
-     drawing on a chord not shown standing in at its letters (gotcha 187).
+     drawing on a chord not shown standing in at its letters -- in Times New
+     Roman at 16pt unless the songbook's Font Style says otherwise (gotcha 187).
      **Chord cards** (2026-12-15, gotcha 174): one tap on a chord opens how it
      is played -- its notes on a keyboard and frets on a guitar, heard, with
      recordings of it and its line's chords played in order -- for that spot,
@@ -11525,8 +11526,8 @@ the anon key -- verify as `postgres`, not as the app.
       after it is continuous -- without it a short song sat in the left column
       alone. A chord sheet is Courier New (chords bold, the songbook's chord
       colour), sized per song so its longest line fits the column
-      (`_sbWordMonoSize`, 7-11pt): a wrapped line takes its chords off their
-      letters. Words alone are the song face. `_sbDocxStyles` and every
+      (`_sbWordMonoSize`, 7-16pt): a wrapped line takes its chords off their
+      letters. Words alone are Times New Roman 16pt. `_sbDocxStyles` and every
       `pPr`/`rPr` keep the schema's order; `_sbWordZip` is the package, with a
       footer, through `_lbdDownload`. Attached files are for Print only.
       Opened in Word itself on 2026-12-16 (COM, no repair; 2 Col as 2-column
@@ -11557,8 +11558,8 @@ the anon key -- verify as `postgres`, not as the app.
         `wps:wsp` path, `_sbWordInk`) in the paragraph of the line it is on,
         placed from the column's left and that paragraph's top, its pen as
         wide and coloured as on the screen. Where the words fall is worked out,
-        not measured: `_sbWordLay` (Courier New 0.6 of an em a letter; Georgia
-        by its own widths, `_SB_GEORGIA`, read from the font), `_sbWordFace`
+        not measured: `_sbWordLay` (Courier New 0.6 of an em a letter; Times
+        New Roman by its own widths, `_SB_TIMES`, read from the font), `_sbWordFace`
         and `_sbWordLaid` (each line's height, ascent and spacing as Word 365
         sets them, measured on 2026-12-16: a paragraph-relative offset of 0 is
         the top of its line box), `_sbWordAt` (a word, a chord, a part's words,
@@ -11607,13 +11608,32 @@ the anon key -- verify as `postgres`, not as the app.
       Choir stayed greyed for a song opened too soon. Checked on the Caroling
       book: the print, and the document opened in Word (no repair, 20 pages,
       each view on a page of its own).
-    `tools/songbook-print-views-harness.js` checks it (142 checks: the choice, each song's own views,
+    - **Times New Roman at 16pt by default** (the operator, 2026-12-17: "I
+      want the font to be times new roman and size 16 by default"; asked, for
+      the print and Word, not the song view). The print, its PDF, the Page
+      view and Book Mode read one setting, the songbook's page font -- the
+      Font Style panel's, kept on the songbook (`template.sbFontSettings`).
+      Its default is `_SB_FONT_DEFAULT`: `'Times New Roman',serif` at
+      `1.333rem` (16pt by the panel's own pt box, rem x 12). Every songbook
+      that had kept one held only the defaults of its day (Georgia, 1.25rem;
+      25 Dec's 1.05rem), so `_sbFontSettingsFrom` (pure) reads a kept setting
+      with no `v` that way, as the default; a choice made from now is kept
+      with `v: 2` and honoured as it is, Georgia and the panel's presets
+      (M, Normal) included -- before, choosing M or Normal never stuck. Word
+      is Times New Roman throughout (`_sbDocxStyles`' defaults), the song
+      words 16pt (`SbWords`), a chord sheet still Courier New, now up to 16pt;
+      the words are laid out for the drawings by Times New Roman's own widths
+      (`_SB_TIMES`, read from times.ttf) and its line as Word 365 sets it at
+      1.15, measured on 2026-12-17: 1.1499 of the size a line (its line gap
+      counts) and the baseline 0.9336 down, the gap above the letters. Word
+      does not follow the panel: it is Times New Roman whatever is chosen.
+    `tools/songbook-print-views-harness.js` checks it (153 checks: the choice, each song's own views, the page font,
     the plan, the window, the Word lines over the real
     `formatLyricsWithHighlights`, the model, the document's sections and
     order, the package and the button, where Word sets each line, letter,
     anchor and stroke and the drawings' XML, the print's block map and the
     stand-ins over a small DOM with text nodes, run against stand-ins; the
-    print window's wiring by its source), with 68 mutation cases.
+    print window's wiring by its source), with 82 mutation cases.
 
 188. **A reading filled in from the Roster is named for its role, so two
     devices filling it at once write one row.** Found 2026-12-17 checking
