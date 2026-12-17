@@ -237,9 +237,10 @@ console.log('\nThe wiring');
     has(/\(snap\.versionId \|\| \(base\.customizations && base\.customizations\.versionId\)\) \? \{ versionId: snap\.versionId \|\| '' \} : \{\}/));
   check('another device is told, and follows', has(/versionId:       s\.versionId \|\| '',/) &&
     has(/if \(typeof inc\.versionId === 'string' && inc\.versionId !== \(song\.versionId \|\| ''\)\) \{/));
-  // Both polls read a row through one reader since gotcha 185.
+  // Both polls read a row through one reader since gotcha 185, and Refresh
+  // too since gotcha 194 (it took the drawn words alone until then).
   check('the polls carry it', (SRC.match(/versionId:\s+typeof c\.versionId === 'string' \? c\.versionId : ''/g) || []).length === 1 &&
-    (SRC.match(/songs: result\.items\.map\(_sbIncomingOf\), src: 'db'/g) || []).length === 2);
+    (SRC.match(/songs: result\.items\.map\(_sbIncomingOf\), src: 'db'/g) || []).length === 3);
   check('a standalone songbook keeps it', has(/versionId: saved\.versionId \|\| ''/) && has(/versionId:\s+s\.versionId \|\| '',?\r?\n(?:\s*\/\/[^\n]*\r?\n)*(?:\s*choirView:\s+s\.choirView \|\| ''\r?\n)?\s*\};/));
   check('a link to one song opens the book at it',
     has(/window\.__DEEPLINK_SBSONG\s+= p\.get\('sbSong'\)/) && has(/localStorage\.setItem\('lhc_sbm_song_' \+ _deepSb\.replace\(\/\^\(order\|sb\)-\/, ''\), _deepSbSong\)/));

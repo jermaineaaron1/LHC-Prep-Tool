@@ -120,12 +120,15 @@ function makeDb(order, items) {
 }
 
 // ------------------------------------------------------------ one device
-const SRC = PROPS.map(prop).concat(METHODS.map(method)).join(',\n');
+// Since gotcha 194 a read is noted apart from a copy taken. Optional, so the
+// harness still runs on source from before.
+const READ_METHODS = ['_setBase', '_noteRead', '_J', '_H', '_rowPaths', '_pathGet', '_pathSet', '_adoptRows', '_takePaths', '_agree'].map(method).filter(Boolean);
+const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(READ_METHODS).join(',\n');
 function makeDevice(db) {
   const SBQ = new Function('db', 'window', 'console',
     (PRUNED || 'function _prunedSlides(s) { return s || []; }') + '\n' +
     'var SBQ = {' + SRC + ',\n' +
-    '_lastWritten: {}, _knownItems: {}, _baseRows: {}, _tplBase: {}, _ownEdits: {},\n' +
+    '_lastWritten: {}, _knownItems: {}, _baseRows: {}, _seenVals: {}, _tplBase: {}, _ownEdits: {},\n' +
     '_noteOwnEdit: function() {}, invalidateUsageIndex: function() {}, _sb: function() { return db.client; } };\nreturn SBQ;')(db, {}, { warn() {}, log() {}, error() {} });
   const dev = { SBQ, local: null };
   // Open the order as the editor does: its rows and template read, and noted.

@@ -112,7 +112,11 @@ function fakeSb(row, opts) {
   check('Add Song stamps date added and last edited', /songData\.dateAdded = songData\.lastEdited = new Date\(\)\.toISOString\(\);/.test(top('saveNewSong') || fn('saveNewSong')));
 
   console.log('\n4. A standalone songbook keeps each song\'s Choir / Lyrics view');
-  check('the full save writes choirView with each song', /choirView:\s+s\.choirView \|\| ''\n\s+\};\n\s+\}\);\n\n\s+SBQ_SONGBOOKS\.save\(\{/.test(SRC));
+  // The songs are built by _sbStandaloneItems since gotcha 194 (the open notes
+  // the same list as this device's copy), and the full save writes them.
+  check('the full save writes choirView with each song',
+    /choirView:\s+s\.choirView \|\| ''\n\s+\};\n\s+\}\);\n\s+\}/.test(fn('_sbStandaloneItems') || '') &&
+    /var items = _sbStandaloneItems\(\);[\s\S]{0,600}songIds: songIds, items: items \};\n\s+SBQ_SONGBOOKS\.save\(/.test(SRC));
 
   console.log('\n5. The shared-link Songbook: its own order, liturgy and type');
   const op = fn('openSongbookByOrderId');

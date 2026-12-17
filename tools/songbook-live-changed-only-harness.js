@@ -111,20 +111,22 @@ if (SBQ_SRC.some(s => !s)) { console.log('FAIL  an SBQ method is missing'); proc
 // base of the full save's merge (_noteStored -> _baseRows, _rowCopy); the
 // quick save notes the copy as the phone has it (_baseWithOwn). Optional, so
 // the harness still runs on source from before.
-const ROW_SRC = ['_rowCopy', '_baseWithOwn'].map(method).filter(Boolean)
+const ROW_SRC = ['_rowCopy', '_baseWithOwn'].concat(['_setBase', '_noteRead', '_J', '_H', '_rowPaths', '_pathGet', '_pathSet', '_adoptRows', '_takePaths', '_agree']).map(method).filter(Boolean)
   .concat(['_ROW_COLS', '_ROW_MAPS'].map(name => {
     const l = LINES.find(x => new RegExp('^\\s*' + name + ':\\s*\\[').test(x));
     return l ? l.trim().replace(/,\s*$/, '') : null;
   }).filter(Boolean));
 function makeSBQ(db) {
   return new Function('db', 'Date',
-    'var SBQ = {' + SBQ_SRC.concat(ROW_SRC).join(',\n') + ',\n_lastWritten: {}, _ownEdits: {}, _baseRows: {},\n' +
+    'var SBQ = {' + SBQ_SRC.concat(ROW_SRC).join(',\n') + ',\n_lastWritten: {}, _ownEdits: {}, _baseRows: {}, _seenVals: {},\n' +
     '_sb: function() { return db.client; }, invalidateUsageIndex: function() {} };\nreturn SBQ;')(db, FakeDate);
 }
 
 const VARS = ['_SB_LIVE_FIELDS', '_SB_LIVE_DB', '_sbLive', '_SB_EDIT_KINDS'].map(varBlock);
 if (VARS.some(v => !v)) { console.log('FAIL  a live var is missing'); process.exit(1); }
-const BODY = VARS.join('\n') + '\n' + NEED.map(fn).join('\n') +
+// What the phone takes is its own copy (gotcha 194). Optional, for source from before.
+const TOOK = [varBlock('_SB_ROW_PATH'), fn('_sbTookPaths'), fn('_sbRowWords'), fn('_sbBookKey')].filter(Boolean);
+const BODY = VARS.concat(TOOK).join('\n') + '\n' + NEED.map(fn).join('\n') +
   '\nreturn { take: _sbLiveTake, send: _sbLiveSend, apply: sbApplyBroadcast, dbSnaps: _sbLiveDbSnaps,' +
   ' wrote: _sbLiveWrote, saved: _sbLiveSaved, seed: _sbLiveSeed, verdict: _sbLiveVerdict,' +
   ' kindOf: _sbEditKindOf, incomingOf: _sbIncomingOf, live: _sbLive };';
@@ -189,7 +191,7 @@ function makePhone(name, db) {
   // The 2-second check against the database (src 'db').
   api.poll = function() {
     const rows = Object.keys(db.rows).sort().map(id => db.rows[id]);
-    api.apply({ orderId: 'o1', songs: rows.map(api.incomingOf), src: 'db' });
+    api.apply({ orderId: 'o1', songs: rows.map(api.incomingOf), src: 'db', rows: JSON.parse(JSON.stringify(rows)) });
   };
   return api;
 }
@@ -365,8 +367,11 @@ const row = (id, extra) => Object.assign({ id, order_id: 'o1', item_type: 'song'
     /_sbLiveSend\(\);\n\s*\}, 150\);/.test(auto) && /_sbLiveSend\(\);\n\s*var _liveAt = Date\.now\(\);\n\s*var snapshots = _sbLiveDbSnaps\(_liveAt\);/.test(auto));
   check('...and a change counts as saved only when the save worked', /if \(r && r\.ok\) _sbLiveWrote\(snapshots, _liveAt\);/.test(auto));
   check('the words being typed go out through the same send', /song\.richLyrics = formatLyricsWithHighlights\(song\.lyrics\);\n(?:\s*\/\/[^\n]*\n)*\s*_sbLiveSend\(\);/.test(LF) && !/songs: \[snap\]/.test(LF));
-  check('both checks against the database read rows the same way, as the database\'s word',
-    (LF.match(/sbApplyBroadcast\(\{ orderId: currentOrderData\.id, songs: result\.items\.map\(_sbIncomingOf\), src: 'db' \}\);/g) || []).length, 2);
+  // Three since gotcha 194: the poll, the check on waking, and Refresh, which
+  // took the drawn words and not the words until then -- each with the rows
+  // as stored, so what the phone takes is taken as stored.
+  check('every check against the database reads rows the same way, as the database\'s word',
+    (LF.match(/sbApplyBroadcast\(\{ orderId: currentOrderData\.id, songs: result\.items\.map\(_sbIncomingOf\), src: 'db', rows: result\._rows \}\);/g) || []).length, 3);
   check('the receiver leaves old-shape news from another phone alone', /if \(src === 'live' && payload\.v !== 2\) return;/.test(fn('sbApplyBroadcast') || ''));
   check('the songbook notes every song as it opens, renders and reconnects',
     /_sbLiveSeed\(\);/.test(fn('sbStartFastSync') || '') && /_sbLiveSeed\(\);/.test(fn('sbStartRealtimeSync') || '') &&
@@ -375,6 +380,39 @@ const row = (id, extra) => Object.assign({ id, order_id: 'o1', item_type: 'song'
   check('a full save that landed counts what was taken before it as saved',
     /var _sbLiveMark = Date\.now\(\);/.test(save) && /if \(!result\.itemsPreserved\) _sbLiveSaved\(_sbLiveMark\);/.test(save));
   check('the same-browser channel sends only changes too', /function sbBroadcastChange\(\) \{ _sbLiveSend\(\); \}/.test(LF));
+
+  // ------------------------------------------------------------------
+  console.log('\n10. What the phone takes is its own copy, for the full save too (gotcha 194)');
+  if (!fn('_sbTookPaths')) {
+    check('the phone marks what it takes', false);
+  } else {
+    db = makeDb([row('X', { customizations: { transposeSteps: 0, annotations: [], imgAnnotations: {}, liturgistNotes: '',
+      customRichLyrics: null, customLyrics: 'G\nThree verses' } })]);
+    A = makePhone('phoneA', db); B = makePhone('phoneB', db);
+    A.load(); B.load();
+    // Another device took the last verse out: its full save stored the words.
+    clock.t = 3000;
+    db.rows.X.customizations.customLyrics = 'G\nTwo verses';
+    db.rows.X.customizations.customRichLyrics = '<div>Two verses</div>';
+    B.poll();
+    const bx = B.env.SBQ._baseRows.o1.X;
+    check('the phone shows the new words', [B.song('X').customLyrics, B.song('X').richLyrics], ['G\nTwo verses', '<div>Two verses</div>']);
+    check('...and its full save\'s base has them: never written back as its own',
+      [bx.customizations.customLyrics, bx.customizations.customRichLyrics], ['G\nTwo verses', '<div>Two verses</div>']);
+    check('...the record still the base\'s', B.env.SBQ._lastWritten.o1.X, B.env.SBQ._rowFingerprint(bx));
+    // A field this phone changed and has not saved is kept, and is not marked.
+    clock.t = 4000;
+    B.song('X').liturgistNotes = 'Mine'; B.send();
+    db.rows.X.customizations.liturgistNotes = 'Theirs';
+    B.poll();
+    check('a field changed here and not saved is not taken from a read', B.song('X').liturgistNotes, 'Mine');
+    check('...nor marked as taken', B.env.SBQ._baseRows.o1.X.customizations.liturgistNotes, '');
+    // From another phone, live: the key it moved.
+    clock.t = 5000;
+    A.song('X').transposeSteps = 2; A.send();
+    B.apply(lastPatch(A));
+    check('a key taken from another phone is the phone\'s own copy too', B.env.SBQ._baseRows.o1.X.customizations.transposeSteps, 2);
+  }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

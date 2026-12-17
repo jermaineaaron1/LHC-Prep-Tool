@@ -55,7 +55,7 @@ function fn(name) { return sliceAt('  function ' + name + '(', '  '); }
   section('1. SBQ.loadOrder: a read of the items that failed is an error, not an empty order');
   const lo = sliceAt('  loadOrder: function(id) {', '  ');
   fixPresent('loadOrder is there', !!lo);
-  const SBQ = { _noteSeenEdit() {}, _noteStored() {}, _orderFromRow: (r) => ({ id: r.id }), _itemFromRow: (r) => ({ id: r.id }) };
+  const SBQ = { _noteSeenEdit() {}, _noteStored() {}, _noteRead() {}, _orderFromRow: (r) => ({ id: r.id }), _itemFromRow: (r) => ({ id: r.id }) };
   const make = (orders, items) => {
     const sb = { from: (t) => ({ select: () => {
       const q = { eq: () => q, order: () => Promise.resolve(items), maybeSingle: () => Promise.resolve(orders) };

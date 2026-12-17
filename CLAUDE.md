@@ -12061,6 +12061,103 @@ the anon key -- verify as `postgres`, not as the app.
     part keys, the hold and the mark RUN; the wiring matched against
     statements), with 26 mutation cases. Against master 31 of its 32 fail.
 
+194. **A device writes only what it changed: a read is not a copy taken.**
+    From the operator (2026-12-17), after choir practice in the 25 Dec
+    service's Songbook: the last verses taken out of two carols, and the Amen
+    chords at the end of a Bridge, "came back up again" after Save -- "Now I
+    understand what Margaret means ... The app sometimes just removes and adds
+    back". The change log said who wrote them back: a Liturgy Book left open
+    on the order (7 seconds after the Amen changed, 2 and 8 minutes after the
+    carols' verses went) and a phone in the Songbook (39 seconds after one
+    carol's went a second time). Not the drawings.
+    - **Every few seconds the Builder, the Liturgy Book, LCD Projection and
+      the Songbook read the order again** (`_orderSyncTick`, the Songbook's
+      poll), and `SBQ.loadOrder` made that read the device's record of what it
+      had -- `_lastWritten` and `_baseRows`, the base its next save measures
+      "changed here" against (gotcha 186) -- whether or not its screen took in
+      what it read. A Liturgy Book never takes another device's change while
+      open (gotcha 81's busy screen), and LCD Projection takes only the live
+      slide (gotcha 193). So the device held words older than its base, and
+      its next save, for ANYTHING, took them for its own change and wrote them
+      back. Measured on master with the harness: the operator's own next save
+      rewrote all four parts it had read, Jane's new title with them.
+    - **A read only notes what it saw** (`SBQ._noteRead`): a row the device
+      has no base for (it never had the order, or the row is new) is taken as
+      read; for the rest, each value that differs from the base is remembered
+      (`_seenVals`, hashes, eight a path) and the base is left where it was.
+      The base moves to a stored value only when the device TAKES it:
+      `_adoptRows(orderId, rows, ids)` where a screen is drawn from a read --
+      the editor's open (`loadOrder`'s `SBQ._adoptRows(result.order.id,
+      result._rows)`), the shared Songbook link (its songs; the rest only when
+      no LCD schedule is in the page, which a save collects from instead),
+      LCD Projection's in-place patch (only the parts it drew);
+      `_takePaths(orderId, rowId, { path: value })` for what the Songbook takes
+      from a read or another phone (`_sbTookPaths` over `_SB_ROW_PATH`, the
+      song field to row path map: each field its snapshot now has, as the row
+      stores it; a field kept as the phone's own change is not marked); and
+      `_agree` at a save -- a value this device's copy holds that it had READ
+      there since its base took that path is taken, not made. And when it
+      writes (`_noteStored`, this device's own copy, as gotcha 186). `loadOrder`
+      hands the rows it read as `result._rows` for whoever adopts them.
+    - **`_lastWritten` is always the fingerprint of the base** (`_setBase` sets
+      both), so a row the device did not change is skipped whatever was
+      stored since. The Songbook's quick save (`syncItems`) used to fingerprint
+      the row as stored and put the base back by hand; it now notes its read and
+      sets the base to the phone's copy with what it wrote.
+    - **Taking a change and then making one's own again still saves it** -- the
+      verse put back elsewhere, taken here, and taken out here again. That is
+      why a take must say so (`_adoptRows`, `_takePaths`): left as a read, the
+      device's base would still be its own earlier write, and the same change
+      made again would look like none.
+    - **The Songbook's Refresh took the drawn words and not the words**
+      (`sbRefresh`: `customRichLyrics` alone): the phone showed another device's
+      new lines over its own old `customLyrics`, and its next save wrote the old
+      ones back. A phone at practice was in exactly that state. It now goes the
+      poll's way: `sbApplyBroadcast(..., src: 'db', rows: result._rows)`, the
+      words with the chords, and what the phone changed and has not saved yet
+      left as it is.
+    - **A standalone songbook (LHC Caroling) saved every song whole** to
+      `songbooks.items` (`SBQ_SONGBOOKS.save`), so a book left open on a stale
+      copy put back every song's old words, drawings and key. Its full save is
+      now merged with what is stored (`save(sbObj, { base })`, read first; a
+      read that fails writes nothing) against this device's copy
+      (`SBQ_SONGBOOKS._base`: noted when the book opens -- after its rows are
+      taken in, from `_sbStandaloneItems()`, the full save's own builder, never
+      from the device's list -- and after each save of it; `takeFields` for
+      what the Songbook takes). `_mergeBook` (pure): a song's field this device
+      did not change is as stored; its words travel as one (`_BOOK_GROUPS`:
+      customLyrics, hasCustomLyrics, richLyrics); a song is its song and which
+      time it comes (`_bookKeys`, 'song_1#2'); the songs and their order are
+      this device's when it changed them, else as stored, and changed on both,
+      its order less the songs taken out elsewhere, with the songs added there
+      after the one before them; the name likewise; never a blank over
+      `created_by`. The read-modify-write callers (rename, add a song, a song's
+      pages) still write the row they have just read, as before.
+    - **A standalone songbook's stored rows did not hold its words, and that
+      read as "none".** Its quick save (`syncItems` into `standalone_<id>`)
+      wrote the drawn words (`customRichLyrics`) and never the words, its older
+      rows hold `customLyrics: ''` from old full saves, and `_sbIncomingOf` read
+      a missing or empty value as no words of its own -- so a check that found
+      another device's drawing could take every song's own words away on this
+      device, and its next save away for everyone. Now its quick save carries
+      the words when they changed (`_sbLiveDbSnaps` adds `customLyrics` for a
+      standalone book only: a service's words stay with its full save, which
+      stores a transposed copy's words its own way, gotcha 46), marked
+      `sbWords: true`; a standalone row's words are read only when marked
+      (`_sbRowWords`; a service's as before), by the poll and by the open; and
+      `_sbLiveIn` takes a field the news says nothing of (undefined) as no news.
+    - Known limit, stated: a value taken by a path that does not say so, and
+      then deliberately set back to the device's earlier value, is not saved
+      (it looks like no change). Every path known to take a read says so.
+    `tools/stale-copy-writeback-harness.js` replays the practice with two
+    devices through the page's own `loadOrder`, `saveOrder` and `syncItems`
+    against one stand-in database, then the record's rules, the Songbook's
+    marks and Refresh RUN, the wiring, and a standalone songbook's merge, its
+    save with two phones and its words (78 checks), with 37 mutation cases;
+    against master its replay fails 6 checks (`--expect-broken`).
+    `songbook-live-changed-only-harness.js` section 10 runs a phone taking a
+    change by its poll and from another phone.
+
 195. **A song in two columns in the printed liturgy, fitted to a page; and
     Times New Roman 14 with a point less between lines.** From the operator
     (2026-12-18), on the Liturgy Book with "2 Col" written beside a song's

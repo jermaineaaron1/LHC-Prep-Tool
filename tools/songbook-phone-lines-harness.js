@@ -164,11 +164,12 @@ check('a change is the service copy\'s: saved, synced and drawn again',
 // Every road a copy's fields travel carries its formatting (gotcha 46's list).
 check('...stored with the copy (syncItems, the full save, a standalone book)',
   has(/\{ lineFmt: snap\.lineFmt \|\| null \}/) && has(/lineFmt: songData\.lineFmt \|\| undefined/) && has(/lineFmt:\s+s\.lineFmt \|\| null/));
+// The Songbook's Refresh reads it the poll's way since gotcha 194 (below).
 check('...read back on every load (the order, the shared link, a standalone book, its refresh)',
   (SRC.match(/lineFmt: cust\.lineFmt \|\| null/g) || []).length >= 2 && has(/lineFmt: saved\.lineFmt \|\| null/) &&
-  (SRC.match(/if \(c\.lineFmt !== undefined\) song\.lineFmt = c\.lineFmt \|\| null;/g) || []).length >= 2);
+  (SRC.match(/if \(c\.lineFmt !== undefined\) song\.lineFmt = c\.lineFmt \|\| null;/g) || []).length >= 1);
 check('...on both polls, the quick sync and the Phone view',
-  (SRC.match(/lineFmt:\s+c\.lineFmt \|\| null/g) || []).length >= 1 && (SRC.match(/songs: result\.items\.map\(_sbIncomingOf\), src: 'db'/g) || []).length === 2 &&
+  (SRC.match(/lineFmt:\s+c\.lineFmt \|\| null/g) || []).length >= 1 && (SRC.match(/songs: result\.items\.map\(_sbIncomingOf\), src: 'db'/g) || []).length === 3 &&
   has(/lineFmt:\s+s\.lineFmt \|\| null,/) &&
   has(/\{ k: 'format',\s+label: 'formatting lines', fields: \['lineFmt'\] \}/) && /'lineFmt'/.test(varLine('_SBM_PHONE_FIELDS')));
 check('...and another device\'s change is drawn here at once', has(/if \(inc\.lineFmt !== undefined && JSON\.stringify\(inc\.lineFmt \|\| null\) !== JSON\.stringify\(song\.lineFmt \|\| null\)\)/) &&
