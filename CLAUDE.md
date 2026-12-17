@@ -11578,13 +11578,42 @@ the anon key -- verify as `postgres`, not as the app.
       Joy to the World's bars between words and the X over its third verse,
       in Word (COM, then the PDF drawn) beside the song view and the print, in
       Chords + Lyrics, Lyrics Only, Choir with and without chords, and 2 Col.
-    `tools/songbook-print-views-harness.js` checks it (108 checks: the choice,
+    - **Each song its own views, more than one at a time** (the operator,
+      2026-12-17, on the window with boxes drawn under each song: "For each
+      song, I want to be able select which view to print on. Not apply the
+      view to all songs. Selecting more than one view is possible"). Every
+      song's row has Words, Choir and 2 Col of its own beside its tick
+      (`#sbp-views-<i>`, `_sbPrintSongViewsHtml`, `WO.sbPrintSongView`): any
+      of them pressed together, never none (`_sbPrintViewToggle` refuses the
+      last, and says to untick the song instead); Choir only where the song
+      has parts in this songbook. Pressing one on an unticked song ticks it.
+      A song with no choice of its own follows the top row, now "All
+      songs", which sets every song at once and lets go of their own;
+      while any song has its own, none of the top three is pressed and it
+      says so. Kept on this device per songbook (`lhc_sb_print_songs`,
+      `{ book: { item id: views } }`, `_sbPrintSongsOf` / `_sbPrintSongsPut`:
+      twenty songbooks, the oldest let go; a view the same as the top row's is
+      not kept). `_sbPrintPlans(views, ch, hasChoir)` (pure) is what one song
+      prints: a plan a view, in the order Words, Choir, 2 Col, Choir with no
+      parts being its words and never twice. Print lays the song out once a
+      view (`_views` in `_sbPrintBuildAndOpen`), each starting a page, named
+      under the title when there are several (`_sbPrintViewName`), its
+      pictures once, with the last view; attached files after them all. Word
+      the same (`_sbWordModel`'s `part` and `again`): a heading a view, "1.
+      Make Room  ·  Choir parts", the front page listing the song once. The
+      choir parts are read first only for songs that print them
+      (`_sbPrintLinesReady(pv, songs)`), and an open window is redrawn when
+      the songbook learns which songs have parts (`_sbChoirMapChanged`), or
+      Choir stayed greyed for a song opened too soon. Checked on the Caroling
+      book: the print, and the document opened in Word (no repair, 20 pages,
+      each view on a page of its own).
+    `tools/songbook-print-views-harness.js` checks it (142 checks: the choice, each song's own views,
     the plan, the window, the Word lines over the real
     `formatLyricsWithHighlights`, the model, the document's sections and
     order, the package and the button, where Word sets each line, letter,
     anchor and stroke and the drawings' XML, the print's block map and the
     stand-ins over a small DOM with text nodes, run against stand-ins; the
-    print window's wiring by its source), with 44 mutation cases.
+    print window's wiring by its source), with 68 mutation cases.
 
 188. **A reading filled in from the Roster is named for its role, so two
     devices filling it at once write one row.** Found 2026-12-17 checking
