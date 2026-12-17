@@ -492,16 +492,16 @@ check('...and one signature, so it is confirmed across two ticks like the rest',
 // 94), so taking them afterwards would put the old ones back.
 check('backgrounds are taken BEFORE any redraw',
   SRC.indexOf('var tookBg = [];') > 0 &&
-  SRC.indexOf('var tookBg = [];') < SRC.indexOf('// Apply it in place if that is safe'));
+  SRC.indexOf('var tookBg = [];') < SRC.indexOf("// The live slide's own words, and nothing else."));
 // ...and the branch can actually run. The position alone was no guard: with
 // the condition replaced by a constant the order stayed right and nothing
 // was ever taken.
 check('...and only when there is one to take and the screen is free',
-  has(/if \(tplD\.bgs\.length && !_orderSyncScreenBusy\(\)\) \{\r?\n *try \{ tookBg = _orderSyncAdoptBgs\(oid, tpl, tplD\.bgs\); \}/));
+  has(/if \(wantBg\.length && !_orderSyncScreenBusy\(\)\) \{\r?\n *try \{ tookBg = _orderSyncAdoptBgs\(oid, tpl, wantBg\); \}/));
 check('the notice says when the sections changed', has(/parts\.push\('the sections changed'\);/));
 check('...and when a background did', has(/parts\.push\(_orderSyncBgDesc\(tplD\.bgs\) \+ ' changed'\);/));
 check('...and it is given the difference to say it from', has(
-  /_orderSyncTargetFor\(res\.items, added, edited, moved, seen\),\r?\n *tplD\);/));
+  /_orderSyncTargetFor\(res\.items, added, eSplit\.rest, moved, seen\),\r?\n *restD\);/));
 
 const descSrc = fn('_orderSyncBgDesc');
 if (descSrc) {

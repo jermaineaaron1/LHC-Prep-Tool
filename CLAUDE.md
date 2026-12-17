@@ -11905,6 +11905,70 @@ the anon key -- verify as `postgres`, not as the app.
     stand-ins, and holds the SQL, the route and the tools by their text (83
     checks), with 21 mutation cases.
 
+193. **A change from another device raises the BANNER -- all but the slide on
+    the wall -- and one liturgist holds a part while they type in it.** From
+    the operator (2026-12-17), having watched the sync of gotcha 191 work:
+    "make every change show the banner. Also make sure we don't get clashes
+    and overwriting of input from other users."
+    - **Asked, they kept one exception.** On 2026-11-11 they chose that a
+      correction from another device reach the projector screen AT ONCE,
+      mid-service (gotcha 81); a banner on everything would undo that. Asked
+      which they wanted, they said "banner everywhere, except the live
+      slide". So `_orderSyncOnAirKey()` is the selected slide's item, and
+      only while something really is on the wall (`_lcdOnAir`), and
+      `_orderSyncLiveSplit` (pure) sends just that item's EDITED ids to
+      `_orderSyncApplyDelta`. A removal is never applied even there -- taking
+      the live slide away would blank the wall -- and neither is a move,
+      which changes a position and not a word. Backgrounds likewise: only the
+      live slide's own section (`_orderSyncOnAirSection`, read from the
+      `-boxes` container, since a reading's boxes carry no `data-section`,
+      gotcha 141).
+    - **The applied branch no longer returns.** What the exception did not
+      cover is announced in the SAME pass: the applied ids leave the
+      signature, so waiting for the next tick would cost two more of them
+      (8 seconds) before the banner came up. The banner is told what is LEFT
+      (`eSplit.rest`, `restBg`), never what changed, or it would count
+      something already on the screen.
+    - **The notice is still never drawn over a projection** (gotcha 81): the
+      page IS the output while the presenter overlay is up. The tick keeps
+      running on air, so a notice held back comes up within one tick of the
+      projection ending -- measured.
+    - **One liturgist per part.** The Songbook holds a song (gotcha 58) and
+      the LCD a slide (gotcha 60); the Liturgy Builder held NOTHING, so two
+      people typing one part was last writer wins, in silence -- which is
+      what happened to the 20 Dec order on 16 December (gotcha 186). The
+      builder now claims `part:<section>|<song>|<liturgy source>`
+      (`_edPartKey`) on the first KEYSTROKE in a words field -- not on focus,
+      because the cursor moves as the page is read and locking a part for
+      being looked at would lock the service -- and lets go when the cursor
+      really leaves the part, which is not the same as leaving a field: one
+      part has a field per slide.
+    - **The two surfaces genuinely meet.** `_edSlideKey` is that same part
+      key plus `|<slide index>`, so `edPartHeldByOther` answers for the
+      part's own key OR any slide of it (`edIsPrefixLockedByOther`), and the
+      LCD checks the part key before opening a slide or taking the first
+      keystroke. A key built from different facts on each side would lock
+      nothing while looking as though it locked something, which is worse
+      than no lock. The builder must send the item's `sourceId`, since that
+      is what the LCD puts in `data-liturgy-id` (gotcha 170).
+    - **A refused keystroke is UNDONE**, not merely unsaved: by the time
+      `input` fires the letter is already in the DOM, so `_lbdPartRefused`
+      blurs, redraws and says so. A held part is greyed with "Someone else is
+      editing this" and its `contenteditable` taken off -- `_lbdMarkParts`,
+      run after every render and whenever a lock arrives, or the grey would
+      wait for the next redraw. Only the words are locked (`slide`,
+      `content-text`): a note, a title or a search box is nobody else's to
+      lose.
+    - **`_lbdMarkParts` looks the parts up under `#woLiturgyBuilder`.** It
+      asked for `#lbwPage` first, and the page is drawn as
+      `<article class="lbw-page">` with no id at all, so it returned early
+      every time and nothing was ever marked -- green harness, no locks on
+      screen. Found in the browser, not by reading.
+    `tools/sync-banner-lock-harness.js` checks it (59 checks: the split, the
+    part keys, the hold and the mark RUN; the wiring matched against
+    statements), with 26 mutation cases. Against master 31 of its 32 fail.
+
+
 ## Quick Commands for Claude Code
 
 ```bash
