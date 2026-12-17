@@ -5767,7 +5767,7 @@ const CASES = [
   ['songbook-live-changed-only-harness.js', "the songbook does not note its songs as it opens",
     s => s.replace("    // What every song shows now is what this phone knows is shared (gotcha 185).\r\n    _sbLiveSeed();\r\n", "")],
   ['songbook-live-changed-only-harness.js', "a database check is taken as old-shape news from a phone",
-    s => s.replace("songs: result.items.map(_sbIncomingOf), src: 'db' });", "songs: result.items.map(_sbIncomingOf) });")],
+    s => s.replace("songs: result.items.map(_sbIncomingOf), src: 'db', rows: result._rows });", "songs: result.items.map(_sbIncomingOf), rows: result._rows });")],
   ['songbook-live-changed-only-harness.js', "the order's time moves before the rows are written",
     s => s.replace("            var done = function() { return { ok: true, written: rows.length }; };\r\n            return sb.from('orders').update({ last_edited: now }).eq('id', orderId).then(done, done);", "            return { ok: true, written: rows.length };")],
   // Two people in one order do not undo each other (gotcha 186, 2026-12-16):
@@ -5806,7 +5806,7 @@ const CASES = [
     s => s.replace("      var v = J(L[k]) !== J(B[k]) ? L[k] : S[k];", "      var v = L[k];")],
   // The Songbook's quick save notes the row as the phone has it (gotchas 185-186).
   ['builder-two-editors-harness.js', "the quick save notes the row as stored, so the full save writes stale values back",
-    s => s.replace("                rows.forEach(function(row) { if (prev[row.id]) bb[row.id] = SBQ._baseWithOwn(prev[row.id], ownOf[row.id]); });", "")],
+    s => s.replace("                if (prev) SBQ._setBase(orderId, SBQ._baseWithOwn(prev, own), paths);", "                if (prev) SBQ._setBase(orderId, SBQ._rowCopy(Object.assign({}, stored[row.id], { content: row.content, customizations: row.customizations, slides: row.slides })));")],
   ['builder-two-editors-harness.js', "the quick save's own fields are not noted in the phone's copy",
     s => s.replace("            ownOf[snap.id] = { cust: cust, cont: cont, slides: mine('slides') ? (snap.slides || []) : undefined };", "")],
   ['builder-two-editors-harness.js', "the phone's copy keeps the old customizations after its own write",
