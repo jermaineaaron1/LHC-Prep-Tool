@@ -4060,7 +4060,7 @@ const CASES = [
   ['item-removal-persists-harness.js', 'a text message with no align centres on the operator screen',
     s => s.replace("      contentEl.style.textAlign = data.align || 'left';", "      contentEl.style.textAlign = data.align || 'center';")],
   ['item-removal-persists-harness.js', 'the projector stylesheet centres the words',
-    s => s.replace("LCD_PROJ_SHADOW + '; text-align: left; }'", "LCD_PROJ_SHADOW + '; text-align: center; }'")],
+    s => s.replace("LCD_PROJ_SHADOW + '; paint-order: stroke fill; text-align: left; }'", "LCD_PROJ_SHADOW + '; paint-order: stroke fill; text-align: center; }'")],
   ['item-removal-persists-harness.js', 'the projector falls back to centred before any align arrives',
     s => s.replace('window._projAlign || "left"', 'window._projAlign || "center"')],
   ['item-removal-persists-harness.js', 'the presenter overlay centres while the wall does not',
