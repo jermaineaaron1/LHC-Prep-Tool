@@ -12886,6 +12886,14 @@ I once was lost but now am found"
     .sbpv__seg button[aria-pressed="true"]{background:#14532d;color:#fff;}
     .sbpv__seg button:focus-visible{outline:2px solid #1e3a8a;outline-offset:-3px;}
     .sbpv__note{font-size:.76rem;color:#64748b;margin:0;line-height:1.4;}
+    .sbpv-row{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;}
+    .sbpv-song{display:inline-flex;border:1.5px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#f8fafc;}
+    .sbpv-song button{border:0;background:transparent;padding:4px 10px;min-height:32px;font-size:.76rem;font-weight:600;color:#334155;cursor:pointer;display:inline-flex;align-items:center;gap:5px;font-family:inherit;}
+    .sbpv-song button + button{border-left:1.5px solid #cbd5e1;}
+    .sbpv-song button[aria-pressed="true"]{background:#14532d;color:#fff;}
+    .sbpv-song button:disabled{opacity:.4;cursor:not-allowed;}
+    .sbpv-song button:focus-visible{outline:2px solid #1e3a8a;outline-offset:-3px;}
+    .sbpv-song.is-off{opacity:.5;}
     .sbpv-word{padding:8px 18px;border:1.5px solid #2b579a;border-radius:7px;background:#fff;color:#2b579a;cursor:pointer;font-size:.85rem;font-weight:600;}
     .sbpv-word:hover{background:#eef3fb;}
     @media (max-width:480px){
@@ -12899,7 +12907,7 @@ I once was lost but now am found"
         <h3 style="margin:0;font-size:1.1rem;font-weight:700;color:#1e293b;display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-print" style="color:#0e9f6e;"></i> Print, PDF or Word</h3>
         <button onclick="WO.sbClosePrintModal()" style="width:30px;height:30px;border:none;background:#f1f5f9;border-radius:6px;cursor:pointer;font-size:1rem;color:#64748b;">×</button>
       </div>
-      <p style="margin:12px 20px 0;font-size:0.82rem;color:#64748b;">Choose how the songs are set out and what goes in with each, then <b>Print</b> &mdash; or <b>Word</b> for a document to edit (the songs and their drawings; attached files are for Print).</p>
+      <p style="margin:12px 20px 0;font-size:0.82rem;color:#64748b;">Choose how the songs are set out &mdash; every song at once, or each song its own views below, more than one if you like &mdash; and what goes in with each, then <b>Print</b> &mdash; or <b>Word</b> for a document to edit (the songs and their drawings; attached files are for Print).</p>
       <div id="sbPrintView" class="sbpv"></div>
       <label style="display:flex;align-items:center;gap:8px;margin:10px 20px 0;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.82rem;color:#1e293b;cursor:pointer;"><input type="checkbox" id="sbp-marks" checked style="width:14px;height:14px;cursor:pointer;"> <span><b>Include drawn remarks</b> <span style="color:#64748b;">— the rings and arrows drawn on the song in the reading view, on the words they were drawn round, in Print and in Word</span></span></label>
       <div id="sbPrintList" style="overflow-y:auto;flex:1;padding:4px 20px 12px;"></div>
@@ -89597,50 +89605,174 @@ var WO = (function() {
     if (plan.choir) return plan.chords ? 'Choir parts, with chords' : 'Choir parts';
     return (plan.chords ? 'Chords + Lyrics' : 'Lyrics') + (plan.cols ? ', two columns' : '') + (plan.fell ? ' (no choir parts)' : '');
   }
-  function _sbPrintViewHtml(pv, nChoir, nSongs) {
+  // ---- Each song its own views (gotcha 187) ----
+  // A song may print in more than one view, each laid out after the one
+  // before it: its words, its choir parts, its words in two columns. A
+  // song with no choice of its own follows the choice above. Kept on this
+  // device, for each songbook.
+  var _SB_PV_ORDER = ['words', 'choir', 'cols'];
+  // A song's views, checked (pure): known ones, once each, in the order they print.
+  function _sbPrintViewsOf(raw) {
+    var a = Array.isArray(raw) ? raw : [];
+    return _SB_PV_ORDER.filter(function(v) { return a.indexOf(v) >= 0; });
+  }
+  // The views one song prints in (pure): its own, else the one above.
+  function _sbPrintSongViews(pv, songs, id) {
+    var own = _sbPrintViewsOf(songs && id != null ? songs[id] : null);
+    return own.length ? own : [_sbPrintViewOf(pv).v];
+  }
+  // Each of them as what it prints (pure): Choir on a song with no parts is
+  // its words, and a view that comes out as one already there is left out.
+  function _sbPrintPlans(views, ch, hasChoir) {
+    var out = [];
+    _sbPrintViewsOf(views).forEach(function(v) {
+      var p = _sbPrintPlan({ v: v, ch: ch }, hasChoir);
+      var same = out.filter(function(q) { return q.choir === p.choir && q.cols === p.cols; })[0];
+      if (same) { if (p.fell) same.fell = true; return; }
+      out.push(p);
+    });
+    return out.length ? out : [_sbPrintPlan({ v: 'words', ch: ch }, hasChoir)];
+  }
+  // ...and back to views, as the song's buttons show them (pure).
+  function _sbPrintPlanViews(plans) {
+    return _sbPrintViewsOf((plans || []).map(function(p) { return p.choir ? 'choir' : (p.cols ? 'cols' : 'words'); }));
+  }
+  // A view pressed or let go (pure): null when it would leave none.
+  function _sbPrintViewToggle(cur, v) {
+    var a = _sbPrintViewsOf(cur), i = a.indexOf(v);
+    if (i >= 0) { a.splice(i, 1); return a.length ? a : null; }
+    return _sbPrintViewsOf(a.concat([v]));
+  }
+  // A view's name on a song's pages, when it has several (pure).
+  function _sbPrintViewName(p) { return p.choir ? 'Choir parts' : (p.cols ? 'Two columns' : 'Words'); }
+  // A song's line in the window, for all its views (pure).
+  function _sbPrintWhatOf(plans) {
+    if (!plans || plans.length < 2) return _sbPrintWhat(plans && plans[0]);
+    var s = plans.map(function(p) { return p.choir ? 'choir parts' : (p.cols ? 'two columns' : 'words'); }).join(' + ');
+    return s.charAt(0).toUpperCase() + s.slice(1) + (plans[0].chords ? ', with chords' : ', lyrics only') +
+      (plans.some(function(p) { return p.fell; }) ? ' (no choir parts)' : '');
+  }
+  // A song's three buttons (pure). Choir is offered only where it has parts.
+  function _sbPrintSongViewsHtml(idx, views, hasChoir) {
+    var b = function(v, icon, label) {
+      var on = views.indexOf(v) >= 0, off = v === 'choir' && !hasChoir;
+      return '<button type="button" aria-pressed="' + (on ? 'true' : 'false') + '"' + (off ? ' disabled title="No choir parts in this songbook"' : '') +
+        ' onclick="WO.sbPrintSongView(' + (+idx) + ', \'' + v + '\')"><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + label + '</button>';
+    };
+    return b('words', 'fa-align-left', 'Words') + b('choir', 'fa-people-group', 'Choir') + b('cols', 'fa-table-columns', '2 Col');
+  }
+  // Every songbook's choices, checked (pure): a song's views, by its id.
+  function _sbPrintSongsOf(raw) {
+    var o = null, out = {};
+    try { o = (typeof raw === 'string') ? JSON.parse(raw) : raw; } catch (e) { o = null; }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+    Object.keys(o).forEach(function(b) {
+      var m = o[b], keep = {};
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return;
+      Object.keys(m).forEach(function(id) { var vs = _sbPrintViewsOf(m[id]); if (vs.length) keep[id] = vs; });
+      if (Object.keys(keep).length) out[b] = keep;
+    });
+    return out;
+  }
+  // One songbook's choices put with the rest, as the newest; twenty books kept (pure).
+  function _sbPrintSongsPut(all, book, map) {
+    var out = {};
+    Object.keys(all || {}).forEach(function(b) { if (b !== book) out[b] = all[b]; });
+    var keep = _sbPrintSongsOf({ x: map }).x;
+    if (keep) out[book] = keep;
+    var ks = Object.keys(out);
+    while (ks.length > 20) delete out[ks.shift()];
+    return out;
+  }
+  var _SB_PRINT_SONGS_KEY = 'lhc_sb_print_songs';
+  var _sbPrintSongsMem = null;
+  function _sbPrintSongsAll() {
+    if (_sbPrintSongsMem) return _sbPrintSongsMem;
+    var raw = null;
+    try { raw = localStorage.getItem(_SB_PRINT_SONGS_KEY); } catch (e) {}
+    return (_sbPrintSongsMem = _sbPrintSongsOf(raw));
+  }
+  // This songbook's: each song's own views, by the song's id here.
+  function _sbPrintSongs() { return _sbPrintSongsAll()[_sbmBookNow() || '-'] || {}; }
+  function _sbPrintSongsSave(map) {
+    _sbPrintSongsMem = _sbPrintSongsPut(_sbPrintSongsAll(), _sbmBookNow() || '-', map);
+    try { localStorage.setItem(_SB_PRINT_SONGS_KEY, JSON.stringify(_sbPrintSongsMem)); } catch (e) {}
+  }
+  function _sbPrintViewHtml(pv, nChoir, nSongs, mixed) {
     var b = function(on, act, icon, label) {
       return '<button type="button" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="' + act + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + label + '</button>';
     };
     var note = '';
-    if (pv.v === 'choir') note = !nChoir ? 'No song in this songbook has choir parts yet, so each prints its words.'
+    if (mixed) note = 'Each song prints as chosen below. Choose a view here to set every song to it.';
+    else if (pv.v === 'choir') note = !nChoir ? 'No song in this songbook has choir parts yet, so each prints its words.'
       : (nChoir >= nSongs ? 'Every song prints its choir parts.' : nChoir + ' of ' + nSongs + ' songs have choir parts here; the rest print their words.');
-    return '<div class="sbpv__row"><span class="sbpv__lbl">View</span><span class="sbpv__seg" role="group" aria-label="View">' +
-        b(pv.v === 'words', "WO.sbPrintSetView('words')", 'fa-align-left', 'Words') +
-        b(pv.v === 'choir', "WO.sbPrintSetView('choir')", 'fa-people-group', 'Choir') +
-        b(pv.v === 'cols', "WO.sbPrintSetView('cols')", 'fa-table-columns', '2 Col') + '</span></div>' +
+    else note = 'Or choose each song\'s own views below, more than one if you like.';
+    return '<div class="sbpv__row"><span class="sbpv__lbl">All songs</span><span class="sbpv__seg" role="group" aria-label="View for every song">' +
+        b(!mixed && pv.v === 'words', "WO.sbPrintSetView('words')", 'fa-align-left', 'Words') +
+        b(!mixed && pv.v === 'choir', "WO.sbPrintSetView('choir')", 'fa-people-group', 'Choir') +
+        b(!mixed && pv.v === 'cols', "WO.sbPrintSetView('cols')", 'fa-table-columns', '2 Col') + '</span></div>' +
       '<div class="sbpv__row"><span class="sbpv__lbl">Chords</span><span class="sbpv__seg" role="group" aria-label="Chords">' +
         b(pv.ch, 'WO.sbPrintSetChords(true)', 'fa-music', 'Chords + Lyrics') +
         b(!pv.ch, 'WO.sbPrintSetChords(false)', 'fa-file-lines', 'Lyrics Only') + '</span></div>' +
       (note ? '<p class="sbpv__note">' + note + '</p>' : '');
   }
-  // The choice drawn into the window, and each song's line saying what it prints as.
+  // The choice drawn into the window, and each song's views and its line
+  // saying what it prints as.
   function _sbPrintPaint() {
-    var pv = _sbPrintView(), nChoir = 0, nSongs = 0;
+    var pv = _sbPrintView(), songs = _sbPrintSongs(), nChoir = 0, nSongs = 0, mixed = false;
     (songOrderSections || []).forEach(function(song, idx) {
       if (!song) return;
-      var plan = song.itemType === 'blank' ? null : _sbPrintPlan(pv, _sbSongHasChoir(song));
-      if (plan) { nSongs++; if (_sbSongHasChoir(song)) nChoir++; }
-      var w = $('sbp-what-' + idx);
+      var blank = song.itemType === 'blank', has = !blank && _sbSongHasChoir(song);
+      var plans = blank ? [null] : _sbPrintPlans(_sbPrintSongViews(pv, songs, song.id), pv.ch, has);
+      if (!blank) { nSongs++; if (has) nChoir++; if (_sbPrintViewsOf(songs[song.id]).length) mixed = true; }
+      var w = $('sbp-what-' + idx), vb = $('sbp-views-' + idx), tick = $('sbp-lyrics-' + idx);
       // Drawings made in the A4 Page view are kept on that page's layout, so
       // they print only when the song is set out as its page is.
-      var pageInk = !!plan && ((Array.isArray(song.annotations) && song.annotations.length > 0) || (typeof sbPaths !== 'undefined' && !!sbPaths && (sbPaths[song.id] || []).length > 0));
-      var asPage = !!plan && plan.words && plan.chords && plan.cols === (song.sbLyricsColumns === 2);
-      if (w) w.textContent = (plan && plan.choir ? '👥 ' : '📝 ') + _sbPrintWhat(plan) +
-        (pageInk && !asPage ? ' · its Page view drawings print only as ' + (song.sbLyricsColumns === 2 ? '2 Col' : 'Words') + ' with chords' : '');
+      var pageInk = !blank && ((Array.isArray(song.annotations) && song.annotations.length > 0) || (typeof sbPaths !== 'undefined' && !!sbPaths && (sbPaths[song.id] || []).length > 0));
+      var asPage = !blank && plans.some(function(p) { return p.words && p.chords && p.cols === (song.sbLyricsColumns === 2); });
+      if (w) w.textContent = (plans.some(function(p) { return p && p.choir; }) ? '\uD83D\uDC65 ' : '\uD83D\uDCDD ') + _sbPrintWhatOf(plans) +
+        (pageInk && !asPage ? ' \u00b7 its Page view drawings print only as ' + (song.sbLyricsColumns === 2 ? '2 Col' : 'Words') + ' with chords' : '');
+      if (vb && !blank) {
+        vb.innerHTML = _sbPrintSongViewsHtml(idx, _sbPrintPlanViews(plans), has);
+        vb.className = 'sbpv-song' + (!tick || tick.checked ? '' : ' is-off');
+      }
     });
     var box = $('sbPrintView');
-    if (box) box.innerHTML = _sbPrintViewHtml(pv, nChoir, nSongs);
+    if (box) box.innerHTML = _sbPrintViewHtml(pv, nChoir, nSongs, mixed);
   }
-  function sbPrintSetView(v) { var pv = _sbPrintView(); _sbPrintViewSave({ v: v, ch: pv.ch }); _sbPrintPaint(); }
+  // A view for every song: each song's own choice let go.
+  function sbPrintSetView(v) { var pv = _sbPrintView(); _sbPrintViewSave({ v: v, ch: pv.ch }); _sbPrintSongsSave({}); _sbPrintPaint(); }
+  // One song's view pressed or let go. An unticked song is ticked by it.
+  function sbPrintSongView(idx, v) {
+    var song = (songOrderSections || [])[idx];
+    if (!song || song.itemType === 'blank' || _SB_PV_ORDER.indexOf(v) < 0) return;
+    var pv = _sbPrintView(), songs = _sbPrintSongs(), has = _sbSongHasChoir(song);
+    if (v === 'choir' && !has) return;
+    var cur = _sbPrintPlanViews(_sbPrintPlans(_sbPrintSongViews(pv, songs, song.id), pv.ch, has));
+    var tick = $('sbp-lyrics-' + idx);
+    if (tick && !tick.checked) {
+      tick.checked = true;
+      if (cur.indexOf(v) >= 0) { _sbPrintPaint(); return; }
+    }
+    var next = _sbPrintViewToggle(cur, v);
+    if (!next) { showToast('A song prints in one view at least. Untick it to leave it out.', 'info'); return; }
+    var own = {};
+    Object.keys(songs).forEach(function(k) { own[k] = songs[k]; });
+    if (next.length === 1 && next[0] === pv.v) delete own[song.id]; else own[song.id] = next;
+    _sbPrintSongsSave(own);
+    _sbPrintPaint();
+  }
+  function sbPrintTick() { _sbPrintPaint(); }
   function sbPrintSetChords(on) { var pv = _sbPrintView(); _sbPrintViewSave({ v: pv.v, ch: !!on }); _sbPrintPaint(); }
-  // The choir parts of every ticked song that prints them, read first:
+  // The choir parts of every ticked song that prints them, its own way or
+  // as every song does, read first:
   // print and Word are drawn at once, from what is held.
-  function _sbPrintLinesReady(pv) {
-    if (!pv || pv.v !== 'choir') return Promise.resolve();
+  function _sbPrintLinesReady(pv, songs) {
     var bases = {};
     (songOrderSections || []).forEach(function(s, idx) {
       if (!s || s.itemType === 'blank' || !_sbSongHasChoir(s)) return;
       if (!(($('sbp-lyrics-' + idx) || { checked: true }).checked)) return;
+      if (_sbPrintSongViews(pv, songs, s.id).indexOf('choir') < 0) return;
       bases[_sbBaseSongId(s)] = 1;
     });
     return Promise.all(Object.keys(bases).map(function(b) { return _sbLinesReady(b).catch(function() { return null; }); }));
@@ -89991,8 +90123,9 @@ var WO = (function() {
     });
     return out;
   }
-  // What goes in the Word document, from the window's choices.
-  function _sbWordModel(pv, withMarks) {
+  // What goes in the Word document, from the window's choices: a song
+  // once for each view chosen for it.
+  function _sbWordModel(pv, withMarks, pvSongs) {
     var o = currentOrderData || {};
     var title = o.orderName || o.title || 'Worship Songbook', date = o.serviceDate || '', occ = '';
     try { occ = (date && sbGetLiturgicalDay(date)) || o.occasion || ''; } catch (e) { occ = o.occasion || ''; }
@@ -90015,17 +90148,25 @@ var WO = (function() {
     _sbmSongs().forEach(function(s) {
       n++;
       if (on(s)) {
-        var plan = _sbPrintPlan(pv, _sbSongHasChoir(s)), lines = null, mode = 'words';
-        if (plan.choir) { lines = _sbWordChoirLines(s, plan.chords); if (lines) mode = 'choir'; }
-        if (!lines) {
-          lines = _sbWordLines(_sbWordBlocksOf(_sbBkLyricsHtml(s)), plan.chords);
-        }
-        var key = _sbSungKey(s), sec = _sbmSectionLabel(s, true);
-        // Its drawings, as this reader is shown them (layers, version,
-        // songbook): the score's on its choir parts, the words' on its words.
-        var marks = withMarks ? (_sbmMarksOf(_sbBaseSongId(s), s.versionId) || []).filter(function(x) { return (mode === 'choir' ? /^s:/ : /^l:\d+/).test(String(x.anchor || '')); }) : [];
-        songs.push({ num: n, title: s.title || 'Song', mode: mode, cols: mode === 'words' && plan.cols, chords: plan.chords, lines: lines, marks: marks,
-          meta: [s.artist ? 'by ' + s.artist : '', key ? 'Key ' + key : '', sec].filter(Boolean).join('  ·  '), empty: 'No words yet.' });
+        var key = _sbSungKey(s), sec = _sbmSectionLabel(s, true), mine = [];
+        _sbPrintPlans(_sbPrintSongViews(pv, pvSongs, s.id), !(pv && pv.ch === false), _sbSongHasChoir(s)).forEach(function(plan) {
+          var lines = null, mode = 'words';
+          if (plan.choir) { lines = _sbWordChoirLines(s, plan.chords); if (lines) mode = 'choir'; }
+          if (!lines) {
+            lines = _sbWordLines(_sbWordBlocksOf(_sbBkLyricsHtml(s)), plan.chords);
+          }
+          var cols = mode === 'words' && plan.cols;
+          // Choir with the parts not to hand is its words: once, not twice.
+          if (mine.some(function(x) { return x.mode === mode && x.cols === cols; })) return;
+          // Its drawings, as this reader is shown them (layers, version,
+          // songbook): the score's on its choir parts, the words' on its words.
+          var marks = withMarks ? (_sbmMarksOf(_sbBaseSongId(s), s.versionId) || []).filter(function(x) { return (mode === 'choir' ? /^s:/ : /^l:\d+/).test(String(x.anchor || '')); }) : [];
+          mine.push({ num: n, title: s.title || 'Song', mode: mode, cols: cols, chords: plan.chords, lines: lines, marks: marks,
+            meta: [s.artist ? 'by ' + s.artist : '', key ? 'Key ' + key : '', sec].filter(Boolean).join('  \u00b7  '), empty: 'No words yet.' });
+        });
+        // A song in several views: each named, listed once at the front.
+        if (mine.length > 1) mine.forEach(function(x, i) { x.part = x.mode === 'choir' ? 'Choir parts' : (x.cols ? 'Two columns' : 'Words'); if (i) x.again = true; });
+        mine.forEach(function(x) { songs.push(x); });
       }
       (after[s.id] || []).forEach(function(b) { if (on(b)) songs.push(note(b)); });
     });
@@ -90044,7 +90185,7 @@ var WO = (function() {
     };
     var head = [P('SbKicker', Rn(m.kicker || 'Worship Songbook')), P('Title', Rn(m.title || 'Worship Songbook'))];
     if (m.sub) head.push(P('Subtitle', Rn(m.sub)));
-    var listed = (m.songs || []).filter(function(s) { return s.num; });
+    var listed = (m.songs || []).filter(function(s) { return s.num && !s.again; });
     if (listed.length) {
       head.push(P('SbSection', Rn('Songs')));
       listed.forEach(function(s) {
@@ -90053,7 +90194,7 @@ var WO = (function() {
     }
     var secs = [{ type: 'nextPage', cols: 1, paras: head }], ctr = { n: 0 };
     (m.songs || []).forEach(function(s) {
-      var top = [P('Heading1', Rn((s.num ? s.num + '.  ' : '') + s.title))];
+      var top = [P('Heading1', Rn((s.num ? s.num + '.  ' : '') + s.title + (s.part ? '  \u00b7  ' + s.part : '')))];
       if (s.meta) top.push(P('SbMeta', Rn(s.meta)));
       var hp = s.chords ? _sbWordMonoSize(s.lines, s.cols) : 0;
       // the drawings, each in the paragraph of what it was drawn on
@@ -90160,7 +90301,7 @@ var WO = (function() {
     if (!window.JSZip) { showToast('The Word maker has not loaded yet. Check the connection and try again.', 'error'); return; }
     var any = (songOrderSections || []).some(function(s, i) { var el = $('sbp-lyrics-' + i); return !!s && (!el || el.checked); });
     if (!any) { showToast('Tick at least one song to put in the Word document', 'warning'); return; }
-    var pv = _sbPrintView();
+    var pv = _sbPrintView(), pvSongs = _sbPrintSongs();
     // The drawings as the window's box says, as Print does.
     var withMarks = !!(($('sbp-marks') || { checked: true }).checked);
     try { localStorage.setItem('lhc_sb_print_marks', withMarks ? '1' : '0'); } catch (e) {}
@@ -90168,8 +90309,8 @@ var WO = (function() {
     sbClosePrintModal();
     showToast('Making the Word document…', 'info');
     // A read of the drawings that fails leaves the document with those already held.
-    return Promise.all([_sbPrintLinesReady(pv), withMarks ? _sbMarksPrefetch(bases).catch(function() {}) : null]).then(function() {
-      var m = _sbWordModel(pv, withMarks);
+    return Promise.all([_sbPrintLinesReady(pv, pvSongs), withMarks ? _sbMarksPrefetch(bases).catch(function() {}) : null]).then(function() {
+      var m = _sbWordModel(pv, withMarks, pvSongs);
       return _sbWordZip(m).then(function(blob) {
         var name = _sbWordName(m.title);
         _lbdDownload(blob, name);
@@ -90211,8 +90352,11 @@ var WO = (function() {
 
         // Content checkboxes — only Lyrics checked by default (YouTube Video removed per 479)
         html += '<div style="display:flex;flex-wrap:wrap;gap:5px 14px;">';
-        // What it prints as follows the view chosen above (_sbPrintPaint).
-        html += '<label style="display:inline-flex;align-items:center;gap:4px;font-size:0.78rem;cursor:pointer;"><input type="checkbox" id="sbp-lyrics-' + idx + '" checked style="' + ckS + '"> <span style="color:#475569;" id="sbp-what-' + idx + '">📝 Lyrics</span></label>';
+        // Its views -- Words, Choir, 2 Col, more than one if you like -- and
+        // what it prints as (_sbPrintPaint, gotcha 187).
+        html += '<span class="sbpv-row"><input type="checkbox" id="sbp-lyrics-' + idx + '" checked style="' + ckS + '" onchange="WO.sbPrintTick()" aria-label="Print ' + escapeHtml(song.title || 'this song') + '">' +
+          '<span class="sbpv-song" id="sbp-views-' + idx + '" role="group" aria-label="Views for ' + escapeHtml(song.title || 'this song') + '"></span>' +
+          '<span style="color:#475569;font-size:0.78rem;" id="sbp-what-' + idx + '">\uD83D\uDCDD Lyrics</span></span>';
         allDocs.forEach(function(att, di) {
           var nm = att.name || ('Doc ' + (di+1)); if (nm.length > 22) nm = nm.substring(0,22)+'…';
           html += '<label style="display:inline-flex;align-items:center;gap:4px;font-size:0.78rem;cursor:pointer;" title="' + escapeHtml(att.url||'') + '"><input type="checkbox" id="sbp-doc-' + idx + '-' + di + '" style="' + ckS + '"> <span style="color:#15803d;">📄 ' + escapeHtml(nm) + '</span></label>';
@@ -90405,7 +90549,7 @@ var WO = (function() {
 
   function sbGeneratePrint() {
     var withMarks = !!(($('sbp-marks') || { checked: true }).checked);
-    var pv = _sbPrintView();   // how the songs are set out (gotcha 187)
+    var pv = _sbPrintView(), pvSongs = _sbPrintSongs();   // how the songs are set out, each its own way (gotcha 187)
     try { localStorage.setItem('lhc_sb_print_marks', withMarks ? '1' : '0'); } catch (e) {}
     sbClosePrintModal();
     // Pre-fetch text for all checked Google Docs so they print as real text (not blank iframes)
@@ -90436,9 +90580,9 @@ var WO = (function() {
         // The drawn remarks for every song, so the pages can carry them.
         var bases = songOrderSections.filter(function(x) { return x && x.itemType !== 'blank'; }).map(function(x) { return _sbBaseSongId(x); });
         // and the choir parts of the songs that print them
-        return Promise.all([withMarks ? _sbMarksPrefetch(bases) : Promise.resolve(), _sbPrintLinesReady(pv)])
-          .then(function() { _sbPrintBuildAndOpen(tc, { marks: withMarks, view: pv }); });
-      }).catch(function() { _sbPrintBuildAndOpen({}, { marks: withMarks, view: pv }); });
+        return Promise.all([withMarks ? _sbMarksPrefetch(bases) : Promise.resolve(), _sbPrintLinesReady(pv, pvSongs)])
+          .then(function() { _sbPrintBuildAndOpen(tc, { marks: withMarks, view: pv, songs: pvSongs }); });
+      }).catch(function() { _sbPrintBuildAndOpen({}, { marks: withMarks, view: pv, songs: pvSongs }); });
   }
 
   // Full inline lyrics/header CSS for the print window AND the in-app measuring
@@ -90588,6 +90732,8 @@ var WO = (function() {
     var _prMarks = opts.marks != null ? !!opts.marks : (function() { try { return localStorage.getItem('lhc_sb_print_marks') !== '0'; } catch (e) { return true; } })();
     // How the songs are set out: Words, Choir or 2 Col, chords or not (gotcha 187).
     var _pv = opts.view ? _sbPrintViewOf(opts.view) : _sbPrintView();
+    // ...and each song's own views, chosen in the window (gotcha 187).
+    var _pvSongs = opts.songs || _sbPrintSongs();
     // Lyrics/header CSS shared between the print window AND the hidden measuring
     // div, so page-break positions are computed against the SAME layout the
     // print actually renders. (Previously the measuring div used default styling
@@ -90670,14 +90816,20 @@ var WO = (function() {
 
     songOrderSections.forEach(function(song, idx) {
       var _take = ($('sbp-lyrics-' + idx) || { checked: true }).checked;
-      var _plan = (song.itemType === 'blank') ? null : _sbPrintPlan(_pv, _sbSongHasChoir(song));
-      // Choir chosen and the parts not to hand: its words, rather than no song.
-      var _prChoir = (_take && _plan && _plan.choir) ? _sbChoirBodyHtml(song) : '';
-      if (_plan && _plan.choir && !_prChoir) _plan = _sbPrintPlan({ v: 'words', ch: _plan.chords }, false);
-      var includeLyrics = _plan ? (_take && _plan.words) : _take;
-      // Laid out as the song's own A4 page is: its markers' page breaks and
-      // its old page drawings fit it. Any other way, the pages flow.
-      var _asPage = !!_plan && _plan.words && _plan.chords && _plan.cols === (song.sbLyricsColumns === 2);
+      // Each view chosen for the song, one after another (gotcha 187): its
+      // words, its choir parts, its words in two columns. Choir with the
+      // parts not to hand is its words, rather than no song; an unticked
+      // song prints only its pictures, as it always did.
+      var _views = [];
+      if (song.itemType !== 'blank') {
+        var _plans0 = _sbPrintPlans(_sbPrintSongViews(_pv, _pvSongs, song.id), _pv.ch, _sbSongHasChoir(song));
+        (_take ? _plans0 : _plans0.slice(0, 1)).forEach(function(p) {
+          var ch = (_take && p.choir) ? _sbChoirBodyHtml(song) : '';
+          if (p.choir && !ch) p = _sbPrintPlan({ v: 'words', ch: p.chords }, false);
+          if (_views.some(function(q) { return q.plan.choir === p.choir && q.plan.cols === p.cols; })) return;
+          _views.push({ plan: p, choir: ch });
+        });
+      }
       var pageStyle     = ''; // No forced page breaks — natural A4 flow
 
       // 354A — Blank pages render as a plain content page
@@ -90707,115 +90859,125 @@ var WO = (function() {
       var allDocs    = (Array.isArray(song.attachments) ? song.attachments : []).concat(Array.isArray(song.customDocs) ? song.customDocs : []);
       var sbFilesArr = Array.isArray(song.sbFiles) ? song.sbFiles : [];
 
-      // Lyrics HTML — pick up live songbook edits
-      var lyricsEl  = $('sbLyrics-' + song.id);
-      var lyricsHtml = '';
-      if (includeLyrics) {
-        var _sbSrcTxt = (lyricsEl && typeof sbExtractLyricsText === 'function') ? sbExtractLyricsText(lyricsEl) : _sbPrintText(song);
-        lyricsHtml = formatLyricsForPrintChords(_sbSrcTxt);
-        // Manual breaks are now handled by the page-clip approach below;
-        // no need to inject page-break-before divs.
-      }
-
-      // 390 — Inline snapshot images from sbLinks (checked snapshots embed here, in sequence with lyrics)
       var sbLinksArr2 = Array.isArray(song.sbLinks) ? song.sbLinks : [];
-      sbLinksArr2.forEach(function(lnk, li) {
-        if (!($('sbp-lnk-' + idx + '-' + li) || {checked:false}).checked) return;
-        if (!lnk.snapshotUrl) return;
-        var snapLabel = lnk.label || 'Snapshot';
-        lyricsHtml += '<div style="margin-top:20px;page-break-inside:avoid;">' +
-          '<div style="font-size:0.78rem;font-weight:600;color:#64748b;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.03em;">📸 ' + escapeHtml(snapLabel) + '</div>' +
-          '<img src="' + escapeHtml(lnk.snapshotUrl) + '" style="max-width:100%;height:auto;display:block;border-radius:6px;border:1px solid #e2e8f0;" alt="' + escapeHtml(snapLabel) + '">' +
-        '</div>';
-      });
+      _views.forEach(function(_V, _vi) {
+        var _plan = _V.plan, _prChoir = _V.choir, _last = _vi === _views.length - 1;
+        var includeLyrics = _take && _plan.words;
+        // Laid out as the song's own A4 page is: its markers' page breaks and
+        // its old page drawings fit it. Any other way, the pages flow.
+        var _asPage = _plan.words && _plan.chords && _plan.cols === (song.sbLyricsColumns === 2);
+        // Lyrics HTML — pick up live songbook edits
+        var lyricsEl  = $('sbLyrics-' + song.id);
+        var lyricsHtml = '';
+        if (includeLyrics) {
+          var _sbSrcTxt = (lyricsEl && typeof sbExtractLyricsText === 'function') ? sbExtractLyricsText(lyricsEl) : _sbPrintText(song);
+          lyricsHtml = formatLyricsForPrintChords(_sbSrcTxt);
+          // Manual breaks are now handled by the page-clip approach below;
+          // no need to inject page-break-before divs.
+        }
 
-      // 478 — Lyrics annotations: only include when printing lyrics (not with image-only output)
-      var annotSvg = '';
-      if (includeLyrics && _asPage) {
-        var liveSvg   = $('sbCanvas-' + song.id);
-        var liveWrap  = $('sbCanvas-wrap-' + song.id);
-        var lyrElH    = $('sbLyrics-' + song.id);
-        var liveWrapH = (lyrElH && lyrElH.scrollHeight > 0)
-                        ? lyrElH.scrollHeight
-                        : (liveWrap ? Math.round(liveWrap.getBoundingClientRect().height) : 0);
-        if (liveSvg && liveSvg.innerHTML.trim()) {
-          var _vb = liveSvg.getAttribute('viewBox') || '';
-          var _pa = liveSvg.getAttribute('preserveAspectRatio') || '';
-          var _svgAttrs = (_vb ? ' viewBox="' + _vb + '"' : '') + (_pa ? ' preserveAspectRatio="' + _pa + '"' : '');
-          var _inlineStyle = liveWrapH ? ' style="height:' + liveWrapH + 'px"' : '';
-          annotSvg = '<svg xmlns="http://www.w3.org/2000/svg" class="sb-annot-svg"' + _svgAttrs + _inlineStyle + '>' + liveSvg.innerHTML + '</svg>';
-        } else {
-          var lyrPaths = sbPaths[song.id] || song.annotations || [];
-          if (lyrPaths.length > 0) {
-            var hasPctPaths = lyrPaths.some(function(p) { return p.fmt === 'pct'; });
-            var svgAttrs = hasPctPaths ? ' viewBox="0 0 1 1" preserveAspectRatio="none"' : '';
-            annotSvg = '<svg xmlns="http://www.w3.org/2000/svg" class="sb-annot-svg"' + svgAttrs + '>' +
-              lyrPaths.map(function(p) {
-                var strokeW = (p.fmt === 'pct' && p.szPct) ? p.szPct : p.size;
-                return '<path d="' + p.d + '" stroke="' + escapeHtml(p.color) + '" stroke-width="' + strokeW + '" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
-              }).join('') + '</svg>';
+        // 390 — Inline snapshot images from sbLinks (checked snapshots embed here, in sequence with lyrics)
+        // (once a song, with its last view)
+        if (_last) sbLinksArr2.forEach(function(lnk, li) {
+          if (!($('sbp-lnk-' + idx + '-' + li) || {checked:false}).checked) return;
+          if (!lnk.snapshotUrl) return;
+          var snapLabel = lnk.label || 'Snapshot';
+          lyricsHtml += '<div style="margin-top:20px;page-break-inside:avoid;">' +
+            '<div style="font-size:0.78rem;font-weight:600;color:#64748b;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.03em;">📸 ' + escapeHtml(snapLabel) + '</div>' +
+            '<img src="' + escapeHtml(lnk.snapshotUrl) + '" style="max-width:100%;height:auto;display:block;border-radius:6px;border:1px solid #e2e8f0;" alt="' + escapeHtml(snapLabel) + '">' +
+          '</div>';
+        });
+
+        // 478 — Lyrics annotations: only include when printing lyrics (not with image-only output)
+        var annotSvg = '';
+        if (includeLyrics && _asPage) {
+          var liveSvg   = $('sbCanvas-' + song.id);
+          var liveWrap  = $('sbCanvas-wrap-' + song.id);
+          var lyrElH    = $('sbLyrics-' + song.id);
+          var liveWrapH = (lyrElH && lyrElH.scrollHeight > 0)
+                          ? lyrElH.scrollHeight
+                          : (liveWrap ? Math.round(liveWrap.getBoundingClientRect().height) : 0);
+          if (liveSvg && liveSvg.innerHTML.trim()) {
+            var _vb = liveSvg.getAttribute('viewBox') || '';
+            var _pa = liveSvg.getAttribute('preserveAspectRatio') || '';
+            var _svgAttrs = (_vb ? ' viewBox="' + _vb + '"' : '') + (_pa ? ' preserveAspectRatio="' + _pa + '"' : '');
+            var _inlineStyle = liveWrapH ? ' style="height:' + liveWrapH + 'px"' : '';
+            annotSvg = '<svg xmlns="http://www.w3.org/2000/svg" class="sb-annot-svg"' + _svgAttrs + _inlineStyle + '>' + liveSvg.innerHTML + '</svg>';
+          } else {
+            var lyrPaths = sbPaths[song.id] || song.annotations || [];
+            if (lyrPaths.length > 0) {
+              var hasPctPaths = lyrPaths.some(function(p) { return p.fmt === 'pct'; });
+              var svgAttrs = hasPctPaths ? ' viewBox="0 0 1 1" preserveAspectRatio="none"' : '';
+              annotSvg = '<svg xmlns="http://www.w3.org/2000/svg" class="sb-annot-svg"' + svgAttrs + '>' +
+                lyrPaths.map(function(p) {
+                  var strokeW = (p.fmt === 'pct' && p.szPct) ? p.szPct : p.size;
+                  return '<path d="' + p.d + '" stroke="' + escapeHtml(p.color) + '" stroke-width="' + strokeW + '" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+                }).join('') + '</svg>';
+            }
           }
         }
-      }
 
-      var sectionLabel = sbGetSectionLabel(song.sectionId || '');
+        var sectionLabel = sbGetSectionLabel(song.sectionId || '');
 
-      // ── Lyrics pages — page-clip approach, identical to book mode ────────────
-      // Build the same fullContentHtml that _sbFsBuildPages uses, then split it
-      // into 297mm×210mm clip containers at the same break positions.
-      // This guarantees PDF looks byte-for-byte identical to Book Mode.
-      var _printSongHeader =
-        '<div class="sp-song-header">' +
-          '<span class="sp-num">' + (idx + 1) + '</span>' +
-          '<div class="sp-info">' +
-            '<div class="sp-title">' + escapeHtml(song.title) + '</div>' +
-            (song.artist ? '<div class="sp-artist">by ' + escapeHtml(song.artist) + '</div>' : '') +
-          '</div>' +
-          (sectionLabel ? '<span class="sp-section-pill">' + escapeHtml(sectionLabel) + '</span>' : '') +
-        '</div>';
-      var _printBody = (lyricsHtml || annotSvg)
-        ? '<div class="sp-lyrics-wrap' + (_plan.cols ? ' sp-lyrics-wrap--two-col' : '') + (_plan.chords ? '' : ' sp-lyrics-wrap--nochords') + '">' + lyricsHtml + annotSvg + '</div>'
-        : '';
-      var _printFullHtml = _printSongHeader + _printBody;
+        // ── Lyrics pages — page-clip approach, identical to book mode ────────────
+        // Build the same fullContentHtml that _sbFsBuildPages uses, then split it
+        // into 297mm×210mm clip containers at the same break positions.
+        // This guarantees PDF looks byte-for-byte identical to Book Mode.
+        var _printSongHeader =
+          '<div class="sp-song-header">' +
+            '<span class="sp-num">' + (idx + 1) + '</span>' +
+            '<div class="sp-info">' +
+              '<div class="sp-title">' + escapeHtml(song.title) + '</div>' +
+              (song.artist ? '<div class="sp-artist">by ' + escapeHtml(song.artist) + '</div>' : '') +
+              (_views.length > 1 ? '<div class="sp-artist">' + _sbPrintViewName(_plan) + '</div>' : '') +
+            '</div>' +
+            (sectionLabel ? '<span class="sp-section-pill">' + escapeHtml(sectionLabel) + '</span>' : '') +
+          '</div>';
+        var _printBody = (lyricsHtml || annotSvg)
+          ? '<div class="sp-lyrics-wrap' + (_plan.cols ? ' sp-lyrics-wrap--two-col' : '') + (_plan.chords ? '' : ' sp-lyrics-wrap--nochords') + '">' + lyricsHtml + annotSvg + '</div>'
+          : '';
+        var _printFullHtml = _printSongHeader + _printBody;
 
-      // Compute the page-start source lines (the SAME _sbComputePageStarts the live
-      // markers use) and force a page break before each, so the printed pages break
-      // exactly where the songbook's markers say they will. Each song starts on a
-      // fresh A4 page (.sp-song{break-before:page}) so the per-song markers line up.
-      var _r2 = (includeLyrics && _sbSrcTxt && _asPage) ? _sbComputePageStarts(_sbSrcTxt, _printSongHeader, song.id) : { pageStarts: [], fitScale: 1 };
-      var _pgStarts = _r2.pageStarts;
-      var _songDiv = document.createElement('div');
-      _songDiv.className = 'sp-song';
-      _songDiv.innerHTML = _printFullHtml;
-      // Manually-merged pages: shrink the lyrics font so the packed content fits.
-      if (Array.isArray(sbPageBreakLines[song.id]) && _r2.fitScale && _r2.fitScale < 0.999) {
-        var _wrapEl = _songDiv.querySelector('.sp-lyrics-wrap');
-        if (_wrapEl) _wrapEl.style.fontSize = Math.max(6, _sbParseFontPx(_sbFontSettings && _sbFontSettings.size) * _r2.fitScale).toFixed(1) + 'px';
-      }
-      _pgStarts.forEach(function(_S) {
-        var _bEl = _songDiv.querySelector('.sp-lyrics-wrap [data-src-start="' + _S + '"]');
-        if (_bEl) { _bEl.style.breakBefore = 'page'; _bEl.style.pageBreakBefore = 'always'; _bEl.style.paddingTop = '40px'; }
+        // Compute the page-start source lines (the SAME _sbComputePageStarts the live
+        // markers use) and force a page break before each, so the printed pages break
+        // exactly where the songbook's markers say they will. Each song starts on a
+        // fresh A4 page (.sp-song{break-before:page}) so the per-song markers line up.
+        var _r2 = (includeLyrics && _sbSrcTxt && _asPage) ? _sbComputePageStarts(_sbSrcTxt, _printSongHeader, song.id) : { pageStarts: [], fitScale: 1 };
+        var _pgStarts = _r2.pageStarts;
+        var _songDiv = document.createElement('div');
+        _songDiv.className = 'sp-song';
+        _songDiv.innerHTML = _printFullHtml;
+        // Manually-merged pages: shrink the lyrics font so the packed content fits.
+        if (Array.isArray(sbPageBreakLines[song.id]) && _r2.fitScale && _r2.fitScale < 0.999) {
+          var _wrapEl = _songDiv.querySelector('.sp-lyrics-wrap');
+          if (_wrapEl) _wrapEl.style.fontSize = Math.max(6, _sbParseFontPx(_sbFontSettings && _sbFontSettings.size) * _r2.fitScale).toFixed(1) + 'px';
+        }
+        _pgStarts.forEach(function(_S) {
+          var _bEl = _songDiv.querySelector('.sp-lyrics-wrap [data-src-start="' + _S + '"]');
+          if (_bEl) { _bEl.style.breakBefore = 'page'; _bEl.style.pageBreakBefore = 'always'; _bEl.style.paddingTop = '40px'; }
+        });
+        // The remarks drawn on the song, into the blocks that hold their lines:
+        // each of the song view's blocks to the lines it printed as. A song
+        // shown as formatted words whose printed text is not the song view's
+        // (a Page view of its own) has no lines to match, and prints none.
+        var _prMap = (_prMarks && includeLyrics) ? _sbPrintLineMap(song, _sbSrcTxt) : null;
+        if (_prMarks && includeLyrics && (_prMap || !song.richLyrics)) _sbMarksInjectLyrics(_songDiv, _sbBaseSongId(song), song.versionId, _prMap);
+        if (!_plan.choir) songPages += _songDiv.outerHTML;
+
+        // ── Choir: the score in place of the words, under the song's own head ──
+        //
+        // No measuring here. .sp-song already breaks before every song, and
+        // break-inside:avoid on each system lets the print engine do the
+        // pagination it is better at than we are. Lyrics Only hides its
+        // chords, as the song view's Choir does (gotcha 187).
+        if (_plan.choir) {
+          if (_prMarks) _prChoir = _sbMarksInjectScore(_prChoir, _sbBaseSongId(song), song.versionId, !_plan.chords);
+          songPages += '<div class="sp-song">' + _sbChoirCss(song) + _printSongHeader +
+            '<div class="sb-choir' + (_plan.chords ? '' : ' sb-choir--noch') + '">' + _prChoir + '</div>' +
+            (lyricsHtml ? '<div class="sp-lyrics-wrap">' + lyricsHtml + '</div>' : '') + '</div>';
+        }
+
       });
-      // The remarks drawn on the song, into the blocks that hold their lines:
-      // each of the song view's blocks to the lines it printed as. A song
-      // shown as formatted words whose printed text is not the song view's
-      // (a Page view of its own) has no lines to match, and prints none.
-      var _prMap = (_prMarks && includeLyrics) ? _sbPrintLineMap(song, _sbSrcTxt) : null;
-      if (_prMarks && includeLyrics && (_prMap || !song.richLyrics)) _sbMarksInjectLyrics(_songDiv, _sbBaseSongId(song), song.versionId, _prMap);
-      if (!_plan.choir) songPages += _songDiv.outerHTML;
-
-      // ── Choir: the score in place of the words, under the song's own head ──
-      //
-      // No measuring here. .sp-song already breaks before every song, and
-      // break-inside:avoid on each system lets the print engine do the
-      // pagination it is better at than we are. Lyrics Only hides its
-      // chords, as the song view's Choir does (gotcha 187).
-      if (_plan.choir) {
-        if (_prMarks) _prChoir = _sbMarksInjectScore(_prChoir, _sbBaseSongId(song), song.versionId, !_plan.chords);
-        songPages += '<div class="sp-song">' + _sbChoirCss(song) + _printSongHeader +
-          '<div class="sb-choir' + (_plan.chords ? '' : ' sb-choir--noch') + '">' + _prChoir + '</div>' +
-          (lyricsHtml ? '<div class="sp-lyrics-wrap">' + lyricsHtml + '</div>' : '') + '</div>';
-      }
 
       // ── Library/custom docs ──
       allDocs.forEach(function(att, di) {
@@ -92040,6 +92202,9 @@ var WO = (function() {
   function _sbChoirMapChanged() {
     if (typeof _sbmBookOpen === 'function' && _sbmBookOpen()) renderSongbookLive();
     if (typeof _lb2Rerender === 'function') _lb2Rerender();
+    // The print window, open while they were read: Choir offered where it is due.
+    var pm = (typeof $ === 'function') ? $('sbPrintModal') : null;
+    if (pm && pm.style.display === 'flex' && typeof _sbPrintPaint === 'function') _sbPrintPaint();
   }
   // This songbook has them now (set up here, or on another device).
   function _sbChoirMark(base) {
@@ -125059,6 +125224,8 @@ var WO = (function() {
     sbOpenPrintModal: sbOpenPrintModal,
     sbClosePrintModal: sbClosePrintModal,
     sbPrintSetView: sbPrintSetView,
+    sbPrintSongView: sbPrintSongView,
+    sbPrintTick: sbPrintTick,
     sbPrintSetChords: sbPrintSetChords,
     sbExportWord: sbExportWord,
     sbGeneratePrint: sbGeneratePrint,

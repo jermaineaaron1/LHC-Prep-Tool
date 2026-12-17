@@ -12,7 +12,8 @@
 // device, and a Word button that writes the same choice as a .docx.
 //
 // What is RUN here, against stand-ins: the stored choice (_sbPrintViewOf),
-// what each song prints as (_sbPrintPlan, _sbPrintWhat), the window's
+// what each song prints as (_sbPrintPlan, _sbPrintWhat), each song in its
+// own views, more than one at a time (_sbPrintPlans, sbPrintSongView), the window's
 // controls (_sbPrintViewHtml, _sbPrintPaint, sbPrintSetView/Chords), the
 // choir parts read first (_sbPrintLinesReady), the Word lines
 // (_sbWordBlocksOf over the real formatLyricsWithHighlights, _sbWordLines,
@@ -63,12 +64,12 @@ function fn(name) {
   return null;
 }
 function need(name) {
-  if (name === '_SB_GEORGIA') { const g = LINES.find(l => /^\s*var _SB_GEORGIA = /.test(l)); if (!g) { console.log('FAIL  _SB_GEORGIA is missing'); process.exit(1); } return g; }
+  if (/^_SB_/.test(name)) { const g = LINES.find(l => new RegExp('^\\s*var ' + name + ' = ').test(l)); if (!g) { console.log('FAIL  ' + name + ' is missing'); process.exit(1); } return g; }
   const s = fn(name); if (!s) { console.log('FAIL  ' + name + ' is missing'); process.exit(1); } return s;
 }
 
 if (EXPECT_BROKEN) {
-  if (!fn('_sbPrintPlan') && !fn('sbExportWord')) { console.log('--expect-broken: the print view and Word export are missing, as expected.'); process.exit(0); }
+  if (!fn('_sbPrintPlans') || !fn('sbPrintSongView')) { console.log('--expect-broken: each song\'s own views are missing, as expected.'); process.exit(0); }
   console.log('--expect-broken given, but the print view is present.'); process.exit(1);
 }
 
@@ -94,7 +95,8 @@ const CHORD_TOK = /^(?:[A-G][#b]?(?:m|maj|min|dim|aug|sus|add)?\d*(?:\/[A-G][#b]
 const isChordLineGlobal = (line) => { const t = String(line || '').trim().split(/\s+/).filter(Boolean); return t.length > 0 && t.every(x => CHORD_TOK.test(x)); };
 
 // ---- the pure work ----
-const PURE = ['_sbPrintViewOf', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtml', '_sbWordFold', '_sbWordLines', '_sbWordChoirOf', '_sbWordMonoSize',
+const PURE = ['_sbPrintViewOf', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtml', '_SB_PV_ORDER', '_sbPrintViewsOf', '_sbPrintSongViews', '_sbPrintPlans',
+  '_sbPrintPlanViews', '_sbPrintViewToggle', '_sbPrintViewName', '_sbPrintWhatOf', '_sbPrintSongViewsHtml', '_sbPrintSongsOf', '_sbPrintSongsPut', '_sbWordFold', '_sbWordLines', '_sbWordChoirOf', '_sbWordMonoSize',
   '_sbIsPadFurniture', '_sbWordBlocksOf', '_sbWordTextBlocks', '_lbdX', '_lbdDocxRun', '_sbDocxXml', '_sbDocxStyles', '_sbWordName', 'formatLyricsWithHighlights',
   '_SB_GEORGIA', '_sbWordCharW', '_sbWordLay', '_sbWordFace', '_sbWordLaid', '_sbWordToks', '_sbWordTokBox', '_sbWordTok', '_sbWordStand', '_sbWordBoxOf',
   '_sbWordAt', '_sbWordPts', '_sbWordInk', '_sbWordInks', '_sbmKeyParts', '_sbmMarkFit', '_sbPrintLineAt'];
@@ -122,9 +124,47 @@ const vh = lib._sbPrintViewHtml({ v: 'choir', ch: true }, 4, 7);
 check('the window: three views and two chord choices, one of each pressed',
   [(vh.match(/aria-pressed="true"/g) || []).length, (vh.match(/<button/g) || []).length, /WO\.sbPrintSetView\('cols'\)/.test(vh), /WO\.sbPrintSetChords\(false\)/.test(vh)], [2, 5, true, true]);
 check('...Choir says how many songs have parts', /4 of 7 songs have choir parts here; the rest print their words\./.test(vh));
-check('...and when none has, or all have',
-  [/No song in this songbook has choir parts yet/.test(lib._sbPrintViewHtml({ v: 'choir', ch: true }, 0, 3)), /Every song prints its choir parts\./.test(lib._sbPrintViewHtml({ v: 'choir', ch: true }, 3, 3)), /<p/.test(lib._sbPrintViewHtml({ v: 'words', ch: true }, 3, 3))],
-  [true, true, false]);
+check('...and when none has, or all have; Words says each song can have its own',
+  [/No song in this songbook has choir parts yet/.test(lib._sbPrintViewHtml({ v: 'choir', ch: true }, 0, 3)), /Every song prints its choir parts\./.test(lib._sbPrintViewHtml({ v: 'choir', ch: true }, 3, 3)),
+    /Or choose each song's own views below, more than one if you like\./.test(lib._sbPrintViewHtml({ v: 'words', ch: true }, 3, 3))],
+  [true, true, true]);
+const vm = lib._sbPrintViewHtml({ v: 'choir', ch: false }, 1, 3, true);
+check('songs with views of their own: no view pressed for all of them, said so, the chord choice still pressed',
+  [(vm.match(/aria-pressed="true"/g) || []).length, /WO\.sbPrintSetChords\(false\)"><i class="fa-solid fa-file-lines"/.test(vm) && /aria-pressed="true" onclick="WO\.sbPrintSetChords\(false\)"/.test(vm),
+    /Each song prints as chosen below\. Choose a view here to set every song to it\./.test(vm), />All songs</.test(vm)], [1, true, true, true]);
+
+console.log('\n2b. Each song its own views, more than one at a time');
+check('a song\'s views: known ones, once each, in the order they print', [lib._sbPrintViewsOf(['cols', 'words', 'book', 'words']), lib._sbPrintViewsOf('words'), lib._sbPrintViewsOf(null)], [['words', 'cols'], [], []]);
+check('its own views, else the one chosen for all',
+  [lib._sbPrintSongViews({ v: 'choir', ch: true }, { a: ['cols', 'choir'] }, 'a'), lib._sbPrintSongViews({ v: 'choir', ch: true }, { a: ['cols'] }, 'b'),
+    lib._sbPrintSongViews({ v: 'cols' }, { b: [] }, 'b'), lib._sbPrintSongViews(null, null, 'a')], [['choir', 'cols'], ['choir'], ['cols'], ['words']]);
+const W_ = { choir: false, words: true, cols: false, chords: true, fell: false }, C_ = { choir: true, words: false, cols: false, chords: true, fell: false }, T_ = { choir: false, words: true, cols: true, chords: true, fell: false };
+check('each view what it prints: words, then the choir parts, then two columns', lib._sbPrintPlans(['cols', 'choir', 'words'], true, true), [W_, C_, T_]);
+check('...Choir on a song with no parts is its words, once, said so',
+  [lib._sbPrintPlans(['words', 'choir'], true, false), lib._sbPrintPlans(['choir', 'cols'], false, false)],
+  [[Object.assign({}, W_, { fell: true })], [Object.assign({}, W_, { chords: false, fell: true }), Object.assign({}, T_, { chords: false })]]);
+check('...none is its words', lib._sbPrintPlans([], true, true), [W_]);
+check('back to the buttons it presses', [lib._sbPrintPlanViews(lib._sbPrintPlans(['choir'], true, false)), lib._sbPrintPlanViews(lib._sbPrintPlans(['cols', 'choir'], true, true))], [['words'], ['choir', 'cols']]);
+check('a view pressed or let go, never the last one',
+  [lib._sbPrintViewToggle(['words'], 'choir'), lib._sbPrintViewToggle(['cols'], 'words'), lib._sbPrintViewToggle(['words', 'cols'], 'words'), lib._sbPrintViewToggle(['words'], 'words')],
+  [['words', 'choir'], ['words', 'cols'], ['cols'], null]);
+check('the song\'s line, one view or several',
+  [lib._sbPrintWhatOf([C_]), lib._sbPrintWhatOf([W_, C_]), lib._sbPrintWhatOf(lib._sbPrintPlans(['choir', 'cols'], false, false)), lib._sbPrintWhatOf([null])],
+  ['Choir parts, with chords', 'Words + choir parts, with chords', 'Words + two columns, lyrics only (no choir parts)', 'Notes content']);
+check('a view\'s name on its pages', [W_, C_, T_].map(lib._sbPrintViewName), ['Words', 'Choir parts', 'Two columns']);
+const sv = lib._sbPrintSongViewsHtml(2, ['words', 'cols'], false);
+check('a song\'s three buttons: the views pressed, Choir off where it has no parts, each saying which song',
+  [(sv.match(/<button/g) || []).length, (sv.match(/aria-pressed="true"/g) || []).length, /aria-pressed="false" disabled title="No choir parts in this songbook" onclick="WO\.sbPrintSongView\(2, 'choir'\)"/.test(sv),
+    /onclick="WO\.sbPrintSongView\(2, 'cols'\)"/.test(sv), /disabled/.test(lib._sbPrintSongViewsHtml(0, ['words'], true))], [3, 2, true, true, false]);
+check('...the song\'s place only ever a number', /sbPrintSongView\(NaN, 'words'\)/.test(lib._sbPrintSongViewsHtml('1)x', [], true)));
+check('every songbook\'s choices read back, junk left out',
+  [lib._sbPrintSongsOf('{"b1":{"a":["cols","junk"],"z":["x"]},"b2":[1],"b3":"no","b4":{}}'), lib._sbPrintSongsOf('{nope'), lib._sbPrintSongsOf(null)], [{ b1: { a: ['cols'] } }, {}, {}]);
+const put = lib._sbPrintSongsPut({ b1: { a: ['words'] }, b2: { c: ['cols'] } }, 'b1', { a: ['choir', 'words'], d: [] });
+check('one songbook\'s kept as the newest, a song with none left out; none at all drops the book',
+  [Object.keys(put), put.b1, Object.keys(lib._sbPrintSongsPut(put, 'b2', {}))], [['b2', 'b1'], { a: ['words', 'choir'] }, ['b1']]);
+const many = {}; for (let i = 0; i < 25; i++) many['book' + i] = { s: ['cols'] };
+const kept = Object.keys(lib._sbPrintSongsPut(many, 'new', { s: ['words'] }));
+check('...twenty songbooks kept, the oldest let go', [kept.length, kept[0], kept[19]], [20, 'book6', 'new']);
 
 // ===== 3. the Word lines =====
 console.log('\n3. The words for Word');
@@ -267,11 +307,11 @@ const songs = [
   { id: 'n', itemType: 'blank', title: 'Notes', richContent: '<div>Bring candles</div>' },
   { id: 'c', title: 'Gamma', lyrics: 'Gamma words', choir: true }
 ];
-const modelEnv = (pv, choirLines, withMarks) => new Function('ctx', need('_sbPrintPlan') + '\n' + need('_sbWordFold') + '\n' + need('_sbWordLines') + '\n' + need('_sbWordModel') +
+const modelEnv = (pv, choirLines, withMarks, pvSongs) => new Function('ctx', ['_sbPrintPlan', '_sbPrintViewOf', '_SB_PV_ORDER', '_sbPrintViewsOf', '_sbPrintSongViews', '_sbPrintPlans'].map(need).join('\n') + '\n' + need('_sbWordFold') + '\n' + need('_sbWordLines') + '\n' + need('_sbWordModel') +
   '\nvar currentOrderData = ctx.order, songOrderSections = ctx.songs, $ = ctx.$, _sbmSongs = ctx.list, _sbSongHasChoir = ctx.has,' +
   ' _sbWordChoirLines = ctx.choir, _sbWordBlocksOf = ctx.blocks, _sbWordTextBlocks = ctx.text, _sbBkLyricsHtml = function(s) { return s.lyrics; },' +
   ' _sbSungKey = ctx.key, _sbmSectionLabel = ctx.sec, sbGetLiturgicalDay = ctx.day, _sbBaseSongId = function(s) { return s.id; }, _sbmMarksOf = ctx.marks;' +
-  '\nreturn _sbWordModel(ctx.pv, ctx.withMarks);')({ withMarks,
+  '\nreturn _sbWordModel(ctx.pv, ctx.withMarks, ctx.pvSongs);')({ withMarks, pvSongs,
   marks: id => [{ anchor: 'l:1/w:0', id: id + 'L' }, { anchor: 's:Verse 1|1/c:0', id: id + 'S' }, { anchor: 'l:2>l:3', id: id + 'K' }],
   order: { orderName: 'LHC Caroling', serviceDate: 'Dec 24' }, songs, pv,
   $: id => { const m = /^sbp-lyrics-(\d+)$/.exec(id); return m ? { checked: !!ticks[m[1]] } : (id === 'sbLyrics-n' ? null : null); },
@@ -295,6 +335,16 @@ ticks = { 0: true, 1: true, 2: false, 3: true };
 const m3 = modelEnv({ v: 'cols', ch: true }, () => null);
 check('2 Col: every song with words in two columns; an unticked notes page left out',
   m3.songs.map(s => s.title + ':' + s.cols), ['Alpha:true', 'Beta:true', 'Gamma:true']);
+ticks = { 0: true, 1: true, 2: true, 3: true };
+const gam = s => s.id === 'c' ? [{ k: 'part', t: 'ALL' }, { k: 'words', t: 'Gamma choir' }] : null;
+const m4 = modelEnv({ v: 'choir', ch: true }, gam, true, { a: ['words', 'cols'], c: ['words', 'choir'] });
+check('each song once for each of its own views, the rest as chosen for all; listed once, each named',
+  m4.songs.map(s => (s.num || '-') + ' ' + s.title + ' ' + s.mode + (s.cols ? '/2' : '') + (s.part ? ' [' + s.part + ']' : '') + (s.again ? ' again' : '')),
+  ['1 Alpha words [Words]', '1 Alpha words/2 [Two columns] again', '2 Beta words', '- Notes notes', '3 Gamma words [Words]', '3 Gamma choir [Choir parts] again']);
+check('...each with the drawings of what it is set out as', m4.songs.filter(s => s.mode !== 'notes').map(s => s.marks.map(x => x.id).join(',')), ['aL,aK', 'aL,aK', 'bL,bK', 'cL,cK', 'cS']);
+const m5 = modelEnv({ v: 'words', ch: true }, () => null, false, { c: ['words', 'choir'] });
+check('...Choir with the parts not to hand: its words once, not twice, and not named',
+  m5.songs.map(s => s.title + ' ' + s.mode + (s.part ? ' [' + s.part + ']' : '')), ['Alpha words', 'Beta words', 'Notes notes', 'Gamma words']);
 
 // ===== 5. the document =====
 console.log('\n5. The Word document');
@@ -350,6 +400,14 @@ check('chords and the words under them fixed width, sized to fit; words alone in
 const three = paras.filter(p => /7C3AED/.test(p)).map(styleOf);
 check('a choir\'s part, chords and words sung together carry the bar', three, ['SbPart', 'SbChord', 'SbLine']);
 check('a song with no words says so', paras.some(p => /No words yet\./.test(p) && /<w:i\/>/.test(p)));
+const twoX = lib._sbDocxXml({ title: 'T', songs: [
+  { num: 1, title: 'One', meta: '', mode: 'words', cols: false, chords: true, part: 'Words', lines: [{ k: 'words', t: 'Words here' }] },
+  { num: 1, title: 'One', meta: '', mode: 'choir', cols: false, chords: true, part: 'Choir parts', again: true, lines: [{ k: 'words', t: 'Sing' }] },
+  { num: 2, title: 'Two', meta: '', mode: 'words', cols: false, chords: true, lines: [{ k: 'words', t: 'Two words' }] }] });
+const twoP = twoX.match(/<w:p>[\s\S]*?<\/w:p>/g) || [];
+check('a song in two views: listed once at the front, a heading for each naming its view',
+  [twoP.filter(p => styleOf(p) === 'SbList').map(textOf), twoP.filter(p => styleOf(p) === 'Heading1').map(textOf), wellFormed(twoX)],
+  [['1.\tOne', '2.\tTwo'], ['1.  One  ·  Words', '1.  One  ·  Choir parts', '2.  Two'], '']);
 const used = Array.from(new Set((xml.match(/<w:pStyle w:val="(\w+)"\/>/g) || []).map(x => /val="(\w+)"/.exec(x)[1])));
 check('every style it uses is defined', used.filter(u => sty.indexOf('w:styleId="' + u + '"') < 0), []);
 check('the styles\' settings in the schema\'s order (keepNext, pBdr, tabs, spacing, ind, outlineLvl)',
@@ -382,17 +440,23 @@ const store = {};
 const ls = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
 const els = {};
 const $ = id => els[id] || null;
-for (let i = 0; i < 4; i++) { els['sbp-what-' + i] = { textContent: '' }; els['sbp-lyrics-' + i] = { checked: i !== 1 }; }
+for (let i = 0; i < 4; i++) { els['sbp-what-' + i] = { textContent: '' }; els['sbp-lyrics-' + i] = { checked: i !== 1 }; els['sbp-views-' + i] = { innerHTML: '', className: '' }; }
 els.sbPrintView = { innerHTML: '' };
-const win = new Function('ctx', ['_SB_PRINT_VIEW_KEY_DECL', '_sbPrintViewOf', '_sbPrintView', '_sbPrintViewSave', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtml', '_sbPrintPaint', 'sbPrintSetView', 'sbPrintSetChords', '_sbPrintLinesReady']
-  .map(n => n === '_SB_PRINT_VIEW_KEY_DECL' ? "var _SB_PRINT_VIEW_KEY = 'lhc_sb_print_view'; var _sbPrintMem = null;" : need(n)).join('\n') +
-  '\nvar localStorage = ctx.ls, $ = ctx.$, songOrderSections = ctx.songs, _sbSongHasChoir = ctx.has, _sbBaseSongId = function(s) { return s.id; }, _sbLinesReady = ctx.ready;' +
-  '\nreturn { paint: _sbPrintPaint, view: sbPrintSetView, chords: sbPrintSetChords, ready: _sbPrintLinesReady, get: _sbPrintView };');
-const asked = [];
-const W = win({ ls, $, songs, has: s => !!s.choir, ready: b => { asked.push(b); return b === 'c' ? Promise.reject(new Error('unread')) : Promise.resolve([]); } });
+const win = new Function('ctx', ['_SB_PRINT_VIEW_KEY_DECL', '_sbPrintViewOf', '_sbPrintView', '_sbPrintViewSave', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtml', '_sbPrintPaint', 'sbPrintSetView', 'sbPrintSetChords', '_sbPrintLinesReady',
+  '_SB_PV_ORDER', '_sbPrintViewsOf', '_sbPrintSongViews', '_sbPrintPlans', '_sbPrintPlanViews', '_sbPrintViewToggle', '_sbPrintWhatOf', '_sbPrintSongViewsHtml', '_sbPrintSongsOf', '_sbPrintSongsPut',
+  '_SB_PRINT_SONGS_KEY', '_sbPrintSongsAll', '_sbPrintSongs', '_sbPrintSongsSave', 'sbPrintSongView']
+  .map(n => n === '_SB_PRINT_VIEW_KEY_DECL' ? "var _SB_PRINT_VIEW_KEY = 'lhc_sb_print_view'; var _sbPrintMem = null; var _sbPrintSongsMem = null;" : need(n)).join('\n') +
+  '\nvar localStorage = ctx.ls, $ = ctx.$, songOrderSections = ctx.songs, _sbSongHasChoir = ctx.has, _sbBaseSongId = function(s) { return s.id; }, _sbLinesReady = ctx.ready,' +
+  ' _sbmBookNow = function() { return ctx.book.id; }, showToast = ctx.toast;' +
+  '\nreturn { paint: _sbPrintPaint, view: sbPrintSetView, chords: sbPrintSetChords, ready: _sbPrintLinesReady, get: _sbPrintView, song: sbPrintSongView, songs: _sbPrintSongs };');
+const asked = [], book = { id: 'B1' }, toasts = [];
+const W = win({ ls, $, songs, book, toast: (m, k) => toasts.push(k + ':' + m), has: s => !!s.choir, ready: b => { asked.push(b); return b === 'c' ? Promise.reject(new Error('unread')) : Promise.resolve([]); } });
 W.paint();
 check('opened: each song\'s line says what it prints as, the notes page its content',
   [0, 1, 2, 3].map(i => els['sbp-what-' + i].textContent), ['📝 Chords + Lyrics', '📝 Chords + Lyrics', '📝 Notes content', '📝 Chords + Lyrics']);
+check('...each song its buttons, Words pressed; an unticked song\'s faded; Choir only for a song with parts; none for the notes page',
+  [(els['sbp-views-0'].innerHTML.match(/aria-pressed="true"[^>]*>(?:<[^>]+>)*Words/g) || []).length, els['sbp-views-0'].className, els['sbp-views-1'].className,
+    /disabled/.test(els['sbp-views-0'].innerHTML), /disabled/.test(els['sbp-views-3'].innerHTML), els['sbp-views-2'].innerHTML], [1, 'sbpv-song', 'sbpv-song is-off', true, false, '']);
 W.view('choir');
 check('Choir chosen: kept on the device, the lines and the count redrawn',
   [store.lhc_sb_print_view, els['sbp-what-3'].textContent, els['sbp-what-0'].textContent, /1 of 3 songs have choir parts here/.test(els.sbPrintView.innerHTML)],
@@ -408,9 +472,46 @@ setTimeout(() => {
   W.view('cols');
   W.ready(W.get()).then(() => {
     check('...and none read when Choir is not chosen', asked, []);
-    part7();
+    part6b();
   });
 }, 10);
+
+function part6b() {
+  console.log('\n6b. Each song its own views');
+  W.view('words'); W.chords(true);
+  const own = () => JSON.parse(store.lhc_sb_print_songs || '{}');
+  const pressed = i => (els['sbp-views-' + i].innerHTML.match(/aria-pressed="true"[^>]*>(?:<[^>]+>)*([\w ]+)</g) || []).map(x => /([\w ]+)<$/.exec(x)[1]);
+  W.song(3, 'choir');
+  check('Choir pressed on one song: kept for this songbook, its line and buttons say so, nothing pressed for all of them',
+    [own(), els['sbp-what-3'].textContent, pressed(3), (els.sbPrintView.innerHTML.match(/aria-pressed="true"/g) || []).length, /Each song prints as chosen below/.test(els.sbPrintView.innerHTML)],
+    [{ B1: { c: ['words', 'choir'] } }, '👥 Words + choir parts, with chords', ['Words', 'Choir'], 1, true]);
+  W.song(3, 'words');
+  check('...Words let go: its choir parts alone', [own().B1.c, pressed(3)], [['choir'], ['Choir']]);
+  W.song(3, 'choir');
+  check('...its last view not let go: said, nothing changed', [own().B1.c, toasts.slice(-1)], [['choir'], ['info:A song prints in one view at least. Untick it to leave it out.']]);
+  W.song(0, 'choir');
+  check('Choir on a song with no parts does nothing', own().B1.a, undefined);
+  W.song(0, 'cols'); const twoCol = own().B1.a; W.song(0, 'cols');
+  check('2 Col pressed and let go: back to the view for all, nothing kept for it', [twoCol, own().B1.a], [['words', 'cols'], undefined]);
+  W.song(1, 'words');
+  check('a view pressed on an unticked song ticks it, its views as they were', [els['sbp-lyrics-1'].checked, own().B1.b, els['sbp-views-1'].className], [true, undefined, 'sbpv-song']);
+  els['sbp-lyrics-1'].checked = false;
+  asked.length = 0;
+  return W.ready(W.get(), W.songs()).then(() => {
+    check('the choir parts read for a song whose own views have them', asked, ['c']);
+    book.id = 'B2'; W.paint();
+    check('another songbook: none of the first\'s, which is kept', [W.songs(), Object.keys(own())], [{}, ['B1']]);
+    W.song(0, 'cols');
+    check('...its own kept beside it', Object.keys(own()), ['B1', 'B2']);
+    book.id = 'B1'; W.view('cols');
+    check('a view chosen for all lets go of every song\'s own here, not another songbook\'s', [own(), pressed(3), pressed(0)], [{ B2: { a: ['words', 'cols'] } }, ['2 Col'], ['2 Col']]);
+    asked.length = 0;
+    return W.ready(W.get(), W.songs());
+  }).then(() => {
+    check('...and no choir parts read for it', asked, []);
+    part7();
+  });
+}
 
 function part7() {
   // ---- the package ----
@@ -436,14 +537,14 @@ function part8() {
     const log = [];
     const f = new Function('ctx', need('sbExportWord') +
       '\nvar window = ctx.window, songOrderSections = ctx.songs, $ = ctx.$, showToast = ctx.toast, sbClosePrintModal = ctx.close,' +
-      ' _sbPrintView = function() { return { v: "choir", ch: true }; }, _sbPrintLinesReady = ctx.ready, _sbWordModel = ctx.model,' +
+      ' _sbPrintView = function() { return { v: "choir", ch: true }; }, _sbPrintSongs = function() { return ctx.own; }, _sbPrintLinesReady = ctx.ready, _sbWordModel = ctx.model,' +
       ' _sbWordZip = ctx.zip, _sbWordName = function(t) { return t + ".docx"; }, _lbdDownload = ctx.dl,' +
       ' localStorage = ctx.ls, _sbMarksPrefetch = ctx.prefetch, _sbBaseSongId = function(s) { return s.id; };\nreturn sbExportWord();');
-    const r = f({ window: o.window || { JSZip: function() {} }, songs, $: o.$, ls: { setItem: (k, v) => log.push('kept:' + k + '=' + v) },
+    const r = f({ window: o.window || { JSZip: function() {} }, songs, $: o.$, own: o.own || {}, ls: { setItem: (k, v) => log.push('kept:' + k + '=' + v) },
       toast: (m, k) => log.push('toast:' + k + ':' + m), close: () => log.push('close'),
-      ready: (pv) => { log.push('ready:' + pv.v); return Promise.resolve(); },
+      ready: (pv, own) => { log.push('ready:' + pv.v + (own && Object.keys(own).length ? ':' + JSON.stringify(own) : '')); return Promise.resolve(); },
       prefetch: (b) => { log.push('marks:' + b.join(',')); return o.prefetchFails ? Promise.reject(new Error('offline')) : Promise.resolve(); },
-      model: (pv, wm) => { log.push('model:' + pv.v + ':' + !!wm); return { title: 'Book' }; },
+      model: (pv, wm, own) => { log.push('model:' + pv.v + ':' + !!wm + (own && Object.keys(own).length ? ':' + JSON.stringify(own) : '')); return { title: 'Book' }; },
       zip: () => { log.push('zip'); return Promise.resolve('BLOB'); }, dl: (b, n) => log.push('download:' + b + ':' + n) });
     return { log, r };
   };
@@ -460,7 +561,11 @@ function part8() {
     return Promise.all([d.r, e.r]).then(() => {
       check('...the drawings\' box unticked: none read, none drawn', [d.log.indexOf('kept:lhc_sb_print_marks=0') > -1, d.log.some(x => /^marks:/.test(x)), d.log.indexOf('model:choir:false') > -1], [true, false, true]);
       check('...a read of the drawings that fails still makes the document', [e.log.indexOf('download:BLOB:Book.docx') > -1, e.log.some(x => /error/.test(x))], [true, false]);
-      part9();
+      const g = run({ $: () => ({ checked: true }), own: { a: ['cols'] } });
+      return g.r.then(() => {
+        check('...each song\'s own views handed to the choir parts\' read and the document', [g.log.indexOf('ready:choir:{"a":["cols"]}') > -1, g.log.indexOf('model:choir:true:{"a":["cols"]}') > -1], [true, true]);
+        part9();
+      });
     });
   });
 }
@@ -469,15 +574,21 @@ function part9() {
   // ===== 7. the print window: its wiring =====
   console.log('\n7. The print window follows the choice');
   const build = need('_sbPrintBuildAndOpen'), gen = need('sbGeneratePrint'), open = need('sbOpenPrintModal'), measure = need('_sbEnsurePrintMeasureCss');
-  check('the choice is read, or handed in', /var _pv = opts\.view \? _sbPrintViewOf\(opts\.view\) : _sbPrintView\(\);/.test(build));
-  check('each song planned by it, a choir song with no score falling back to its words',
-    /var _plan = \(song\.itemType === 'blank'\) \? null : _sbPrintPlan\(_pv, _sbSongHasChoir\(song\)\);/.test(build) &&
-    /if \(_plan && _plan\.choir && !_prChoir\) _plan = _sbPrintPlan\(\{ v: 'words', ch: _plan\.chords \}, false\);/.test(build) &&
-    /var includeLyrics = _plan \? \(_take && _plan\.words\) : _take;/.test(build));
+  check('the choice and each song\'s own views are read, or handed in',
+    /var _pv = opts\.view \? _sbPrintViewOf\(opts\.view\) : _sbPrintView\(\);/.test(build) && /var _pvSongs = opts\.songs \|\| _sbPrintSongs\(\);/.test(build));
+  check('each song set out once for each of its views, a choir view with no score its words, never twice the same',
+    /var _plans0 = _sbPrintPlans\(_sbPrintSongViews\(_pv, _pvSongs, song\.id\), _pv\.ch, _sbSongHasChoir\(song\)\);/.test(build) &&
+    /\(_take \? _plans0 : _plans0\.slice\(0, 1\)\)\.forEach\(/.test(build) &&
+    /if \(p\.choir && !ch\) p = _sbPrintPlan\(\{ v: 'words', ch: p\.chords \}, false\);/.test(build) &&
+    /if \(_views\.some\(function\(q\) \{ return q\.plan\.choir === p\.choir && q\.plan\.cols === p\.cols; \}\)\) return;/.test(build) &&
+    /_views\.forEach\(function\(_V, _vi\) \{\s*var _plan = _V\.plan, _prChoir = _V\.choir, _last = _vi === _views\.length - 1;\s*var includeLyrics = _take && _plan\.words;/.test(build));
+  check('...each view\'s pages named when there are several; the song\'s pictures once, with its last view',
+    /\(_views\.length > 1 \? '<div class="sp-artist">' \+ _sbPrintViewName\(_plan\) \+ '<\/div>' : ''\)/.test(build) && /if \(_last\) sbLinksArr2\.forEach\(/.test(build) &&
+    /var sbLinksArr2 = Array\.isArray\(song\.sbLinks\) \? song\.sbLinks : \[\];\s*_views\.forEach/.test(build));
   check('the words in two columns by the choice, the chords hidden for Lyrics Only',
     /'<div class="sp-lyrics-wrap' \+ \(_plan\.cols \? ' sp-lyrics-wrap--two-col' : ''\) \+ \(_plan\.chords \? '' : ' sp-lyrics-wrap--nochords'\)/.test(build));
   check('the song\'s own page breaks and old drawings only when laid out as its page is',
-    /var _asPage = !!_plan && _plan\.words && _plan\.chords && _plan\.cols === \(song\.sbLyricsColumns === 2\);/.test(build) &&
+    /var _asPage = _plan\.words && _plan\.chords && _plan\.cols === \(song\.sbLyricsColumns === 2\);/.test(build) &&
     /\(includeLyrics && _sbSrcTxt && _asPage\) \? _sbComputePageStarts\(/.test(build) && /if \(includeLyrics && _asPage\) \{\s*var liveSvg/.test(build));
   check('Choir: the score in place of the words, under the song\'s head, its chords hidden for Lyrics Only',
     /if \(!_plan\.choir\) songPages \+= _songDiv\.outerHTML;/.test(build) &&
@@ -489,17 +600,21 @@ function part9() {
     /'\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords \.wo-inline-chord,[^']*\{display:none;\}'/.test(measure) &&
     /'\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords,\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords \.print-lyric-line\{white-space:normal;\}'/.test(measure));
   check('a song with no page view drawn prints its words in the key sung', /: _sbPrintText\(song\);/.test(build) && !/: \(song\.lyrics \|\| ''\);/.test(build));
-  check('Print reads the choir parts first and hands on the choice',
-    /var pv = _sbPrintView\(\);/.test(gen) && /Promise\.all\(\[withMarks \? _sbMarksPrefetch\(bases\) : Promise\.resolve\(\), _sbPrintLinesReady\(pv\)\]\)/.test(gen) &&
-    (gen.match(/_sbPrintBuildAndOpen\([^)]*view: pv \}\)/g) || []).length === 2);
-  check('the window draws the choice and each song\'s line when it opens',
-    /id="sbp-what-' \+ idx \+ '"/.test(open) && /\n\s*_sbPrintPaint\(\);\n\s*modal\.style\.display = 'flex';/.test(open));
+  check('Print reads the choir parts first and hands on the choice and each song\'s own',
+    /var pv = _sbPrintView\(\), pvSongs = _sbPrintSongs\(\);/.test(gen) && /Promise\.all\(\[withMarks \? _sbMarksPrefetch\(bases\) : Promise\.resolve\(\), _sbPrintLinesReady\(pv, pvSongs\)\]\)/.test(gen) &&
+    (gen.match(/_sbPrintBuildAndOpen\([^)]*view: pv, songs: pvSongs \}\)/g) || []).length === 2);
+  check('the window draws the choice, each song\'s buttons and its line when it opens; ticking a song redraws them',
+    /id="sbp-what-' \+ idx \+ '"/.test(open) && /class="sbpv-song" id="sbp-views-' \+ idx \+ '"/.test(open) && /onchange="WO\.sbPrintTick\(\)"/.test(open) &&
+    /\n\s*_sbPrintPaint\(\);\n\s*modal\.style\.display = 'flex';/.test(open));
   const modal = (/<div id="sbPrintModal"[\s\S]*?<!-- ====/.exec(LF) || [''])[0];
   check('the window: its name, the place for the choice, a Word button before Print',
     /Print, PDF or Word<\/h3>/.test(modal) && /<div id="sbPrintView" class="sbpv"><\/div>/.test(modal) && /onclick="WO\.sbExportWord\(\)"[\s\S]*onclick="WO\.sbGeneratePrint\(\)"/.test(modal));
-  check('its styles at the top level, before it', /<style id="sb-print-view-css">[\s\S]*?\.sbpv__seg button\[aria-pressed="true"\]\{background:#14532d;color:#fff;\}[\s\S]*?<\/style>\n\s*<div id="sbPrintModal"/.test(LF));
+  check('its styles at the top level, before it, a song\'s buttons too', /<style id="sb-print-view-css">[\s\S]*?\.sbpv__seg button\[aria-pressed="true"\]\{background:#14532d;color:#fff;\}[\s\S]*?\.sbpv-song button\[aria-pressed="true"\]\{background:#14532d;color:#fff;\}[\s\S]*?\.sbpv-song button:disabled\{[\s\S]*?<\/style>\n\s*<div id="sbPrintModal"/.test(LF));
   check('More names it', /\['fa-file-pdf', 'Print, PDF or Word \\u2014 as Words, Choir or 2 Col', 'WO\.sbmCloseSheet\(\);WO\.sbSavePDF\(\)'/.test(LF));
-  check('the buttons are reachable', /sbPrintSetView: sbPrintSetView,/.test(LF) && /sbPrintSetChords: sbPrintSetChords,/.test(LF) && /sbExportWord: sbExportWord,/.test(LF));
+  check('an open window redrawn when the songbook learns which songs have choir parts',
+    /var pm = \(typeof \$ === 'function'\) \? \$\('sbPrintModal'\) : null;\s*if \(pm && pm\.style\.display === 'flex' && typeof _sbPrintPaint === 'function'\) _sbPrintPaint\(\);/.test(need('_sbChoirMapChanged')));
+  check('the buttons are reachable', /sbPrintSetView: sbPrintSetView,/.test(LF) && /sbPrintSongView: sbPrintSongView,/.test(LF) && /sbPrintTick: sbPrintTick,/.test(LF) &&
+    /sbPrintSetChords: sbPrintSetChords,/.test(LF) && /sbExportWord: sbExportWord,/.test(LF));
 
 
   // ===== 7b. the print's drawings =====
