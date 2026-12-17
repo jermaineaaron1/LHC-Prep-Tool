@@ -12990,7 +12990,7 @@ I once was lost but now am found"
         <h3 style="margin:0;font-size:1.1rem;font-weight:700;color:#1e293b;display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-print" style="color:#0e9f6e;"></i> Print, PDF or Word</h3>
         <button onclick="WO.sbClosePrintModal()" style="width:30px;height:30px;border:none;background:#f1f5f9;border-radius:6px;cursor:pointer;font-size:1rem;color:#64748b;">×</button>
       </div>
-      <p style="margin:12px 20px 0;font-size:0.82rem;color:#64748b;">Choose how the songs are set out &mdash; every song at once, or each song its own views below, more than one if you like &mdash; and what goes in with each, then <b>Print</b> &mdash; or <b>Word</b> for a document to edit (the songs and their drawings; attached files are for Print).</p>
+      <p style="margin:12px 20px 0;font-size:0.82rem;color:#64748b;">Choose how the songs are set out &mdash; every song at once, or each song its own views below, more than one if you like &mdash; and what goes in with each, then <b>Print</b> &mdash; or <b>Word</b> for a document to edit (the songs and their drawings; attached files are for Print). Word keeps each song on one page where it can &mdash; smaller type, down to 14pt, then two columns &mdash; runs a medley's songs on, and leaves room over lines with no chords to pencil one in.</p>
       <div id="sbPrintView" class="sbpv"></div>
       <label style="display:flex;align-items:center;gap:8px;margin:10px 20px 0;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.82rem;color:#1e293b;cursor:pointer;"><input type="checkbox" id="sbp-marks" checked style="width:14px;height:14px;cursor:pointer;"> <span><b>Include drawn remarks</b> <span style="color:#64748b;">— the rings and arrows drawn on the song in the reading view, on the words they were drawn round, in Print and in Word</span></span></label>
       <div id="sbPrintList" style="overflow-y:auto;flex:1;padding:4px 20px 12px;"></div>
@@ -90178,21 +90178,255 @@ var WO = (function() {
     });
     return _sbWordLines(_sbWordChoirOf(R, function(p) { return V.partLabel(p); }, an), chords);
   }
-  // The size of a chord sheet (pure), in half points: as large as lets its
-  // longest line -- its words, or its chords where Word will put them -- fit
-  // the column in Times New Roman, so no line wraps and takes its chords off
-  // their letters: 16pt at most, the words' own size (the operator,
-  // 2026-12-17), 7pt at least. Everything is laid out at 1pt and scales.
-  function _sbWordSheetSize(lines, cols) {
-    var w = (cols ? 226 : 481) - 2, need = 0;
-    (lines || []).forEach(function(l, j) {
-      if (!l) return;
-      if (l.k === 'words') need = Math.max(need, _sbWordLay(String(l.t || '').replace(/\s+$/, ''), 1, false, 1e9, false).end);
-      else if (l.k === 'chord') need = Math.max(need, _sbWordChordLay(l.t, _sbWordUnder(lines, j), 1).end);
+  // ---- One page a song (gotcha 187) ----
+  //
+  // The operator (2026-12-17), sending back a songbook they had set out by
+  // hand in Word: "Try to keep songs in one page as much as possible. Shrink
+  // the font if need be, but not too much. If it's a medley, don't totally
+  // separate the songs, keep them close together. Give some spacing for
+  // those lyrics without chords, in case the musicians want to pencil in
+  // their chords." Their file put three songs in two columns, set the words
+  // at 14pt where it shrank them -- up from the 12pt the export had chosen,
+  // letting a long line wrap -- ran a medley's songs on, and gave chordless
+  // lines room above: a line's worth, half a line where a whole would not
+  // fit the page. So a song is laid out (_sbWordLaid, which follows Word to
+  // a point a page) at 16pt and then down to 14pt, no further, as chosen,
+  // with half the room, and then -- a song set out as words -- in two
+  // columns, until it fits one page; one that fits no page takes the fewest
+  // pages. A chord line and its words too wide for the column are cut into
+  // two pairs at a word, never wrapped, so no chord leaves its letter.
+  var _SB_PAGE_H = 728.5, _SB_FIT_SLACK = 6, _SB_MED_GAP = 28, _SB_FIT_SIZES = [32, 31, 30, 29, 28];
+  // A chord line from its chords and where each stands (pure): a space at
+  // least between two.
+  function _sbWordChordRow(toks) {
+    var out = '';
+    (toks || []).forEach(function(k) {
+      var c = Math.max(k.c, out.length ? out.length + 1 : 0);
+      while (out.length < c) out += ' ';
+      out += k.t;
     });
-    if (!(need > 0)) return 32;
-    var pt = Math.floor(w / need * 2) / 2;
-    return Math.round(Math.max(7, Math.min(16, pt)) * 2);
+    return out;
+  }
+  // A chord line and its words cut into rows that fit the column at z
+  // points (pure): as few rows as will do, each whole words with the chords
+  // over them -- a chord at or after a cut starts the next row over the
+  // word it is played on -- and two rows as even as they can be. Rows are
+  // [chords, words].
+  function _sbWordSplitPair(ct, wt, z, colW) {
+    ct = String(ct || ''); wt = String(wt || '');
+    var wide = function(w) { return _sbWordLay(w, z, false, 1e9, false).end; };
+    var fits = function(c, w) { return wide(w) <= colW + 0.01 && (!c.trim() || _sbWordChordLay(c, w, z).end <= colW + 0.01); };
+    var out = [];
+    for (var guard = 0; guard < 60; guard++) {
+      if (fits(ct, wt)) { out.push([ct, wt]); break; }
+      var cuts = [], i;
+      for (i = 1; i < wt.length; i++) if (wt.charAt(i) !== ' ' && wt.charAt(i - 1) === ' ') cuts.push(i);
+      if (!cuts.length) { out.push([ct, wt]); break; }
+      var toks = _sbWordToks(ct).map(function(k) { return { c: k.s, t: ct.slice(k.s, k.e) }; });
+      var piece = function(b2) {
+        var b = b2;
+        while (b > 0 && wt.charAt(b - 1) === ' ') b--;
+        return {
+          c1: _sbWordChordRow(toks.filter(function(k) { return k.c < b; })),
+          w1: wt.slice(0, b),
+          c2: _sbWordChordRow(toks.filter(function(k) { return k.c >= b; }).map(function(k) { return { c: Math.max(0, k.c - b2), t: k.t }; })),
+          w2: wt.slice(b2)
+        };
+      };
+      var ok = cuts.map(piece).filter(function(pc) { return fits(pc.c1, pc.w1); });
+      var best = ok.length ? ok[ok.length - 1] : piece(cuts[0]);
+      // the rest fits one row: the two as even as can be
+      var two = ok.filter(function(pc) { return fits(pc.c2, pc.w2); });
+      if (two.length) best = two.reduce(function(x, y) { return Math.abs(wide(y.w1) - wide(y.w2)) < Math.abs(wide(x.w1) - wide(x.w2)) ? y : x; });
+      out.push([best.c1, best.w1]);
+      ct = best.c2; wt = best.w2;
+    }
+    return out;
+  }
+  // Chords over no words (an intro) cut into rows that fit (pure).
+  function _sbWordSplitChords(ct, z, colW) {
+    ct = String(ct || '');
+    if (_sbWordChordLay(ct, null, z).end <= colW + 0.01) return [ct];
+    var rows = [], row = [], from = 0;
+    _sbWordToks(ct).forEach(function(k) {
+      var tk = { c: k.s - from, t: ct.slice(k.s, k.e) };
+      var cand = row.concat([tk]);
+      if (row.length && _sbWordChordLay(_sbWordChordRow(cand), null, z).end > colW + 0.01) {
+        rows.push(_sbWordChordRow(row));
+        from = k.s; tk.c = 0; cand = [tk];
+      }
+      row = cand;
+    });
+    if (row.length) rows.push(_sbWordChordRow(row));
+    return rows;
+  }
+  // The lines as they will be written at z points in a column colW wide
+  // (pure). With chords: each chord line and its words cut to fit
+  // (_sbWordSplitPair; 1.5pt kept spare, for the letters' widths are read
+  // to a tenth of a point), the rows after the first marked `cont` and
+  // given no chord line when they have no chords, each row keeping its
+  // anchor and its count of tokens before it (t0) for the drawings; and an
+  // empty chord line over words with none, `room` the share of a line it is.
+  function _sbWordPrep(lines, chords, z, colW, room) {
+    var out = [], tn = function(t) { return _sbWordToks(t).length; }, cw = colW - 1.5;
+    var cp = function(l, t, t0) {
+      var o = {};
+      Object.keys(l).forEach(function(k) { o[k] = l[k]; });
+      o.t = t; if (t0) o.t0 = t0; else delete o.t0;
+      return o;
+    };
+    var list = lines || [];
+    for (var j = 0; j < list.length; j++) {
+      var l = list[j];
+      if (!l) continue;
+      if (chords && l.k === 'chord') {
+        var u = list[j + 1];
+        if (u && u.k === 'words') {
+          var nc = 0, nw = 0;
+          _sbWordSplitPair(l.t, u.t, z, cw).forEach(function(r, i) {
+            var C = cp(l, r[0], (l.t0 || 0) + nc), W = cp(u, r[1], (u.t0 || 0) + nw);
+            if (i) { C.cont = true; W.cont = true; }
+            if (!i && !r[0].trim()) C.room = room || 1;
+            nc += tn(r[0]); nw += tn(r[1]);
+            if (!i || r[0].trim()) out.push(C);
+            out.push(W);
+          });
+          j++;
+          continue;
+        }
+        var n0 = 0;
+        _sbWordSplitChords(l.t, z, cw).forEach(function(t, i) {
+          var C = cp(l, t, (l.t0 || 0) + n0);
+          if (i) C.cont = true;
+          n0 += tn(t);
+          out.push(C);
+        });
+        continue;
+      }
+      if (chords && l.k === 'words' && !(out.length && out[out.length - 1].k === 'chord')) out.push({ k: 'chord', t: '', room: room || 1, tg: !!l.tg });
+      out.push(l);
+    }
+    return out;
+  }
+  // The heading and details over a song (pure), in points, as Word sets
+  // them: its name at 20pt, its details at 11pt under a gold rule --
+  // measured in Word 365 on 2026-12-17 (the first line of the song starts
+  // 59.75pt below the margin under one line of each).
+  function _sbWordHeadH(s) {
+    var name = (s.num ? s.num + '.  ' : '') + (s.title || '') + (s.part ? '  \u00b7  ' + s.part : '');
+    var h = _sbWordLay(name, 20, false, 481.9, true).lines * 26.45 + 2;
+    if (s.meta) h += _sbWordLay(s.meta, 11, false, 481.9, false).lines * 14.55 + 16.75;
+    return h;
+  }
+  // The laid lines as Word keeps them together (pure): a section's name, a
+  // part's name and a chord line go with the line after them.
+  function _sbWordUnits(laid) {
+    var units = [], a = null;
+    laid.forEach(function(L, i) {
+      if (!a) a = L;
+      var k = L.l.k;
+      if (!(k === 'sec' || k === 'part' || k === 'chord') || i === laid.length - 1) {
+        units.push({ b: a.f.before, h: L.top + L.h - a.top, after: L.f.after });
+        a = null;
+      }
+    });
+    return units;
+  }
+  // How far down a column a unit ends (pure): under the one before, the
+  // larger of their spaces between (_sbWordLaid); at the column's top, its
+  // own space before kept, to be safe.
+  function _sbWordStack(y, after, u) { return y ? y + Math.max(after, u.b) + u.h : u.b + u.h; }
+  // Whether the units go into two columns H high (pure).
+  function _sbWordColsFill(units, H) {
+    var col = 0, y = 0, after = 0;
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i], need = _sbWordStack(y, after, u);
+      if (need > H + 0.01) {
+        y = _sbWordStack(0, 0, u);
+        if (++col > 1 || y > H + 0.01) return false;
+      } else y = need;
+      after = u.after;
+    }
+    return true;
+  }
+  // How high two balanced columns of these units stand (pure).
+  function _sbWordColsHU(units, cap) {
+    if (!units.length) return 0;
+    if (!_sbWordColsFill(units, cap)) return cap + 1;
+    var lo = 0, hi = cap;
+    for (var k = 0; k < 24; k++) { var mid = (lo + hi) / 2; if (_sbWordColsFill(units, mid)) hi = mid; else lo = mid; }
+    return hi;
+  }
+  // The units poured into pages (pure): `first` high on the song's first
+  // page, `next` on the rest, one column or two. { pages, last: how high
+  // the last page's lines stand -- two columns balanced -- }.
+  function _sbWordFlow(units, first, next, cols) {
+    var pages = 1, col = 0, y = 0, after = 0, cap = first, from = 0;
+    units.forEach(function(u, i) {
+      var need = _sbWordStack(y, after, u);
+      if (need > cap + 0.01 && y) {
+        if (++col >= cols) { pages++; col = 0; cap = next; from = i; }
+        y = _sbWordStack(0, 0, u);
+      } else y = need;
+      after = u.after;
+    });
+    return { pages: pages, last: cols > 1 ? _sbWordColsHU(units.slice(from), cap) : y };
+  }
+  // How a song is set out (pure): { hp: its size in half points, cols: two
+  // columns or one, room: the share of a line over chordless words, lines:
+  // as written (_sbWordPrep), h: how high its lines stand on its last page,
+  // head: its heading's height, pages, fits: one page, auto: two columns it
+  // was not given, cont: rows a cut made }. Tried in turn -- as chosen, as
+  // chosen with half the room, then (words chosen as one column) in two
+  // columns, and with half the room -- each from 16pt to 14pt: the first
+  // that fits one page. None does: the fewest pages, in the same order.
+  // Within one, the largest size that cuts no more than two lines more
+  // than the fewest cuts.
+  function _sbWordFit(s) {
+    var head = _sbWordHeadH(s), first = _SB_PAGE_H - head - _SB_FIT_SLACK, next = _SB_PAGE_H - _SB_FIT_SLACK;
+    var one = function(cols, hp, room) {
+      var colW = cols ? 226.8 : 481.9;
+      var lines = _sbWordPrep(s.lines, s.chords, hp / 2, colW, room);
+      var laid = _sbWordLaid({ chords: s.chords, lines: lines }, hp, colW);
+      var fl = _sbWordFlow(_sbWordUnits(laid), first, next, cols ? 2 : 1);
+      return { hp: hp, cols: !!cols, room: room, lines: lines, h: fl.last, pages: fl.pages, head: head, fits: fl.pages === 1, auto: false,
+        cont: lines.filter(function(l) { return l.cont; }).length };
+    };
+    if (s.mode === 'notes') { var nt = one(false, 32, 1); nt.hp = 0; return nt; }
+    var hasRoom = !!s.chords && _sbWordPrep(s.lines, true, 16, 1e6, 1).some(function(l) { return l.room; });
+    var ways = [[!!s.cols, 1]];
+    if (hasRoom) ways.push([!!s.cols, 0.5]);
+    if (!s.cols && s.mode === 'words') { ways.push([true, 1]); if (hasRoom) ways.push([true, 0.5]); }
+    var tried = ways.map(function(w, wi) {
+      return _SB_FIT_SIZES.map(function(hp) { var t = one(w[0], hp, w[1]); t.way = wi; t.auto = w[0] && !s.cols; return t; });
+    });
+    // the largest size that cuts no more than two lines more than the
+    // fewest cuts do: a size smaller rather than many lines broken
+    var inWay = function(list) {
+      var least = Math.min.apply(null, list.map(function(t) { return t.cont; }));
+      return list.filter(function(t) { return t.cont <= least + 2; })[0];
+    };
+    for (var wi = 0; wi < tried.length; wi++) {
+      var ok = tried[wi].filter(function(t) { return t.fits; });
+      if (ok.length) return inWay(ok);
+    }
+    var all = [].concat.apply([], tried), fewest = Math.min.apply(null, all.map(function(t) { return t.pages; }));
+    for (wi = 0; wi < tried.length; wi++) {
+      var few = tried[wi].filter(function(t) { return t.pages === fewest; });
+      if (few.length) return inWay(few);
+    }
+    return all[0];
+  }
+  // The size of the contents list (pure), in half points: 24pt, as the
+  // operator set it, down to 12pt while the list would run past the first
+  // page.
+  function _sbWordListSize(texts, top) {
+    var room = _SB_PAGE_H - (top || 0) - _SB_FIT_SLACK;
+    for (var z = 24; z > 12; z--) {
+      var h = (texts || []).reduce(function(a, t) { return a + _sbWordLay(t, z, false, 453.5, false).lines * 1.1499 * z * 1.15 + 4; }, 0);
+      if (h <= room) return z * 2;
+    }
+    return 24;
   }
   // ---- the drawings in Word (gotcha 187) ----
   //
@@ -90258,23 +90492,26 @@ var WO = (function() {
   // size, line height, ascent, descent, and the space before and after.
   function _sbWordFace(l, s, hp) {
     if (l.k === 'chord' || (l.k === 'words' && s.chords)) {
-      var z = (hp || 32) / 2;
+      var z = (hp || 32) / 2 * (l.k === 'chord' && l.room ? l.room : 1);
       return { mono: false, bold: l.k === 'chord', size: z, lh: 1.1499 * z, asc: 0.9336 * z, desc: 0.2163 * z, before: 0, after: l.k === 'chord' ? 0 : 4 };
     }
-    if (l.k === 'words') return { mono: false, size: 16, lh: 1.1499 * 16 * 1.15, asc: 0.9336 * 16, desc: 0.2163 * 16, before: 0, after: 2 };
+    if (l.k === 'words') { var zw = (hp || 32) / 2; return { mono: false, size: zw, lh: 1.1499 * zw * 1.15, asc: 0.9336 * zw, desc: 0.2163 * zw, before: 0, after: 2 }; }
     if (l.k === 'sec') return { before: 10, h: 1.1499 * 9.5 * 1.15, after: 3 };
     if (l.k === 'part') return { before: 4, h: 1.1499 * 8.5 * 1.15, after: 0 };
     return { before: 0, h: 10, after: 0 };
   }
   // The song's lines where Word puts them (pure): each with its face, its
   // letters laid out, and its top, from the top of the song's first line.
+  // Between two lines Word leaves the larger of the one's space after and
+  // the other's space before, not both (measured in Word 365, 2026-12-17).
   function _sbWordLaid(s, hp, colW) {
-    var y = 0;
+    var y = 0, after = 0;
     return (s.lines || []).map(function(l, j) {
       var f = _sbWordFace(l, s, hp), lay = !f.size ? null : l.k === 'chord' ? _sbWordChordLay(l.t, _sbWordUnder(s.lines, j), f.size) : _sbWordLay(l.t, f.size, f.mono, colW, f.bold);
-      if (j) y += f.before;
+      if (j) y += Math.max(after, f.before);
       var L = { j: j, l: l, f: f, lay: lay, top: y, h: lay ? lay.lines * f.lh : f.h };
-      y += L.h + f.after;
+      y += L.h;
+      after = f.after;
       return L;
     });
   }
@@ -90324,15 +90561,24 @@ var WO = (function() {
       return stand(k);
     }
     if (!m) return _sbWordBoxOf(firstWords(), colW);
+    // a token among the rows a cut made of one line: each row counts on
+    // from the one before (t0)
+    var inRows = function(rows, k) {
+      for (var r = 0; r < rows.length; r++) {
+        var n = _sbWordToks(rows[r].l.t).length, t0 = rows[r].l.t0 || 0;
+        if (k >= t0 && k < t0 + n) return _sbWordTok(rows[r], k - t0);
+      }
+      return null;
+    };
     if (m[1] === 'c') {
-      var C = on.filter(function(L) { return L.l.k === 'chord'; })[0], ck = parseInt(m[2], 10);
-      return (C ? _sbWordTok(C, ck) : stand(ck)) || _sbWordBoxOf(firstWords(), colW);
+      var Cs = on.filter(function(L) { return L.l.k === 'chord'; }), ck = parseInt(m[2], 10);
+      return (Cs.length ? inRows(Cs, ck) : stand(ck)) || _sbWordBoxOf(firstWords(), colW);
     }
     if (m[1] === 'w') {
       var wm = /^(?:(.*):)?(\d+)$/.exec(m[2]);
-      var W = on.filter(function(L) { return L.l.k === 'words' && (!wm || wm[1] == null || L.l.p === wm[1]); })[0];
-      if (!W) return null;
-      return (wm ? _sbWordTok(W, parseInt(wm[2], 10)) : null) || _sbWordBoxOf(W, colW);
+      var Ws = on.filter(function(L) { return L.l.k === 'words' && (!wm || wm[1] == null || L.l.p === wm[1]); });
+      if (!Ws.length) return null;
+      return (wm ? inRows(Ws, parseInt(wm[2], 10)) : null) || _sbWordBoxOf(Ws[0], colW);
     }
     return _sbWordBoxOf(on.filter(function(L) { return L.l.k === 'words' && L.l.p === m[2]; })[0], colW);
   }
@@ -90437,7 +90683,9 @@ var WO = (function() {
       if (x.itemType === 'blank') (prev ? (after[prev.id] = after[prev.id] || []) : lead).push(x);
       else prev = x;
     });
-    var songs = [], n = 0;
+    var songs = [], n = 0, medOf = {};
+    // which medley each song is sung in, for the document to keep them close
+    try { (_woMedleys() || []).forEach(function(md) { (md.songs || []).forEach(function(id) { medOf[id] = md.id; }); }); } catch (e) {}
     lead.forEach(function(b) { if (on(b)) songs.push(note(b)); });
     _sbmSongs().forEach(function(s) {
       n++;
@@ -90455,7 +90703,7 @@ var WO = (function() {
           // Its drawings, as this reader is shown them (layers, version,
           // songbook): the score's on its choir parts, the words' on its words.
           var marks = withMarks ? (_sbmMarksOf(_sbBaseSongId(s), s.versionId) || []).filter(function(x) { return (mode === 'choir' ? /^s:/ : /^l:\d+/).test(String(x.anchor || '')); }) : [];
-          mine.push({ num: n, title: s.title || 'Song', mode: mode, cols: cols, chords: plan.chords, lines: lines, marks: marks,
+          mine.push({ num: n, title: s.title || 'Song', mode: mode, cols: cols, chords: plan.chords, lines: lines, marks: marks, med: medOf[s.id] || '',
             meta: [s.artist ? 'by ' + s.artist : '', key ? 'Key ' + key : '', sec].filter(Boolean).join('  \u00b7  '), empty: 'No words yet.' });
         });
         // A song in several views: each named, listed once at the front.
@@ -90466,33 +90714,53 @@ var WO = (function() {
     });
     return { title: title, sub: sub, kicker: 'Worship Songbook', songs: songs };
   }
-  // The document (pure): a front page listing the songs, then each song on
-  // a page of its own -- 2 Col as a section of two columns, balanced by a
-  // continuous break after it.
+  // The document (pure): a front page listing the songs -- a medley's in a
+  // box -- then each song on a page of its own, set out to fit it
+  // (_sbWordFit): 2 Col as a section of two columns, balanced by a
+  // continuous break after it. A medley's next song runs on under the one
+  // before, a gap between, when the whole of it fits there -- kept
+  // together, so where it does not Word starts it on the next page.
   function _sbDocxXml(m) {
     var Rn = _lbdDocxRun;
-    var P = function(style, runs, bar, keep, tabs) { return { s: style, r: runs || '', bar: !!bar, keep: !!keep, tabs: tabs || '' }; };
+    var P = function(style, runs, bar, keep, tabs, o) {
+      o = o || {};
+      return { s: style, r: runs || '', bar: !!bar, keep: !!keep, tabs: tabs || '', bdr: o.bdr || '', sp: o.sp || '', mark: o.mark || '' };
+    };
     var sect = function(type, cols) {
       return '<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:type w:val="' + type + '"/>' +
         '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>' +
         '<w:cols w:num="' + cols + '" w:space="567"/></w:sectPr>';
     };
-    var head = [P('SbKicker', Rn(m.kicker || 'Worship Songbook')), P('Title', Rn(m.title || 'Worship Songbook'))];
-    if (m.sub) head.push(P('Subtitle', Rn(m.sub)));
+    var head = [P('SbKicker', Rn(m.kicker || 'Worship Songbook')), P('Title', Rn(m.title || 'Worship Songbook'))], top0 = 53.3;
+    if (m.sub) { head.push(P('Subtitle', Rn(m.sub))); top0 += 37.3; }
     var listed = (m.songs || []).filter(function(s) { return s.num && !s.again; });
     if (listed.length) {
       head.push(P('SbSection', Rn('Songs')));
-      listed.forEach(function(s) {
-        head.push(P('SbList', Rn(s.num + '.') + Rn('', { tab: true }) + Rn(s.title, { b: true }) + (s.meta ? Rn('  ·  ' + s.meta, { color: '6B7280' }) : '')));
+      var lz = _sbWordListSize(listed.map(function(s) { return s.num + '. ' + s.title + (s.meta ? '  \u00b7  ' + s.meta : ''); }), top0 + 25.6);
+      var box = '<w:pBdr>' + ['top', 'left', 'bottom', 'right'].map(function(e) { return '<w:' + e + ' w:val="single" w:sz="8" w:space="4" w:color="374151"/>'; }).join('') + '</w:pBdr>';
+      listed.forEach(function(s, i) {
+        var inMed = !!s.med && ((listed[i - 1] && listed[i - 1].med === s.med) || (listed[i + 1] && listed[i + 1].med === s.med));
+        head.push(P('SbList', Rn(s.num + '.', { sz: lz }) + Rn('', { tab: true, sz: lz }) + Rn(s.title, { b: true, sz: lz }) +
+          (s.meta ? Rn('  \u00b7  ' + s.meta, { color: '6B7280', sz: lz }) : ''), false, false, '', { bdr: inMed ? box : '' }));
       });
     }
-    var secs = [{ type: 'nextPage', cols: 1, paras: head }], ctr = { n: 0 };
-    (m.songs || []).forEach(function(s) {
-      var top = [P('Heading1', Rn((s.num ? s.num + '.  ' : '') + s.title + (s.part ? '  \u00b7  ' + s.part : '')))];
+    var secs = [{ type: 'nextPage', cols: 1, paras: head }], ctr = { n: 0 }, prev = null, pageY = Infinity;
+    (m.songs || []).forEach(function(s0) {
+      var fit = _sbWordFit(s0), hp = fit.hp, s = {};
+      Object.keys(s0).forEach(function(k) { s[k] = s0[k]; });
+      s.lines = fit.lines; s.cols = fit.cols;
+      var colW = s.cols ? 226.8 : 481.9, tail = s.cols ? 10 : 0;
+      // two columns cannot be kept whole, so they want a little more room
+      var runOn = !!(s.med && prev && prev.med === s.med && !s.again && fit.fits &&
+        pageY + _SB_MED_GAP + fit.head + fit.h + tail <= _SB_PAGE_H - _SB_FIT_SLACK - (s.cols ? 12 : 0));
+      var top = [P('Heading1', Rn((s.num ? s.num + '.  ' : '') + s.title + (s.part ? '  \u00b7  ' + s.part : '')), false, false, '',
+        runOn ? { sp: '<w:spacing w:before="' + (_SB_MED_GAP * 20) + '"/>' } : null)];
       if (s.meta) top.push(P('SbMeta', Rn(s.meta)));
-      var hp = s.chords ? _sbWordSheetSize(s.lines, s.cols) : 0;
       // the drawings, each in the paragraph of what it was drawn on
-      var ink = _sbWordInks(s, hp, s.cols ? 226.8 : 481.9, ctr);
+      var ink = _sbWordInks(s, hp, colW, ctr);
+      // an empty line takes its height from its paragraph's own size
+      var mkOf = function(z) { return (z && z !== 32) ? '<w:rPr><w:sz w:val="' + z + '"/><w:szCs w:val="' + z + '"/></w:rPr>' : ''; };
+      var mk = mkOf(hp);
       var body = (s.lines || []).map(function(l, j) {
         var d = ink.at[j] || '', kp = !!ink.keep[j];
         if (l.k === 'sec') return P('SbSection', d + Rn(l.t), false, kp);
@@ -90501,27 +90769,35 @@ var WO = (function() {
         if (l.k === 'chord') {
           // each chord on a tab stop over its letter (_sbWordChordLay); Word
           // keeps 64 stops a paragraph at most
-          var cl = _sbWordChordLay(l.t, _sbWordUnder(s.lines, j), hp / 2);
-          if (cl.stops.length > 60) return P('SbChord', d + Rn(l.t, { sz: hp || 0 }), l.tg, kp);
+          var cl = _sbWordChordLay(l.t, _sbWordUnder(s.lines, j), (hp || 32) / 2);
+          if (cl.stops.length > 60) return P('SbChord', d + Rn(l.t, { sz: hp || 0 }), l.tg, kp, '', { mark: mk });
           var stops = cl.stops.filter(function(st) { return st.x > 0.05; });
           return P('SbChord', d + cl.stops.map(function(st) { return (st.x > 0.05 ? Rn('', { tab: true }) : '') + Rn(l.t.slice(st.s, st.e), { sz: hp || 0 }); }).join(''), l.tg, kp,
-            stops.map(function(st) { return '<w:tab w:val="left" w:pos="' + Math.round(st.x * 20) + '"/>'; }).join(''));
+            stops.map(function(st) { return '<w:tab w:val="left" w:pos="' + Math.round(st.x * 20) + '"/>'; }).join(''), { mark: l.room ? mkOf(Math.round((hp || 32) * l.room)) : mk });
         }
-        return s.chords ? P('SbLine', d + Rn(l.t, { sz: hp || 0, i: !!l.held }), l.tg, kp) : P('SbWords', d + Rn(l.t, { i: !!l.held }), l.tg, kp);
+        return s.chords ? P('SbLine', d + Rn(l.t, { sz: hp || 0, i: !!l.held }), l.tg, kp, '', { mark: mk })
+          : P('SbWords', d + Rn(l.t, { sz: (hp && hp !== 32) ? hp : 0, i: !!l.held }), l.tg, kp, '', { mark: mk });
       });
       if (!body.length) body.push(P('SbWords', s.empty ? Rn(s.empty, { i: true, color: '6B7280' }) : ''));
+      // run on, a song is kept whole: Word moves it on if it does not fit
+      if (runOn && !s.cols) body.forEach(function(p, i) { if (i < body.length - 1) p.keep = true; });
+      var type = runOn ? 'continuous' : 'nextPage';
       if (s.cols) {
-        secs.push({ type: 'nextPage', cols: 1, paras: top });
+        secs.push({ type: type, cols: 1, paras: top });
         secs.push({ type: 'continuous', cols: 2, paras: body });
         secs.push({ type: 'continuous', cols: 1, paras: [P('SbGap', '')] });
-      } else secs.push({ type: 'nextPage', cols: 1, paras: top.concat(body) });
+      } else secs.push({ type: type, cols: 1, paras: top.concat(body) });
+      // how much of its page is used, for the next song of a medley
+      pageY = runOn ? pageY + _SB_MED_GAP + fit.head + fit.h + tail : (fit.fits ? fit.head : 0) + fit.h + tail;
+      prev = s;
     });
     var bar = '<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="7C3AED"/></w:pBdr>';
     var xml = secs.map(function(sc, i) {
       var last = i === secs.length - 1;
       return sc.paras.map(function(p, j) {
         var tail = (!last && j === sc.paras.length - 1) ? sect(sc.type, sc.cols) : '';
-        return '<w:p><w:pPr><w:pStyle w:val="' + p.s + '"/>' + (p.keep ? '<w:keepNext/>' : '') + (p.bar ? bar : '') + (p.tabs ? '<w:tabs>' + p.tabs + '</w:tabs>' : '') + tail + '</w:pPr>' + p.r + '</w:p>';
+        return '<w:p><w:pPr><w:pStyle w:val="' + p.s + '"/>' + (p.keep ? '<w:keepNext/>' : '') + (p.bdr || (p.bar ? bar : '')) +
+          (p.tabs ? '<w:tabs>' + p.tabs + '</w:tabs>' : '') + p.sp + p.mark + tail + '</w:pPr>' + p.r + '</w:p>';
       }).join('');
     }).join('');
     var end = secs[secs.length - 1];

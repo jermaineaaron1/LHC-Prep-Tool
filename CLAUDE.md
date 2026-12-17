@@ -11646,13 +11646,61 @@ the anon key -- verify as `postgres`, not as the app.
       0.14pt of its stop, the letters within 1.2pt of their widths (Word sets
       16pt as 15.96). A songbook's own "BbF" is two chords written as one,
       and stays one.
-    `tools/songbook-print-views-harness.js` checks it (156 checks: the choice, each song's own views, the page font, the chords' tab stops,
+    - **One page a song, room to pencil, a medley run on** (the operator,
+      2026-12-17, sending back the Caroling songbook set out by hand in Word:
+      "Try to keep songs in one page as much as possible. Shrink the font if
+      need be, but not too much. If it's a medley, don't totally separate the
+      songs, keep them close together. Give some spacing for those lyrics
+      without chords, in case the musicians want to pencil in their chords").
+      Their file put three songs in two columns, set words at 14pt where it
+      shrank them -- UP from the 12pt the export had chosen, a long line left
+      to wrap -- ran Holy Holy Holy on under Silent Night, boxed the medley in
+      the contents, set the contents at 24pt, and gave chordless lines a
+      line's room above (half a line where a whole would not fit). Now
+      `_sbWordFit` (pure) lays each song out before it is written and takes
+      the first that fits one page: as chosen at 16pt down to 14pt (never
+      smaller, `_SB_FIT_SIZES`), with half the room, then -- a song set out as
+      Words, never a choir score -- in two columns (`auto`); none fits, the
+      fewest pages; within a way, the largest size that cuts no more than two
+      lines more than the fewest cuts. A chord line and its words too wide for
+      the column are CUT at a word into two pairs (`_sbWordSplitPair`: as few
+      rows as will do, two rows as even as they can be, a chord at or after
+      the cut starting the next row over its word; `_sbWordSplitChords` for
+      chords over no words), never left to wrap, so no chord leaves its
+      letter -- the old shrink to fit the longest line (`_sbWordSheetSize`,
+      down to 7pt) is gone. `_sbWordPrep` writes the rows (`cont`, each its
+      anchor and its tokens counted on in `t0`, so `_sbWordAt` finds a
+      drawing's word on its row; a row with no chords has no chord line) and
+      an empty chord line (`room`, 1 or 0.5) over words with none, chords on
+      only; its paragraph mark carries its size, since an empty line takes
+      its height from that (measured), and so does every shrunk line's. Word
+      leaves the LARGER of a line's space after and the next one's before,
+      not both (measured in Word 365: a section's 3pt after and a part's 4pt
+      before are 4pt), which `_sbWordLaid` now follows -- it put Word's lines
+      within a point a page. The heading is 59.75pt under one line of name
+      and details (`_sbWordHeadH`), the page 728.5pt, 6pt kept spare;
+      `_sbWordUnits` / `_sbWordStack` / `_sbWordColsFill` / `_sbWordColsHU` /
+      `_sbWordFlow` keep chord lines, sections and part names with the line
+      after, and balance a last page's two columns. A medley's next song
+      (`med`, from `_woMedleys()` in `_sbWordModel`) runs on -- a continuous
+      section, 28pt above its heading -- when the whole of it fits in what
+      the song before left of its page (12pt more for two columns), and is
+      kept whole (keepNext on every paragraph but its last, one column) so
+      Word moves it on if the estimate was short. The contents are 24pt,
+      smaller while they would run past the first page (`_sbWordListSize`),
+      a medley's songs in one box (the same `w:pBdr` on each, which Word
+      draws as one). The print window says how Word sets songs out; Print
+      itself is unchanged. Checked in Word 365 on the Caroling book: 10 pages
+      (the old export 12, the operator's hand-set file 11), It Came Upon in
+      two columns at 14pt on one page, Holy Holy Holy run on under Silent
+      Night, the drawings on their words.
+    `tools/songbook-print-views-harness.js` checks it (190 checks: the choice, each song's own views, the page font, the chords' tab stops, one page a song,
     the plan, the window, the Word lines over the real
     `formatLyricsWithHighlights`, the model, the document's sections and
     order, the package and the button, where Word sets each line, letter,
     anchor and stroke and the drawings' XML, the print's block map and the
     stand-ins over a small DOM with text nodes, run against stand-ins; the
-    print window's wiring by its source), with 99 mutation cases.
+    print window's wiring by its source), with 123 mutation cases.
 
 188. **A reading filled in from the Roster is named for its role, so two
     devices filling it at once write one row.** Found 2026-12-17 checking
