@@ -343,7 +343,7 @@ try {
 } catch (e) { check('the song pieces could be built', false, e.message); }
 const R6 = fn('renderLiturgyBookLive');
 check('the book draws each song through them: no slide boxes to type in, no "Editable" badge',
-  /_ldocBodyHtml\(m, D, pics, \{ edit: true, live: true, fl: fl \}\)/.test(R6) && /var song = e, _sView = _lb2SongViewOf\(song\);\s*h \+= _lb2SongBarHtml\(song, _sView\);/.test(fn('_ldocPartHtml')) &&
+  /_ldocBodyHtml\(m, D, pics, \{ edit: true, live: true, fl: fl \}\)/.test(R6) && /var song = e, _sView = _lb2SongViewOf\(song\);\s*h \+= _lb2SongBarHtml\(song, _sView, two\);/.test(fn('_ldocPartHtml')) &&
   /_lb2SongWordsHtml\(song, _sView\)/.test(fn('_ldocPartHtml')) &&
   !/lb2-song-slide-edit/.test(R6 + fn('_ldocPartHtml')) && !/Editable<\/span>/.test(R6 + fn('_ldocPartHtml')));
 const back = new Function('o',

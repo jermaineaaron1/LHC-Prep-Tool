@@ -126,30 +126,31 @@ check('a view it does not know is Words', lib._sbPrintViewOf('{"v":"book","ch":t
 check('junk is Words with chords', lib._sbPrintViewOf('{not json'), { v: 'words', ch: true });
 
 // ===== 1b. the page font (the operator, 2026-12-17) =====
-console.log('\n1b. The page font: Times New Roman 16pt unless the songbook chose another');
-const fs0 = lib._sbFontSettingsFrom, TNR = { family: "'Times New Roman',serif", size: '1.333rem', lineHeight: '1.8', padding: '34px 50px 50px', v: 2 };
-check('nothing kept: Times New Roman at 16pt, the spacing and margins as they were', fs0(null), TNR);
+console.log('\n1b. The page font: Times New Roman 14pt unless the songbook chose another (16pt for a day, 2026-12-17; gotcha 195)');
+const fs0 = lib._sbFontSettingsFrom, TNR = { family: "'Times New Roman',serif", size: '1.1667rem', lineHeight: '1.73', padding: '34px 50px 50px', v: 3 };
+check('nothing kept: Times New Roman at 14pt on 1.73 -- a point less between lines than 1.8 --, the margins as they were', fs0(null), TNR);
+check('kept on 2026-12-17 with that day\'s defaults, 16pt on 1.8 (v 2): read as today\'s', fs0({ family: "'Times New Roman',serif", size: '1.333rem', lineHeight: '1.8', padding: '34px 50px 50px', v: 2 }), TNR);
 check('kept before with the defaults of its day -- as every songbook that kept one had: read as the default',
   fs0({ size: '1.25rem', family: 'Georgia,serif', padding: '34px 50px 50px', lineHeight: '1.8' }), TNR);
 check('...the older defaults too (25 Dec\'s)', fs0({ size: '1.05rem', family: 'Georgia,serif', lineHeight: '1.9' }), TNR);
 check('kept before, a choice of its own: kept', fs0({ family: 'Lato,sans-serif', size: '1.2rem', lineHeight: '2.3', padding: '20px 28px 32px' }),
-  { family: 'Lato,sans-serif', size: '1.2rem', lineHeight: '2.3', padding: '20px 28px 32px', v: 2 });
-check('chosen from now (v 2): kept as it is, Georgia and the panel\'s presets included',
-  fs0({ family: 'Georgia,serif', size: '1.05rem', lineHeight: '1.9', padding: '24px 36px 40px', v: 2 }),
-  { family: 'Georgia,serif', size: '1.05rem', lineHeight: '1.9', padding: '24px 36px 40px', v: 2 });
-check('16pt as the panel\'s own pt box counts it', Math.round(parseFloat(fs0(null).size) * 12 * 10) / 10, 16);
+  { family: 'Lato,sans-serif', size: '1.2rem', lineHeight: '2.3', padding: '20px 28px 32px', v: 3 });
+check('chosen since (v 2, v 3): kept as it is, Georgia and the panel\'s presets included',
+  [fs0({ family: 'Georgia,serif', size: '1.05rem', lineHeight: '1.9', padding: '24px 36px 40px', v: 2 }), fs0({ family: 'Georgia,serif', size: '1.333rem', lineHeight: '1.8', padding: '24px 36px 40px', v: 3 })],
+  [{ family: 'Georgia,serif', size: '1.05rem', lineHeight: '1.9', padding: '24px 36px 40px', v: 3 }, { family: 'Georgia,serif', size: '1.333rem', lineHeight: '1.8', padding: '24px 36px 40px', v: 3 }]);
+check('14pt as the panel\'s own pt box counts it', Math.round(parseFloat(fs0(null).size) * 12 * 10) / 10, 14);
 check('junk is the default', [fs0('Georgia'), fs0([])], [TNR, TNR]);
 const loadFs = need('sbLoadFontSettings');
 // The loader, run: the songbook before had Lato; this one kept nothing, then the old default.
 const runLoad = tpl => new Function('currentOrderData', 'document', 'sbApplySongFontOverrides',
-  need('_SB_FONT_DEFAULT') + '\n' + need('_sbFontSettingsFrom') + '\nvar _sbFontSettings = { family: "Lato,sans-serif", size: "1.2rem", lineHeight: "2.3", padding: "0", v: 2 };\n' + loadFs + '\nsbLoadFontSettings(); return _sbFontSettings;')(
+  need('_SB_FONT_DEFAULT') + '\n' + need('_sbFontSettingsFrom') + '\nvar _sbFontSettings = { family: "Lato,sans-serif", size: "1.2rem", lineHeight: "2.3", padding: "0", v: 3 };\n' + loadFs + '\nsbLoadFontSettings(); return _sbFontSettings;')(
   { template: tpl }, { querySelectorAll: () => [], getElementById: () => null }, () => {});
 check('the songbook starts on it, and a songbook opened reads its own through it, never the last one\'s',
   [/^\s*var _sbFontSettings = _sbFontSettingsFrom\(null\);$/m.test(LF), runLoad({}), runLoad({ sbFontSettings: { family: 'Georgia,serif', size: '1.25rem' } }), /Georgia/.test(loadFs)],
   [true, TNR, TNR, false]);
 const famBtn = v => (new RegExp('<button class="([^"]*)" data-family="' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"').exec(LF) || [])[1];
-check('the Font Style panel starts on Times (its button the default\'s very family), no preset size, 16 in the pt box',
-  [famBtn(TNR.family), famBtn('Georgia,serif'), /<button class="sb-font-opt-btn active" data-size=/.test(LF), /id="sbFontSizePtInput"[^>]*value="16"/.test(LF)],
+check('the Font Style panel starts on Times (its button the default\'s very family), no preset size, 14 in the pt box',
+  [famBtn(TNR.family), famBtn('Georgia,serif'), /<button class="sb-font-opt-btn active" data-size=/.test(LF), /id="sbFontSizePtInput"[^>]*value="14"/.test(LF)],
   ['sb-font-opt-btn active', 'sb-font-opt-btn', false, true]);
 check('the print and the page breaks read it', /\.sp-lyrics-wrap\{position:relative;font-family:' \+ _sbFontSettings\.family \+ ';font-size:' \+ _sbFontSettings\.size/.test(need('_sbEnsurePrintMeasureCss')) &&
   /\|\| _sbFontSettings\.family;/.test(LF) && !/getPropertyValue\('--sb-font-family'\)\) \|\| 'Georgia,serif'/.test(LF));
@@ -271,13 +272,13 @@ check('...a word that would pass the column\'s end starts the next line', [wrapd
 check('Times New Roman by its own widths, read from times.ttf and timesbd.ttf; a letter it has not, the width of an average one',
   [lib._sbWordCharW('W', false), lib._sbWordCharW('i', false), lib._sbWordCharW('a', false), lib._sbWordCharW(' ', false), lib._sbWordCharW('☃', false), lib._sbWordCharW('W', true), lib._sbWordCharW('m', false, true), lib._sbWordCharW('#', false, true)], [0.944, 0.278, 0.444, 0.25, 0.5, 0.6001, 0.833, 0.5]);
 const fCh = lib._sbWordFace({ k: 'chord' }, { chords: true }, 22), fW = lib._sbWordFace({ k: 'words' }, { chords: false }, 0), fS = lib._sbWordFace({ k: 'sec' }, {}, 22);
-check('the faces, as measured in Word: a chord sheet in Times New Roman single spaced, the chords bold; words alone 16pt at 1.15 (21.16pt apart, the baseline 14.94pt down); the section heading',
-  [fCh.mono, fCh.bold, fCh.size, near(fCh.lh, 12.6489), near(fCh.asc, 10.2696), fCh.after, fW.mono, fW.size, Math.abs(fW.lh - 21.158) < 0.01, Math.abs(fW.asc - 14.9376) < 0.01, fW.after, fS.before, near(fS.h, 12.5627), fS.after],
-  [false, true, 11, true, true, 0, false, 16, true, true, 2, 10, true, 3]);
+check('the faces, as measured in Word: a chord sheet in Times New Roman single spaced, the chords bold; words alone 14pt at 1.15 (18.51pt apart, the baseline 13.07pt down) and 1pt after (gotcha 195); the section heading',
+  [fCh.mono, fCh.bold, fCh.size, near(fCh.lh, 12.6489), near(fCh.asc, 10.2696), fCh.after, fW.mono, fW.size, Math.abs(fW.lh - 18.5134) < 0.01, Math.abs(fW.asc - 13.0704) < 0.01, fW.after, fS.before, near(fS.h, 12.5627), fS.after],
+  [false, true, 11, true, true, 0, false, 14, true, true, 1, 10, true, 3]);
 const song = { chords: true, lines: [{ k: 'sec', t: 'Verse 1', a: 'l:0' }, { k: 'chord', t: 'G   C', a: 'l:1', t0: 0 }, { k: 'words', t: 'Amazing grace', a: 'l:2', t0: 0 }, { k: 'blank', t: '' }, { k: 'words', t: 'how sweet', a: 'l:4', t0: 0 }] };
 const laid = lib._sbWordLaid(song, 22, 481.9);
-check('each line\'s top: a line\'s height and the space after it, the space before the next',
-  laid.map(L => +L.top.toFixed(2)), [0, 15.56, 28.21, 44.86, 54.86]);
+check('each line\'s top: a line\'s height and the space after it (3pt under words with chords, a point less since 2026-12-18), the space before the next',
+  laid.map(L => +L.top.toFixed(2)), [0, 15.56, 28.21, 43.86, 53.86]);
 const at = e => lib._sbWordAt(laid, lib._sbmKeyParts(e).ends[0], 481.9);
 const c1 = at('l:1/w:1'), w1 = at('l:2/w:1'), bx = at('l:2');
 check('a chord: its letters\' box, on its tab stop over its letter, its centre half way down its letters',
@@ -290,10 +291,10 @@ check('...a block of two lines counts its chords first, then its words',
 const offL = lib._sbWordLines([{ k: 'sec', t: 'Verse 1' }, { k: 'chord', t: '   G     C               D', a: 'l:1', t0: 0 }, { k: 'words', t: '   Amazing   grace', a: 'l:2', t0: 0 }], false);
 const offLaid = lib._sbWordLaid({ chords: false, lines: offL }, 0, 481.9);
 const sC = lib._sbWordAt(offLaid, { base: 'l:1', sub: 'w:1' }, 481.9), sD = lib._sbWordAt(offLaid, { base: 'l:1', sub: 'w:2' }, 481.9);
-const gw = t => t.split('').reduce((a, ch) => a + lib._sbWordCharW(ch, false) * 16, 0);
+const gw = t => t.split('').reduce((a, ch) => a + lib._sbWordCharW(ch, false) * 14, 0);
 check('Lyrics Only: a chord not shown stands in at the letter it is played over, where folding put it, as wide as the chord',
-  [sC.kind, sC.j, near(sC.x, gw('Amazin')), near(sC.w, 8)], ['token', 1, true, true]);
-check('...one past the words\' end at its distance in letters', near(sD.x, gw('Amazing grace') + 7 * 8), true);
+  [sC.kind, sC.j, near(sC.x, gw('Amazin')), near(sC.w, 7)], ['token', 1, true, true]);
+check('...one past the words\' end at its distance in letters', near(sD.x, gw('Amazing grace') + 7 * 7), true);
 const choirLines = [{ k: 'sec', t: 'Verse 1' }, { k: 'part', t: 'WOMEN', a: 's:Verse 1|1' }, { k: 'chord', t: 'G    C', a: 's:Verse 1|1' },
   { k: 'words', t: 'Silent night', a: 's:Verse 1|1', p: 'women' }, { k: 'words', t: 'Holy night', a: 's:Verse 1|1', p: 'men' }];
 const cLaid = lib._sbWordLaid({ chords: true, lines: choirLines }, 22, 481.9);
@@ -400,12 +401,12 @@ check('poured into pages: how many, and how high the last stands -- one column, 
 const Fit = lib._sbWordFit, verse = n => Array.from({ length: n }, (x, i) => [{ k: 'chord', t: 'G     C     D', a: 'l:' + (2 * i) }, { k: 'words', t: 'Amazing grace how sweet the sound', a: 'l:' + (2 * i + 1) }]).flat();
 const fsg = (n, o) => Fit(Object.assign({ num: 1, title: 'Song', meta: 'Key G', mode: 'words', chords: true, cols: false, lines: verse(n) }, o || {}));
 const sh = (f) => [f.hp, f.cols, f.room, f.pages, f.auto];
-check('a song that fits one page at 16pt is set at 16pt, as chosen', sh(fsg(8)), [32, false, 1, 1, false]);
-check('...one a little long is shrunk, 14pt at the least, to fit', [fsg(18).hp < 32, fsg(18).hp >= 28, fsg(18).pages, fsg(18).cols], [true, true, 1, false]);
+check('a song that fits one page is set at 14pt, as chosen (16pt for a day; gotcha 195)', sh(fsg(8)), [28, false, 1, 1, false]);
+check('...one a little long at 14pt too, its floor: never smaller', [fsg(18).hp < 32, fsg(18).hp >= 28, fsg(18).pages, fsg(18).cols], [true, true, 1, false]);
 check('...one too long for one column at 14pt goes into two -- words chosen as one column', [sh(fsg(28)).slice(1, 5), fsg(28).fits], [[true, 1, 1, true], true]);
 check('...a choir score never: it keeps its column and takes the fewest pages', [fsg(28, { mode: 'choir' }).cols, fsg(28, { mode: 'choir' }).pages], [false, 2]);
-check('...one that fits no page in either: the fewest pages -- two columns -- at the largest size that cuts no line here (its lines too wide for a column at 16pt, not at 15pt)',
-  [sh(fsg(90)), lib._sbWordPrep(verse(1), true, 16, 226.8, 1).length, lib._sbWordPrep(verse(1), true, 15, 226.8, 1).length], [[30, true, 1, 3, true], 3, 2]);
+check('...one that fits no page in either: the fewest pages -- two columns -- at 14pt (its lines too wide for a column at 16pt, not at 15pt)',
+  [sh(fsg(90)), lib._sbWordPrep(verse(1), true, 16, 226.8, 1).length, lib._sbWordPrep(verse(1), true, 15, 226.8, 1).length], [[28, true, 1, 3, true], 3, 2]);
 const roomy = n => Array.from({ length: n }, (x, i) => ({ k: 'words', t: 'A line of words with no chords', a: 'l:' + i }));
 const fr = Fit({ num: 1, title: 'R', meta: '', mode: 'words', chords: true, cols: false, lines: roomy(14) });
 const fr2 = Fit({ num: 1, title: 'R', meta: '', mode: 'words', chords: true, cols: false, lines: roomy(40) });
@@ -414,13 +415,13 @@ check('a notes page is left as it is', [Fit({ mode: 'notes', title: 'N', lines: 
 const frc = Fit({ num: 1, title: 'R', meta: '', mode: 'choir', chords: true, cols: false, lines: roomy(20) });
 check('...a choir score, which keeps its column: half a line of room when a whole line would not fit', [frc.room, frc.cols, frc.fits], [0.5, false, true]);
 const f6 = Fit({ num: 1, title: 'S', meta: '', mode: 'words', chords: true, cols: true, lines: verse(6) });
-check('in two columns a size smaller rather than every line cut: lines too wide at 16pt fit at 15pt', [f6.hp, f6.cont, f6.fits, lib._sbWordPrep(verse(6), true, 16, 226.8, 1).filter(l => l.cont).length], [30, 0, true, 6]);
+check('in two columns at 14pt no line is cut: lines too wide at 16pt fit at 14pt', [f6.hp, f6.cont, f6.fits, lib._sbWordPrep(verse(6), true, 16, 226.8, 1).filter(l => l.cont).length], [28, 0, true, 6]);
 const longPair = Array.from({ length: 10 }, (x, i) => [{ k: 'chord', t: 'G' + ' '.repeat(50) + 'C', a: 'l:' + (2 * i) }, { k: 'words', t: 'Long words to cut when the type is large enough to need it ok', a: 'l:' + (2 * i + 1) }]).flat();
 const fc = Fit({ num: 1, title: 'C', meta: '', mode: 'words', chords: true, cols: true, lines: longPair });
 check('in two columns, a size smaller rather than many lines cut: no more than two cuts more than the fewest', [fc.cont <= Math.min.apply(null, [32, 31, 30, 29, 28].map(hp => lib._sbWordPrep(longPair, true, hp / 2, 226.8, 1).filter(l => l.cont).length)) + 2], [true]);
 check('a heading\'s height as Word sets it: a line of name, a line of details 59.75pt; a long name two lines',
   [+lib._sbWordHeadH({ num: 3, title: 'It Came Upon A Midnight Clear', meta: 'Key E' }).toFixed(2), lib._sbWordHeadH({ num: 3, title: 'x '.repeat(40), meta: '' }) > 52], [59.75, true]);
-check('the print window says how Word sets songs out', /Word keeps each song on one page where it can &mdash; smaller type, down to 14pt, then two columns &mdash; runs a medley's songs on, and leaves room over lines with no chords/.test(LF));
+check('the print window says how Word sets songs out', /Word keeps each song on one page where it can &mdash; Times New Roman 14pt, then two columns &mdash; runs a medley's songs on, and leaves room over lines with no chords/.test(LF));
 check('the contents at 24pt, smaller while it would run past the first page, 12pt at the least',
   [lib._sbWordListSize(['1. One', '2. Two'], 80), lib._sbWordListSize(Array.from({ length: 30 }, (x, i) => (i + 1) + '. A song'), 80) < 48, lib._sbWordListSize(Array.from({ length: 400 }, () => 'x'), 80)],
   [48, true, 24]);
@@ -524,9 +525,9 @@ check('a paragraph\'s settings in the schema\'s order: its style, kept with the 
   paras.every(pprOrder) && paras.some(p => /<w:pBdr>[\s\S]*<\/w:pBdr><w:tabs>/.test(p)));
 const one = [paras.find(p => styleOf(p) === 'SbChord'), paras.find(p => /Words here/.test(p))], four = paras.find(p => /Plain words/.test(p));
 const runsOf = p => (p.match(/<w:r>[\s\S]*?<\/w:r>/g) || []).map(r => (/<w:tab\/>/.test(r) ? '\t' : '') + ((/<w:t[^>]*>([^<]*)</.exec(r) || [])[1] || ''));
-check('a chord line: each chord on a tab stop over its letter in the words under it -- C over the space after "Words", 42.7pt in -- the words under it sized to fit (a short song 16pt); words alone in the song face',
-  [one.map(styleOf), runsOf(one[0]), (/<w:tabs>(.*?)<\/w:tabs>/.exec(one[0]) || [])[1], one.every(p => /<w:sz w:val="32"\/>/.test(p)), styleOf(four), /<w:sz /.test(four)],
-  [['SbChord', 'SbLine'], ['G', '\t', 'C'], '<w:tab w:val="left" w:pos="853"/>', true, 'SbWords', false]);
+check('a chord line: each chord on a tab stop over its letter in the words under it -- C over the space after "Words", 37.3pt in -- the words under it at 14pt; words alone in the song face',
+  [one.map(styleOf), runsOf(one[0]), (/<w:tabs>(.*?)<\/w:tabs>/.exec(one[0]) || [])[1], one.every(p => /<w:sz w:val="28"\/>/.test(p)), styleOf(four), /<w:sz /.test(four)],
+  [['SbChord', 'SbLine'], ['G', '\t', 'C'], '<w:tab w:val="left" w:pos="746"/>', true, 'SbWords', false]);
 const three = paras.filter(p => /7C3AED/.test(p)).map(styleOf);
 check('a choir\'s part, chords and words sung together carry the bar', three, ['SbPart', 'SbChord', 'SbLine']);
 check('a song with no words says so', paras.some(p => /No words yet\./.test(p) && /<w:i\/>/.test(p)));
@@ -546,10 +547,10 @@ check('the styles\' settings in the schema\'s order (keepNext, pBdr, tabs, spaci
     return order.every((v, i) => !i || v > order[i - 1]);
   }));
 check('no Courier New or Arial left in it: the chords Times New Roman Bold in the songbook\'s chord colour, the words under them Times New Roman',
-  [/Courier|Arial/.test(sty + xml), /w:styleId="SbChord"[^]*?<w:rPr><w:b\/><w:color w:val="04756F"\/><w:sz w:val="32"\/>/.test(sty), /w:styleId="SbLine"[^]*?<w:rPr><w:color w:val="111111"\/><w:sz w:val="32"\/>/.test(sty)], [false, true, true]);
-check('the document is in Times New Roman, the song words 16pt; no Georgia left in it',
+  [/Courier|Arial/.test(sty + xml), /w:styleId="SbChord"[^]*?<w:rPr><w:b\/><w:color w:val="04756F"\/><w:sz w:val="28"\/>/.test(sty), /w:styleId="SbLine"[^]*?<w:rPr><w:color w:val="111111"\/><w:sz w:val="28"\/>/.test(sty)], [false, true, true]);
+check('the document is in Times New Roman, the song words 14pt; no Georgia left in it',
   [/<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"\/>/.test(sty),
-   /w:styleId="SbWords"[\s\S]*?<w:sz w:val="32"\/><w:szCs w:val="32"\/><\/w:rPr><\/w:style>/.test(sty), /Georgia/.test(sty + xml)], [true, true, false]);
+   /w:styleId="SbWords"[\s\S]*?<w:sz w:val="28"\/><w:szCs w:val="28"\/><\/w:rPr><\/w:style>/.test(sty), /Georgia/.test(sty + xml)], [true, true, false]);
 check('the file\'s name', lib._sbWordName('LHC Caroling: 2026'), 'LHC Caroling- 2026 - Songbook.docx');
 check('a stroke\'s drawing XML well formed', wellFormed(wrapDoc(ink)), '');
 const inkModel = { title: 'Ink', sub: '', kicker: 'Worship Songbook', songs: [
@@ -584,13 +585,20 @@ const lst = mp.filter(p => styleOf(p) === 'SbList');
 check('the contents: 24pt, and a medley\'s songs in one box',
   [lst.every(p => /<w:sz w:val="48"\/>/.test(p)), lst.map(p => /<w:pBdr><w:top w:val="single"[^>]*\/><w:left [^>]*\/><w:bottom [^>]*\/><w:right [^>]*\/><\/w:pBdr>/.test(p))],
   [true, [false, true, true, true, false]]);
+// A medley's song in two columns running on: its heading ends the section
+// before its columns, after the gap that runs it on (gotcha 195: no song
+// is shrunk now, so this is the paragraph that has both).
+const m2x = lib._sbDocxXml({ title: 'M2', songs: [medSong(1, 3, 'm2'), medSong(2, 3, 'm2', { cols: true, meta: '' })] });
+const m2p = m2x.match(/<w:p>[\s\S]*?<\/w:p>/g) || [];
+check('a medley\'s song in two columns that runs on: its heading carries the gap, then the section break, in the schema\'s order',
+  [m2p.some(p => /<w:spacing w:before="560"\/><w:sectPr>/.test(p)), m2p.every(pprOrder), wellFormed(m2x)], [true, true, '']);
 const rx = lib._sbDocxXml({ title: 'Room', songs: [medSong(1, 0, '', { lines: roomy(40) }), medSong(2, 17, '')] });
 const rp = rx.match(/<w:p>[\s\S]*?<\/w:p>/g) || [];
 const rooms = rp.filter(p => styleOf(p) === 'SbChord' && !/<w:t /.test(p));
 check('room over chordless words: an empty chord line, sized by its paragraph mark (half a line here, to fit the page)',
-  [rooms.length, rooms.every(p => /<w:pPr><w:pStyle w:val="SbChord"\/><w:rPr><w:sz w:val="16"\/><w:szCs w:val="16"\/><\/w:rPr><\/w:pPr><\/w:p>/.test(p))], [40, true]);
+  [rooms.length, rooms.every(p => /<w:pPr><w:pStyle w:val="SbChord"\/><w:rPr><w:sz w:val="14"\/><w:szCs w:val="14"\/><\/w:rPr><\/w:pPr><\/w:p>/.test(p))], [40, true]);
 const sized = rp.filter(p => /Amazing grace/.test(p));
-check('a song shrunk to fit: its words and chords at its size, their paragraph marks too', [sized.length, sized.every(p => /<w:sz w:val="(28|29|30|31)"\/>/.test(p) && /<w:rPr><w:sz w:val="(28|29|30|31)"\/><w:szCs w:val="\d+"\/><\/w:rPr><\/w:pPr>/.test(p))], [17, true]);
+check('a song at 14pt, never smaller: its words and chords at 14pt, their paragraph marks the style\'s own (gotcha 195)', [sized.length, sized.every(p => /<w:sz w:val="28"\/>/.test(p) && !/<w:rPr><w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/><\/w:rPr><\/w:pPr>/.test(p))], [17, true]);
 check('...the document still well formed, its paragraphs in the schema\'s order', [wellFormed(rx), rp.every(pprOrder), mp.every(pprOrder)], ['', true, true]);
 
 // ===== 6. the window, and the buttons =====

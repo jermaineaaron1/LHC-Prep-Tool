@@ -45,7 +45,10 @@ const SRC = fs.readFileSync(INDEX, 'utf8');
 const lines = SRC.split('\n');
 const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'ldoc-docx-plain.json'), 'utf8'));
 // The fixture is what master wrote before the double rule after the overview
-// (gotcha 149), which is the one difference an order with no design has.
+// (gotcha 149), which is the one difference an order with no design has --
+// written again on 2026-12-18 in Times New Roman 14pt on 277/240 (it was
+// Georgia 13.5 on 300; gotcha 195), the font, the size, the spacing and the
+// overview's number column (wider for the larger numbers) its only changes.
 const OV_RULE = '<w:p><w:pPr><w:pBdr><w:top w:val="double" w:sz="24" w:space="1" w:color="B88E2F"/></w:pBdr><w:spacing w:before="200" w:after="0"/></w:pPr></w:p>';
 FIX.xml = FIX.xml.replace('</w:tbl><w:p><w:r><w:br w:type="page"/></w:r></w:p>', '</w:tbl>' + OV_RULE + '<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
 
@@ -154,9 +157,9 @@ try {
 console.log('\n1. The design is read checked, from the export\'s own look');
 if (L) {
   const D0 = L._ldocDesign({});
-  check('nothing chosen is the export\'s look: Times, the green headings, the gold kicker, 1.4 lines, normal margins, the overview on a page of its own',
+  check('nothing chosen is the export\'s look: Times, the green headings, the gold kicker, Times New Roman 14 on 1.33 lines (gotcha 195), normal margins, the overview on a page of its own',
     D0.st.title.f === 'times' && D0.st.title.s === 26 && D0.st.head.c === '#14532d' && D0.st.kicker.c === '#b88e2f' && D0.st.kicker.cap === true &&
-    D0.st.words.s === 13.5 && D0.sp.line === 1.4 && D0.sp.mar === 'normal' && D0.ov === 'page' && D0.foot === true && D0.bd.page.k === 'none' &&
+    D0.st.words.s === 14 && D0.sp.line === 1.33 && D0.sp.mar === 'normal' && D0.ov === 'page' && D0.foot === true && D0.bd.page.k === 'none' &&
     D0.logo === null && D0.bg === null && D0.brk.length === 0, JSON.stringify(D0.st.title));
   check('...every element the panel offers has its look', L.EL.every(e => D0.st[e.k] && typeof D0.st[e.k].s === 'number'));
   const bad = L._ldocDesign({ docDesign: {
@@ -188,7 +191,7 @@ if (L) {
     L.EL.every(e => ['f', 's', 'c', 'w', 'i', 'u', 't', 'a', 'j'].every(k => v.indexOf('--ld-' + e.k + '-' + k + ':') >= 0)) &&
     /--ld-title-f:'Playfair Display', Georgia, serif;--ld-title-s:30pt;--ld-title-c:#7f1d1d;--ld-title-w:700;/.test(v) && /--ld-title-a:center;--ld-title-j:center;/.test(v), v.slice(0, 200));
   check('...the spacing, the margins, the lines (one off is transparent) and the logo\'s place',
-    /--ld-line:1\.4;--ld-para:6pt;--ld-part:8pt;--ld-sec:16pt;/.test(v) && /--ld-mx:120px;--ld-mt:112px;--ld-mb:112px;/.test(v) &&
+    /--ld-line:1\.33;--ld-para:6pt;--ld-part:8pt;--ld-sec:16pt;/.test(v) && /--ld-mx:120px;--ld-mt:112px;--ld-mb:112px;/.test(v) &&
     /--ld-hb:transparent;--ld-rule:#b88e2f;/.test(v) && /--ld-logo-al:center;/.test(v));
   const evil = L._ldocVars(L._ldocDesign({ docDesign: { st: { words: { f: '"/><script>', c: '#fff"/><script>', s: '1e3;x' } }, sp: { line: '2;}' } } }));
   check('a template written to break out writes nothing of its own: no quote, no angle bracket, no brace',
