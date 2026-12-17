@@ -90081,38 +90081,72 @@ var WO = (function() {
     });
     return _sbWordLines(_sbWordChoirOf(R, function(p) { return V.partLabel(p); }, an), chords);
   }
-  // The size of a chord sheet's fixed-width lines (pure), in half points:
-  // as large as lets its longest line fit the column, so no line wraps and
-  // takes its chords off their letters -- 16pt at most, the words' own size
-  // (the operator, 2026-12-17), 7pt at least.
-  function _sbWordMonoSize(lines, cols) {
-    var w = cols ? 226 : 481, n = 0;
-    (lines || []).forEach(function(l) { if (l && (l.k === 'chord' || l.k === 'words')) n = Math.max(n, String(l.t || '').length); });
-    if (!n) return 32;
-    var pt = Math.floor(w / (0.61 * n) * 2) / 2;
+  // The size of a chord sheet (pure), in half points: as large as lets its
+  // longest line -- its words, or its chords where Word will put them -- fit
+  // the column in Times New Roman, so no line wraps and takes its chords off
+  // their letters: 16pt at most, the words' own size (the operator,
+  // 2026-12-17), 7pt at least. Everything is laid out at 1pt and scales.
+  function _sbWordSheetSize(lines, cols) {
+    var w = (cols ? 226 : 481) - 2, need = 0;
+    (lines || []).forEach(function(l, j) {
+      if (!l) return;
+      if (l.k === 'words') need = Math.max(need, _sbWordLay(String(l.t || '').replace(/\s+$/, ''), 1, false, 1e9, false).end);
+      else if (l.k === 'chord') need = Math.max(need, _sbWordChordLay(l.t, _sbWordUnder(lines, j), 1).end);
+    });
+    if (!(need > 0)) return 32;
+    var pt = Math.floor(w / need * 2) / 2;
     return Math.round(Math.max(7, Math.min(16, pt)) * 2);
   }
   // ---- the drawings in Word (gotcha 187) ----
   //
   // Each stroke drawn on a song is a drawing of its own in the document,
   // pinned to the paragraph of the word or chord it was drawn on and placed
-  // from where Word sets that word: Courier New's letters are 0.6 of an em,
-  // Times New Roman's are its own widths (below, read from the font), and a line's
-  // baseline is its ascent below the paragraph's top -- measured in Word
-  // itself on 2026-12-16. The strokes are kept as the song view keeps them
+  // from where Word sets that word: every line is Times New Roman, its
+  // letters their own widths (below, read from the font), a chord on its
+  // tab stop (_sbWordChordLay), and a line's baseline its ascent below the
+  // paragraph's top -- measured in Word itself on 2026-12-16 and 2026-12-17. The strokes are kept as the song view keeps them
   // (gotcha 31): in widths of their word or chord, from its centre.
   var _SB_TIMES = { c: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u00e9\u00e8\u00e0", w: [250, 333, 408, 500, 500, 833, 778, 180, 333, 333, 500, 564, 250, 333, 250, 278, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 278, 278, 564, 564, 564, 444, 921, 722, 667, 667, 722, 611, 556, 722, 722, 333, 389, 722, 611, 889, 722, 722, 556, 722, 667, 556, 611, 722, 722, 944, 722, 722, 611, 333, 278, 333, 469, 500, 333, 444, 500, 444, 500, 444, 333, 500, 500, 278, 278, 500, 278, 778, 500, 500, 500, 500, 333, 389, 278, 500, 500, 722, 500, 500, 444, 480, 200, 480, 541, 333, 333, 444, 444, 500, 1000, 1000, 444, 444, 444] };
-  function _sbWordCharW(ch, mono) {
+  // ...and Times New Roman Bold's, the chords' face, for the same letters.
+  var _SB_TIMES_B = { w: [250, 333, 555, 500, 500, 1000, 833, 278, 333, 333, 500, 570, 250, 333, 250, 278, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 333, 333, 570, 570, 570, 500, 930, 722, 667, 722, 722, 667, 611, 778, 778, 389, 500, 778, 667, 944, 722, 778, 611, 778, 722, 556, 667, 722, 722, 1000, 722, 722, 667, 333, 278, 333, 581, 500, 333, 500, 556, 444, 556, 444, 333, 500, 556, 278, 333, 556, 278, 833, 556, 500, 556, 556, 444, 389, 333, 556, 500, 722, 500, 500, 444, 394, 220, 394, 520, 333, 333, 500, 500, 500, 1000, 1000, 444, 444, 500] };
+  function _sbWordCharW(ch, mono, bold) {
     if (mono) return 0.6001;
     var i = _SB_TIMES.c.indexOf(ch);
-    return (i < 0 ? 500 : _SB_TIMES.w[i]) / 1000;
+    return (i < 0 ? 500 : (bold ? _SB_TIMES_B.w[i] : _SB_TIMES.w[i])) / 1000;
+  }
+  // The words a chord line stands over (pure): the line straight after it,
+  // when that is words; null over no words (an intro's chords).
+  function _sbWordUnder(lines, j) { var n = lines && lines[j + 1]; return (n && n.k === 'words') ? String(n.t || '') : null; }
+  // Where Word puts a chord line's chords (pure). Times New Roman's space is
+  // a quarter of an em and its letters every width, so the spaces that set a
+  // chord over its letter in a fixed-width face do not: each chord goes on a
+  // tab stop at the letter its column names in the words under it, as Word
+  // lays those words out (_sbWordLay); past the words' end, half an em a
+  // column on; over no words, half an em a column. One that would touch the
+  // chord before it goes a quarter of an em after it. x in points from the
+  // column's left; `stops` the chords, each with its x, for the tab stops.
+  function _sbWordChordLay(t, under, size) {
+    t = String(t || '');
+    var lay = under == null ? null : _sbWordLay(String(under), size, false, 1e9, false), n = under == null ? 0 : String(under).length;
+    var x = [], w = [], li = [], stops = [], end = 0, k;
+    for (k = 0; k < t.length; k++) { w.push(_sbWordCharW(t.charAt(k), false, true) * size); x.push(0); li.push(0); }
+    _sbWordToks(t).forEach(function(tk, i) {
+      var c = tk.s, want = lay ? (c < n ? lay.x[c] : lay.end + (c - n) * 0.5 * size) : c * 0.5 * size;
+      var at = Math.max(want, i ? end + 0.25 * size : 0), p = at;
+      for (k = tk.s; k < tk.e; k++) { x[k] = p; p += w[k]; }
+      stops.push({ s: tk.s, e: tk.e, x: at });
+      end = p;
+    });
+    var after = 0;
+    for (k = 0; k < t.length; k++) { if (t.charAt(k) === ' ') x[k] = after; else after = x[k] + w[k]; }
+    return { x: x, li: li, w: w, lines: 1, end: end, stops: stops };
   }
   // A line's letters laid out as Word lays them (pure): each letter's x in
   // points from the column's left, its width and the line it falls on,
   // wrapping at spaces where the column ends.
-  function _sbWordLay(text, size, mono, width) {
+  function _sbWordLay(text, size, mono, width, bold) {
     var t = String(text || ''), n = t.length, x = [], li = [], w = [], line = 0, pos = 0, i = 0, j, k;
-    for (k = 0; k < n; k++) w.push(_sbWordCharW(t.charAt(k), mono) * size);
+    for (k = 0; k < n; k++) w.push(_sbWordCharW(t.charAt(k), mono, bold) * size);
     while (i < n) {
       j = i; while (j < n && t.charAt(j) !== ' ') j++;
       var ww = 0; for (k = i; k < j; k++) ww += w[k];
@@ -90127,12 +90161,12 @@ var WO = (function() {
   // size, line height, ascent, descent, and the space before and after.
   function _sbWordFace(l, s, hp) {
     if (l.k === 'chord' || (l.k === 'words' && s.chords)) {
-      var z = (hp || 22) / 2;
-      return { mono: true, size: z, lh: 1.1328 * z, asc: 0.8325 * z, desc: 0.3003 * z, before: 0, after: l.k === 'chord' ? 0 : 4 };
+      var z = (hp || 32) / 2;
+      return { mono: false, bold: l.k === 'chord', size: z, lh: 1.1499 * z, asc: 0.9336 * z, desc: 0.2163 * z, before: 0, after: l.k === 'chord' ? 0 : 4 };
     }
     if (l.k === 'words') return { mono: false, size: 16, lh: 1.1499 * 16 * 1.15, asc: 0.9336 * 16, desc: 0.2163 * 16, before: 0, after: 2 };
-    if (l.k === 'sec') return { before: 10, h: 1.1172 * 9.5 * 1.15, after: 3 };
-    if (l.k === 'part') return { before: 4, h: 1.1172 * 8.5 * 1.15, after: 0 };
+    if (l.k === 'sec') return { before: 10, h: 1.1499 * 9.5 * 1.15, after: 3 };
+    if (l.k === 'part') return { before: 4, h: 1.1499 * 8.5 * 1.15, after: 0 };
     return { before: 0, h: 10, after: 0 };
   }
   // The song's lines where Word puts them (pure): each with its face, its
@@ -90140,7 +90174,7 @@ var WO = (function() {
   function _sbWordLaid(s, hp, colW) {
     var y = 0;
     return (s.lines || []).map(function(l, j) {
-      var f = _sbWordFace(l, s, hp), lay = f.size ? _sbWordLay(l.t, f.size, f.mono, colW) : null;
+      var f = _sbWordFace(l, s, hp), lay = !f.size ? null : l.k === 'chord' ? _sbWordChordLay(l.t, _sbWordUnder(s.lines, j), f.size) : _sbWordLay(l.t, f.size, f.mono, colW, f.bold);
       if (j) y += f.before;
       var L = { j: j, l: l, f: f, lay: lay, top: y, h: lay ? lay.lines * f.lh : f.h };
       y += L.h + f.after;
@@ -90340,7 +90374,7 @@ var WO = (function() {
   // continuous break after it.
   function _sbDocxXml(m) {
     var Rn = _lbdDocxRun;
-    var P = function(style, runs, bar, keep) { return { s: style, r: runs || '', bar: !!bar, keep: !!keep }; };
+    var P = function(style, runs, bar, keep, tabs) { return { s: style, r: runs || '', bar: !!bar, keep: !!keep, tabs: tabs || '' }; };
     var sect = function(type, cols) {
       return '<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:type w:val="' + type + '"/>' +
         '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>' +
@@ -90359,7 +90393,7 @@ var WO = (function() {
     (m.songs || []).forEach(function(s) {
       var top = [P('Heading1', Rn((s.num ? s.num + '.  ' : '') + s.title + (s.part ? '  \u00b7  ' + s.part : '')))];
       if (s.meta) top.push(P('SbMeta', Rn(s.meta)));
-      var hp = s.chords ? _sbWordMonoSize(s.lines, s.cols) : 0;
+      var hp = s.chords ? _sbWordSheetSize(s.lines, s.cols) : 0;
       // the drawings, each in the paragraph of what it was drawn on
       var ink = _sbWordInks(s, hp, s.cols ? 226.8 : 481.9, ctr);
       var body = (s.lines || []).map(function(l, j) {
@@ -90367,7 +90401,15 @@ var WO = (function() {
         if (l.k === 'sec') return P('SbSection', d + Rn(l.t), false, kp);
         if (l.k === 'part') return P('SbPart', d + Rn(l.t), l.tg, kp);
         if (l.k === 'blank') return P('SbGap', d, false, kp);
-        if (l.k === 'chord') return P('SbChord', d + Rn(l.t, { sz: hp || 0 }), l.tg, kp);
+        if (l.k === 'chord') {
+          // each chord on a tab stop over its letter (_sbWordChordLay); Word
+          // keeps 64 stops a paragraph at most
+          var cl = _sbWordChordLay(l.t, _sbWordUnder(s.lines, j), hp / 2);
+          if (cl.stops.length > 60) return P('SbChord', d + Rn(l.t, { sz: hp || 0 }), l.tg, kp);
+          var stops = cl.stops.filter(function(st) { return st.x > 0.05; });
+          return P('SbChord', d + cl.stops.map(function(st) { return (st.x > 0.05 ? Rn('', { tab: true }) : '') + Rn(l.t.slice(st.s, st.e), { sz: hp || 0 }); }).join(''), l.tg, kp,
+            stops.map(function(st) { return '<w:tab w:val="left" w:pos="' + Math.round(st.x * 20) + '"/>'; }).join(''));
+        }
         return s.chords ? P('SbLine', d + Rn(l.t, { sz: hp || 0, i: !!l.held }), l.tg, kp) : P('SbWords', d + Rn(l.t, { i: !!l.held }), l.tg, kp);
       });
       if (!body.length) body.push(P('SbWords', s.empty ? Rn(s.empty, { i: true, color: '6B7280' }) : ''));
@@ -90382,7 +90424,7 @@ var WO = (function() {
       var last = i === secs.length - 1;
       return sc.paras.map(function(p, j) {
         var tail = (!last && j === sc.paras.length - 1) ? sect(sc.type, sc.cols) : '';
-        return '<w:p><w:pPr><w:pStyle w:val="' + p.s + '"/>' + (p.keep ? '<w:keepNext/>' : '') + (p.bar ? bar : '') + tail + '</w:pPr>' + p.r + '</w:p>';
+        return '<w:p><w:pPr><w:pStyle w:val="' + p.s + '"/>' + (p.keep ? '<w:keepNext/>' : '') + (p.bar ? bar : '') + (p.tabs ? '<w:tabs>' + p.tabs + '</w:tabs>' : '') + tail + '</w:pPr>' + p.r + '</w:p>';
       }).join('');
     }).join('');
     var end = secs[secs.length - 1];
@@ -90398,7 +90440,6 @@ var WO = (function() {
         (id === 'Normal' ? '' : '<w:basedOn w:val="Normal"/><w:next w:val="Normal"/>') + '<w:qFormat/>' +
         (ppr ? '<w:pPr>' + ppr + '</w:pPr>' : '') + (rpr ? '<w:rPr>' + rpr + '</w:rPr>' : '') + '</w:style>';
     };
-    var F = function(f) { return '<w:rFonts w:ascii="' + f + '" w:hAnsi="' + f + '" w:cs="' + f + '"/>'; };
     var sz = function(n) { return '<w:sz w:val="' + n + '"/><w:szCs w:val="' + n + '"/>'; };
     var gold = '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="B88E2F"/></w:pBdr>';
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -90407,19 +90448,19 @@ var WO = (function() {
         '<w:color w:val="1F2933"/>' + sz(24) + '<w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>' +
         '<w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
       st('Normal', 'Normal') +
-      st('SbKicker', 'Songbook kicker', '<w:spacing w:after="40"/>', F('Arial') + '<w:b/><w:caps/><w:color w:val="B88E2F"/><w:spacing w:val="40"/>' + sz(21)) +
+      st('SbKicker', 'Songbook kicker', '<w:spacing w:after="40"/>', '<w:b/><w:caps/><w:color w:val="B88E2F"/><w:spacing w:val="40"/>' + sz(21)) +
       st('Title', 'Title', '<w:keepNext/><w:spacing w:after="60"/>', '<w:b/><w:color w:val="14532D"/>' + sz(52)) +
       st('Subtitle', 'Subtitle', gold + '<w:spacing w:after="280"/>', '<w:i/><w:color w:val="6B7280"/>' + sz(28)) +
       st('SbList', 'Songbook contents line', '<w:tabs><w:tab w:val="left" w:pos="567"/></w:tabs><w:spacing w:after="80"/><w:ind w:left="567" w:hanging="567"/>') +
       st('Heading1', 'heading 1', '<w:keepNext/><w:keepLines/><w:spacing w:after="40"/><w:outlineLvl w:val="0"/>', '<w:b/><w:color w:val="14532D"/>' + sz(40)) +
       st('SbMeta', 'Song details', '<w:keepNext/>' + gold + '<w:spacing w:after="240"/>', '<w:i/><w:color w:val="6B7280"/>' + sz(22)) +
-      st('SbSection', 'Song section', '<w:keepNext/><w:spacing w:before="200" w:after="60"/>', F('Arial') + '<w:b/><w:caps/><w:color w:val="7F5D20"/><w:spacing w:val="20"/>' + sz(19)) +
-      st('SbPart', 'Choir part', '<w:keepNext/><w:spacing w:before="80" w:after="0"/>', F('Arial') + '<w:b/><w:caps/><w:color w:val="6D28D9"/>' + sz(17)) +
-      st('SbChord', 'Chord line', '<w:keepNext/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/>', F('Courier New') + '<w:b/><w:color w:val="04756F"/>' + sz(22)) +
-      st('SbLine', 'Words under chords', '<w:spacing w:after="80" w:line="240" w:lineRule="auto"/>', F('Courier New') + '<w:color w:val="111111"/>' + sz(22)) +
+      st('SbSection', 'Song section', '<w:keepNext/><w:spacing w:before="200" w:after="60"/>', '<w:b/><w:caps/><w:color w:val="7F5D20"/><w:spacing w:val="20"/>' + sz(19)) +
+      st('SbPart', 'Choir part', '<w:keepNext/><w:spacing w:before="80" w:after="0"/>', '<w:b/><w:caps/><w:color w:val="6D28D9"/>' + sz(17)) +
+      st('SbChord', 'Chord line', '<w:keepNext/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/>', '<w:b/><w:color w:val="04756F"/>' + sz(32)) +
+      st('SbLine', 'Words under chords', '<w:spacing w:after="80" w:line="240" w:lineRule="auto"/>', '<w:color w:val="111111"/>' + sz(32)) +
       st('SbWords', 'Song words', '<w:spacing w:after="40"/>', sz(32)) +
       st('SbGap', 'Gap between verses', '<w:spacing w:after="0" w:line="200" w:lineRule="exact"/>', sz(12)) +
-      st('Footer', 'footer', '<w:jc w:val="center"/>', F('Arial') + '<w:color w:val="6B7280"/>' + sz(20)) +
+      st('Footer', 'footer', '<w:jc w:val="center"/>', '<w:color w:val="6B7280"/>' + sz(20)) +
       '</w:styles>';
   }
   function _sbWordName(title) {

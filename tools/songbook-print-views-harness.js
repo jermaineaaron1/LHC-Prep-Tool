@@ -17,7 +17,7 @@
 // controls (_sbPrintViewHtml, _sbPrintPaint, sbPrintSetView/Chords), the
 // choir parts read first (_sbPrintLinesReady), the Word lines
 // (_sbWordBlocksOf over the real formatLyricsWithHighlights, _sbWordLines,
-// _sbWordChoirOf, _sbWordMonoSize), the model (_sbWordModel), the document
+// _sbWordChoirOf, _sbWordSheetSize, _sbWordChordLay), the model (_sbWordModel), the document
 // and its styles (_sbDocxXml, _sbDocxStyles: well formed, the schema's
 // order, 2 Col as balanced sections), the package (_sbWordZip) and the
 // button (sbExportWord). The print window's wiring is held by its source.
@@ -96,9 +96,9 @@ const isChordLineGlobal = (line) => { const t = String(line || '').trim().split(
 
 // ---- the pure work ----
 const PURE = ['_sbPrintViewOf', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtml', '_SB_PV_ORDER', '_sbPrintViewsOf', '_sbPrintSongViews', '_sbPrintPlans',
-  '_sbPrintPlanViews', '_sbPrintViewToggle', '_sbPrintViewName', '_sbPrintWhatOf', '_sbPrintSongViewsHtml', '_sbPrintSongsOf', '_sbPrintSongsPut', '_sbWordFold', '_sbWordLines', '_sbWordChoirOf', '_sbWordMonoSize',
+  '_sbPrintPlanViews', '_sbPrintViewToggle', '_sbPrintViewName', '_sbPrintWhatOf', '_sbPrintSongViewsHtml', '_sbPrintSongsOf', '_sbPrintSongsPut', '_sbWordFold', '_sbWordLines', '_sbWordChoirOf', '_sbWordSheetSize',
   '_sbIsPadFurniture', '_sbWordBlocksOf', '_sbWordTextBlocks', '_lbdX', '_lbdDocxRun', '_sbDocxXml', '_sbDocxStyles', '_sbWordName', 'formatLyricsWithHighlights',
-  '_SB_TIMES', '_sbWordCharW', '_sbWordLay', '_sbWordFace', '_sbWordLaid', '_sbWordToks', '_sbWordTokBox', '_sbWordTok', '_sbWordStand', '_sbWordBoxOf',
+  '_SB_TIMES', '_SB_TIMES_B', '_sbWordUnder', '_sbWordChordLay', '_sbWordCharW', '_sbWordLay', '_sbWordFace', '_sbWordLaid', '_sbWordToks', '_sbWordTokBox', '_sbWordTok', '_sbWordStand', '_sbWordBoxOf',
   '_sbWordAt', '_sbWordPts', '_sbWordInk', '_sbWordInks', '_sbmKeyParts', '_sbmMarkFit', '_sbPrintLineAt', '_SB_FONT_DEFAULT', '_sbFontSettingsFrom'];
 const lib = new Function('document', 'escapeHtml', 'isChordLineGlobal', 'sbExtractLyricsText',
   PURE.map(need).join('\n') + '\nreturn {' + PURE.filter(n => n.charAt(1) !== 'S').map(n => n + ':' + n).join(',') + '};')(documentStub, escapeHtml, isChordLineGlobal, () => '');
@@ -242,10 +242,17 @@ check('...and the choir pad\'s lines their moment, part and words as the score h
     .slice(1, 4).map(l => [l.k, l.a, l.p || '', l.t, !!l.held]),
   [['part', 's:Verse 1|1', '', 'WOMEN', false], ['chord', 's:Verse 1|1', '', 'G     C', false], ['words', 's:Verse 1|1', 'women', 'Silent', true]]);
 
-const ms = lib._sbWordMonoSize;
+const ms = lib._sbWordSheetSize;
 const ln = n => [{ k: 'words', t: 'x'.repeat(n) }];
-check('a chord sheet\'s size: 16pt when its longest line fits, smaller when not, never under 7pt; two columns narrower',
-  [ms(ln(40), false), ms(ln(50), false), ms(ln(90), false), ms(ln(400), false), ms(ln(40), true), ms([], false)], [32, 31, 17, 14, 18, 32]);
+check('a chord sheet\'s size, by Times New Roman\'s widths: 16pt when its longest line fits, smaller when not, never under 7pt; two columns narrower',
+  [ms(ln(40), false), ms(ln(50), false), ms(ln(90), false), ms(ln(400), false), ms(ln(40), true), ms([], false)], [32, 32, 21, 14, 22, 32]);
+check('...its chords where Word will put them count: a chord far past short words',
+  ms([{ k: 'chord', t: 'G' + ' '.repeat(60) + 'D' }, { k: 'words', t: 'short' }], false), 31);
+const CL = lib._sbWordChordLay, xs = l => l.stops.map(st => +st.x.toFixed(3));
+check('a chord over the letter its column names, as Word lays out the words under it (Times New Roman\'s widths, at 1pt)',
+  [xs(CL('G   C', 'Amazing', 1)), xs(CL('G  C', 'ab', 1)), xs(CL('A   D', null, 1)), xs(CL('Gmaj7 C', 'abcdefg', 1)), CL('Gmaj7 C', 'abcdefg', 1).stops.map(st => [st.s, st.e])],
+  [[0, 2.388], [0, 1.444], [0, 2], [0, 3.194], [[0, 5], [6, 7]]]);
+check('...the chords in Times New Roman Bold, a letter\'s box where its chord is', [+CL('C', 'x', 10).w[0].toFixed(3), lib._sbWordUnder([{ k: 'chord' }, { k: 'words', t: 'w' }], 0), lib._sbWordUnder([{ k: 'chord' }, { k: 'sec', t: 'V' }], 0)], [7.22, 'w', null]);
 
 // ===== 3b. where Word sets the drawings =====
 console.log('\n3b. The drawings in Word: where each line, letter and stroke goes');
@@ -253,22 +260,22 @@ const near = (a, b) => Math.abs(a - b) < 0.01;
 const lay = lib._sbWordLay('ab cd', 10, true, 1000), wrapd = lib._sbWordLay('aaaa bbbb', 10, true, 50);
 check('fixed width: every letter 0.6 of the size along, on one line', [lay.x.map(v => +v.toFixed(3)), lay.li, lay.lines], [[0, 6.001, 12.002, 18.003, 24.004], [0, 0, 0, 0, 0], 1]);
 check('...a word that would pass the column\'s end starts the next line', [wrapd.lines, wrapd.li[5], wrapd.x[5], wrapd.li[3]], [2, 1, 0, 0]);
-check('Times New Roman by its own widths, read from times.ttf; a letter it has not, the width of an average one',
-  [lib._sbWordCharW('W', false), lib._sbWordCharW('i', false), lib._sbWordCharW('a', false), lib._sbWordCharW(' ', false), lib._sbWordCharW('☃', false), lib._sbWordCharW('W', true)], [0.944, 0.278, 0.444, 0.25, 0.5, 0.6001]);
+check('Times New Roman by its own widths, read from times.ttf and timesbd.ttf; a letter it has not, the width of an average one',
+  [lib._sbWordCharW('W', false), lib._sbWordCharW('i', false), lib._sbWordCharW('a', false), lib._sbWordCharW(' ', false), lib._sbWordCharW('☃', false), lib._sbWordCharW('W', true), lib._sbWordCharW('m', false, true), lib._sbWordCharW('#', false, true)], [0.944, 0.278, 0.444, 0.25, 0.5, 0.6001, 0.833, 0.5]);
 const fCh = lib._sbWordFace({ k: 'chord' }, { chords: true }, 22), fW = lib._sbWordFace({ k: 'words' }, { chords: false }, 0), fS = lib._sbWordFace({ k: 'sec' }, {}, 22);
-check('the faces, as measured in Word: Courier New, Times New Roman 16pt (lines 21.16pt apart, the baseline 14.94pt down), the section heading',
-  [fCh.mono, fCh.size, near(fCh.lh, 12.4608), near(fCh.asc, 9.1575), fCh.after, fW.mono, fW.size, Math.abs(fW.lh - 21.158) < 0.01, Math.abs(fW.asc - 14.9376) < 0.01, fW.after, fS.before, near(fS.h, 12.2054), fS.after],
-  [true, 11, true, true, 0, false, 16, true, true, 2, 10, true, 3]);
+check('the faces, as measured in Word: a chord sheet in Times New Roman single spaced, the chords bold; words alone 16pt at 1.15 (21.16pt apart, the baseline 14.94pt down); the section heading',
+  [fCh.mono, fCh.bold, fCh.size, near(fCh.lh, 12.6489), near(fCh.asc, 10.2696), fCh.after, fW.mono, fW.size, Math.abs(fW.lh - 21.158) < 0.01, Math.abs(fW.asc - 14.9376) < 0.01, fW.after, fS.before, near(fS.h, 12.5627), fS.after],
+  [false, true, 11, true, true, 0, false, 16, true, true, 2, 10, true, 3]);
 const song = { chords: true, lines: [{ k: 'sec', t: 'Verse 1', a: 'l:0' }, { k: 'chord', t: 'G   C', a: 'l:1', t0: 0 }, { k: 'words', t: 'Amazing grace', a: 'l:2', t0: 0 }, { k: 'blank', t: '' }, { k: 'words', t: 'how sweet', a: 'l:4', t0: 0 }] };
 const laid = lib._sbWordLaid(song, 22, 481.9);
 check('each line\'s top: a line\'s height and the space after it, the space before the next',
-  laid.map(L => +L.top.toFixed(2)), [0, 15.21, 27.67, 44.13, 54.13]);
+  laid.map(L => +L.top.toFixed(2)), [0, 15.56, 28.21, 44.86, 54.86]);
 const at = e => lib._sbWordAt(laid, lib._sbmKeyParts(e).ends[0], 481.9);
 const c1 = at('l:1/w:1'), w1 = at('l:2/w:1'), bx = at('l:2');
-check('a chord: its letters\' box, its centre half way down its letters',
-  [c1.kind, c1.j, near(c1.x, 26.4044), near(c1.w, 6.6011), near(c1.cy, 21.4358)], ['token', 1, true, true, true]);
+check('a chord: its letters\' box, on its tab stop over its letter, its centre half way down its letters',
+  [c1.kind, c1.j, near(c1.x, 26.268), near(c1.w, 7.942), near(c1.cy, 21.8872)], ['token', 1, true, true, true]);
 check('a word: the k-th word of its line; a line alone its box; a line not there nothing',
-  [w1.j, near(w1.x, 8 * 6.6011), near(w1.w, 5 * 6.6011), bx.kind, near(bx.y, 27.6662), bx.bw, at('l:9/w:0'), at('l:2/w:7')], [2, true, true, 'box', true, 481.9, null, null]);
+  [w1.j, near(w1.x, 43.076), near(w1.w, 23.815), bx.kind, near(bx.y, 28.2116), bx.bw, at('l:9/w:0'), at('l:2/w:7')], [2, true, true, 'box', true, 481.9, null, null]);
 const t0song = { chords: true, lines: [{ k: 'chord', t: 'G', a: 'l:3', t0: 0 }, { k: 'words', t: 'Two words', a: 'l:3', t0: 1 }] };
 check('...a block of two lines counts its chords first, then its words',
   lib._sbWordAt(lib._sbWordLaid(t0song, 22, 481.9), { base: 'l:3', sub: 'w:2' }, 481.9).j, 1);
@@ -284,7 +291,7 @@ const choirLines = [{ k: 'sec', t: 'Verse 1' }, { k: 'part', t: 'WOMEN', a: 's:V
 const cLaid = lib._sbWordLaid({ chords: true, lines: choirLines }, 22, 481.9);
 const sat = e => lib._sbWordAt(cLaid, lib._sbmKeyParts(e).ends[0], 481.9);
 check('the score: a moment\'s chord, a part\'s word, a part\'s words, the moment',
-  [sat('s:Verse 1|1/c:1').j, sat('s:Verse 1|1/w:men:1').j, near(sat('s:Verse 1|1/w:men:1').x, 5 * 6.6011), sat('s:Verse 1|1/t:men').kind, sat('s:Verse 1|1/t:men').j, sat('s:Verse 1|1').j, sat('s:Verse 2|1')],
+  [sat('s:Verse 1|1/c:1').j, sat('s:Verse 1|1/w:men:1').j, near(sat('s:Verse 1|1/w:men:1').x, 24.75), sat('s:Verse 1|1/t:men').kind, sat('s:Verse 1|1/t:men').j, sat('s:Verse 1|1').j, sat('s:Verse 2|1')],
   [2, 4, true, 'box', 4, 3, null]);
 const cOff = lib._sbWordLaid({ chords: false, lines: lib._sbWordLines(choirLines, false) }, 0, 481.9);
 const so = lib._sbWordAt(cOff, { base: 's:Verse 1|1', sub: 'c:1' }, 481.9);
@@ -321,7 +328,7 @@ check('the song\'s drawings, each in the paragraph of what it is on; one far off
 const zr = posOf(inks.at[4]).map((p, i) => p + Math.max.apply(null, xOf(inks.at[4].split('</w:drawing>')[i])));
 check('...what was written beside the words brought inside the page, every stroke of the drawing by one scale',
   [zr.every(r => r <= (481.9 + 42 + 2) * 12700), zr[0] > 400 * 12700], [true, true]);
-const tall = lib._sbWordInks(Object.assign({}, song, { marks: [{ anchor: 'l:1/w:0', tool: 'w', width: 4, points: [[0, -0.2], [0, 4]] }] }), 22, 481.9, { n: 0 });
+const tall = lib._sbWordInks(Object.assign({}, song, { marks: [{ anchor: 'l:1/w:0', tool: 'w', width: 4, points: [[0, -0.2], [0, 3]] }] }), 22, 481.9, { n: 0 });
 const huge = lib._sbWordInks({ chords: true, lines: Array.from({ length: 60 }, (x, i) => ({ k: 'words', t: 'Line ' + i, a: 'l:' + i })),
   marks: [{ anchor: 'l:0/w:0', tool: 'w', width: 4, points: [[0, 0], [0, 120]] }] }, 22, 481.9, { n: 0 });
 check('the lines a drawing spans kept on one page, so it is not cut at a page\'s end; not when they are most of a page',
@@ -397,7 +404,7 @@ const model = { title: 'Book & "Co" <1>', sub: 'Christmas Eve', kicker: 'Worship
   { num: 1, title: 'One', meta: 'Key G', mode: 'words', cols: false, chords: true, lines: [{ k: 'sec', t: 'Verse 1' }, { k: 'chord', t: 'G    C' }, { k: 'words', t: 'Words here' }, { k: 'blank', t: '' }, { k: 'words', t: 'More' }] },
   { num: 2, title: 'Two', meta: '', mode: 'words', cols: true, chords: true, lines: [{ k: 'chord', t: 'D' }, { k: 'words', t: 'Two words' }] },
   { num: 0, title: 'Notes', meta: '', mode: 'notes', cols: false, chords: false, lines: [{ k: 'words', t: 'Bring candles' }] },
-  { num: 3, title: 'Three', meta: '', mode: 'choir', cols: false, chords: true, lines: [{ k: 'part', t: 'Women', tg: true }, { k: 'chord', t: 'G', tg: true }, { k: 'words', t: 'Sing', tg: true }] },
+  { num: 3, title: 'Three', meta: '', mode: 'choir', cols: false, chords: true, lines: [{ k: 'part', t: 'Women', tg: true }, { k: 'chord', t: 'G   C', tg: true }, { k: 'words', t: 'Sing out', tg: true }] },
   { num: 4, title: 'Four', meta: '', mode: 'words', cols: false, chords: false, lines: [{ k: 'words', t: 'Plain words' }] },
   { num: 5, title: 'Empty', meta: '', mode: 'words', cols: true, chords: true, lines: [], empty: 'No words yet.' }
 ] };
@@ -421,11 +428,14 @@ check('each song starts a page; 2 Col a continuous section of two columns, balan
 check('...the front page ends where the first song begins, the two-column one after its heading',
   [sects[0].last, sects[2].last, sects[3].last], ['5.\tEmpty', '2.  Two', 'Two words']);
 check('every section on A4 with the footer', sects.every(x => /<w:footerReference w:type="default" r:id="rId2"\/><w:type[^>]*\/><w:pgSz w:w="11906" w:h="16838"\/><w:pgMar /.test(x.s)) && !!tail && /xmlns:r=/.test(xml.slice(0, 400)));
-check('a paragraph\'s settings in the schema\'s order: its style, the sung-together bar, the section',
-  paras.every(p => { const pp = (/<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(p) || [])[1] || ''; const a = pp.indexOf('w:pStyle'), b = pp.indexOf('<w:pBdr'), c = pp.indexOf('<w:sectPr'); return a === 1 && (b < 0 || b > a) && (c < 0 || (c > a && c > b)); }));
-const one = paras.filter(p => /Words here|G    C/.test(p)), four = paras.find(p => /Plain words/.test(p));
-check('chords and the words under them fixed width, sized to fit (a short song 16pt); words alone in the song face',
-  [one.map(styleOf), one.every(p => /<w:sz w:val="32"\/>/.test(p)), styleOf(four), /<w:sz /.test(four)], [['SbChord', 'SbLine'], true, 'SbWords', false]);
+check('a paragraph\'s settings in the schema\'s order: its style, the sung-together bar, its tab stops, the section',
+  paras.every(p => { const pp = (/<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(p) || [])[1] || ''; const a = pp.indexOf('w:pStyle'), b = pp.indexOf('<w:pBdr'), t = pp.indexOf('<w:tabs>'), c = pp.indexOf('<w:sectPr'); return a === 1 && (b < 0 || b > a) && (t < 0 || (t > a && t > b)) && (c < 0 || (c > a && c > b && c > t)); }) &&
+  paras.some(p => /<w:pBdr>[\s\S]*<\/w:pBdr><w:tabs>/.test(p)));
+const one = [paras.find(p => styleOf(p) === 'SbChord'), paras.find(p => /Words here/.test(p))], four = paras.find(p => /Plain words/.test(p));
+const runsOf = p => (p.match(/<w:r>[\s\S]*?<\/w:r>/g) || []).map(r => (/<w:tab\/>/.test(r) ? '\t' : '') + ((/<w:t[^>]*>([^<]*)</.exec(r) || [])[1] || ''));
+check('a chord line: each chord on a tab stop over its letter in the words under it -- C over the space after "Words", 42.7pt in -- the words under it sized to fit (a short song 16pt); words alone in the song face',
+  [one.map(styleOf), runsOf(one[0]), (/<w:tabs>(.*?)<\/w:tabs>/.exec(one[0]) || [])[1], one.every(p => /<w:sz w:val="32"\/>/.test(p)), styleOf(four), /<w:sz /.test(four)],
+  [['SbChord', 'SbLine'], ['G', '\t', 'C'], '<w:tab w:val="left" w:pos="853"/>', true, 'SbWords', false]);
 const three = paras.filter(p => /7C3AED/.test(p)).map(styleOf);
 check('a choir\'s part, chords and words sung together carry the bar', three, ['SbPart', 'SbChord', 'SbLine']);
 check('a song with no words says so', paras.some(p => /No words yet\./.test(p) && /<w:i\/>/.test(p)));
@@ -444,7 +454,8 @@ check('the styles\' settings in the schema\'s order (keepNext, pBdr, tabs, spaci
     const order = ['keepNext', 'keepLines', 'pBdr', 'tabs', 'spacing', 'ind', 'jc', 'outlineLvl'].map(t => p.indexOf('<w:' + t)).filter(i => i > -1);
     return order.every((v, i) => !i || v > order[i - 1]);
   }));
-check('the chord lines\' face is Courier New, the songbook\'s chord colour', /w:styleId="SbChord"[\s\S]*?Courier New[\s\S]*?04756F/.test(sty));
+check('no Courier New or Arial left in it: the chords Times New Roman Bold in the songbook\'s chord colour, the words under them Times New Roman',
+  [/Courier|Arial/.test(sty + xml), /w:styleId="SbChord"[^]*?<w:rPr><w:b\/><w:color w:val="04756F"\/><w:sz w:val="32"\/>/.test(sty), /w:styleId="SbLine"[^]*?<w:rPr><w:color w:val="111111"\/><w:sz w:val="32"\/>/.test(sty)], [false, true, true]);
 check('the document is in Times New Roman, the song words 16pt; no Georgia left in it',
   [/<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"\/>/.test(sty),
    /w:styleId="SbWords"[\s\S]*?<w:sz w:val="32"\/><w:szCs w:val="32"\/><\/w:rPr><\/w:style>/.test(sty), /Georgia/.test(sty + xml)], [true, true, false]);
@@ -461,7 +472,7 @@ check('...each drawing in the paragraph of the line it is on, before its words; 
   [/<w:drawing>[\s\S]*DC2626[\s\S]*<\/w:drawing><\/w:r><w:r>[\s\S]*Amazing grace/.test(grace[0]), /<w:drawing>/.test(grace[1]), /<w:drawing>/.test(sweet[1]), /<w:drawing>/.test(sweet[0]),
     (ix.match(/<wp:docPr id="(\d+)"/g) || []).map(v => /(\d+)/.exec(v)[1])], [true, false, true, false, ['1', '2']]);
 const keepX = lib._sbDocxXml({ title: 'K', songs: [{ num: 1, title: 'K', mode: 'words', chords: true, lines: song.lines,
-  marks: [{ anchor: 'l:1/w:0', tool: 'w', width: 4, points: [[0, -0.2], [0, 4]] }] }] });
+  marks: [{ anchor: 'l:1/w:0', tool: 'w', width: 4, points: [[0, -0.2], [0, 3]] }] }] });
 const kp = (keepX.match(/<w:p>[\s\S]*?<\/w:p>/g) || []).filter(p => /SbChord|SbLine|SbGap/.test(p)).map(p => /<w:keepNext\/>/.test(p));
 check('...those lines kept with the next, straight after their style', [kp, (keepX.match(/<w:pStyle w:val="\w+"\/><w:keepNext\/>/g) || []).length], [[true, true, false, false], 2]);
 check('...a held note in italics', /<w:i\/>[\s\S]*Held/.test(lib._sbDocxXml({ title: 'H', songs: [{ num: 1, title: 'H', mode: 'choir', chords: false, lines: [{ k: 'words', t: 'Held', held: true }] }] })));
