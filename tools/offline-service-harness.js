@@ -291,8 +291,12 @@ check('LHC_Net watches Supabase GETs by wrapping fetch',
   has(/var watch = String\(method\)\.toUpperCase\(\) === 'GET' &&/));
 // A Storage picture served from the offline cache says nothing about whether
 // the DATABASE is there, and counting it was one of the two ways this lied.
+// Since gotcha 192 the test is split: `rest` (a database address, which the
+// save version is added to for writes) and `watch` (a GET of one) -- both
+// halves are held, or a watch that drops `rest` counts Storage again.
 check('...and only REST reads count, not a cached Storage picture',
-  has(/String\(url\)\.indexOf\('\/rest\/v1\/'\) !== -1/));
+  has(/var rest = String\(url\)\.indexOf\(SUPA\) !== -1 && String\(url\)\.indexOf\('\/rest\/v1\/'\) !== -1;/) &&
+  has(/var watch = String\(method\)\.toUpperCase\(\) === 'GET' && rest;/));
 check('it is installed BEFORE the supabase-js tag, so the library captures it',
   SRC.indexOf('window.LHC_Net = {') <
   SRC.indexOf('src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'));

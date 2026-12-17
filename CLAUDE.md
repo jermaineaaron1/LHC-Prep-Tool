@@ -70,6 +70,7 @@ The ones worth knowing; there are around 29 in all.
 | `liturgy_collections` | Services the church adds to the Liturgy Library's list (Services > Create Service Collection): `id` ('col-<slug>-<time>'), `label`, `description`, `colour`, `icon`. Read at boot into the same `OCCASIONS` list the built-in services are in, so filing, year folders, sharing and saved liturgies treat one exactly as a built-in one. `migrations/2026-11-14_liturgy_collections.sql`. See gotcha 98 |
 | `service_plan_items` | A service's plan, one row per entry: `kind` note / special / task / ref, keyed by `occasion_id` and `service_key` (the date), with `category`, `title`, `body`, `status`, `who`, `due`, `done`, `note_id` (a task made from a note), `links` and `files` (jsonb). One row each so two people planning one service never write over each other. `migrations/2026-11-14_service_plan_items.sql`. See gotcha 102 |
 | `order_logs` | The change log of a service's liturgy, one row a FILE: `order_id` (no foreign key), `name` (editable), `kind` ('auto' a person's sitting, saved over; 'manual' Save a copy now; 'before' the order before the log began), `saved_by`, `device`, `saved_at` (the database's clock, moved only when `data` changes), `data` (the order as stored: its template's liturgy keys and its items). `migrations/2026-12-09_order_logs.sql`. See gotcha 143 |
+| `app_guard` | One row: `min_save`, the lowest save version (the page's `x-lhc-save` header, `window.LHC_SAVE_VERSION`) whose writes to `orders` and `order_items` the database accepts. The page's key can neither read nor change it; `0` turns the check off. `migrations/2026-12-17_refuse_outdated_saves.sql`. See gotcha 192 |
 | `service_memories` | What people add to a past service on the Memories page, one row per service (`service_key`, the Readings page's key): `title` (null = the day's name), `description`, `photos` [{ url, path, name, at }] (files in the `Liturgy Files` bucket under `memories/<key>/`), `order_id` (no foreign key). Every past service is a memory WITHOUT a row; this only adds to one. `migrations/2026-11-14_service_memories.sql`. See gotcha 99 |
 
 Run `npm run audit` to check the live data for duplicates, orphans, damaged
@@ -11803,6 +11804,77 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/projection-look-harness.js` checks all three, running the fit, the
     room, the template signature and its diff, the look upgrade, the
     background adoption and the rail row lookup; 44 mutation cases.
+
+192. **An out-of-date copy of the app cannot save an order: the database
+    refuses it, and the page asks for a refresh.** From the operator
+    (2026-12-17), Margaret on the 20 Dec order: "things keep disappearing
+    and changing". The change log showed, besides the 16 Dec morning tug of
+    war (gotcha 186), a device with no name left open since before 15 Dec
+    and never refreshed: its saves never said where in the app they were
+    made, though every other device's had since #605 (15 Dec). Three times on
+    16 Dec it wrote its old copy of the order back -- 13 sections and five
+    parts Margaret had removed, and the Peace slide she had moved -- and the
+    fixes of 16 and 17 Dec (#631, #632, #634) could not stop it: a tab keeps
+    the code it was loaded with, and only a copy loaded after them has them.
+    - **Every database write says which save version made it.** `LHC_Net`'s
+      fetch wrapper (the first script, which all of supabase-js goes
+      through) adds `x-lhc-save: <window.LHC_SAVE_VERSION>` to every
+      non-GET, non-HEAD request to `/rest/v1/`, keeping the caller's headers
+      in whatever shape they came (`withSave`). Reads, Storage and other
+      sites are sent as they were. Supabase's CORS allows the header
+      (checked with a preflight, 2026-12-17).
+    - **The database refuses an older one.** A statement-level trigger on
+      `orders` and `order_items` (`lhc_refuse_outdated_save`, security
+      definer, empty search path) reads the header from `request.headers`
+      and refuses -- SQLSTATE `PT426`, so HTTP 426, the message starting
+      `LHC_APP_OUTDATED` -- when it is below `app_guard.min_save`; no header
+      is version 0. Only the page's key is checked (`request.jwt.claims`
+      role anon or authenticated); the SQL editor, the service role and
+      anything with no request headers are not. `min_save` 0 is the off
+      switch. **The migration is run only once the release that sends the
+      header is live**: run before, it refuses every copy, the new one too.
+      The two repair tools that write orders with the page's key
+      (`restore-order.js`, `remove-orphan-songbook-orders.js`) send it, read
+      from Index.html's `var SAVE = <n>;`.
+    - **The page says so** (`#lhcOutdatedBar`, its own script after the PWA
+      install script). `seeRefusal` reads a refused write's answer once and
+      fires `lhc:app-outdated` (`LHC_Net.outdated()` true; a refusal before
+      the bar's script ran is shown as it runs). The bar is red, "your last
+      change was not saved", with Refresh now and no close: every save would
+      be refused. `/api/app-version` answers the save version live
+      (`{ save }`, never cached); a page whose own is lower shows the bar in
+      blue, closeable -- asked 30 s after load, every half hour, on coming
+      back into view and on the internet coming back.
+    - **A refresh comes back to the same place, never Home.**
+      `WO.updatePlace()` says where the screen is -- a standalone songbook
+      `{ sb }`; an order's Songbook, Liturgy Book, LCD Projection, Builder or
+      landing `{ order, view }` (songs / liturgy / lcd / builder / none) --
+      and the bar goes to that deep link with `location.replace`
+      (`lhcAppUpdate.placeUrl`); with no order, the Songs page, Roster or
+      Liturgy page in front. `?view=lcd` is new: it opens LCD Projection
+      (the projector opens only on Project, as ever). `location.reload()` is
+      still nowhere (gotcha 107): only loading the page again gives a copy
+      new code, and this is the one place the app does that.
+    - **By itself only for a newer version, only while hidden, only when
+      nothing would be lost** (`maybeGo`, `safe`): no save waiting or failed
+      (`WO.unsavedWork`), nothing on the wall (`WO.onAir`), no take being
+      recorded (`lhcRecAudio._wakeWant`), nobody typing, not the desk's
+      read-only preview; never inside a frame (the Phone view). A refused
+      save never refreshes by itself: the person made that change, and
+      presses Refresh.
+    - **Raising it**: a release whose saves must not be mixed with older
+      copies raises `var SAVE` in Index.html AND `SAVE` in
+      `app/api/app-version/route.ts` (the harness holds them equal); once it
+      is live, `update app_guard set min_save = <n>;`. Older copies are told
+      by `/api/app-version` first, then refused.
+    - What it does not cover, said rather than discovered: other tables
+      (songs, songbooks, liturgy, drawings) are not checked; and a copy
+      refused loses what it could not save unless the crash journal can put
+      it back after the refresh (gotcha 95: only when nobody saved since).
+    `tools/outdated-copy-harness.js` runs the fetch wrapper with real
+    `Headers`, `Request` and `Response`, the bar and `updatePlace` against
+    stand-ins, and holds the SQL, the route and the tools by their text (83
+    checks), with 21 mutation cases.
 
 ## Quick Commands for Claude Code
 
