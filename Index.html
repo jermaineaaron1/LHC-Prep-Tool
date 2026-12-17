@@ -11151,6 +11151,33 @@ span.lb2-song-seg__b { cursor: default; }
   font: 600 0.78rem/1 'Poppins', sans-serif; cursor: pointer; white-space: nowrap;
 }
 .lb2-song-open:hover { background: #faf3df; }
+/* Two columns (gotcha 195): a switch beside the views; the words of a song
+   so set run down two columns, each verse kept whole where it can be. */
+.lb2-song-views { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lb2-song-2c {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px;
+  border: 1.5px solid #d6cfbd; border-radius: 999px; background: #fff; color: #5b5346;
+  font: 600 0.78rem/1 'Poppins', sans-serif; cursor: pointer; white-space: nowrap;
+}
+.lb2-song-2c.is-on { background: #111; border-color: #111; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+.lb2-song-2c.is-on i { color: #e3c25b; }
+.lb2-song-2c:disabled { opacity: 0.45; cursor: default; }
+.lb2-song-2c:not(:disabled):not(.is-on):hover { background: #faf3df; }
+.lb2-locked .lb2-song-2c { display: none; }
+.ldoc--edit .ldoc-songw.is-2col > .lb2-song-lyrics, .lbw-sw.is-2col { column-count: 2; column-gap: 26px; column-rule: 1px solid #e6dfcf; }
+.ldoc--edit .ldoc-songw.is-2col > .lb2-song-lyrics > *, .lbw-sw.is-2col > * { break-inside: avoid; -webkit-column-break-inside: avoid; }
+.ldoc--edit .ldoc-songw.is-2col > .lb2-song-lyrics > .wo-lyrics-section-header,
+.ldoc--edit .ldoc-songw.is-2col > .lb2-song-lyrics > .wo-lyrics-chord-line,
+.lbw-sw.is-2col > .lbw-sw-label { break-after: avoid; -webkit-column-break-after: avoid; }
+.ldoc--edit .ldoc-songw.is-2col > .lb2-song-lyrics > .wo-lyrics-section-header { display: table; }
+.lbw-2c {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 8px; vertical-align: 1px;
+  border: 1px solid #d6cfbd; border-radius: 999px; background: #fff; color: #6b6352;
+  font: 600 10.5px/16px 'Poppins', sans-serif; cursor: pointer; white-space: nowrap;
+}
+.lbw-2c.is-on { background: #111; border-color: #111; color: #fff; }
+.lbw-2c.is-on i { color: #e3c25b; }
+@media (hover: hover) { .lbw-el:not(:hover):not(.is-current) .lbw-2c:not(.is-on) { opacity: 0; } }
 .lb2-page .lb2-song-lyrics { font-family: var(--lb2-words, Georgia, serif); font-size: 1.1rem; line-height: 1.45; color: #0f172a; overflow-wrap: anywhere; }
 .lb2-page .lb2-song-lyrics .wo-lyrics-section-header {
   display: inline-block; margin: 1.6em 0 0.8em; padding: 5px 10px;
@@ -12990,7 +13017,7 @@ I once was lost but now am found"
         <h3 style="margin:0;font-size:1.1rem;font-weight:700;color:#1e293b;display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-print" style="color:#0e9f6e;"></i> Print, PDF or Word</h3>
         <button onclick="WO.sbClosePrintModal()" style="width:30px;height:30px;border:none;background:#f1f5f9;border-radius:6px;cursor:pointer;font-size:1rem;color:#64748b;">×</button>
       </div>
-      <p style="margin:12px 20px 0;font-size:0.82rem;color:#64748b;">Choose how the songs are set out &mdash; every song at once, or each song its own views below, more than one if you like &mdash; and what goes in with each, then <b>Print</b> &mdash; or <b>Word</b> for a document to edit (the songs and their drawings; attached files are for Print). Word keeps each song on one page where it can &mdash; smaller type, down to 14pt, then two columns &mdash; runs a medley's songs on, and leaves room over lines with no chords to pencil one in.</p>
+      <p style="margin:12px 20px 0;font-size:0.82rem;color:#64748b;">Choose how the songs are set out &mdash; every song at once, or each song its own views below, more than one if you like &mdash; and what goes in with each, then <b>Print</b> &mdash; or <b>Word</b> for a document to edit (the songs and their drawings; attached files are for Print). Word keeps each song on one page where it can &mdash; Times New Roman 14pt, then two columns &mdash; runs a medley's songs on, and leaves room over lines with no chords to pencil one in.</p>
       <div id="sbPrintView" class="sbpv"></div>
       <label style="display:flex;align-items:center;gap:8px;margin:10px 20px 0;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;font-size:0.82rem;color:#1e293b;cursor:pointer;"><input type="checkbox" id="sbp-marks" checked style="width:14px;height:14px;cursor:pointer;"> <span><b>Include drawn remarks</b> <span style="color:#64748b;">— the rings and arrows drawn on the song in the reading view, on the words they were drawn round, in Print and in Word</span></span></label>
       <div id="sbPrintList" style="overflow-y:auto;flex:1;padding:4px 20px 12px;"></div>
@@ -13105,7 +13132,7 @@ I once was lost but now am found"
       </div>
       <div style="display:flex;align-items:center;gap:6px;margin-top:4px;">
         <span style="font-size:0.78rem;color:#64748b;">Custom:</span>
-        <input type="number" id="sbFontSizePtInput" min="6" max="72" step="0.5" value="16"
+        <input type="number" id="sbFontSizePtInput" min="6" max="72" step="0.5" value="14"
           style="width:62px;padding:3px 7px;border:1.5px solid #e2e8f0;border-radius:6px;font-size:0.82rem;outline:none;"
           oninput="WO.sbSetFontSizePt(this.value)" title="Font size in points (6–72 pt)">
         <span style="font-size:0.78rem;color:#64748b;">pt</span>
@@ -63675,6 +63702,11 @@ var WO = (function() {
     if (ly.classList.contains('sbv-serif')) { if (ly.clientWidth) _sbvFitPlace(ly); return; }
     if (ly.classList.contains('sbm-lyrics--nochords')) return;
     var avail = ly.clientWidth; if (!avail) return;
+    // A song the Liturgy Book sets in two columns (gotcha 195): a column.
+    if (ly.classList.contains('lb2-song-lyrics') && ly.parentNode && ly.parentNode.classList && ly.parentNode.classList.contains('is-2col')) {
+      var lcs = getComputedStyle(ly);
+      if (parseInt(lcs.columnCount, 10) > 1) avail = (avail - (parseFloat(lcs.columnGap) || 0)) / 2;
+    }
     var now = Date.now();
     Array.prototype.forEach.call(ly.querySelectorAll('.wo-lyrics-chord-line'), function(cl) {
       var lyr = cl.nextElementSibling;
@@ -81016,22 +81048,26 @@ var WO = (function() {
 
   // ── Font settings ──────────────────────────────────────────────────────────
   // The songbook's page font -- the Font Style panel's -- which the print, its
-  // PDF, the Page view and Book Mode read: Times New Roman at 16pt unless the
-  // songbook chose another (the operator, 2026-12-17; 16pt is 16/12 rem, as
-  // the panel's own pt box counts it). Settings kept before that carry no
-  // `v`, and hold the defaults of their day -- every one of them did -- so
-  // those values are read as the default; from now a choice is kept with
-  // `v: 2` and honoured as it is, Georgia included (pure).
-  var _SB_FONT_DEFAULT = { family: "'Times New Roman',serif", size: '1.333rem', lineHeight: '1.8', padding: '34px 50px 50px', v: 2 };
+  // PDF, the Page view and Book Mode read: Times New Roman at 14pt on 1.73,
+  // a point less between lines than 1.8, unless the songbook chose another
+  // (the operator, 2026-12-18, gotcha 195: "Times New Roman 14 instead of
+  // 16 by default"; 14pt is 14/12 rem, as the panel's own pt box counts it).
+  // Settings kept before carry the defaults of their day -- every one of
+  // them did -- so those values are read as the default: a setting with no
+  // `v` (before 2026-12-17) any of its day's, one with `v: 2` the 16pt and
+  // 1.8 of 2026-12-17. From now a choice is kept with `v: 3` and honoured as
+  // it is, Georgia included (pure).
+  var _SB_FONT_DEFAULT = { family: "'Times New Roman',serif", size: '1.1667rem', lineHeight: '1.73', padding: '34px 50px 50px', v: 3 };
   function _sbFontSettingsFrom(saved) {
-    var d = _SB_FONT_DEFAULT, s = (saved && typeof saved === 'object') ? saved : {}, old = !(+s.v >= 2);
+    var d = _SB_FONT_DEFAULT, s = (saved && typeof saved === 'object') ? saved : {}, old = !(+s.v >= 2), v2 = !(+s.v >= 3);
     var was = function(v, list) { return old && list.indexOf(v) > -1; };
+    var was2 = function(v, list) { return v2 && list.indexOf(v) > -1; };
     return {
       family: !s.family || was(s.family, ['Georgia,serif']) ? d.family : String(s.family),
-      size: !s.size || was(s.size, ['1.05rem', '1.15rem', '1.25rem']) ? d.size : String(s.size),
-      lineHeight: !s.lineHeight || was(String(s.lineHeight), ['1.9', '1.85']) ? d.lineHeight : String(s.lineHeight),
+      size: !s.size || was(s.size, ['1.05rem', '1.15rem', '1.25rem']) || was2(s.size, ['1.333rem']) ? d.size : String(s.size),
+      lineHeight: !s.lineHeight || was(String(s.lineHeight), ['1.9', '1.85']) || was2(String(s.lineHeight), ['1.8']) ? d.lineHeight : String(s.lineHeight),
       padding: !s.padding || was(s.padding, ['24px 36px 40px', '30px 46px 46px']) ? d.padding : String(s.padding),
-      v: 2
+      v: 3
     };
   }
   var _sbFontSettings = _sbFontSettingsFrom(null);
@@ -90190,12 +90226,13 @@ var WO = (function() {
   // letting a long line wrap -- ran a medley's songs on, and gave chordless
   // lines room above: a line's worth, half a line where a whole would not
   // fit the page. So a song is laid out (_sbWordLaid, which follows Word to
-  // a point a page) at 16pt and then down to 14pt, no further, as chosen,
+  // a point a page) at 14pt, its floor and since 2026-12-18 its size (gotcha
+  // 195: 16pt was the default for a day), as chosen,
   // with half the room, and then -- a song set out as words -- in two
   // columns, until it fits one page; one that fits no page takes the fewest
   // pages. A chord line and its words too wide for the column are cut into
   // two pairs at a word, never wrapped, so no chord leaves its letter.
-  var _SB_PAGE_H = 728.5, _SB_FIT_SLACK = 6, _SB_MED_GAP = 28, _SB_FIT_SIZES = [32, 31, 30, 29, 28];
+  var _SB_PAGE_H = 728.5, _SB_FIT_SLACK = 6, _SB_MED_GAP = 28, _SB_FIT_SIZES = [28];
   // A chord line from its chords and where each stands (pure): a space at
   // least between two.
   function _sbWordChordRow(toks) {
@@ -90378,7 +90415,7 @@ var WO = (function() {
   // head: its heading's height, pages, fits: one page, auto: two columns it
   // was not given, cont: rows a cut made }. Tried in turn -- as chosen, as
   // chosen with half the room, then (words chosen as one column) in two
-  // columns, and with half the room -- each from 16pt to 14pt: the first
+  // columns, and with half the room -- each at 14pt (_SB_FIT_SIZES): the first
   // that fits one page. None does: the fewest pages, in the same order.
   // Within one, the largest size that cuts no more than two lines more
   // than the fewest cuts.
@@ -90392,7 +90429,7 @@ var WO = (function() {
       return { hp: hp, cols: !!cols, room: room, lines: lines, h: fl.last, pages: fl.pages, head: head, fits: fl.pages === 1, auto: false,
         cont: lines.filter(function(l) { return l.cont; }).length };
     };
-    if (s.mode === 'notes') { var nt = one(false, 32, 1); nt.hp = 0; return nt; }
+    if (s.mode === 'notes') { var nt = one(false, 28, 1); nt.hp = 0; return nt; }
     var hasRoom = !!s.chords && _sbWordPrep(s.lines, true, 16, 1e6, 1).some(function(l) { return l.room; });
     var ways = [[!!s.cols, 1]];
     if (hasRoom) ways.push([!!s.cols, 0.5]);
@@ -90492,10 +90529,10 @@ var WO = (function() {
   // size, line height, ascent, descent, and the space before and after.
   function _sbWordFace(l, s, hp) {
     if (l.k === 'chord' || (l.k === 'words' && s.chords)) {
-      var z = (hp || 32) / 2 * (l.k === 'chord' && l.room ? l.room : 1);
-      return { mono: false, bold: l.k === 'chord', size: z, lh: 1.1499 * z, asc: 0.9336 * z, desc: 0.2163 * z, before: 0, after: l.k === 'chord' ? 0 : 4 };
+      var z = (hp || 28) / 2 * (l.k === 'chord' && l.room ? l.room : 1);
+      return { mono: false, bold: l.k === 'chord', size: z, lh: 1.1499 * z, asc: 0.9336 * z, desc: 0.2163 * z, before: 0, after: l.k === 'chord' ? 0 : 3 };
     }
-    if (l.k === 'words') { var zw = (hp || 32) / 2; return { mono: false, size: zw, lh: 1.1499 * zw * 1.15, asc: 0.9336 * zw, desc: 0.2163 * zw, before: 0, after: 2 }; }
+    if (l.k === 'words') { var zw = (hp || 28) / 2; return { mono: false, size: zw, lh: 1.1499 * zw * 1.15, asc: 0.9336 * zw, desc: 0.2163 * zw, before: 0, after: 1 }; }
     if (l.k === 'sec') return { before: 10, h: 1.1499 * 9.5 * 1.15, after: 3 };
     if (l.k === 'part') return { before: 4, h: 1.1499 * 8.5 * 1.15, after: 0 };
     return { before: 0, h: 10, after: 0 };
@@ -90759,7 +90796,7 @@ var WO = (function() {
       // the drawings, each in the paragraph of what it was drawn on
       var ink = _sbWordInks(s, hp, colW, ctr);
       // an empty line takes its height from its paragraph's own size
-      var mkOf = function(z) { return (z && z !== 32) ? '<w:rPr><w:sz w:val="' + z + '"/><w:szCs w:val="' + z + '"/></w:rPr>' : ''; };
+      var mkOf = function(z) { return (z && z !== 28) ? '<w:rPr><w:sz w:val="' + z + '"/><w:szCs w:val="' + z + '"/></w:rPr>' : ''; };
       var mk = mkOf(hp);
       var body = (s.lines || []).map(function(l, j) {
         var d = ink.at[j] || '', kp = !!ink.keep[j];
@@ -90769,14 +90806,14 @@ var WO = (function() {
         if (l.k === 'chord') {
           // each chord on a tab stop over its letter (_sbWordChordLay); Word
           // keeps 64 stops a paragraph at most
-          var cl = _sbWordChordLay(l.t, _sbWordUnder(s.lines, j), (hp || 32) / 2);
+          var cl = _sbWordChordLay(l.t, _sbWordUnder(s.lines, j), (hp || 28) / 2);
           if (cl.stops.length > 60) return P('SbChord', d + Rn(l.t, { sz: hp || 0 }), l.tg, kp, '', { mark: mk });
           var stops = cl.stops.filter(function(st) { return st.x > 0.05; });
           return P('SbChord', d + cl.stops.map(function(st) { return (st.x > 0.05 ? Rn('', { tab: true }) : '') + Rn(l.t.slice(st.s, st.e), { sz: hp || 0 }); }).join(''), l.tg, kp,
-            stops.map(function(st) { return '<w:tab w:val="left" w:pos="' + Math.round(st.x * 20) + '"/>'; }).join(''), { mark: l.room ? mkOf(Math.round((hp || 32) * l.room)) : mk });
+            stops.map(function(st) { return '<w:tab w:val="left" w:pos="' + Math.round(st.x * 20) + '"/>'; }).join(''), { mark: l.room ? mkOf(Math.round((hp || 28) * l.room)) : mk });
         }
         return s.chords ? P('SbLine', d + Rn(l.t, { sz: hp || 0, i: !!l.held }), l.tg, kp, '', { mark: mk })
-          : P('SbWords', d + Rn(l.t, { sz: (hp && hp !== 32) ? hp : 0, i: !!l.held }), l.tg, kp, '', { mark: mk });
+          : P('SbWords', d + Rn(l.t, { sz: (hp && hp !== 28) ? hp : 0, i: !!l.held }), l.tg, kp, '', { mark: mk });
       });
       if (!body.length) body.push(P('SbWords', s.empty ? Rn(s.empty, { i: true, color: '6B7280' }) : ''));
       // run on, a song is kept whole: Word moves it on if it does not fit
@@ -90829,9 +90866,9 @@ var WO = (function() {
       st('SbMeta', 'Song details', '<w:keepNext/>' + gold + '<w:spacing w:after="240"/>', '<w:i/><w:color w:val="6B7280"/>' + sz(22)) +
       st('SbSection', 'Song section', '<w:keepNext/><w:spacing w:before="200" w:after="60"/>', '<w:b/><w:caps/><w:color w:val="7F5D20"/><w:spacing w:val="20"/>' + sz(19)) +
       st('SbPart', 'Choir part', '<w:keepNext/><w:spacing w:before="80" w:after="0"/>', '<w:b/><w:caps/><w:color w:val="6D28D9"/>' + sz(17)) +
-      st('SbChord', 'Chord line', '<w:keepNext/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/>', '<w:b/><w:color w:val="04756F"/>' + sz(32)) +
-      st('SbLine', 'Words under chords', '<w:spacing w:after="80" w:line="240" w:lineRule="auto"/>', '<w:color w:val="111111"/>' + sz(32)) +
-      st('SbWords', 'Song words', '<w:spacing w:after="40"/>', sz(32)) +
+      st('SbChord', 'Chord line', '<w:keepNext/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/>', '<w:b/><w:color w:val="04756F"/>' + sz(28)) +
+      st('SbLine', 'Words under chords', '<w:spacing w:after="60" w:line="240" w:lineRule="auto"/>', '<w:color w:val="111111"/>' + sz(28)) +
+      st('SbWords', 'Song words', '<w:spacing w:after="20"/>', sz(28)) +
       st('SbGap', 'Gap between verses', '<w:spacing w:after="0" w:line="200" w:lineRule="exact"/>', sz(12)) +
       st('Footer', 'footer', '<w:jc w:val="center"/>', '<w:color w:val="6B7280"/>' + sz(20)) +
       '</w:styles>';
@@ -98337,12 +98374,13 @@ var WO = (function() {
     }
     var cur = _lbdCurSec === sec.id && _lbdCurEl === 'song:' + s.id;
     var md = _woMedleyOf(s.id);
-    var words = _lbdView === 'document' ? _lbdSongWordsHtml(s) : '';
+    var two = _lbdSongIs2c(s.id), words = _lbdView === 'document' ? _lbdSongWordsHtml(s, two) : '';
     return '<div class="lbw-el lbw-el--song' + (cur ? ' is-current' : '') + (md ? ' lbw-el--md' : '') + '" data-song="' + _lbdEsc(s.id) + '" data-drag="song">' + _lbdElGrip() +
       '<div class="lbw-el-main"><div class="lbw-el-line">' +
         '<span class="lbw-kind">Song</span>' +
         (md ? '<span class="lbw-md" title="Sung straight into the next song: a medley">Medley ' + (md.at + 1) + '/' + md.n + '</span>' : '') +
         '<span class="lbw-el-title">' + _lbdEsc(s.title || 'Song') + '</span>' +
+        '<button type="button" class="lbw-2c' + (two ? ' is-on' : '') + '" data-act="song-2col" aria-pressed="' + two + '" title="' + (two ? 'In two columns in the Liturgy Book, the PDF and Word. Tap for one' : 'Two columns in the Liturgy Book, the PDF and Word') + '"><i class="fa-solid fa-table-columns" aria-hidden="true"></i>2 Col</button>' +
         (meta.length ? '<span class="lbw-el-meta">' + _lbdEsc(meta.join(' · ')) + '</span>' : '') +
       '</div>' + words + '</div>' +
       '<span class="lbw-tools">' +
@@ -99352,11 +99390,11 @@ var WO = (function() {
     var lib = _lbdLibSong(s.songId);
     return (s.hasCustomLyrics && s.customLyrics) ? s.customLyrics : (s.lyrics || s.masterLyrics || (lib && lib.lyrics) || '');
   }
-  function _lbdSongWordsHtml(s) {
+  function _lbdSongWordsHtml(s, two) {
     var paras = _lbdExportParas([_lbdSongWordsOf(s)], { song: true }), col = false, widest = 0;
     if (!paras.length) return '';
     paras.forEach(function(p) { p.lines.forEach(function(ln) { if (ln.indent) col = true; if (ln.who) widest = Math.max(widest, ln.who.length + 1); }); });
-    return '<div class="lbw-sw" style="--lbw-col: ' + _lbdColCss(widest) + '" title="The words as the Songbook has them. Double-tap to open the Songbook">' +
+    return '<div class="lbw-sw' + (two ? ' is-2col' : '') + '" style="--lbw-col: ' + _lbdColCss(widest) + '" title="The words as the Songbook has them. Double-tap to open the Songbook">' +
       paras.map(function(p) {
         if (p.label) return '<div class="lbw-sw-label">' + _lbdEsc(p.label) + '</div>';
         return '<div class="lbw-sw-p">' + p.lines.map(function(ln) {
@@ -101907,7 +101945,8 @@ var WO = (function() {
             var words = (s.hasCustomLyrics && s.customLyrics) ? s.customLyrics : (s.lyrics || s.masterLyrics || (lib && lib.lyrics) || '');
             parts.push({ kind: 'Song', title: s.title || 'Song',
               meta: [k ? 'Key ' + k : '', s.artist || (lib && lib.artist) || '', mdAt[s.id] || ''].filter(Boolean).join(' · '),
-              notes: String(s.liturgistNotes || '').trim(), paras: _lbdExportParas([words], { song: true }), id: s.id, type: 'song', entry: s });
+              notes: String(s.liturgistNotes || '').trim(), paras: _lbdExportParas([words], { song: true }), id: s.id, type: 'song', entry: s,
+              chords: _lb2SongViewOf(s) === 'chords' ? _lbdSongChordLines(s) : null });
             return;
           }
           var it = x.it, t = it.itemType;
@@ -101921,6 +101960,26 @@ var WO = (function() {
         return { num: i + 1, title: sec.title || ('Section ' + (i + 1)), notes: String(sec.notes || '').trim(), parts: parts, id: sec.id };
       })
     };
+  }
+  // A song's lines as the book shows them with its chords (gotcha 195), in
+  // the key sung -- { k: 'sec' | 'chord' | 'words' | 'blank', t } -- for
+  // Word; null when it has no chords, or its blocks are not lines.
+  function _lbdSongChordLines(s) {
+    var html = _sbmLyricsSource(s), steps = _sbmStepsOf(s);
+    if (!String(html || '').replace(/<[^>]*>/g, '').trim()) return null;
+    if (steps) html = _sbTransposeHtml(html, steps);
+    var box = document.createElement('div'), out = [];
+    box.innerHTML = html;
+    for (var n = box.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 3) { if (String(n.nodeValue || '').trim()) return null; continue; }
+      if (n.nodeType !== 1) continue;
+      var c = n.classList, t = String(n.textContent || '').replace(/\u00a0/g, ' ').replace(/\s+$/, '');
+      if (c.contains('wo-lyrics-chord-pair')) return null;
+      if (c.contains('wo-lyrics-empty-line') || !t.trim()) out.push({ k: 'blank', t: '' });
+      else if (c.contains('wo-lyrics-section-header')) out.push({ k: 'sec', t: t.trim().replace(/^\[\s*|\s*\]$/g, '') });
+      else out.push({ k: c.contains('wo-lyrics-chord-line') ? 'chord' : 'words', t: t });
+    }
+    return out.some(function(l) { return l.k === 'chord'; }) ? out : null;
   }
   function _lbdExportName(ext) {
     var o = currentOrderData || {};
@@ -101986,7 +102045,10 @@ var WO = (function() {
     // the speakers' column is as wide as the part's widest name (COL at
     // least, COLMAX at most) and a section's name starts past the widest
     // section number, both measured at the size they are drawn.
-    var BODY = 13.5, LEAD = 19, GAP = 8, COL = 34, COLMAX = Math.round((R - L) * 0.3);
+    // Times 14pt and a point less between lines (the operator, 2026-12-18:
+    // "Times New Roman 14 instead of 16 by default. And reduce the spacings
+    // in between line 1 point lesser to save more pages"): 14 x 1.33.
+    var BODY = 14, LEAD = 18.6, NOTE_LEAD = 16, LABL = 15, GAP = 8, COL = 34, COLMAX = Math.round((R - L) * 0.3);
     var SZ = { kicker: 10.5, title: 26, sub: 14, note: 12.5, head: 17, kind: 9.5, part: 14.5, meta: 12, label: 12, foot: 10.5 };
     doc.setProperties({ title: m.service + ' - Order of Worship', subject: [m.date, m.occasion].filter(Boolean).join(' - '), creator: 'LHC Worship Prep' });
     var font = function(r) {
@@ -102057,7 +102119,7 @@ var WO = (function() {
     // a line at a time, so a note that runs on to the next page has its bar
     // there too.
     var note = function(text, label) {
-      var lead = 17, lns = wrap([{ t: label + ' ', b: true, i: true, s: SZ.note, c: NOTE }, { t: text, i: true, s: SZ.note, c: NOTE }], R - L - 12);
+      var lead = NOTE_LEAD, lns = wrap([{ t: label + ' ', b: true, i: true, s: SZ.note, c: NOTE }, { t: text, i: true, s: SZ.note, c: NOTE }], R - L - 12);
       lns.forEach(function(ln, k) {
         var broke = room(lead);
         draw(ln, L + 12, y + lead * 0.74);
@@ -102151,7 +102213,7 @@ var WO = (function() {
     // sc sizes the words and labels (not the part's heading): 1, or less to
     // keep a part whole on its page.
     var noteRows = function(text, label) {
-      var lead = 17, lns = wrap([{ t: label + ' ', b: true, i: true, s: SZ.note, c: NOTE }, { t: text, i: true, s: SZ.note, c: NOTE }], R - L - 12);
+      var lead = NOTE_LEAD, lns = wrap([{ t: label + ' ', b: true, i: true, s: SZ.note, c: NOTE }, { t: text, i: true, s: SZ.note, c: NOTE }], R - L - 12);
       return lns.map(function(ln, k) {
         return { h: lead, gap: k === lns.length - 1 ? 8 : 0, line: false, stick: true, end: false, paint: function(top, first) {
           draw(ln, L + 12, top + lead * 0.74);
@@ -102174,7 +102236,7 @@ var WO = (function() {
       var partCol = _lbdExportCol(p), col = colFor(p, fs);
       p.paras.forEach(function(para) {
         if (para.label) {
-          var ll = Math.round(16 * sc * 100) / 100, lls = wrap([{ t: para.label, i: true, s: Math.round(SZ.label * sc * 100) / 100, c: GREY }], R - L);
+          var ll = Math.round(LABL * sc * 100) / 100, lls = wrap([{ t: para.label, i: true, s: Math.round(SZ.label * sc * 100) / 100, c: GREY }], R - L);
           lls.forEach(function(ln, k) { add(ll, k === lls.length - 1 ? 1 : 0, function(top) { draw(ln, L, top + ll * 0.74); }, { stick: true }); });
         }
         var hasCol = partCol || para.lines.some(function(ln) { return ln.indent; });
@@ -102241,7 +102303,78 @@ var WO = (function() {
       if (best < 0 && fresh) { for (c = a + n - 1; c > a && rs[c].stick; c--); best = Math.max(a, c); }
       return best;
     };
+    // A song in two columns (gotcha 195): its lines as units (_ldocColPlan)
+    // at a size, each a line of words with its verse's name over the first,
+    // a stanza's first line the place a column is best broken.
+    var c2 = m.design && Array.isArray(m.design.c2) ? m.design.c2.filter(function(x) { return typeof x === 'string'; }) : [], GAP2 = 20, CW2 = (R - L - GAP2) / 2;
+    var isTwo = function(p) { return !!(p && p.type === 'song' && c2.indexOf(p.id) >= 0 && p.paras && p.paras.length); };
+    var twoUnits = function(p, fs) {
+      var lead = Math.round(LEAD * fs / BODY * 100) / 100, ll = Math.round(LABL * fs / BODY * 100) / 100, ls = Math.round(SZ.label * fs / BODY * 100) / 100;
+      var partCol = _lbdExportCol(p), col = Math.min(colFor(p, fs), Math.round(CW2 * 0.35)), units = [];
+      var unit = function(rows, para) {
+        units.push({ h: rows.reduce(function(a, r) { return a + r.h; }, 0), gap: para && units.length ? 6 : 0, stz: !!para && units.length > 0,
+          paint: function(x, top) { rows.forEach(function(r) { r.draw(x, top); top += r.h; }); } });
+      };
+      p.paras.forEach(function(para) {
+        var lab = para.label ? wrap([{ t: para.label, i: true, s: ls, c: GREY }], CW2) : [], first = true;
+        var labRows = lab.map(function(lf, k) { return { h: ll + (k === lab.length - 1 ? 1 : 0), draw: function(x, top) { draw(lf, x, top + ll * 0.74); } }; });
+        var hasCol = partCol || para.lines.some(function(ln) { return ln.indent; });
+        para.lines.forEach(function(ln) {
+          var runs = p.verses ? _lbdVerseRuns(ln.text) : [{ t: ln.text }];
+          runs.forEach(function(r) { r.b = ln.people; r.s = fs; });
+          var xo = hasCol ? col : 0, lines = wrap(runs, CW2 - xo), who = ln.who ? _lbdPdfText(ln.who + ':') : '';
+          if (!lines.length) lines = [[]];
+          font({ b: true, s: fs });
+          var own = !!who && (!hasCol || doc.getTextWidth(who) + GAP > col), rows = first ? labRows.slice() : [];
+          if (own) rows.push({ h: lead, draw: function(x, top) { font({ b: true, s: fs }); doc.setTextColor.apply(doc, GREEN); doc.text(who, x, top + lead * 0.74); } });
+          lines.forEach(function(frags, k) {
+            rows.push({ h: lead, draw: function(x, top) {
+              var base = top + lead * 0.74;
+              if (!k && who && !own) { font({ b: true, s: fs }); doc.setTextColor.apply(doc, GREEN); doc.text(who, x, base); }
+              draw(frags, x + xo, base);
+            } });
+          });
+          unit(rows, first);
+          first = false;
+        });
+        if (first && labRows.length) unit(labRows, true);
+      });
+      return units;
+    };
+    var twoMemo = {};
+    var twoLay = function(p) {
+      if (twoMemo[p.id]) return twoMemo[p.id];
+      var hr = partRows({ kind: p.kind, title: p.title, meta: p.meta, notes: p.notes, paras: [] }, 1), memo = {};
+      var hh = hr.length ? rowsH(hr, 0, hr.length - 1) + hr[hr.length - 1].gap : 0;
+      return (twoMemo[p.id] = { hr: hr, hh: hh, at: function(fs) { return memo[fs] || (memo[fs] = twoUnits(p, fs)); } });
+    };
+    // avail: what is left of this page, null at a page's top.
+    var twoPick = function(p, avail) {
+      var t = twoLay(p), full = BOT - TOP;
+      return _ldocColChoose(t.at, BODY, (avail == null ? full : avail) - t.hh - 1, full - t.hh - 1, full - 1);
+    };
+    var paintTwoCol = function(p) {
+      var t = twoLay(p), pick = twoPick(p, y > TOP + 0.01 ? BOT - y : null);
+      if (pick.fresh && y > TOP + 0.01) { doc.addPage(); y = TOP; }
+      t.hr.forEach(function(r, j) { r.paint(y, j === 0); y += r.h + r.gap; });
+      var units = t.at(pick.size), cols = pick.plan.cols;
+      for (var c = 0; c < cols.length; c += 2) {
+        if (c) { doc.addPage(); y = TOP; }
+        var bottom = y;
+        [cols[c], cols[c + 1]].forEach(function(rg, side) {
+          if (!rg) return;
+          var yy = y, x0 = L + side * (CW2 + GAP2);
+          for (var j = rg[0]; j < rg[1]; j++) { if (j > rg[0]) yy += units[j].gap; units[j].paint(x0, yy); yy += units[j].h; }
+          bottom = Math.max(bottom, yy);
+        });
+        doc.setDrawColor(230, 223, 207); doc.setLineWidth(0.5);
+        doc.line(L + CW2 + GAP2 / 2, y + 2, L + CW2 + GAP2 / 2, bottom - 2);
+        y = bottom;
+      }
+      y += 6;
+    };
     var paintPart = function(p) {
+      if (isTwo(p)) { paintTwoCol(p); return; }
       var rs = layPart(p, BOT - y), a = 0;
       while (a < rs.length) {
         var c = cutAt(rs, a, BOT - y, y <= TOP + 0.01);
@@ -102260,7 +102393,8 @@ var WO = (function() {
         var hh = 12 + hl.length * 21 + 12, p0 = sec.parts[0];
         if (sec.notes) hh += rowsH(noteRows(sec.notes, 'Note:'), 0, noteRows(sec.notes, 'Note:').length - 1) + 8;
         var room0 = BOT - y - hh, ok = room0 >= 0;
-        if (ok && p0) { var r0 = layPart(p0, room0); ok = !r0.length || cutAt(r0, 0, room0, false) >= 0; }
+        if (ok && p0 && isTwo(p0)) ok = !twoPick(p0, room0).fresh;
+        else if (ok && p0) { var r0 = layPart(p0, room0); ok = !r0.length || cutAt(r0, 0, room0, false) >= 0; }
         if (!ok) { doc.addPage(); y = TOP; } else y += 12;
       }
       hl.forEach(function(ln, k) {
@@ -102352,7 +102486,7 @@ var WO = (function() {
   function _lbdDocxOvScale(m) {
     var one = 717 - 160, avail = 2 * 717 - 160, sc = 1;
     var est = function(sc) {
-      var pt = 13.5 * sc, cols = _lbdDocxOvCols(m, pt), h = 0;
+      var pt = 14 * sc, cols = _lbdDocxOvCols(m, pt), h = 0;
       m.sections.forEach(function(sec) {
         var n = _lbdDocxLines(sec.title, pt, cols[1] - 120), p = 0;
         sec.parts.forEach(function(x) { var lb = _lbdOvLabel(x); if (lb) p += _lbdDocxLines(lb, pt, cols[2] - 120); });
@@ -102366,7 +102500,7 @@ var WO = (function() {
     return sc;
   }
   function _lbdDocxOv(m, X) {
-    var P = _lbdDocxP, Rn = _lbdDocxRun, sc = _lbdDocxOvScale(m), sz = Math.round(27 * sc), C = _lbdDocxOvCols(m, 13.5 * sc);
+    var P = _lbdDocxP, Rn = _lbdDocxRun, sc = _lbdDocxOvScale(m), sz = Math.round(28 * sc), C = _lbdDocxOvCols(m, 14 * sc);
     var bd = '<w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="968C76"/></w:tcBorders>';
     var cell = function(w, paras) { return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + bd + '</w:tcPr>' + paras + '</w:tc>'; };
     var rows = m.sections.map(function(sec) {
@@ -102403,10 +102537,97 @@ var WO = (function() {
       return i < counts.length - 1 && (head < 3 || tail < next);
     });
   }
+  // A song in Word as lines (pure): its chord lines over their words when the
+  // book shows them (p.chords), else its words -- { k: 'label' | 'chord' |
+  // 'cw' (words under chords) | 'words', t, under, end (a stanza's last) }.
+  function _lbdDocxSongLines(p) {
+    var out = [], L = p.chords;
+    if (L && L.length) {
+      L.forEach(function(l, j) {
+        if (l.k === 'blank') { if (out.length) out[out.length - 1].end = true; return; }
+        if (l.k === 'sec') { if (out.length) out[out.length - 1].end = true; out.push({ k: 'label', t: l.t }); return; }
+        if (l.k === 'chord') { var u = L[j + 1]; out.push({ k: 'chord', t: l.t, under: u && u.k === 'words' ? u.t : null }); return; }
+        out.push({ k: out.length && out[out.length - 1].k === 'chord' ? 'cw' : 'words', t: String(l.t).replace(/\s+$/, '') });
+      });
+    } else {
+      (p.paras || []).forEach(function(pa) {
+        if (out.length) out[out.length - 1].end = true;
+        if (pa.label) out.push({ k: 'label', t: pa.label });
+        pa.lines.forEach(function(ln) { out.push({ k: 'words', t: (ln.who ? ln.who + ': ' : '') + ln.text, b: !!ln.people }); });
+      });
+    }
+    if (out.length) out[out.length - 1].end = true;
+    while (out.length && (out[out.length - 1].k === 'label' || out[out.length - 1].k === 'chord') && !out[out.length - 1].t.trim()) out.pop();
+    return out;
+  }
+  // How high each line stands in Word at z points in a column colW wide
+  // (pure, Times New Roman's widths, _sbWordLay), as units for the columns
+  // (_ldocColPlan): a verse's name and a chord line go with what follows.
+  function _lbdDocxSongUnits(lines, z, colW, lm) {
+    var units = [], cur = null, after = 0, stz = false;
+    lines.forEach(function(l, i) {
+      var lz = z * 12 / 14, h, before = 0, aft = 0;
+      if (l.k === 'label') { h = 1.1499 * lz * lm * _sbWordLay(l.t, lz, false, colW, false).lines; before = 5; aft = 1; }
+      else if (l.k === 'chord') { h = 1.1499 * z * (_sbWordChordLay(l.t, l.under, z).end > colW + 0.01 ? 2 : 1); }
+      else if (l.k === 'cw') { h = 1.1499 * z * _sbWordLay(l.t, z, false, colW, false).lines; aft = l.end ? 7 : 2; }
+      else { h = 1.1499 * z * lm * _sbWordLay(l.t, z, false, colW, !!l.b).lines; aft = l.end ? 7 : 0; }
+      var gap = i ? Math.max(after, before) : 0;
+      if (!cur) { cur = { h: 0, gap: gap, stz: units.length > 0 && (stz || l.k === 'label') }; stz = false; }
+      else cur.h += gap;
+      cur.h += h;
+      after = aft;
+      if (l.k === 'label' || l.k === 'chord') return;
+      units.push(cur); cur = null;
+      if (l.end) stz = true;
+    });
+    if (cur) units.push(cur);
+    return units;
+  }
   // X: the order's design for Word (_ldocDocxSpec, gotcha 146); without it,
   // the export's own look.
   function _lbdDocxXml(m, X) {
-    var P = _lbdDocxP, Rn = _lbdDocxRun, body = '', BODY = 13.5;
+    var P = _lbdDocxP, Rn = _lbdDocxRun, body = '', BODY = 14;
+    // Sections (gotcha 195): a song in two columns is a section of its own
+    // -- the one before it ends on its heading, the one after it starts
+    // where it ends -- each carrying the page's size, margins and border.
+    var M0 = (X && X.mar) || 1247, lm = ((X && X.line) || 277) / 240, sType = 'nextPage';
+    var sectXml = function(type, cols) {
+      return '<w:sectPr>' + (X && X.hdrXml ? '<w:headerReference w:type="default" r:id="rIdHdr"/>' : '') + (X && X.foot === false ? '' : '<w:footerReference w:type="default" r:id="rId2"/>') +
+        '<w:type w:val="' + type + '"/><w:pgSz w:w="11906" w:h="16838"/>' +
+        '<w:pgMar w:top="' + M0 + '" w:right="' + M0 + '" w:bottom="' + M0 + '" w:left="' + M0 + '" w:header="567" w:footer="567" w:gutter="0"/>' + ((X && X.pgBorders) || '') +
+        (cols > 1 ? '<w:cols w:num="2" w:space="567" w:sep="1"/>' : '') + '</w:sectPr>';
+    };
+    var pageH = (16838 - 2 * M0) / 20, fullW = (11906 - 2 * M0) / 20, colW2 = (11906 - 2 * M0 - 567) / 40;
+    var twoOf = function(p) { return !!(p && p.type === 'song' && X && X.c2 && X.c2.indexOf(p.id) >= 0 && _lbdDocxSongLines(p).length > 1); };
+    // A song in two columns set at the largest size from the words' down to
+    // 11pt that keeps it on one page under its heading, else on the fewest
+    // pages; on a page of its own when it takes more than 40% of one.
+    var twoFit = function(p) {
+      var lines = _lbdDocxSongLines(p), headH = 34 + (p.notes ? 26 : 0), memo = {};
+      var def = (X && X.wordsPt) || BODY;
+      var pick = _ldocColChoose(function(z) { return memo[z] || (memo[z] = _lbdDocxSongUnits(lines, z, colW2, lm)); }, def, null, pageH - headH - 6, pageH - 6);
+      return { lines: lines, z: pick.size, fresh: pick.plan.pages > 1 || pick.plan.h + headH > pageH * 0.4 };
+    };
+    // A song's lines as Word paragraphs at z points: the chords on tab stops
+    // over their letters (_sbWordChordLay); keepNext within a stanza when it
+    // stands in two columns, so a column breaks between stanzas.
+    var songParas = function(lines, z, two) {
+      var hp = Math.round(z * 2), lhp = Math.round(24 * z / 14);
+      return lines.map(function(l, i) {
+        var keep = l.k === 'label' || l.k === 'chord' || (two && !l.end && i < lines.length - 1);
+        var kp = keep ? '<w:keepNext/>' : '';
+        if (l.k === 'label') return P('LbdLabel', Rn(l.t, { sz: lhp }));
+        if (l.k === 'chord') {
+          var cl = _sbWordChordLay(l.t, l.under, z), sp = '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>';
+          if (cl.stops.length > 60) return P('LbdBody', Rn(l.t, { b: true, color: '04756F', sz: hp }), kp + sp);
+          var stops = cl.stops.filter(function(st) { return st.x > 0.05; });
+          return P('LbdBody', cl.stops.map(function(st) { return (st.x > 0.05 ? Rn('', { tab: true }) : '') + Rn(l.t.slice(st.s, st.e), { b: true, color: '04756F', sz: hp }); }).join(''),
+            kp + (stops.length ? '<w:tabs>' + stops.map(function(st) { return '<w:tab w:val="left" w:pos="' + Math.round(st.x * 20) + '"/>'; }).join('') + '</w:tabs>' : '') + sp);
+        }
+        if (l.k === 'cw') return P('LbdBody', Rn(l.t, { sz: hp }), kp + '<w:spacing w:after="' + (l.end ? 140 : 40) + '" w:line="240" w:lineRule="auto"/>');
+        return P('LbdBody', Rn(l.t, { sz: hp, b: !!l.b }), kp + (l.end ? '<w:spacing w:after="140"/>' : ''));
+      });
+    };
     var PB = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>', brk = function(k) { return !!(X && X.brk && X.brk.indexOf(k) >= 0); };
     // A section's name starts at a tab past the widest number of them all.
     var hTab = 480;
@@ -102419,15 +102640,37 @@ var WO = (function() {
     if (sub) body += P('Subtitle', Rn(sub));
     body += m.overview !== false && m.sections.length ? _lbdDocxOv(m, X) : '';
     if (m.notes) body += P('LbdNote', Rn('Service notes: ', { b: true }) + Rn(m.notes));
+    // Straight after a page break, no other is needed (a blank page).
+    var _atTop = function() { return /<w:br w:type="page"\/><\/w:r><\/w:p>$/.test(body); };
+    var fits = {};
     m.sections.forEach(function(sec) {
       if (brk('s:' + sec.id)) body += PB;
-      body += P('Heading1', Rn(sec.num + '.', {}) + Rn('', { tab: true }) + Rn(sec.title) + (X && X.flAt ? X.flAt('s:' + sec.id) : ''), hX);
+      var p0 = sec.parts[0], f0 = twoOf(p0) ? (fits[p0.id] = twoFit(p0)) : null;
+      body += P('Heading1', Rn(sec.num + '.', {}) + Rn('', { tab: true }) + Rn(sec.title) + (X && X.flAt ? X.flAt('s:' + sec.id) : ''), (f0 && f0.fresh && !_atTop() ? '<w:pageBreakBefore/>' : '') + hX);
       if (sec.notes) body += P('LbdNote', Rn('Note: ', { b: true }) + Rn(sec.notes));
       if (X && X.picAt) body += X.picAt(sec.id, '');
-      sec.parts.forEach(function(p) {
+      sec.parts.forEach(function(p, pi) {
         if (brk('p:' + p.id)) body += PB;
         // A part's floating objects ride in its first paragraph (gotcha 147).
         var flp = X && X.flAt ? X.flAt('p:' + sec.id + '|' + p.id) : '';
+        // A song in two columns, or with its chords (gotcha 195).
+        var two = twoOf(p), cl = p.type === 'song' && p.chords && p.chords.length;
+        if (two || cl) {
+          var f = two ? (fits[p.id] || twoFit(p)) : { lines: _lbdDocxSongLines(p), z: BODY, fresh: false };
+          var hs = [];
+          var hk = Rn(p.kind, (X && X.kind) || { font: 'Arial', b: true, caps: true, sz: 19, color: '6B7280', spacing: 20 }) + Rn('   ') + (p.title ? Rn(p.title) : '') +
+            (p.meta ? Rn('   ' + p.meta, (X && X.meta) || { b: false, i: true, sz: 24, color: '6B7280' }) : '');
+          hs.push(['Heading2', hk + flp, f.fresh && pi && !_atTop() ? '<w:pageBreakBefore/>' : '']);
+          if (p.notes) hs.push(['LbdNote', Rn('Note: ', { b: true }) + Rn(p.notes), '']);
+          if (two) { hs[hs.length - 1][2] += sectXml(sType, 1); sType = 'continuous'; }
+          body += hs.map(function(x) { return P(x[0], x[1], x[2]); }).join('');
+          var wp = songParas(f.lines, f.z, two);
+          if (!wp.length) wp = [P('LbdBody', '')];
+          if (two) wp[wp.length - 1] = wp[wp.length - 1].replace('</w:pPr>', sectXml('continuous', 2) + '</w:pPr>');
+          body += wp.join('');
+          if (X && X.picAt) body += X.picAt(sec.id, p.id);
+          return;
+        }
         if (p.kind !== 'Text' || p.title) {
           var head = Rn(p.kind, (X && X.kind) || { font: 'Arial', b: true, caps: true, sz: 19, color: '6B7280', spacing: 20 }) + Rn('   ');
           if (p.title) head += Rn(p.title);
@@ -102471,7 +102714,8 @@ var WO = (function() {
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' + ((X && X.ns) || '') + '>' +
       '<w:body>' + body +
-      '<w:sectPr>' + (X && X.hdrXml ? '<w:headerReference w:type="default" r:id="rIdHdr"/>' : '') + (X && X.foot === false ? '' : '<w:footerReference w:type="default" r:id="rId2"/>') + '<w:pgSz w:w="11906" w:h="16838"/>' +
+      '<w:sectPr>' + (X && X.hdrXml ? '<w:headerReference w:type="default" r:id="rIdHdr"/>' : '') + (X && X.foot === false ? '' : '<w:footerReference w:type="default" r:id="rId2"/>') +
+      (sType === 'continuous' ? '<w:type w:val="continuous"/>' : '') + '<w:pgSz w:w="11906" w:h="16838"/>' +
       '<w:pgMar w:top="' + M + '" w:right="' + M + '" w:bottom="' + M + '" w:left="' + M + '" w:header="567" w:footer="567" w:gutter="0"/>' + ((X && X.pgBorders) || '') + '</w:sectPr>' +
       '</w:body></w:document>';
   }
@@ -102489,9 +102733,11 @@ var WO = (function() {
     var rule = X ? line(X.rule) : gold, hl = X ? line(X.hb) : gold;
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-      '<w:docDefaults><w:rPrDefault><w:rPr>' + ((X && X.base) || '<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:eastAsia="Georgia" w:cs="Georgia"/>' +
-        '<w:color w:val="1F2933"/><w:sz w:val="27"/><w:szCs w:val="27"/>') + '<w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>' +
-        '<w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="' + ((X && X.line) || 300) + '" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+      '<w:docDefaults><w:rPrDefault><w:rPr>' + ((X && X.base) || '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/>' +
+        '<w:color w:val="1F2933"/><w:sz w:val="28"/><w:szCs w:val="28"/>') + '<w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>' +
+        // Times New Roman 14pt on 18.6pt, the PDF's (a single line in Word is
+        // 1.1499 of the size, so 277/240; gotcha 195).
+        '<w:pPrDefault><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="' + ((X && X.line) || 277) + '" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
       st('Normal', 'Normal') +
       st('LbdKicker', 'Order kicker', '<w:spacing w:after="40"/>' + J('kicker'), R('kicker', '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/><w:caps/><w:color w:val="B88E2F"/><w:spacing w:val="40"/><w:sz w:val="21"/>')) +
       st('Title', 'Title', '<w:keepNext/><w:spacing w:after="60"/>' + J('title'), R('title', '<w:b/><w:sz w:val="52"/><w:szCs w:val="52"/>')) +
@@ -102626,6 +102872,8 @@ var WO = (function() {
     ['kicker', 'title', 'sub', 'head'].forEach(function(k) { if (S[k].al !== 'left') X.jc[k] = '<w:jc w:val="' + (S[k].al === 'center' ? 'center' : 'right') + '"/>'; });
     X.base = _ldocDocxR(S.words);
     X.line = Math.round(240 * D.sp.line);
+    X.wordsPt = S.words.s;
+    X.c2 = (D.c2 || []).slice();
     X.spk = _ldocHex(S.spk.c); X.spkB = S.spk.b;
     X.pplB = S.ppl.b; X.pplC = _ldocHex(S.ppl.c) === _ldocHex(S.words.c) ? '' : _ldocHex(S.ppl.c);
     X.kind = { font: (_ldocFont(S.kind.f) || _LDOC_FONTS[0]).w, b: S.kind.b, i: S.kind.i, caps: S.kind.cap, sz: Math.round(S.kind.s * 2), color: _ldocHex(S.kind.c), spacing: 20 };
@@ -104308,6 +104556,7 @@ var WO = (function() {
       case 'el-menu': _lbdOpenElMenu(btn, c); break;
       case 'el-allslides': lbdAllSlides(c.item); break;
       case 'song-songbook': soOpenInSongbook(c.song); break;
+      case 'song-2col': lb2SongTwoCol(c.song); break;
       case 'add-reading': _lbdInsert('reading', c.sec, btn.getAttribute('data-slot') || ''); break;
       case 'merge-break': _lbdMergeAt(c.item, c.idx); break;
       case 'note-del': _lbdDeleteNote('sec', c.sec); break;
@@ -106147,7 +106396,6 @@ var WO = (function() {
   var _lb2ResizeHandler = null;
   var _lb2FullscreenActive = false;
   var _lb2ShowChords = false;
-  var _lb2TwoCol = false;
   var _lb2FsMouseHandler = null; // document.mousemove handler for fullscreen hover
 
   function openLiturgyBook() {
@@ -106180,7 +106428,6 @@ var WO = (function() {
     _lb2ApplyZoom();
     // Sync toggle button states
     var cbtn = $('lb2ChordsBtn'); if (cbtn) cbtn.classList.toggle('lb2-tool-btn--active', !!_lb2ShowChords);
-    var tcbtn = $('lb2TwoColBtn'); if (tcbtn) tcbtn.classList.toggle('lb2-tool-btn--active', !!_lb2TwoCol);
     // Ensure fullscreen state is reset
     var hdr = modal.querySelector('.lb2-header');
     if (hdr) { hdr.classList.remove('lb2-header--fs-hidden', 'lb2-header--fs-visible'); hdr.style.display = ''; }
@@ -107227,7 +107474,7 @@ var WO = (function() {
       { label: 'Change log: past versions', icon: 'fa-solid fa-clock-rotate-left', run: lbdLog },
       '-',
       { label: _lb2ShowChords ? 'Lyrics on every song' : 'Chords on every song', icon: 'fa-solid fa-guitar', run: lb2ToggleChords },
-      { label: _lb2TwoCol ? 'Two columns: on (tap for off)' : 'Two columns: off (tap for on)', icon: 'fa-solid fa-table-columns', run: lb2ToggleTwoCol },
+      { label: _lb2AllTwoCol() ? 'One column on every song' : 'Two columns on every song', icon: 'fa-solid fa-table-columns', run: lb2ToggleTwoCol },
       '-',
       { label: 'Sync with the other devices', icon: 'fa-solid fa-arrows-rotate', run: lb2Refresh },
       { label: 'Save now', icon: 'fa-solid fa-floppy-disk', run: lb2Save }
@@ -107839,12 +108086,26 @@ var WO = (function() {
     if (btn) btn.classList.toggle('lb2-tool-btn--active', _lb2ShowChords);
     renderLiturgyBookLive();
   }
+  // Every song of the order in two columns, or every one back in one
+  // (gotcha 195): one Builder step, for everyone.
+  function _lb2SongIds() {
+    var ids = [];
+    (songOrderSections || []).forEach(function(s) { if (s && s.id && s.itemType !== 'blank' && ids.indexOf(s.id) < 0) ids.push(s.id); });
+    return ids;
+  }
+  function _lb2AllTwoCol() {
+    var ids = _lb2SongIds();
+    return ids.length > 0 && ids.every(_lbdSongIs2c);
+  }
   function lb2ToggleTwoCol() {
-    _lb2TwoCol = !_lb2TwoCol;
-    var btn = $('lb2TwoColBtn');
-    if (btn) btn.classList.toggle('lb2-tool-btn--active', _lb2TwoCol);
-    var body = $('lb2Body');
-    if (body) body.classList.toggle('lb2-two-col', _lb2TwoCol);
+    var ids = _lb2SongIds(), off = _lb2AllTwoCol();
+    if (!ids.length) { showToast('This order has no songs yet.', 'info'); return; }
+    var done = _ldocCommit(function(d) {
+      var list = Array.isArray(d.c2) ? d.c2.filter(function(x) { return typeof x === 'string' && ids.indexOf(x) < 0; }) : [];
+      if (!off) list = list.concat(ids);
+      if (list.length) d.c2 = list; else delete d.c2;
+    });
+    if (done !== false) showToast(off ? 'Every song back in one column.' : 'Every song in two columns: here, in the Builder, the PDF and Word.', 'success');
   }
   function lb2OpenBookMode() { showToast('Book Mode coming soon', 'info'); }
 
@@ -107924,17 +108185,19 @@ var WO = (function() {
     head: { f: 'times', s: 17, c: '#14532d', b: true, al: 'left' },
     part: { f: 'times', s: 14.5, c: '#1f2933', b: true },
     kind: { f: 'arial', s: 9.5, c: '#6b7280', b: true, cap: true },
-    words: { f: 'times', s: 13.5, c: '#1f2933' },
-    spk: { f: 'times', s: 13.5, c: '#14532d', b: true },
-    ppl: { f: 'times', s: 13.5, c: '#1f2933', b: true },
+    words: { f: 'times', s: 14, c: '#1f2933' },
+    spk: { f: 'times', s: 14, c: '#14532d', b: true },
+    ppl: { f: 'times', s: 14, c: '#1f2933', b: true },
     label: { f: 'times', s: 12, c: '#6b7280', i: true },
     note: { f: 'times', s: 12.5, c: '#4b5563', i: true },
     meta: { f: 'times', s: 12, c: '#6b7280', i: true },
     ovh: { f: 'times', s: 17, c: '#14532d', b: true },
-    ov: { f: 'times', s: 13.5, c: '#1f2933' },
+    ov: { f: 'times', s: 14, c: '#1f2933' },
     cap: { f: 'times', s: 11, c: '#6b7280', i: true, al: 'center' }
   };
-  var _LDOC_SP = { line: 1.4, para: 6, part: 8, sec: 16, mar: 'normal' };
+  // Times New Roman 14 on 1.33 (18.6pt): a point less between lines than
+  // 1.4 gave (the operator, 2026-12-18, gotcha 195).
+  var _LDOC_SP = { line: 1.33, para: 6, part: 8, sec: 16, mar: 'normal' };
   var _LDOC_BD = {
     page: { k: 'none', c: '#b88e2f', w: 1.5 },
     head: { on: true, c: '#b88e2f' }, rule: { on: true, c: '#b88e2f' },
@@ -108007,7 +108270,7 @@ var WO = (function() {
   // over it, every value checked -- the template is anybody's to write.
   function _ldocDesign(tpl) {
     var s = tpl && tpl.docDesign && typeof tpl.docDesign === 'object' ? tpl.docDesign : {};
-    var D = { theme: typeof s.theme === 'string' ? s.theme : 'classic', st: {}, sp: {}, bd: {}, logo: null, bg: null, ov: 'page', foot: s.foot !== false, brk: [] };
+    var D = { theme: typeof s.theme === 'string' ? s.theme : 'classic', st: {}, sp: {}, bd: {}, logo: null, bg: null, ov: 'page', foot: s.foot !== false, brk: [], c2: [] };
     _LDOC_EL.forEach(function(e) {
       var b = _LDOC_BASE[e.k], o = (s.st && s.st[e.k] && typeof s.st[e.k] === 'object') ? s.st[e.k] : {};
       D.st[e.k] = {
@@ -108031,6 +108294,8 @@ var WO = (function() {
     if (s.bg && _ldocUrl(s.bg.url)) D.bg = { url: _ldocUrl(s.bg.url), path: String(s.bg.path || ''), mode: s.bg.mode === 'full' ? 'full' : 'mark', op: _ldocNum(s.bg.op, 0.03, 1, s.bg.mode === 'full' ? 1 : 0.12) };
     if (s.ov === 'flow' || s.ov === 'off') D.ov = s.ov;
     D.brk = Array.isArray(s.brk) ? s.brk.filter(function(x) { return typeof x === 'string' && /^[ps]:/.test(x); }) : [];
+    // The songs set in two columns, by their entries' ids (gotcha 195).
+    D.c2 = Array.isArray(s.c2) ? s.c2.filter(function(x, i, a) { return typeof x === 'string' && x && x.length <= 200 && a.indexOf(x) === i; }).slice(0, 300) : [];
     return D;
   }
   // The pictures between parts (pure), checked.
@@ -108337,11 +108602,11 @@ var WO = (function() {
     return '<div class="ldoc-bgl ldoc-bgl--' + D.bg.mode + '" aria-hidden="true"><img src="' + _ldocEsc(D.bg.url) + '" alt="" crossorigin="anonymous" style="opacity:' + D.bg.op + '"></div>';
   }
   // A song's words from the stored order, as the export prints them.
-  function _ldocSwHtml(paras) {
+  function _ldocSwHtml(paras, two) {
     var col = false, widest = 0;
     (paras || []).forEach(function(p) { p.lines.forEach(function(ln) { if (ln.indent) col = true; if (ln.who) widest = Math.max(widest, ln.who.length + 1); }); });
     if (!paras || !paras.length) return '';
-    return '<div class="ldoc-sw" style="--lbw-col: ' + _lbdColCss(widest) + '">' + paras.map(function(p) {
+    return '<div class="ldoc-sw' + (two ? ' is-2col' : '') + '" style="--lbw-col: ' + _lbdColCss(widest) + '">' + paras.map(function(p) {
       if (p.label) return '<div class="ldoc-sw-label ldoc-b ldoc-keep">' + _ldocEsc(p.label) + '</div>';
       return '<div class="ldoc-sw-p">' + p.lines.map(function(ln) {
         var spk = ln.who ? '<span class="lbw-spk">' + _ldocEsc(ln.who) + ': </span>' : '';
@@ -108389,16 +108654,16 @@ var WO = (function() {
     } else if (o.edit) h += '<div class="ldoc-ph ldoc-ph--bare">' + _ldocToolsHtml(sec.id, p.id, 'p:' + p.id, D.brk.indexOf('p:' + p.id) >= 0) + '</div>';
     if (p.notes) h += '<div class="ldoc-note ldoc-b ldoc-keep"><b>Note:</b> ' + _ldocEsc(p.notes) + '</div>';
     if (p.type === 'song') {
-      var e = p.entry;
+      var e = p.entry, two = (D.c2 || []).indexOf(p.id) >= 0;
       if (e && o.edit) {
         var song = e, _sView = _lb2SongViewOf(song);
-        h += _lb2SongBarHtml(song, _sView);
-        h += '<div class="lb2-song-content-ro ldoc-songw" data-song-id="' + _ldocEsc(song.id || '') + '">' + _lb2SongWordsHtml(song, _sView) + '</div>';
+        h += _lb2SongBarHtml(song, _sView, two);
+        h += '<div class="lb2-song-content-ro ldoc-songw' + (two && _sView !== 'choir' ? ' is-2col' : '') + '" data-song-id="' + _ldocEsc(song.id || '') + '">' + _lb2SongWordsHtml(song, _sView) + '</div>';
       } else if (e && o.live) {
         var v = _lb2SongViewOf(e);
         if (v === 'choir' && !_sbChoirBodyHtml(e)) v = 'lyrics';
-        h += '<div class="ldoc-songw">' + _lb2SongWordsHtml(e, v) + '</div>';
-      } else h += _ldocSwHtml(p.paras);
+        h += '<div class="ldoc-songw' + (two && v !== 'choir' ? ' is-2col' : '') + '">' + _lb2SongWordsHtml(e, v) + '</div>';
+      } else h += _ldocSwHtml(p.paras, two);
     } else if (p.slides && p.slides.length) {
       var lay = _lbdSlidesDoc({ itemType: p.type, slides: p.slides });
       h += '<div class="ldoc-words" style="--lbw-col: ' + lay.col + '">';
@@ -108513,6 +108778,113 @@ var WO = (function() {
     }
     return cuts.length ? cuts : [[0, Math.min(end, H)]];
   }
+  // ── A song in two columns (the operator, 2026-12-18, gotcha 195) ─────
+  // "I want the liturgy print outs - PDF and word to be able to choose a 2
+  // column mode ... make sure the 2 column fits all the lyrics and/or chords
+  // and lyrics into 1 page as much as possible. If it's too small (like it
+  // goes below Times New Roman - 11) then make it 2 pages or 3 depending how
+  // long the song is." Which songs are set so is the order's
+  // (template.docDesign.c2), so the book, the Builder, the PDF and Word show
+  // the same. Its lines go into the columns as units, { h: how high, gap:
+  // the room before it when it does not start a column, stz: a break before
+  // it falls between stanzas } -- what may not be parted (a verse's name and
+  // its first line, a chord line and its words) is one unit. The same
+  // functions lay out the designed pages, the plain PDF and Word.
+  var _LDOC_2C_FLOOR = 11, _LDOC_2C_GAP = 26;
+  // How high units a..b-1 stand in one column (pure).
+  function _ldocColH(units, a, b) {
+    var h = 0;
+    for (var j = a; j < b; j++) h += (j > a ? units[j].gap : 0) + units[j].h;
+    return h;
+  }
+  // Where a column C high, filled from unit a, ends: the first unit not in
+  // it (pure). Between stanzas when the column is half full by then, else
+  // after the last unit that fits; a unit taller than the column alone.
+  function _ldocColFill(units, a, C) {
+    var n = units.length, b = a, y = 0;
+    for (; b < n; b++) {
+      var add = (b > a ? units[b].gap : 0) + units[b].h;
+      if (b > a && y + add > C + 0.01) break;
+      y += add;
+    }
+    if (b >= n) return n;
+    var best = -1, yy = units[a].h;
+    for (var j = a + 1; j < b; j++) {
+      if (units[j].stz && yy >= C * 0.5) best = j;
+      yy += units[j].gap + units[j].h;
+    }
+    return best > a ? best : b;
+  }
+  // Units a.. as two columns side by side, C high at most: where the second
+  // starts (n: it is empty), or -1 when they do not fit (pure). As even as
+  // can be, a break between stanzas first -- a column up to 15% taller for
+  // one -- and the left column the taller.
+  function _ldocColSplit(units, a, C) {
+    var n = units.length, best = -1, score = Infinity;
+    if (n - a < 2) return _ldocColH(units, a, n) <= C + 0.01 ? n : -1;
+    for (var k = a + 1; k < n; k++) {
+      var h1 = _ldocColH(units, a, k), h2 = _ldocColH(units, k, n);
+      if (h1 > C + 0.01 || h2 > C + 0.01) continue;
+      var sc = Math.max(h1, h2) * (units[k].stz ? 1 : 1.15) + (h2 > h1 + 0.01 ? 0.5 : 0);
+      if (sc < score - 1e-9) { score = sc; best = k; }
+    }
+    return best;
+  }
+  // The units poured into pages of two columns (pure): `first` high on the
+  // song's first page, `next` on the pages after, `max` pages at most;
+  // every page full but the last, whose columns are made even. ->
+  // { cols: [[a, b], ...] two a page, pages, h: how high its first page's
+  // columns stand } or null. `force` lays out what does not fit anyway.
+  function _ldocColPlan(units, first, next, max, force) {
+    var n = (units || []).length, cols = [], a = 0, pages = 0, h0 = 0;
+    if (!n) return { cols: [], pages: 0, h: 0 };
+    while (a < n) {
+      var C = pages ? next : first;
+      if (++pages > max) return null;
+      var k = _ldocColSplit(units, a, C);
+      if (k >= 0) {
+        cols.push([a, k], [k, n]);
+        if (pages === 1) h0 = Math.max(_ldocColH(units, a, k), _ldocColH(units, k, n));
+        break;
+      }
+      var b1 = _ldocColFill(units, a, C), b2 = b1 < n ? _ldocColFill(units, b1, C) : n;
+      if (!force && (_ldocColH(units, a, b1) > C + 0.01 || _ldocColH(units, b1, b2) > C + 0.01)) return null;
+      cols.push([a, b1], [b1, b2]);
+      if (pages === 1) h0 = C;
+      a = b2;
+    }
+    return { cols: cols, pages: pages, h: h0 };
+  }
+  // The sizes a song in two columns is tried at (pure): its own, down half a
+  // point a step to 11pt.
+  function _ldocColSizes(def) {
+    var s = Math.round(def * 100) / 100, out = [];
+    if (!(s > _LDOC_2C_FLOOR)) return [s];
+    for (; s > _LDOC_2C_FLOOR + 1e-9; s = Math.round((s - 0.5) * 100) / 100) out.push(s);
+    out.push(_LDOC_2C_FLOOR);
+    return out;
+  }
+  // How a song in two columns is set (pure but for unitsAt(size), its units
+  // at that size): where it stands, `room` high (null: not known), at 85%
+  // of its size or more; else on a page of its own, `first` high under its
+  // heading, at the largest size down to 11pt that holds it; else on the
+  // fewest pages that hold it at 11pt or more, the largest size that does;
+  // else at 11pt on as many as it takes. -> { size, plan, fresh: a new page }.
+  function _ldocColChoose(unitsAt, def, room, first, next) {
+    var sizes = _ldocColSizes(def), i, n, p, fresh = !(room != null && room >= first - 0.5);
+    if (room != null && room > 0 && fresh) {
+      for (i = 0; i < sizes.length && sizes[i] >= def * 0.85 - 1e-9; i++) {
+        if ((p = _ldocColPlan(unitsAt(sizes[i]), room, next, 1))) return { size: sizes[i], plan: p, fresh: false };
+      }
+    }
+    for (n = 1; n <= 8; n++) {
+      for (i = 0; i < sizes.length; i++) {
+        if ((p = _ldocColPlan(unitsAt(sizes[i]), first, next, n))) return { size: sizes[i], plan: p, fresh: fresh };
+      }
+    }
+    var s = sizes[sizes.length - 1];
+    return { size: s, plan: _ldocColPlan(unitsAt(s), first, next, Infinity, true), fresh: fresh };
+  }
   var _LDOC_BLOCKS = '.ldoc-b, .lbw-ln, .ldoc-force, .lb2-song-lyrics > *, .lb2-song-choir .vl-sys';
   function _ldocBlocksOf(flow) {
     var top0 = flow.getBoundingClientRect().top;
@@ -108572,6 +108944,143 @@ var WO = (function() {
     if (sc === 1) ov.style.removeProperty('--ld-ov-s');
     return sc;
   }
+  // A song in two columns on the pages (gotcha 195): its lines read as they
+  // stand -- the words' lines (.lb2-song-lyrics) or, from the stored order,
+  // its paragraphs (.ldoc-sw) -- grouped into units, measured at a column's
+  // width at each size tried, then moved into columns, two a page, each page
+  // of them one block the cut keeps whole, a page break between them.
+  function _ldoc2cItems(box) {
+    var out = [];
+    Array.prototype.forEach.call(box.children, function(k) {
+      var c = k.classList;
+      if (c.contains('ldoc-sw-p')) {
+        out.push({ el: null, kind: 'stanza' });
+        Array.prototype.forEach.call(k.children, function(l) { out.push({ el: l, kind: 'line' }); });
+      } else if (c.contains('wo-lyrics-empty-line')) out.push({ el: k, kind: 'stanza' });
+      else if (c.contains('wo-lyrics-section-header') || c.contains('ldoc-sw-label')) out.push({ el: k, kind: 'head' });
+      else if (c.contains('wo-lyrics-chord-line')) out.push({ el: k, kind: 'chord' });
+      else out.push({ el: k, kind: 'line' });
+    });
+    return out;
+  }
+  function _ldoc2cUnits(items) {
+    var units = [], cur = null, stz = false;
+    items.forEach(function(it) {
+      if (it.kind === 'stanza') { stz = true; return; }
+      if (!cur) { cur = { els: [], stz: units.length > 0 && (stz || it.kind === 'head') }; stz = false; }
+      cur.els.push(it.el);
+      if (it.kind === 'head' || it.kind === 'chord') return;
+      units.push(cur); cur = null;
+    });
+    if (cur) units.push(cur);
+    var last = null;
+    units.forEach(function(u) {
+      var rs = u.els.map(function(e) { return e.getBoundingClientRect(); }).filter(function(r) { return r.height > 0; });
+      if (!rs.length) { u.h = 0; u.gap = 0; return; }
+      u.h = Math.max(0, rs[rs.length - 1].bottom - rs[0].top);
+      u.gap = last == null ? 0 : Math.max(0, rs[0].top - last);
+      last = rs[rs.length - 1].bottom;
+    });
+    return units;
+  }
+  // A chord line and its words in a column: the words in the song's face at
+  // the one size being tried, a long line broken under its chords and each
+  // chord set over its letter (_sbvFitPlace, the song view's own way, gotcha
+  // 155) -- never the fixed-width grid set smaller to fit its row
+  // (_sbmFitChordPairsIn), which took a column's lines down to 8pt.
+  function _ldoc2cFitPairs(box) {
+    if (!box.classList.contains('lb2-song-lyrics') || box.classList.contains('lb2-song-lyrics--nochords')) return;
+    box.classList.add('ldoc-2c-pl');
+    Array.prototype.forEach.call(box.querySelectorAll('.wo-lyrics-chord-line, .wo-lyrics-lyric-line'), function(el) { el.style.removeProperty('--sbm-fit'); });
+    if (typeof _sbvFitPlace === 'function' && box.clientWidth) _sbvFitPlace(box);
+    var avail = box.clientWidth;
+    if (avail > 0) Array.prototype.forEach.call(box.querySelectorAll('.wo-lyrics-chord-line'), function(cl) {
+      var nx = cl.nextElementSibling;
+      if (!(nx && nx.classList.contains('wo-lyrics-lyric-line'))) _ldoc2cChordRows(cl, avail);
+    });
+  }
+  // A row of chords with no words under it (an intro, an ending) wider than
+  // its column goes on to a second row, as words would, in the order they
+  // are played; one that fits is left where its columns put it.
+  function _ldoc2cChordRows(cl, avail) {
+    var sps = cl.querySelectorAll('.sbv-ch');
+    cl.style.removeProperty('height');
+    if (!sps.length) return 0;
+    var lh = sps[0].offsetHeight || 0, gap = Math.max(4, lh * 0.35), row = 0, shift = 0, prev = -1e9;
+    Array.prototype.forEach.call(sps, function(sp) {
+      var x0 = parseFloat(sp.style.left) || 0, w = sp.offsetWidth, x = x0 - shift;
+      if (x + w > avail + 0.5) {
+        if (prev > -1e8) { row++; shift = x0; x = 0; prev = -1e9; }
+        else x = Math.max(0, avail - w);
+      }
+      x = Math.max(x, prev + gap);
+      x = Math.round(x * 2) / 2;
+      prev = x + w;
+      sp.style.left = x + 'px'; sp.__x = x;
+      var y = row * lh; sp.style.top = y ? y + 'px' : ''; sp.__y = y;
+    });
+    if (row) cl.style.height = (row + 1) * lh + 'px';
+    return row + 1;
+  }
+  function _ldoc2cSong(flow, box, D, ch, cw) {
+    var def = D.st.words.s, lab = D.st.label.s, colW = Math.floor((cw - _LDOC_2C_GAP) / 2);
+    var items = _ldoc2cItems(box), memo = {};
+    if (items.filter(function(it) { return it.el && it.kind !== 'stanza'; }).length < 2) return null;
+    var top0 = flow.getBoundingClientRect().top, bt = box.getBoundingClientRect().top - top0;
+    // Its heading goes over with it: what stays with it is above it, up to
+    // the first block that is not kept with what follows.
+    var above = _ldocBlocksOf(flow).filter(function(b) { return b.b <= bt + 0.5; }).sort(function(a, b) { return a.t - b.t; });
+    var k = above.length;
+    while (k > 0 && above[k - 1].keep) k--;
+    var keepTop = k < above.length ? above[k].t : bt, headH = Math.max(0, bt - keepTop);
+    var first = ch - headH - 2, next = ch - 2, room = 0;
+    if (k > 0 && above[k - 1].force) room = first;
+    else {
+      var cuts = _ldocCuts(above.slice(0, k), ch, keepTop), y0 = cuts.length ? cuts[cuts.length - 1][0] : 0;
+      room = keepTop - y0 < ch - 0.5 ? y0 + ch - keepTop - headH - 2 : first;
+    }
+    var apply = function(s) {
+      box.style.setProperty('--ld-words-s', s + 'pt');
+      box.style.setProperty('--ld-label-s', Math.round(lab * s / def * 100) / 100 + 'pt');
+      box.style.width = colW + 'px';
+      _ldoc2cFitPairs(box);
+    };
+    var unitsAt = function(s) {
+      if (!memo[s]) { apply(s); memo[s] = _ldoc2cUnits(items); }
+      return memo[s];
+    };
+    var pick = _ldocColChoose(unitsAt, def, room, first, next), units = unitsAt(pick.size);
+    apply(pick.size);
+    box.style.width = '';
+    var frag = document.createDocumentFragment(), cols = pick.plan.cols;
+    for (var c = 0; c < cols.length; c += 2) {
+      if (c) { var pb = document.createElement('div'); pb.className = 'ldoc-pbreak ldoc-force'; frag.appendChild(pb); }
+      var row = document.createElement('div');
+      row.className = 'ldoc-2c ldoc-b';
+      [cols[c], cols[c + 1] || [0, 0]].forEach(function(rg) {
+        var col = document.createElement('div');
+        col.className = 'ldoc-2c-col';
+        for (var j = rg[0]; j < rg[1]; j++) {
+          var u = document.createElement('div');
+          u.className = 'ldoc-2c-u';
+          if (j > rg[0]) u.style.marginTop = Math.round(units[j].gap * 100) / 100 + 'px';
+          units[j].els.forEach(function(e) { u.appendChild(e); });
+          col.appendChild(u);
+        }
+        row.appendChild(col);
+      });
+      frag.appendChild(row);
+    }
+    box.innerHTML = '';
+    box.appendChild(frag);
+    box.classList.add('is-laid');
+    return pick;
+  }
+  function _ldoc2cLayout(flow, D, ch, cw) {
+    Array.prototype.slice.call(flow.querySelectorAll('.ldoc-songw.is-2col > .lb2-song-lyrics, .ldoc-sw.is-2col')).forEach(function(box) {
+      try { _ldoc2cSong(flow, box, D, ch, cw); } catch (e) { console.warn('Two columns:', e); }
+    });
+  }
   // The document laid out at an A4 page's width, off the screen, and cut
   // into pages: each page is a window onto the flow, the frame and the
   // background drawn on every one, its number at its foot. -> { stage, pages, D }
@@ -108589,6 +109098,7 @@ var WO = (function() {
     }).then(function() {
       var flow = stage.firstChild;
       _ldocFitOverview(flow, D, ch);
+      _ldoc2cLayout(flow, D, ch, cw);
       var fr = flow.getBoundingClientRect(), total = fr.height;
       // The floating objects (gotcha 147): measured where they lie, then
       // taken out of the flow and drawn on the page their top falls on,
@@ -110340,8 +110850,6 @@ var WO = (function() {
     // The contents: a title held does not scroll the page (_ovHS).
     var _ovt = body.querySelector('.ldoc-ovt');
     if (_ovt) _ovt.addEventListener('touchmove', _ovHSTouchMove, { passive: false });
-    // Reapply persistent display state
-    body.classList.toggle('lb2-two-col', !!_lb2TwoCol);
     _lb2ApplyZoom();
     _lb2ApplyLock();
     _ldocFontLoad(_ldocXf(D, html));
@@ -110442,6 +110950,23 @@ var WO = (function() {
     if (v === 'chords' || v === 'lyrics') return v;
     return _lb2ShowChords ? 'chords' : 'lyrics';
   }
+  // A song set in two columns, or back in one (gotcha 195): the order's,
+  // in its design (template.docDesign.c2), one Builder step with Undo.
+  function _lbdSongIs2c(id) {
+    var d = currentOrderData && currentOrderData.template && currentOrderData.template.docDesign;
+    return !!(id && d && Array.isArray(d.c2) && d.c2.indexOf(id) >= 0);
+  }
+  function lb2SongTwoCol(entryId) {
+    var song = _lbdSong(entryId);
+    if (!song || !currentOrderData) return;
+    var on = !_lbdSongIs2c(song.id);
+    var done = _ldocCommit(function(d) {
+      var list = Array.isArray(d.c2) ? d.c2.filter(function(x) { return typeof x === 'string' && x !== song.id; }) : [];
+      if (on) list.push(song.id);
+      if (list.length) d.c2 = list; else delete d.c2;
+    });
+    if (done !== false) showToast(on ? '“' + (song.title || 'Song') + '” in two columns: here, in the Builder, the PDF and Word.' : '“' + (song.title || 'Song') + '” back in one column.', 'success');
+  }
   function lb2SongView(entryId, mode) {
     var song = _lbdSong(entryId);
     if (!song || !/^(lyrics|chords|choir)$/.test(mode)) return;
@@ -110451,15 +110976,20 @@ var WO = (function() {
     try { localStorage.setItem('lhc_lb2_song_view', JSON.stringify(v)); } catch (e) {}
     _lb2Rerender(true);
   }
-  function _lb2SongBarHtml(song, mode) {
+  function _lb2SongBarHtml(song, mode, two) {
     var sid = escapeJsArg(song.id || ''), choir = _sbSongHasChoir(song);
     var tab = function(m, icon, label) {
       var on = mode === m;
       return '<button type="button" class="lb2-song-seg__b' + (on ? ' is-on' : '') + '" role="tab" aria-selected="' + on + '" onclick="WO.lb2SongView(\'' + sid + '\',\'' + m + '\')"><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + label + '</button>';
     };
+    // Two columns (gotcha 195): the order's, for everyone's book, the
+    // Builder, the PDF and Word; the words', never the choir score.
+    var col2 = '<button type="button" class="lb2-song-2c' + (two ? ' is-on' : '') + '" aria-pressed="' + !!two + '"' + (mode === 'choir' ? ' disabled' : '') +
+      ' onclick="WO.lb2SongTwoCol(\'' + sid + '\')" title="' + (mode === 'choir' ? 'Two columns are for the words: choose Lyrics or Chords' : (two ? 'Back to one column' : 'Two columns, here, in the Builder, the PDF and Word')) + '">' +
+      '<i class="fa-solid fa-table-columns" aria-hidden="true"></i>2 Col</button>';
     return '<div class="lb2-song-bar">' +
-      '<div class="lb2-song-seg" role="tablist" aria-label="Show this song as">' +
-        tab('lyrics', 'fa-align-left', 'Lyrics') + tab('chords', 'fa-guitar', 'Chords') + (choir ? tab('choir', 'fa-people-group', 'Choir') : '') + '</div>' +
+      '<div class="lb2-song-views"><div class="lb2-song-seg" role="tablist" aria-label="Show this song as">' +
+        tab('lyrics', 'fa-align-left', 'Lyrics') + tab('chords', 'fa-guitar', 'Chords') + (choir ? tab('choir', 'fa-people-group', 'Choir') : '') + '</div>' + col2 + '</div>' +
       '<button type="button" class="lb2-song-open" onclick="WO.lb2OpenSongbook(\'' + sid + '\')" title="Open this song in the Songbook"><i class="fa-solid fa-book-open" aria-hidden="true"></i><span class="lb2-song-open__l">Open in</span>Songbook</button>' +
       '</div>' +
       '<div class="lb2-song-hint"><i class="fa-solid fa-hand-pointer" aria-hidden="true"></i>' +
@@ -125385,6 +125915,7 @@ var WO = (function() {
     lb2ToggleFullscreen: lb2ToggleFullscreen,
     lb2ToggleChords: lb2ToggleChords,
     lb2ToggleTwoCol: lb2ToggleTwoCol,
+    lb2SongTwoCol: lb2SongTwoCol,
     lb2OpenBookMode: lb2OpenBookMode,
     lb2BreakDragStart: lb2BreakDragStart,
     openContentAllSlides: openContentAllSlides,
@@ -157698,7 +158229,7 @@ html.lbw-ovp-drag, html.lbw-ovp-drag * { cursor: grabbing !important; }
    and styled by the order's design. Every font, size, colour and space is a
    custom property set from the design (_ldocVars), so this one stylesheet
    serves the screen and the paper -- Print copies it whole. */
-.ldoc { position: relative; color: var(--ld-words-c, #1f2933); font-family: var(--ld-words-f, 'Times New Roman', Times, serif); font-size: var(--ld-words-s, 13.5pt); line-height: var(--ld-line, 1.4); text-align: left; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.ldoc { position: relative; color: var(--ld-words-c, #1f2933); font-family: var(--ld-words-f, 'Times New Roman', Times, serif); font-size: var(--ld-words-s, 14pt); line-height: var(--ld-line, 1.33); text-align: left; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .ldoc *, .ldoc *::before, .ldoc *::after { box-sizing: border-box; }
 .ldoc h1, .ldoc h2 { margin: 0; padding: 0; }
 .lb2-page.ldoc { max-width: 794px; min-height: 60vh; padding: var(--ld-mt) var(--ld-mx) var(--ld-mb); background: #fff; border-radius: 3px; }
@@ -157809,6 +158340,25 @@ html.lbw-ovp-drag, html.lbw-ovp-drag * { cursor: grabbing !important; }
 .ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-chord-line, .ldoc .ldoc-songw .lb2-song-lyrics .wo-inline-chord { font-weight: 700; color: #04756f; }
 .ldoc .ldoc-songw .lb2-song-lyrics .wo-lyrics-chord-line { margin: 0.35em 0 0; line-height: 1.3; }
 .ldoc .ldoc-songw .lb2-song-no-lyrics { color: #9ca3af; font-style: italic; }
+/* A song in two columns on paper (gotcha 195): laid out by _ldoc2cSong into
+   rows of two columns, a row a page, each line where it was measured. */
+.ldoc .ldoc-2c { position: relative; display: flex; align-items: flex-start; gap: 26px; }
+.ldoc .ldoc-2c::before { content: ''; position: absolute; top: 2px; bottom: 2px; left: 50%; border-left: 1px solid #e6dfcf; }
+.ldoc .ldoc-2c-col { flex: 1 1 0; min-width: 0; }
+.ldoc .ldoc-2c-u { display: flow-root; }
+.ldoc .ldoc-2c-u > :first-child { margin-top: 0 !important; }
+.ldoc .ldoc-2c-u > :last-child { margin-bottom: 0 !important; }
+/* Chords in a column: the words in the song's face at its size, the
+   chords that size too, bold, each over its letter (_ldoc2cFitPairs). */
+.ldoc .ldoc-songw .lb2-song-lyrics.ldoc-2c-pl:not(.lb2-song-lyrics--nochords) .wo-lyrics-lyric-line {
+  font-family: var(--ld-words-f); font-size: var(--ld-words-s); line-height: var(--ld-line, 1.33); letter-spacing: 0;
+  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.ldoc .ldoc-songw .lb2-song-lyrics.ldoc-2c-pl:not(.lb2-song-lyrics--nochords) .wo-lyrics-chord-line {
+  position: relative; display: block; height: calc(var(--ld-words-s) * 1.2); margin: calc(var(--ld-words-s) * 0.3) 0 0; padding: 0;
+  font-size: 0; line-height: 0; white-space: pre; overflow: visible; }
+.ldoc .lb2-song-lyrics.ldoc-2c-pl .sbv-ch { position: absolute; top: 0; left: 0; font: 700 var(--ld-words-s)/1.2 var(--ld-words-f); color: #04756f; white-space: nowrap; letter-spacing: 0; }
+.ldoc .lb2-song-lyrics.ldoc-2c-pl .sbv-brk { display: block; height: 0; }
+.ldoc .lb2-song-lyrics.ldoc-2c-pl .sbv-ind { display: inline-block; width: 0.8em; }
 
 /* Pictures in the liturgy; a page break put in by hand */
 .ldoc .ldoc-pic, .lbw-page .ldoc-pic { position: relative; margin: 10px 0 12px; text-align: center; }
@@ -158029,6 +158579,12 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .ldoc-pg-clip { position: absolute; z-index: 1; overflow: hidden; }
 .ldoc-pg-foot { position: absolute; left: 0; right: 0; z-index: 1; text-align: center; font: 9pt/1.2 Helvetica, Arial, sans-serif; color: #6b7280; }
 .ldoc--print .lb2-song-bar, .ldoc--print .lb2-song-hint { display: none; }
+/* The flow measured for the page breaks and each page's window onto it hold
+   their first child's top margin inside them (gotcha 195): collapsed
+   through a page's window, a section's 16pt above its heading put every
+   page after the first 21px lower than its break, and a page filled to
+   its foot lost its last line to the window's edge. */
+.ldoc.ldoc--print { display: flow-root; }
 
 /* Words formatted where they are selected: the bar under the page */
 .ldoc-fmt { position: absolute; left: 50%; bottom: 14px; z-index: 40; display: none; align-items: center; gap: 3px; max-width: calc(100% - 16px); padding: 5px; transform: translateX(-50%); border-radius: 12px; background: #1b1e22; box-shadow: 0 6px 24px rgba(0,0,0,0.28); overflow-x: auto; }
