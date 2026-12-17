@@ -45311,6 +45311,17 @@ var WO = (function() {
     lookUpgrade: function(x) { return _textLookUpgrade(x); },
     projShadow: function() { return LCD_PROJ_SHADOW; },
     projStroke: function() { return LCD_PROJ_STROKE; },
+    liveSplit: function(ids, k, loc) { return _orderSyncLiveSplit(ids, k, loc); },
+    onAirKey: function() { return _orderSyncOnAirKey(); },
+    onAirSection: function() { return _orderSyncOnAirSection(); },
+    partKey: function(a, b, c) { return _edPartKey(a, b, c); },
+    partKeyFromBox: function(x) { return _edPartKeyFromBox(x); },
+    partHeldByOther: function(k) { return edPartHeldByOther(k); },
+    lbdPartKeyOf: function(c) { return _lbdPartKeyOf(c); },
+    lbdHeld: function() { return _lbdHeld; },
+    edOnLock: function(p) { return _edOnLock(p); },
+    edOnUnlock: function(p) { return _edOnUnlock(p); },
+    edMarkParts: function() { return _lbdMarkParts(); },
     flashMs: function() { return ORDER_SYNC_FLASH_MS; }
   };
 
@@ -45401,6 +45412,40 @@ var WO = (function() {
   // operator, 2026-12-15. Three seconds is theirs; the rail already had a
   // flash of its own for a drag landing, and this is the same one held longer.
   var ORDER_SYNC_FLASH_MS = 3000;
+
+  // ---- What may still change itself, now that the banner asks ------------
+  // The operator asked on 2026-12-17 for a banner on EVERY change from
+  // another device, rather than having some of them applied in place. Asked
+  // directly about the one case that reverses -- a correction sent thirty
+  // seconds before a reading is read, which they chose on 2026-11-11 to have
+  // reach the wall at once -- they kept that one: "banner everywhere, except
+  // the live slide".
+  //
+  // So the exception is exactly the slide the congregation is reading, and
+  // only while something really is on the wall. _orderSyncSelectedKey is the
+  // selected slide's item, which is what _orderSyncLocate answers with.
+  function _orderSyncOnAirKey() {
+    var on = (typeof _lcdOnAir === 'function') && _lcdOnAir();
+    return on ? _orderSyncSelectedKey() : '';
+  }
+  // Its section, for a background change to the same slide. Read from the
+  // container rather than data-section: a reading's boxes carry none
+  // (gotcha 141).
+  function _orderSyncOnAirSection() {
+    var sel = document.querySelector('.wo-slide-box.selected');
+    var c = sel && sel.closest && sel.closest('[id$="-boxes"]');
+    return c ? c.id.replace(/-boxes$/, '') : '';
+  }
+  // Pure. Which of these ids belong to the slide on the wall. An id the
+  // screen cannot place is not it.
+  function _orderSyncLiveSplit(ids, liveKey, locate) {
+    var live = [], rest = [];
+    (ids || []).forEach(function(id) {
+      var loc = liveKey ? locate(id) : null;
+      if (loc && loc.domKey && loc.domKey === liveKey) live.push(id); else rest.push(id);
+    });
+    return { live: live, rest: rest };
+  }
   function _orderSyncBgDesc(secs) {
     if (!secs || !secs.length) return '';
     return secs.length === 1 ? 'a background' : secs.length + ' backgrounds';
@@ -45651,12 +45696,24 @@ var WO = (function() {
       // at somebody for no reason.
       if (_orderSyncPending !== sig) { _orderSyncPending = sig; return; }
 
+      // Everything raises the banner now, EXCEPT the slide the congregation
+      // is reading: the operator asked for the banner on every change
+      // (2026-12-17) and kept the live slide's own behaviour from 2026-11-11.
+      // A removal is never applied even there -- taking the live slide away
+      // would blank the wall -- and neither is a move, which changes a
+      // position rather than any word.
+      var liveKey = _orderSyncOnAirKey();
+      var liveSec = liveKey ? _orderSyncOnAirSection() : '';
+      var eSplit  = _orderSyncLiveSplit(edited, liveKey, _orderSyncLocate);
+
       // Backgrounds first, and before any redraw: _orderSyncApplyDelta
       // re-pins each slide's background by its place (gotcha 94), so taking
-      // them afterwards would put the old ones back.
+      // them afterwards would put the old ones back. Only the live slide's
+      // own section goes on by itself; the rest wait with everything else.
+      var wantBg = liveSec ? tplD.bgs.filter(function(x) { return x === liveSec; }) : [];
       var tookBg = [];
-      if (tplD.bgs.length && !_orderSyncScreenBusy()) {
-        try { tookBg = _orderSyncAdoptBgs(oid, tpl, tplD.bgs); }
+      if (wantBg.length && !_orderSyncScreenBusy()) {
+        try { tookBg = _orderSyncAdoptBgs(oid, tpl, wantBg); }
         catch (e) { console.warn('[OrderSync] backgrounds:', e); tookBg = []; }
         if (tookBg.length) {
           var bt = _orderSyncSeenTpl[oid] || (_orderSyncSeenTpl[oid] = {});
@@ -45667,13 +45724,15 @@ var WO = (function() {
         }
       }
 
-      // Apply it in place if that is safe, and only ask otherwise.
+      // The live slide's own words, and nothing else.
       var applied = null;
-      try {
-        applied = _orderSyncApplyDelta(res.items, added, removed, edited, moved);
-      } catch (e) {
-        console.warn('[OrderSync] In-place patch failed, falling back to the notice:', e);
-        applied = null;
+      if (eSplit.live.length) {
+        try {
+          applied = _orderSyncApplyDelta(res.items, [], [], eSplit.live, []);
+        } catch (e) {
+          console.warn('[OrderSync] In-place patch failed, falling back to the notice:', e);
+          applied = null;
+        }
       }
       if (applied && applied.applied && applied.applied.length) {
         // The schedule has just been redrawn under a running projection.
@@ -45691,10 +45750,7 @@ var WO = (function() {
         });
         // Drawn on this screen, so from here on this client may delete them.
         SBQ._noteKnownItems(oid, drawn);
-        _orderSyncPending = null;
-        _orderSyncDismissed = null;
-        _orderSyncClearBanner();
-        var _tgt = _orderSyncTargetFor(res.items, added, edited, moved, seen);
+        var _tgt = _orderSyncTargetFor(res.items, [], applied.applied, [], seen);
         var _desc = [applied.desc, _orderSyncBgDesc(tookBg)].filter(Boolean).join(', ');
         if (_desc) showToast('Updated from another device — ' + _desc, 'info');
         // Say WHERE, not just that. The operator asked to be taken to what
@@ -45702,25 +45758,29 @@ var WO = (function() {
         // projecting slide is the congregation's and is not moved by a poll --
         // so this scrolls to it and flashes it for three seconds instead.
         _orderSyncFlash(_tgt);
-        return;
+      } else if (tookBg.length) {
+        showToast('Updated from another device — ' + _orderSyncBgDesc(tookBg), 'info');
+        _orderSyncFlashSections(tookBg);
       }
-      // Nothing to redraw and no notice to raise: the backgrounds were the
-      // whole of it, and they are already on.
-      if (tookBg.length && !tplD.shape && !added.length && !removed.length &&
-          !edited.length && !moved.length) {
+
+      // ...and everything the live slide's exception did not cover is
+      // announced, in this same pass rather than a tick later: the applied
+      // ids leave the signature, so waiting would cost two more ticks.
+      var restBg = tplD.bgs.filter(function(x) { return tookBg.indexOf(x) === -1; });
+      var restD = { bgs: restBg, shape: tplD.shape };
+      if (!added.length && !removed.length && !moved.length &&
+          !eSplit.rest.length && !restBg.length && !tplD.shape) {
         _orderSyncPending = null;
         _orderSyncDismissed = null;
         _orderSyncClearBanner();
-        showToast('Updated from another device — ' + _orderSyncBgDesc(tookBg), 'info');
-        _orderSyncFlashSections(tookBg);
         return;
       }
-      // The builder could not take it in place: read again if it is quiet,
-      // and only otherwise announced (gotcha 186).
+      // The builder reads the whole order again once it is quiet (gotcha
+      // 186), which is a better answer than a banner where it applies.
       if (_orderSyncBuilderCatchUp(oid, tpl, true)) return;
-      _orderSyncShowBanner(added.length, edited.length, moved.length, removed.length, sig,
-                           _orderSyncTargetFor(res.items, added, edited, moved, seen),
-                           tplD);
+      _orderSyncShowBanner(added.length, eSplit.rest.length, moved.length, removed.length, sig,
+                           _orderSyncTargetFor(res.items, added, eSplit.rest, moved, seen),
+                           restD);
     }).catch(function() { _orderSyncBusy = false; });
   }
 
@@ -82868,6 +82928,39 @@ var WO = (function() {
     return !!(h && (Date.now() - h.at) < ED_LOCK_TTL);
   }
 
+  // Anyone holding a key that starts with this. The Liturgy Builder holds a
+  // PART while the LCD holds one SLIDE, so neither would see the other by an
+  // exact key: the builder asks this of 'lcd:<sec>|<song>|<lit>|' to find a
+  // slide of the part somebody has open in the console.
+  function edIsPrefixLockedByOther(prefix) {
+    if (!prefix) return false;
+    var now = Date.now(), keys = Object.keys(_edLocks);
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].indexOf(prefix) === 0 && (now - _edLocks[keys[i]].at) < ED_LOCK_TTL) return true;
+    }
+    return false;
+  }
+
+  // One part, named the same from either side. The LCD's slide key is this
+  // plus '|<slide index>' (_edSlideKey), so the two are built from the same
+  // three facts and cannot drift into naming different things.
+  function _edPartKey(secId, songId, litId) {
+    return 'part:' + (secId || '') + '|' + (songId || '') + '|' + (litId || '');
+  }
+  function _edPartKeyFromBox(box) {
+    if (!box || !box.getAttribute) return '';
+    return _edPartKey(box.getAttribute('data-section'),
+                      box.getAttribute('data-song-id'),
+                      box.getAttribute('data-liturgy-id'));
+  }
+  function _edSlicePrefix(partKey) {
+    return partKey ? 'lcd:' + partKey.slice(5) + '|' : '';
+  }
+  // Who holds a part, from either side: its own key, or any slide of it.
+  function edPartHeldByOther(partKey) {
+    return !!partKey && (edIsLockedByOther(partKey) || edIsPrefixLockedByOther(_edSlicePrefix(partKey)));
+  }
+
   // Returns false when someone else holds it -- the caller should not start
   // editing. autoMs, when given, releases the lock that long after the last
   // claim: right for a pen stroke, wrong for a text cursor.
@@ -82944,6 +83037,10 @@ var WO = (function() {
 
   function _edApplyLockUI() {
     _sbmMarkEditTile();
+    // The Liturgy Builder's parts, which are held by a key of their own
+    // (gotcha 193): a lock arriving must grey the part at once, not at the
+    // next render.
+    try { if (typeof _lbdMarkParts === 'function') _lbdMarkParts(); } catch (e) {}
     // Nothing held by anybody and nothing marked: the common case, so it costs
     // no DOM work. Our own locks count now -- they are drawn too.
     if (!_edMarkedEls.length && !Object.keys(_edLocks).length &&
@@ -94498,6 +94595,7 @@ var WO = (function() {
     if (host) host.style.display = on ? '' : 'none';
     if (_lbdSeedTimer) { clearInterval(_lbdSeedTimer); _lbdSeedTimer = null; }
     if (!on) {
+      _lbdLetGoPart();
       _lbdCloseSheet(); _lbdCloseMenu(); _lbdTyping = null; _lbdDrawer = '';
       document.documentElement.classList.remove('wo-lbd-locked', 'wo-lbd-typing');
       document.body.classList.remove('wo-lbd-phone');
@@ -96950,6 +97048,7 @@ var WO = (function() {
       '</div>';
     _lbdApplyShell();
     _lbdBindHeads(host);
+    _lbdMarkParts();
     _lbdFlMount();
     _lbdHeaderChip();
     _woUpdateUndoRedoButtons();
@@ -103668,6 +103767,88 @@ var WO = (function() {
     };
   }
 
+  // ---- One liturgist per part (gotcha 193) -------------------------------
+  // The Songbook holds a song and the LCD holds a slide; the Liturgy Builder
+  // held nothing, so two people typing the same part was last writer wins,
+  // in silence -- which is what happened on the 20 Dec order on 16 December.
+  // The key is the part, named the same from either side (_edPartKey), so a
+  // part held here is seen in the console and a slide held there is seen
+  // here.
+  //
+  // Claimed on the first KEYSTROKE, not on focus: the builder moves the
+  // cursor as the page is read, and locking a part for being looked at would
+  // lock the service. Only the words count -- a note, a title or a search box
+  // is nobody else's to lose.
+  var _lbdHeld = '';
+  var _LBD_LOCK_FIELDS = { slide: 1, 'content-text': 1 };
+  function _lbdPartKeyOf(c) {
+    if (!c) return '';
+    if (c.song) return _edPartKey(c.sec, c.song, '');
+    if (c.item) {
+      var it = _lbdItem(c.item);
+      return _edPartKey(c.sec, '', (it && (it.sourceId || it.id)) || c.item);
+    }
+    return '';
+  }
+  // -> false when somebody else has it, and then the caller must not write.
+  function _lbdHoldPart(el, c, f) {
+    if (!_LBD_LOCK_FIELDS[f]) return true;
+    var key = _lbdPartKeyOf(c);
+    if (!key) return true;
+    if (key === _lbdHeld) return true;
+    if (edPartHeldByOther(key)) {
+      _lbdLetGoPart();
+      _lbdPartRefused(el, key);
+      return false;
+    }
+    if (!edTryClaim(key, 'editing this part')) { _lbdLetGoPart(); _lbdPartRefused(el, key); return false; }
+    _lbdLetGoPart();
+    _lbdHeld = key;
+    _lbdMarkParts();
+    return true;
+  }
+  function _lbdLetGoPart() {
+    if (!_lbdHeld) return;
+    try { edRelease(_lbdHeld); } catch (e) {}
+    _lbdHeld = '';
+    _lbdMarkParts();
+  }
+  // Refused: the words go back to what they were, the cursor leaves, and the
+  // person is told. Putting the field back matters -- the keystroke has
+  // already landed in the DOM by the time input fires.
+  function _lbdPartRefused(el, key) {
+    try { if (el && el.blur) el.blur(); } catch (e) {}
+    _lbdMarkParts();
+    lbdRender();
+    showToast('Someone else is editing this part. It unlocks when they finish.', 'warning');
+  }
+  // Every part on the page says who has it, and is not typeable by anyone
+  // else. Run after each render and whenever a lock arrives.
+  function _lbdMarkParts() {
+    // The builder's host, not an id of the page: the page is drawn as
+    // <article class="lbw-page"> with no id at all, and asking for one
+    // returned early every time -- the marks never ran.
+    var page = $('woLiturgyBuilder');
+    if (!page) return;
+    page.querySelectorAll('[data-field="slide"], [data-field="content-text"]').forEach(function(el) {
+      var key = _lbdPartKeyOf(_lbdCtx(el));
+      var byOther = !!key && edPartHeldByOther(key) && key !== _lbdHeld;
+      var el2 = el.closest('.lbw-el') || el;
+      el2.classList.toggle('is-ed-other', byOther);
+      el2.classList.toggle('is-ed-mine', !!key && key === _lbdHeld);
+      if (byOther) {
+        if (el.getAttribute('contenteditable') !== 'false') {
+          el.setAttribute('data-lbd-ce', el.getAttribute('contenteditable') || 'true');
+          el.setAttribute('contenteditable', 'false');
+          if (document.activeElement === el) el.blur();
+        }
+      } else if (el.getAttribute('data-lbd-ce')) {
+        el.setAttribute('contenteditable', el.getAttribute('data-lbd-ce'));
+        el.removeAttribute('data-lbd-ce');
+      }
+    });
+  }
+
   function _lbdElKey(el, c) {
     if (c.item) return 'item:' + c.item;
     if (c.song && !el.closest('.lbw-note')) return 'song:' + c.song;
@@ -103906,6 +104087,9 @@ var WO = (function() {
     if (f === 'nav-q') { _lbdNavQ = el.value; _lbdFilterNav(); return; }
     if (!f || !currentOrderData || f === 'sec-title' || f === 'place-song') return;
     var c = _lbdCtx(el), v = _lbdVal(el), it;
+    // Nobody else's words are overwritten: the part is taken first, and a
+    // keystroke in one somebody else has is undone rather than written.
+    if (!_lbdHoldPart(el, c, f)) return;
     if (f === 'svc-notes') {
       if (!currentOrderData.template) currentOrderData.template = {};
       currentOrderData.template.serviceNotes = v.replace(/\s+$/, '');
@@ -103960,6 +104144,14 @@ var WO = (function() {
     setTimeout(_lbdSyncTyping, 0);
     if (!f) return;
     var c = _lbdCtx(el), next = e.relatedTarget;
+    // A part is let go when the cursor really leaves it: one part has a field
+    // per slide, so moving between its slides must not drop the hold.
+    if (_lbdHeld) setTimeout(function() {
+      var a = document.activeElement;
+      var still = a && a.getAttribute && _LBD_LOCK_FIELDS[a.getAttribute('data-field')] &&
+                  _lbdPartKeyOf(_lbdCtx(a)) === _lbdHeld;
+      if (!still) _lbdLetGoPart();
+    }, 0);
     // What follows can redraw the page, so it waits for the click that took
     // the cursor away to land first -- a redraw now would take that away too.
     if (f === 'sec-title') {
@@ -111607,7 +111799,8 @@ var WO = (function() {
       // loads a slide every time the operator presses next, and locking a
       // slide merely for being looked at would lock the whole service.
       var _edKey = _edLcdKeyFromActive(_lcdActiveSlide);
-      if (_edKey && !edTryClaim(_edKey, 'editing this slide')) {
+      var _edPart = _edPartKey(_lcdActiveSlide.sectionId, _lcdActiveSlide.songId, _lcdActiveSlide.liturgyId);
+      if (_edKey && (edIsLockedByOther(_edPart) || !edTryClaim(_edKey, 'editing this slide'))) {
         showToastWO('Someone else is editing this slide. It unlocks when they finish.', 'warning');
         var _ed = _lcdEditorEl();
         if (_ed) _ed.blur();
@@ -118546,6 +118739,13 @@ var WO = (function() {
     // opening the editor that takes the slide.
     var _edKey = _edSlideKey(box);
     if (_edKey) {
+      // The whole part may be held in the Liturgy Builder, where one person
+      // types a part rather than a slide (gotcha 193).
+      if (edIsLockedByOther(_edPartKeyFromBox(box))) {
+        showToastWO('Someone else is editing this part in the Liturgy Builder. It unlocks when they finish.', 'warning');
+        _edApplyLockUI();
+        return;
+      }
       if (!edTryClaim(_edKey, 'editing this slide')) {
         showToastWO('Someone else is editing this slide. It unlocks when they finish.', 'warning');
         _edApplyLockUI();
@@ -156945,6 +157145,23 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
   .lbw-page--notes .lbw-dochead { grid-template-areas: "h" "m"; }
   .lbw-page--notes .lbw-sec { grid-template-areas: "h" "m" "b"; grid-template-rows: auto; }
   .lbw-page--notes .lbw-margin, .lbw-page--notes .lbw-dochead > .lbw-margin { padding: 6px 0 0; }
+}
+/* ---- One liturgist per part (gotcha 193) --------------------------------
+   A part somebody else is typing in is greyed and not typeable; the one
+   this device holds gets a quiet gold edge, so a liturgist can see the
+   app is holding it for them. Both are drawn on .lbw-el, outside the
+   words, so nothing in the text itself moves. */
+.lbw-el.is-ed-other { position: relative; opacity: .62; }
+.lbw-el.is-ed-other::after {
+  content: 'Someone else is editing this';
+  position: absolute; top: 2px; right: 0;
+  font: 600 10px/1.2 Poppins, system-ui, sans-serif;
+  color: #9a3412; background: #fff7ed; border: 1px solid #fdba74;
+  border-radius: 999px; padding: 2px 8px; pointer-events: none; z-index: 2;
+}
+.lbw-el.is-ed-mine { box-shadow: inset 3px 0 0 #d4a853; }
+@media (max-width: 700px) {
+  .lbw-el.is-ed-other::after { content: 'In use'; font-size: 9px; padding: 1px 6px; }
 }
 </style>
 <style id="lbw-front-css">

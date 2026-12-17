@@ -342,7 +342,11 @@ check('what a builder\'s place is called in the book\'s keys: the head, a headin
 console.log('\n9. The wiring');
 const R0 = fn('lbdRender');
 check('the builder draws the design\'s page picture and border behind its head, and its objects after the page is drawn',
-  /_lbdDesignBackHtml\(\) \+\s*_lbdDocHeadHtml\(\)/.test(R0) && /_lbdBindHeads\(host\);\s*_lbdFlMount\(\);/.test(R0));
+  // _lbdMarkParts sits between these two since gotcha 193, so the gap is
+  // bounded rather than whitespace-only: what matters is that the objects
+  // are mounted once the page is drawn.
+  /_lbdDesignBackHtml\(\) \+\s*_lbdDocHeadHtml\(\)/.test(R0) &&
+  /_lbdBindHeads\(host\);[\s\S]{0,80}?_lbdFlMount\(\);/.test(R0));
 check('the builder does not draw itself again under an object being dragged', /if \(_ldocFlD && _ldocFlD\.g\) return;/.test(R0));
 check('the builder takes presses for its objects first, before its own, and swallows the click a drag ends in',
   /addEventListener\('pointerdown', _ldocFlDown, true\)/.test(fn('_lbdBind')) && /addEventListener\('click', _ldocFlEatClick, true\)/.test(fn('_lbdBind')) &&
