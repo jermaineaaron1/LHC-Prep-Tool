@@ -354,7 +354,7 @@ const row = (id, type, secId, sort, title, extra) => Object.assign({ id, order_i
   }
 
   // ------------------------------------------------------------------
-  console.log('\n9. Two devices filling in the same reading write one (gotcha 187)');
+  console.log('\n9. Two devices filling in the same reading write one (gotcha 188)');
   {
     const SRC9 = ['_lbdPfx', '_lbdUid', '_lbdReadingId', '_lbdReadingItem'].map(fn);
     if (SRC9.some(x => !x)) check('the reading helpers are there', false);
