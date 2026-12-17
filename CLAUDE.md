@@ -11684,6 +11684,35 @@ the anon key -- verify as `postgres`, not as the app.
       opened (gotcha 75) -- had neither either. Both take the family, colour,
       weight and style; the preview does NOT take the size, which is the fit's
       (gotcha 189), and the overlay keeps its own fixed 2.8rem.
+    - **BOLDER, a day later** (2026-12-16, the same screen sent back marked
+      "Bolder" and "Shadow behind"): `font-weight` had nothing left to give.
+      The projected face is Georgia, which ships 400 and 700 and no 800, so
+      asking for a heavier weight is the same weight. The letters are
+      thickened with a **stroke in their own colour** instead
+      (`window.LHC_PROJ_STROKE`, 0.018em, `currentColor`), which works in any
+      face the operator picks; `paint-order: stroke fill` puts it under the
+      fill so it widens the glyph without closing up its counters, and a
+      browser without `paint-order` draws it centred, which is the same look
+      a shade thinner -- measured side by side at 1920x1080 and
+      indistinguishable (gotcha 71's rule, and no fallback needed). It rides
+      on BOLD, never on the base style, so Text settings > Bold off still
+      means thin letters -- measured through the dialog: off gives weight 400
+      and a 0px stroke, on gives 700 and 0.231px at a 12.84px preview.
+    - **Weight and stroke are ONE decision, so one function makes it**
+      (`window.lhcApplyBold(el, bold)`): the dialog's preview, the Program
+      screen, the words inside it and the presenter overlay each said "bold
+      or normal" on their own before, which is exactly how the shadow came to
+      differ between three surfaces in the first place. The projector cannot
+      read a window global, so it bakes the width in from `LCD_PROJ_STROKE`
+      at build time -- never a second literal, which is what `LCD_PROJ_SHADOW`
+      already does and what the harness holds equal.
+    - **The shadow became three layers**: a drop that lifts the words off the
+      picture, a tight opaque seal on the glyph's edge, and a wider soft one
+      that carries it over a sunlit lake -- the hardest ground this church
+      projects onto, and the one the operator photographed. One layer cannot
+      do all three. Judged by rendering the operator's own slide at a true
+      1920x1080 over a bright busy ground, against a dark one and against
+      plain black, and at the 10px the Program preview gives it.
 
 191. **The order poll compares the items and, now, the half of an order that
     is not an item.** From the operator (2026-12-15): "When multiple users are

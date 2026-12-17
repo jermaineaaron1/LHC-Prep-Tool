@@ -785,14 +785,19 @@ check('the menu says which engine a live deck will use',
 
   const expr = SRC.slice(a + START.length, b + END.length).trim().replace(/;$/, '');
   // Taken from the source, not invented: the stylesheet in that string is
-  // built with LCD_PROJ_SHADOW, so a made-up value here would prove the
-  // document builds and nothing about what it carries.
+  // built with LCD_PROJ_SHADOW and LCD_PROJ_STROKE, so a made-up value here
+  // would prove the document builds and nothing about what it carries. Every
+  // constant that string splices in has to be in this scope: a new one is a
+  // ReferenceError the moment the document is built, which is the whole point
+  // of building it here rather than matching its source.
   const shadowM = SRC.match(/var LCD_PROJ_SHADOW = '([^']+)';/);
+  const strokeM = SRC.match(/var LCD_PROJ_STROKE = '([^']+)';/);
   const scope = {
     left: 0, top: 0, width: 1920, height: 1080,
     _barrierConfig: { global: { top: 5, right: 5, bottom: 5, left: 5 } },
     targetScreen: null,
-    LCD_PROJ_SHADOW: shadowM ? shadowM[1] : ''
+    LCD_PROJ_SHADOW: shadowM ? shadowM[1] : '',
+    LCD_PROJ_STROKE: strokeM ? strokeM[1] : ''
   };
   let html = null, buildErr = '';
   try {
@@ -805,6 +810,13 @@ check('the menu says which engine a live deck will use',
   check('...and the projected words carry the shared shadow',
     !!html && !!shadowM && html.indexOf('text-shadow: ' + shadowM[1] + ';') !== -1,
     shadowM ? shadowM[1] : 'LCD_PROJ_SHADOW not in the source');
+  // ...and the stroke that makes "bolder" mean anything, baked in from the
+  // constant rather than typed a second time (gotcha 190).
+  check('...and the stroke, when the words are bold',
+    !!html && !!strokeM && html.indexOf('\"' + strokeM[1] + ' currentColor\"') !== -1,
+    strokeM ? strokeM[1] : 'LCD_PROJ_STROKE not in the source');
+  check('...and paint-order, so it widens the glyph rather than closing it up',
+    !!html && /paint-order: stroke fill/.test(html));
   if (!html) return;
 
   const m = html.match(/<script>([\s\S]*?)<\/script>/);
