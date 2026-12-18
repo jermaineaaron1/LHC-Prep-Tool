@@ -12549,6 +12549,11 @@ the anon key -- verify as `postgres`, not as the app.
       the word 16px, the guitar cells 22px -- every size x1.2; still four to a
       row in a line. A phone keeps three a row: its keyboard 70px and name
       24px, its notes and word 12 and 14px so they fit.
+    - **Then a fifth wider** (the same day: "increase the width of the
+      overall card and the keys as well by 20%. It's still a bit difficult to
+      read what note to play"): 218px. The keyboard fills the card, so every
+      key widens with it -- measured, a white key 8.4 to 10.3px; still four
+      to a row at 1400px. A phone keeps three a row.
     `tools/chord-cards-harness.js` sections 7b and 7c check it (237 checks
     in all), with 56 mutation cases.
 

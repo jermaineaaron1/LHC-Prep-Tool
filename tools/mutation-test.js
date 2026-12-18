@@ -6038,7 +6038,7 @@ const CASES = [
   ["chord-cards-harness.js", "a swipe goes the wrong way",
     s => s.replace("_ccBigStep(dx < 0 ? 1 : -1);", "_ccBigStep(dx < 0 ? -1 : 1);")],
   ["chord-cards-harness.js", "the pictures not made bigger",
-    s => s.replace(".cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; width: 182px;", ".cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; width: 152px;")],
+    s => s.replace(".cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; width: 218px;", ".cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; width: 182px;")],
   ["chord-cards-harness.js", "the pictures' name no larger",
     s => s.replace(".cc-dg__n { font: 700 26px/1 Georgia, 'Source Serif 4', serif; color: #04756f; }", ".cc-dg__n { font: 700 22px/1 Georgia, 'Source Serif 4', serif; color: #04756f; }")],
   ["chord-cards-harness.js", "a phone's pictures lose their small words' size",
