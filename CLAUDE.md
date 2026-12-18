@@ -12200,7 +12200,7 @@ the anon key -- verify as `postgres`, not as the app.
       **Chords in a column are not the book's fixed-width grid**: shrunk pair
       by pair to fit 299px, that took lines to 8pt. `_ldoc2cFitPairs` sets
       them as the song view does (`_sbvFitPlace`, gotcha 155, class
-      `ldoc-2c-pl`): the words in the song's face at the one size tried, a
+      `ldoc-chpl`, gotcha 197): the words in the song's face at the one size tried, a
       long line broken under its chords, each chord over its letter at the
       words' size, bold; a row of chords with no words (an intro) too wide
       for the column goes on to a second (`_ldoc2cChordRows`). A song in one
@@ -12366,6 +12366,93 @@ the anon key -- verify as `postgres`, not as the app.
     wiring), with 41 mutation cases; `--expect-broken` against master fails
     the replay.
 
+
+196. **A song's chords in print: a long line cut into rows, each row's
+    chords over its own words, and a chord after the last word in
+    brackets.** From the operator (2026-12-18), on the 25 Dec Word export
+    with two columns: "theres a few chords stacks over a lyric line. It
+    should be one lyric line 1 stack of chords", a long line's chords should
+    "sit according to right position of the lyric line" where it carries on
+    to the next row, and a chord played after the lyric marked so "the
+    musicians know that the chord is a passing chord". Asked, they chose
+    brackets.
+    - **Why the chords stacked**: Word was given each chord on a tab stop at
+      its letter in the WHOLE line (`_sbWordChordLay`), and the words left to
+      wrap in a 221pt column; every tab stop past the column's edge put its
+      chord on a line of its own. Now `_lbdDocxSongRows(lines, z, colW)`
+      (pure) cuts a chord line and its words into rows before Word sees
+      them -- the Songbook's own `_sbWordSplitPair` (gotcha 187), at a word,
+      each row's chords over its own words; chords over no words by
+      `_sbWordSplitChords` -- in two columns (fitted at every size tried, so
+      the units count the rows) and in one (`fullW`) alike. A row after the
+      first is marked `cont`; only the last keeps the stanza's end.
+    - **A passing chord** (a chord whose column is at or past the end of the
+      words, trailing spaces aside) is set straight after the last word in
+      brackets by `_lbdPassing(ct, wt)` (pure): "(A)", several as one
+      "(Esus A)", never bracketed twice, a chord over the last letter left
+      alone, a chord line over no words left as it is. Word applies it before
+      the rows are cut, so the bracket rides on the last row. The printed
+      pages apply it too (`_ldocPassingIn`, in `_ldocPages` before
+      `_ldoc2cLayout`, rewriting the print clone's chord line text), in every
+      song shown with chords, one column or two. The screen's book is left as
+      it is; the Songbook's own print and Word are not changed.
+    Checked on 25 Dec, every song 2 Col and Chords: Word 365 opened it, and
+    "Thou Didst Leave Thy Throne" read one row of chords over each row of
+    words, "Esus (A)" after "come to earth,"; the designed pages likewise,
+    nothing cut, no chord past its column. `tools/liturgy-two-col-harness.js`
+    section 6b, with 8 mutation cases.
+
+197. **The Liturgy Book shows a song's chords as the PDF has them: every
+    line one size, a long one carried on with its own chords.** From the
+    operator (2026-12-18), on the book's 25 Dec page with Thou Didst Leave
+    Thy Throne in 2 Col and Chords: long lines set smaller and their chord
+    lines wrapped into stacks -- "I want all the lyric fonts to be the same,
+    so that means spill overs should be pushed down or reduce the font size
+    for all (whichever is more presentable and readable)". Pushed down.
+    - The book's Chords view was the fixed-width grid, each pair too long for
+      its row set smaller (`_sbmFitChordPairsIn`, gotcha 38) and a chord line
+      left to wrap. Now `_lb2FitChords` (every draw, zoom and resize) places
+      every song shown with chords on the designed page (`.ldoc`) as the
+      printed pages do -- `_ldoc2cFitPairs` over `_sbvFitPlace`, class
+      `ldoc-chpl` (it was `ldoc-2c-pl`): the words in the liturgy's face at
+      its words size, a long line broken at a word with its chords on the
+      row they are played on (the row after indented), each chord over its
+      letter, a passing chord in brackets (`_ldocPassingIn(body)`). One
+      column and two, on the screen and on paper (`_ldocPages` now places
+      one-column songs too). A page that is not the designed one keeps the
+      old fit. Never under words being typed on.
+    - **Before the words are typed on** (`_lb2EditStart`), `_ldocUnplace`
+      takes it all off: each chord line's own text back (`cl.__pass`, which
+      `_ldocPassingIn` keeps, so a bracket is never saved into the song), no
+      spans, no breaks. The edit's own check compares what is shown with the
+      stored lines, and a leftover would fail it or be saved.
+    - **`_sbvPlace` measures on the screen and sets in the line's own
+      pixels**: under the book's CSS zoom the two differ (gotcha 71), so the
+      measured offsets are divided by the line's ratio (`zk`, rect width /
+      offsetWidth, 1 within 1%). The Songbook's song view, unzoomed, is as it
+      was. Measured on 25 Dec at 110, 120 and 160%: 61 of 66 chords within
+      1.5px of their letter, 5 moved right off the chord before, none past
+      its column, every chord row one row high; a double-tap opened the words
+      plain and Escape put the placing back.
+    - **Never a clash** (the operator, the same day, a screenshot of "there"
+      under F#m: "please ensure no clashes with lyrics and chords"). The
+      lines are broken for the width they had when placed; when the column
+      then got narrower -- the pane resized with a zoom chosen, whose resize
+      handler left everything as it was, a scrollbar, the Design panel --
+      the browser wrapped a line by itself, under the chords set for the row
+      after it. So a placed line is `white-space: pre` (it breaks only where
+      `_sbvWrap` broke it; a narrower column can push it past the edge, never
+      under a chord), every placed song is watched (`_lb2WatchChords`, a
+      ResizeObserver, placed again 60ms after its width changes, never under
+      typing), a resize with a zoom chosen places the songs again, and a song
+      with no width yet is not marked placed (its chord line would have no
+      size). A hidden browser pane runs no animation frames, so a
+      ResizeObserver never fires there: test by a `resize` event. Measured at
+      700, 900 and 1280px and 100-130%: 713 chords, none over a word, a
+      heading or another chord, none past its column; the printed pages
+      likewise.
+    `tools/liturgy-two-col-harness.js` sections 6c and 6d, with 12 mutation
+    cases.
 
 ## Quick Commands for Claude Code
 

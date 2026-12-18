@@ -72901,6 +72901,10 @@ var WO = (function() {
   function _sbvPlace(cl, lyr) {
     var spans = cl.querySelectorAll('.sbv-ch'); if (!spans.length) return;
     var cr = cl.getBoundingClientRect(); if (!cr.width) return;
+    // Measured on the screen, set in the line's own pixels: under a zoom or
+    // a scale (the Liturgy Book's CSS zoom, gotcha 71) the two differ.
+    var zk = cl.offsetWidth ? cr.width / cl.offsetWidth : 1;
+    if (!(zk > 0.05) || Math.abs(zk - 1) < 0.01) zk = 1;
     var unit = _sbmTextPx(lyr || cl, 'abcdefghijklmnopqrstuvwxyz ', 1) / 27 || 9;
     var end = lyr ? _sbvTextEnd(lyr) : null, first = lyr ? _sbvCharBox(lyr, 0) : null;
     var text = lyr ? String(lyr.textContent || '') : '', brk = (lyr && lyr.__sbvOffs) || [];
@@ -72910,15 +72914,15 @@ var WO = (function() {
       for (var k = 0; k < brk.length; k++) { if (c < brk[k] && !/\S/.test(text.slice(c, brk[k]))) { at = brk[k]; break; } }
       if (lyr && end && at < end.len) {
         var b = _sbvCharBox(lyr, at);
-        if (b) { x = b.left - cr.left; y = first ? b.top - first.top : 0; }
-      } else if (end && first) y = end.top - first.top;
+        if (b) { x = (b.left - cr.left) / zk; y = first ? (b.top - first.top) / zk : 0; }
+      } else if (end && first) y = (end.top - first.top) / zk;
       var key = Math.round(y);
       if (!rows[key]) { rows[key] = { y: Math.round(y * 2) / 2, cols: [], xs: [], widths: [], spans: [] }; order.push(key); }
       var R = rows[key]; R.cols.push(c); R.xs.push(x); R.widths.push(sp.offsetWidth); R.spans.push(sp);
     });
     order.forEach(function(key) {
       var R = rows[key];
-      var at = _sbvLayout(R.cols, R.xs, R.widths, end ? end.right - cr.left : null, end ? end.len : 0, unit, Math.max(4, unit * 0.5));
+      var at = _sbvLayout(R.cols, R.xs, R.widths, end ? (end.right - cr.left) / zk : null, end ? end.len : 0, unit, Math.max(4, unit * 0.5));
       R.spans.forEach(function(sp, i) {
         if (sp.__x !== at[i]) { sp.style.left = at[i] + 'px'; sp.__x = at[i]; }
         if (sp.__y !== R.y) { sp.style.top = R.y ? R.y + 'px' : ''; sp.__y = R.y; }
@@ -103210,6 +103214,50 @@ var WO = (function() {
     while (out.length && (out[out.length - 1].k === 'label' || out[out.length - 1].k === 'chord') && !out[out.length - 1].t.trim()) out.pop();
     return out;
   }
+  // A chord played after the last word (gotcha 196): the chords past the
+  // words' end set straight after them, in brackets -- "(A)", "(Esus A)" --
+  // so a musician plays them after the line, not with its last word (pure).
+  // Chords over a word, and a chord line over no words, are as they were.
+  function _lbdPassing(ct, wt) {
+    ct = String(ct || '');
+    if (wt == null) return ct;
+    var n = String(wt).replace(/\s+$/, '').length, keep = [], pass = [];
+    _sbWordToks(ct).forEach(function(k) { (k.s >= n ? pass : keep).push({ c: k.s, t: ct.slice(k.s, k.e) }); });
+    if (!pass.length) return ct;
+    var p = pass.map(function(k) { return k.t; }).join(' ');
+    if (!/^\(.*\)$/.test(p)) p = '(' + p + ')';
+    return _sbWordChordRow(keep.concat([{ c: n + 1, t: p }]));
+  }
+  // A song's lines as rows that fit a column colW wide at z points (pure,
+  // gotcha 196): a chord line and its words too long for the column cut at
+  // a word into rows, each row's chords over its own words
+  // (_sbWordSplitPair) -- never left for Word to wrap, which stacked the
+  // chords past the column's edge one over another; a passing chord in
+  // brackets after the last word (_lbdPassing); chords over no words cut
+  // into rows (_sbWordSplitChords). A row with no chords has no chord line,
+  // and only the last row keeps the stanza's end.
+  function _lbdDocxSongRows(lines, z, colW) {
+    var out = [], cw = colW - 1.5, L = lines || [];
+    L.forEach(function(l, j) {
+      if (l.k === 'chord') {
+        var u = L[j + 1];
+        if (u && u.k === 'cw') return;
+        _sbWordSplitChords(l.t, z, cw).forEach(function(r) { if (String(r).trim()) out.push({ k: 'chord', t: r, under: null }); });
+        return;
+      }
+      if (l.k !== 'cw') { out.push(l); return; }
+      var c = L[j - 1], rows = _sbWordSplitPair(_lbdPassing(c && c.k === 'chord' ? c.t : '', l.t), l.t, z, cw);
+      rows.forEach(function(r, i) {
+        var w = String(r[1] || '').replace(/\s+$/, '');
+        if (String(r[0] || '').trim()) out.push({ k: 'chord', t: r[0], under: w });
+        var o = { k: 'cw', t: w };
+        if (i) o.cont = true;
+        if (i === rows.length - 1 && l.end) o.end = true;
+        out.push(o);
+      });
+    });
+    return out;
+  }
   // How high each line stands in Word at z points in a column colW wide
   // (pure, Times New Roman's widths, _sbWordLay), as units for the columns
   // (_ldocColPlan): a verse's name and a chord line go with what follows.
@@ -103255,8 +103303,8 @@ var WO = (function() {
     var twoFit = function(p) {
       var lines = _lbdDocxSongLines(p), headH = 34 + (p.notes ? 26 : 0), memo = {};
       var def = (X && X.wordsPt) || BODY;
-      var pick = _ldocColChoose(function(z) { return memo[z] || (memo[z] = _lbdDocxSongUnits(lines, z, colW2, lm)); }, def, null, pageH - headH - 6, pageH - 6);
-      return { lines: lines, z: pick.size, fresh: pick.plan.pages > 1 || pick.plan.h + headH > pageH * 0.4 };
+      var pick = _ldocColChoose(function(z) { return memo[z] || (memo[z] = _lbdDocxSongUnits(_lbdDocxSongRows(lines, z, colW2), z, colW2, lm)); }, def, null, pageH - headH - 6, pageH - 6);
+      return { lines: _lbdDocxSongRows(lines, pick.size, colW2), z: pick.size, fresh: pick.plan.pages > 1 || pick.plan.h + headH > pageH * 0.4 };
     };
     // A song's lines as Word paragraphs at z points: the chords on tab stops
     // over their letters (_sbWordChordLay); keepNext within a stanza when it
@@ -103306,7 +103354,7 @@ var WO = (function() {
         // A song in two columns, or with its chords (gotcha 195).
         var two = twoOf(p), cl = p.type === 'song' && p.chords && p.chords.length;
         if (two || cl) {
-          var f = two ? (fits[p.id] || twoFit(p)) : { lines: _lbdDocxSongLines(p), z: BODY, fresh: false };
+          var f = two ? (fits[p.id] || twoFit(p)) : { lines: _lbdDocxSongRows(_lbdDocxSongLines(p), BODY, fullW), z: BODY, fresh: false };
           var hs = [];
           var hk = Rn(p.kind, (X && X.kind) || { font: 'Arial', b: true, caps: true, sz: 19, color: '6B7280', spacing: 20 }) + Rn('   ') + (p.title ? Rn(p.title) : '') +
             (p.meta ? Rn('   ' + p.meta, (X && X.meta) || { b: false, i: true, sz: 24, color: '6B7280' }) : '');
@@ -107066,7 +107114,9 @@ var WO = (function() {
     _lb2Zoom = _lb2ZoomChosen() || _lb2FitZoom(window.innerWidth);
     if (_lb2ResizeHandler) window.removeEventListener('resize', _lb2ResizeHandler);
     _lb2ResizeHandler = function() {
-      if (_lb2ZoomChosen()) return;
+      // A zoom chosen stays, but the songs' lines are broken again for the
+      // width they now have (gotcha 197).
+      if (_lb2ZoomChosen()) { _lb2FitChords(); return; }
       _lb2Zoom = _lb2FitZoom(window.innerWidth);
       _lb2ApplyZoom();
     };
@@ -107154,14 +107204,47 @@ var WO = (function() {
     var fz = $('lb2FsZoom'); if (fz) fz.textContent = pct;
     _lb2FitChords();
   }
-  // With the book's Chords on, a chord line and its words too long for the
-  // page are set smaller together, as the Songbook does (_sbmFitChordPairsIn,
-  // gotcha 38): wrapped, the chords would sit over the wrong words. Again
-  // whenever the width can change: a draw, the zoom, a resize.
+  // With the book's Chords on, every line at the song's one size: a line
+  // too long for its column goes on to the next row with its own chords,
+  // each chord over its letter, a passing chord in brackets -- as the
+  // printed pages have it (_ldoc2cFitPairs, gotcha 197). Again whenever the
+  // width can change: a draw, the zoom, a resize. Never under words being
+  // typed on; a page that is not the designed one keeps the old fit.
   function _lb2FitChords() {
     var body = $('lb2Body');
     if (!body) return;
-    Array.prototype.forEach.call(body.querySelectorAll('.lb2-song-lyrics:not(.lb2-song-lyrics--nochords)'), _sbmFitChordPairsIn);
+    _ldocPassingIn(body);
+    if (_lb2ChRO) _lb2ChRO.disconnect();
+    Array.prototype.forEach.call(body.querySelectorAll('.lb2-song-lyrics:not(.lb2-song-lyrics--nochords)'), function(ly) {
+      if (ly.classList.contains('is-editing') || ly.getAttribute('contenteditable') === 'true') return;
+      if (ly.closest && ly.closest('.ldoc')) { _ldoc2cFitPairs(ly); _lb2WatchChords(ly); } else _sbmFitChordPairsIn(ly);
+    });
+  }
+  // A song's width can change with no resize to say so -- a scrollbar, the
+  // Design panel, a zoom chosen (the resize handler then leaves the zoom
+  // alone) -- and its lines were broken for the width they had (gotcha
+  // 197): each placed song is watched, and placed again at its new width.
+  var _lb2ChRO = null, _lb2ChRedo = [], _lb2ChT = 0;
+  function _lb2WatchChords(ly) {
+    if (typeof ResizeObserver !== 'function') return;
+    if (!_lb2ChRO) _lb2ChRO = new ResizeObserver(function(ents) {
+      ents.forEach(function(e) {
+        var b = e.target, w = Math.round(b.clientWidth);
+        if (b.__chW === w) return;
+        b.__chW = w;
+        if (_lb2ChRedo.indexOf(b) < 0) _lb2ChRedo.push(b);
+      });
+      if (!_lb2ChRedo.length) return;
+      clearTimeout(_lb2ChT);
+      _lb2ChT = setTimeout(function() {
+        var list = _lb2ChRedo; _lb2ChRedo = [];
+        list.forEach(function(b) {
+          if (b.isConnected && !b.classList.contains('is-editing') && b.getAttribute('contenteditable') !== 'true') _ldoc2cFitPairs(b);
+        });
+      }, 60);
+    });
+    ly.__chW = Math.round(ly.clientWidth);
+    _lb2ChRO.observe(ly);
   }
 
   function lb2ZoomIn() { _lb2SetZoom(_lb2Zoom + 0.1); }
@@ -110366,25 +110449,47 @@ var WO = (function() {
     });
     return units;
   }
-  // A chord line and its words in a column: the words in the song's face at
-  // the one size being tried, a long line broken under its chords and each
-  // chord set over its letter (_sbvFitPlace, the song view's own way, gotcha
-  // 155) -- never the fixed-width grid set smaller to fit its row
-  // (_sbmFitChordPairsIn), which took a column's lines down to 8pt.
+  // A song's chord lines and their words in the Liturgy Book, on the screen
+  // and on paper, one column or two (gotcha 197): the words in the song's
+  // face at the one size, a long line broken under its chords and each chord
+  // set over its letter (_sbvFitPlace, the song view's own way, gotcha 155)
+  // -- never the fixed-width grid set smaller to fit its row
+  // (_sbmFitChordPairsIn), which set a song's lines at several sizes, took
+  // a column's down to 8pt, and let a chord line wrap into a stack.
   function _ldoc2cFitPairs(box) {
     if (!box.classList.contains('lb2-song-lyrics') || box.classList.contains('lb2-song-lyrics--nochords')) return;
-    box.classList.add('ldoc-2c-pl');
+    // Only once it has a width (on the screen): placed, a chord line has no
+    // size of its own, and unplaced chords would not show at all.
+    if (typeof _sbvFitPlace !== 'function' || !(box.clientWidth > 0)) return;
+    box.classList.add('ldoc-chpl');
     Array.prototype.forEach.call(box.querySelectorAll('.wo-lyrics-chord-line, .wo-lyrics-lyric-line'), function(el) { el.style.removeProperty('--sbm-fit'); });
-    if (typeof _sbvFitPlace === 'function' && box.clientWidth) _sbvFitPlace(box);
+    _sbvFitPlace(box);
     var avail = box.clientWidth;
     if (avail > 0) Array.prototype.forEach.call(box.querySelectorAll('.wo-lyrics-chord-line'), function(cl) {
       var nx = cl.nextElementSibling;
-      if (!(nx && nx.classList.contains('wo-lyrics-lyric-line'))) _ldoc2cChordRows(cl, avail);
+      if (!(nx && nx.classList.contains('wo-lyrics-lyric-line'))) _ldoc2cChordRows(cl, cl.clientWidth || avail);
     });
   }
   // A row of chords with no words under it (an intro, an ending) wider than
   // its column goes on to a second row, as words would, in the order they
   // are played; one that fits is left where its columns put it.
+  // The placing taken off a song's words (pure DOM): each chord line's text
+  // as it was drawn -- the passing chord's brackets out (_ldocPassingIn keeps
+  // it) -- no spans, no breaks. Before they are typed on, so nothing but the
+  // stored words can be saved.
+  function _ldocUnplace(box) {
+    if (!box || !box.classList.contains('ldoc-chpl')) return;
+    box.classList.remove('ldoc-chpl');
+    Array.prototype.forEach.call(box.querySelectorAll('.wo-lyrics-chord-line'), function(cl) {
+      var t = cl.__pass != null ? cl.__pass : cl.textContent;
+      cl.textContent = t; cl.__pass = null; cl.__sbvT = null;
+      cl.style.removeProperty('height');
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.wo-lyrics-lyric-line'), function(ly) {
+      Array.prototype.forEach.call(ly.querySelectorAll('.sbv-brk, .sbv-ind'), function(x) { x.parentNode.removeChild(x); });
+      ly.normalize(); ly.__sbvBrk = null; ly.__sbvOffs = null;
+    });
+  }
   function _ldoc2cChordRows(cl, avail) {
     var sps = cl.querySelectorAll('.sbv-ch');
     cl.style.removeProperty('height');
@@ -110459,6 +110564,18 @@ var WO = (function() {
     box.classList.add('is-laid');
     return pick;
   }
+  // A chord played after the last word is set in brackets straight after it
+  // (_lbdPassing, gotcha 196), in every song shown with its chords: on the
+  // printed pages, and in the book on the screen (the line's own text kept,
+  // __pass, for _ldocUnplace).
+  function _ldocPassingIn(flow) {
+    Array.prototype.forEach.call(flow.querySelectorAll('.ldoc-songw > .lb2-song-lyrics:not(.lb2-song-lyrics--nochords) .wo-lyrics-chord-line'), function(cl) {
+      var ly = cl.nextElementSibling;
+      if (!ly || !ly.classList.contains('wo-lyrics-lyric-line')) return;
+      var was = cl.textContent, now = _lbdPassing(was, ly.textContent);
+      if (now !== was) { if (cl.__pass == null) cl.__pass = was; cl.textContent = now; }
+    });
+  }
   function _ldoc2cLayout(flow, D, ch, cw) {
     Array.prototype.slice.call(flow.querySelectorAll('.ldoc-songw.is-2col > .lb2-song-lyrics, .ldoc-sw.is-2col')).forEach(function(box) {
       try { _ldoc2cSong(flow, box, D, ch, cw); } catch (e) { console.warn('Two columns:', e); }
@@ -110481,6 +110598,8 @@ var WO = (function() {
     }).then(function() {
       var flow = stage.firstChild;
       _ldocFitOverview(flow, D, ch);
+      _ldocPassingIn(flow);
+      Array.prototype.forEach.call(flow.querySelectorAll('.ldoc-songw:not(.is-2col) > .lb2-song-lyrics:not(.lb2-song-lyrics--nochords)'), _ldoc2cFitPairs);
       _ldoc2cLayout(flow, D, ch, cw);
       var fr = flow.getBoundingClientRect(), total = fr.height;
       // The floating objects (gotcha 147): measured where they lie, then
@@ -112470,6 +112589,7 @@ var WO = (function() {
     _lb2EditStart(box, song, x, y);
   }
   function _lb2EditStart(box, song, x, y) {
+    _ldocUnplace(box);
     var src = _lb2SrcLines(song);
     if (!src) { showToast('These words are set as formatted text, so they are changed in the Songbook (Open in Songbook).', 'info', { duration: 6000 }); return false; }
     var lyrics = box.classList.contains('lb2-song-lyrics--nochords');
@@ -159733,15 +159853,16 @@ html.lbw-ovp-drag, html.lbw-ovp-drag * { cursor: grabbing !important; }
 .ldoc .ldoc-2c-u > :last-child { margin-bottom: 0 !important; }
 /* Chords in a column: the words in the song's face at its size, the
    chords that size too, bold, each over its letter (_ldoc2cFitPairs). */
-.ldoc .ldoc-songw .lb2-song-lyrics.ldoc-2c-pl:not(.lb2-song-lyrics--nochords) .wo-lyrics-lyric-line {
-  font-family: var(--ld-words-f); font-size: var(--ld-words-s); line-height: var(--ld-line, 1.33); letter-spacing: 0;
-  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-.ldoc .ldoc-songw .lb2-song-lyrics.ldoc-2c-pl:not(.lb2-song-lyrics--nochords) .wo-lyrics-chord-line {
-  position: relative; display: block; height: calc(var(--ld-words-s) * 1.2); margin: calc(var(--ld-words-s) * 0.3) 0 0; padding: 0;
+.ldoc .ldoc-songw .lb2-song-lyrics.ldoc-chpl:not(.lb2-song-lyrics--nochords) .wo-lyrics-lyric-line {
+  font-family: var(--ld-words-f, 'Times New Roman', Times, serif); font-size: var(--ld-words-s, 14pt); line-height: var(--ld-line, 1.33); letter-spacing: 0;
+  white-space: pre; overflow-wrap: normal; margin: 0; }
+.ldoc .ldoc-songw .lb2-song-lyrics.ldoc-chpl:not(.lb2-song-lyrics--nochords) .wo-lyrics-chord-line {
+  position: relative; display: block; height: calc(var(--ld-words-s, 14pt) * 1.2); margin: calc(var(--ld-words-s, 14pt) * 0.3) 0 0; padding: 0;
   font-size: 0; line-height: 0; white-space: pre; overflow: visible; }
-.ldoc .lb2-song-lyrics.ldoc-2c-pl .sbv-ch { position: absolute; top: 0; left: 0; font: 700 var(--ld-words-s)/1.2 var(--ld-words-f); color: #04756f; white-space: nowrap; letter-spacing: 0; }
-.ldoc .lb2-song-lyrics.ldoc-2c-pl .sbv-brk { display: block; height: 0; }
-.ldoc .lb2-song-lyrics.ldoc-2c-pl .sbv-ind { display: inline-block; width: 0.8em; }
+.ldoc .lb2-song-lyrics.ldoc-chpl .sbv-ch { position: absolute; top: 0; left: 0; font: 700 var(--ld-words-s, 14pt)/1.2 var(--ld-words-f, 'Times New Roman', Times, serif); color: #04756f; white-space: nowrap; letter-spacing: 0; }
+.ldoc--edit .ldoc-songw.is-2col > .lb2-song-lyrics.ldoc-chpl > .wo-lyrics-lyric-line { break-inside: avoid; -webkit-column-break-inside: avoid; }
+.ldoc .lb2-song-lyrics.ldoc-chpl .sbv-brk { display: block; height: 0; }
+.ldoc .lb2-song-lyrics.ldoc-chpl .sbv-ind { display: inline-block; width: 0.8em; }
 
 /* Pictures in the liturgy; a page break put in by hand */
 .ldoc .ldoc-pic, .lbw-page .ldoc-pic { position: relative; margin: 10px 0 12px; text-align: center; }

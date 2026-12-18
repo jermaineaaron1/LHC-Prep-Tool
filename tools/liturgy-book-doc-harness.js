@@ -97,7 +97,7 @@ check('print and the PDF stay A4 at 100%, without the editing furniture',
   /_ldocOut\('print'\)/.test(fn('lb2PrintPDF')) && /_ldocOut\('pdf'\)/.test(fn('lb2PrintPDF')));
 check('opening fits it (or uses the size chosen), and a resize refits unless a size was chosen; the % fits again',
   /_lb2Zoom = _lb2ZoomChosen\(\) \|\| _lb2FitZoom\(window\.innerWidth\);/.test(fn('openLiturgyBook')) &&
-  /if \(_lb2ZoomChosen\(\)\) return;/.test(fn('openLiturgyBook')) && /localStorage\.removeItem\(_LB2_ZOOM_KEY\)/.test(fn('lb2ZoomFit')) &&
+  /if \(_lb2ZoomChosen\(\)\) \{ _lb2FitChords\(\); return; \}/.test(fn('openLiturgyBook')) && /localStorage\.removeItem\(_LB2_ZOOM_KEY\)/.test(fn('lb2ZoomFit')) &&
   has(/id="lb2ZoomLabel" onclick="WO\.lb2ZoomFit\(\)"/));
 
 // ------------------------------------------------------------ 2. look and header
@@ -367,9 +367,10 @@ check('dressed as the Songbook\'s Lyrics: gold section tags, bold black lines, a
   /\.lb2-page \.lb2-song-lyrics \.wo-lyrics-lyric-line \{ font-weight: 700; color: #000; margin: 0 0 0\.5em; \}/.test(BLOCK) &&
   /\.lb2-page \.lb2-song-lyrics \.wo-lyrics-empty-line \{ height: 0\.6em; \}/.test(BLOCK) &&
   /\.lb2-page \.lb2-song-lyrics--nochords \.wo-lyrics-chord-line,\s*\.lb2-page \.lb2-song-lyrics--nochords \.wo-inline-chord \{ display: none; \}/.test(BLOCK));
-check('with Chords on: one fixed-width grid that keeps its spaces, a pair too long set smaller together (the Songbook\'s fit)',
+check('with Chords on: the designed page every line one size, chords over their letters (gotcha 197); a page that is not designed keeps the grid set smaller to fit',
   /font-family: var\(--lb2-grid,[^;]*\);\s*font-size: calc\(1rem \* var\(--sbm-fit, 1\)\); letter-spacing: 0; white-space: pre-wrap;/.test(BLOCK) &&
-  /_lb2FitChords\(\);\s*\}\s*$/.test(fn('_lb2ApplyZoom')) && /querySelectorAll\('\.lb2-song-lyrics:not\(\.lb2-song-lyrics--nochords\)'\), _sbmFitChordPairsIn\)/.test(fn('_lb2FitChords')));
+  /_lb2FitChords\(\);\s*\}\s*$/.test(fn('_lb2ApplyZoom')) && /querySelectorAll\('\.lb2-song-lyrics:not\(\.lb2-song-lyrics--nochords\)'\), function\(ly\)/.test(fn('_lb2FitChords')) &&
+  /if \(ly\.closest && ly\.closest\('\.ldoc'\)\) \{ _ldoc2cFitPairs\(ly\); _lb2WatchChords\(ly\); \} else _sbmFitChordPairsIn\(ly\);/.test(fn('_lb2FitChords')));
 check('the choir score sits in the page\'s own margins; a phone shortens the Songbook button so the bar is one row',
   /\.lb2-song-choir \.sb-choir \{ padding: 0; \}/.test(BLOCK) && /@media \(max-width: 480px\) \{[^}]*\}[^}]*\}\s*\.lb2-song-open__l \{ display: none; \}/.test(BLOCK));
 // ------------------------------------------------------------ 7. editing a song
