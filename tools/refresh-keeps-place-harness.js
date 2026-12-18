@@ -110,7 +110,10 @@ console.log('\nReload order comes back to the place, not just the step');
   const block = i < 0 ? '' : raw.slice(i, raw.indexOf('    // A link shared to this service', i));
   check('the resume puts the slide back (_orderSyncRestoreLive)', /_orderSyncRestoreLive\(_rs\.live\)/.test(block), true);
   check('the resume re-enters the console\'s full screen', /_rs\.fs[\s\S]*lcdToggleWorkspaceFullscreen\(true\)/.test(block), true);
-  check('the resume puts the builder back where it was scrolled', /_rs\.mode === 'liturgy' && _rs\.scroll/.test(block), true);
+  check('the resume puts the builder back where it was scrolled', /_rs\.mode === 'liturgy'\) \{\s*if \(_rs\.scroll\) \{\s*setTimeout\(function\(\) \{\s*var se = document\.scrollingElement[\s\S]{0,80}se\.scrollTop = _rs\.scroll;/.test(block), true);
+  // ...even when a target was kept from a banner: only LCD Projection has the
+  // rail a target is a row of, and the builder returned before its scroll.
+  check('...a kept target does not take the builder\'s place away', /if \(_rs\.mode === 'service' && _rs\.target\) \{ _orderSyncRevealTarget\(_rs\.target\); return; \}/.test(block) && !/\n\s*if \(_rs\.target\) \{ _orderSyncRevealTarget/.test(block), true);
   const land = slice('  function showOrderModeLanding() {') || '';
   check('the landing keeps the browser\'s own full screen on the way back', /lcdToggleWorkspaceFullscreen\(false,\s*!!\(_orderSyncResume && _orderSyncResume\.fs\)\)/.test(land), true);
 }

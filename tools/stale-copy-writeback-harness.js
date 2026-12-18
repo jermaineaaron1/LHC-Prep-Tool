@@ -373,12 +373,13 @@ function practice() {
   // Refresh run: the rows it read go the poll's way, and nothing else is done to a song.
   const calls = [], song = { id: 'oc', richLyrics: '<b>old</b>', customLyrics: 'old' };
   const runRefresh = refresh ? new Function('SBQ', 'currentOrderData', '$', 'sbApplyBroadcast', '_sbIncomingOf', 'sbSyncFromRemote',
-    'showToastWO', 'songOrderSections', 'console', refresh + '\nreturn sbRefresh;') : null;
+    'showToastWO', 'songOrderSections', 'console', '_sbmRefreshSnap', '_sbmSongs', '_sbmRefreshAfter', 'setTimeout', refresh + '\nreturn sbRefresh;') : null;
   if (runRefresh) {
     const theRows = [{ id: 'oc', customizations: { customLyrics: 'new', customRichLyrics: '<b>new</b>' } }];
     const p = new Promise(done => {
       runRefresh({ loadOrder: () => Promise.resolve({ items: [{ id: 'oc' }], _rows: theRows }) }, { id: 'o25' }, () => null,
-        pl => calls.push(pl), it => ({ id: it.id, told: true }), () => {}, () => done(), [song], { warn() {} })();
+        pl => calls.push(pl), it => ({ id: it.id, told: true }), () => {}, () => done(), [song], { warn() {} },
+        () => [], () => [], () => done(), f => f())();
     });
     await p;
   }
