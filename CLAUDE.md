@@ -12504,8 +12504,26 @@ the anon key -- verify as `postgres`, not as the app.
       `timeline`: a held strike sounds until the next, a short one about a
       third of a beat (0.32s at most), the run's last held strike rings on.
       A sequence keeps its own speed and beats a chord.
-    `tools/chord-cards-harness.js` section 7b checks it (207 checks in all),
-    with 26 mutation cases.
+    - **The card's keyboard is C2 to C6** (the operator, the same day, the
+      Keys box marked "C2 to C6": `_ccFullRange`, the editor's range, wider
+      only for a note past it), so the card is wide on a desk too; a narrow
+      card scrolls it, the chord's notes in the middle. **The pictures are
+      10px bigger** (142px, the keyboard 56px tall).
+    - **A tap on a picture opens the chord large** (`_ccBigOpen`, `#ccBig`,
+      z-index 3900 over the card's 3790): nearly the whole screen, its name,
+      the word it is played on and its place in the row, a keyboard round
+      its notes (`_ccKeysRange`) or a guitar box with its strings named,
+      Keyboard / Guitar tabs, its notes, its card's rhythm and word on
+      playing, Play, One note at a time, and Write how it is played (the
+      editor at that spot). It sounds as it opens; the arrows, the arrow
+      keys and a swipe go through its row. Closed by its X, a tap outside it,
+      Escape (caught before the card's own Escape, which would close the
+      card too) or the device's Back: it pushes a history entry
+      (`{ ccBig: true }`) and takes it back when closed any other way, never
+      twice (`_ccBigClose(fromBack)`). Centred by auto margins, not
+      `justify-content`, or a card taller than a phone loses its top.
+    `tools/chord-cards-harness.js` sections 7b and 7c check it (231 checks
+    in all), with 43 mutation cases.
 
 ## Quick Commands for Claude Code
 
