@@ -234,7 +234,7 @@
        on 16 Dec. Raise it in a release whose saves must not be mixed with
        older copies' -- and with it SAVE in app/api/app-version/route.ts --
        then, once that release is live, raise min_save. */
-    var SAVE = 1;
+    var SAVE = 2;
     window.LHC_SAVE_VERSION = SAVE;
     /* null, not false: "not asked yet" is not "offline", and the banner must
        not shout during boot. */
@@ -39676,29 +39676,229 @@ var SBQ = {
     if (own.slides !== undefined) o.slides = JSON.parse(JSON.stringify(own.slides));
     return o;
   },
+  // ---- a CLASH: one value changed on this device AND, since this device
+  // last had it, on another (gotcha 196). This device's used to win, so a
+  // slow phone, saving the copy it had made a change on, put back what the
+  // other had done to the same song or part. Now two changes are put
+  // together where their shape allows -- words a line at a time, lists entry
+  // by entry, slides slide by slide -- and where the same thing was changed
+  // both ways, the STORED one stays: it reached the database first, from a
+  // device that had the latest. This device's is set aside where it can be
+  // had again (SBQ._onClashes, in WO: a version of the song, or a file in the
+  // change log), and the person is told.
+  //   _CLASH_LOCAL   this device's, as before (renumbered on every save)
+  //   _CLASH_STORED  as stored, nothing said (places, what follows the library)
+  //   _CLASH_SETS    lists of things: what either side added kept
+  //   _CLASH_MAPS    objects by name: a name changed on one side only taken
+  _CLASH_LOCAL: { sort_order: 1, 'book.pageMargin': 1, 'book.manualBreaks': 1, 'book.fontOverride': 1 },
+  _CLASH_STORED: { item_type: 1, source_id: 1, section_id: 1, 'customizations.masterLyrics': 1,
+    'customizations.serviceSections': 1, 'content.youtube': 1, 'content.attachments': 1, 'content.artist': 1,
+    'backgrounds.*': 1, 'book.songId': 1, 'book.title': 1, 'book.artist': 1, 'book.slides': 1,
+    'book.savedSlides': 1, 'book.backgrounds': 1, 'book.hasCustomLyrics': 1 },
+  _CLASH_SETS: { 'content.sbLinks': 1, 'content.customDocs': 1, 'content.customYoutube': 1, 'content.sbFiles': 1,
+    'content.removedLibraryDocUrls': 1, 'content.removedLibraryYoutubeUrls': 1, 'content.textAnnotations': 1,
+    'customizations.annotations': 1, 'book.sbLinks': 1, 'book.customDocs': 1, 'book.customYoutube': 1,
+    'book.sbFiles': 1, 'book.removedLibraryDocUrls': 1, 'book.removedLibraryYoutubeUrls': 1,
+    'book.textAnnotations': 1, 'book.annotations': 1 },
+  _CLASH_MAPS: { 'customizations.imgAnnotations': 1, 'content.customYoutubeMeta': 1, 'customizations.lineFmt': 1,
+    'book.imgAnnotations': 1, 'book.lineFmt': 1 },
+  // The template's clashes the person is told of: a section's name and
+  // notes, the service notes. Any other template value changed both ways
+  // keeps the stored one quietly.
+  _CLASH_TPL_TOLD: { 'template.sectionLayout.title': 1, 'template.sectionLayout.notes': 1, 'template.serviceNotes': 1 },
+  _clashJ: function(v) { return JSON.stringify(v === undefined ? null : v, SBQ._stableKeys); },
+  // Where what this device had is set aside: 'version' (a song's words and
+  // key: Save / Load Versions), 'log' (a part's words or name, a section's
+  // name or notes: the change log), 'none' (said, not kept).
+  _clashKeep: function(type, path) {
+    if (type === 'song' || /^book\./.test(path)) {
+      return /(customLyrics|customRichLyrics|richLyrics|transposeSteps|versionId)$/.test(path) ? 'version' : 'none';
+    }
+    return (path === 'title' || path === 'slides' || path === 'content.text' ||
+      /^template\.(sectionLayout\.(title|notes)|serviceNotes)$/.test(path)) ? 'log' : 'none';
+  },
+  // (pure) Where a's lines are in b: map[i] = its index in b, or -1 (their
+  // longest common run). null when the two are too long to compare.
+  _lcsMap: function(a, b) {
+    var n = a.length, m = b.length, map = [], i, j;
+    for (i = 0; i < n; i++) map.push(-1);
+    var pre = 0;
+    while (pre < n && pre < m && a[pre] === b[pre]) { map[pre] = pre; pre++; }
+    var suf = 0;
+    while (suf < n - pre && suf < m - pre && a[n - 1 - suf] === b[m - 1 - suf]) { map[n - 1 - suf] = m - 1 - suf; suf++; }
+    var A = n - pre - suf, Bn = m - pre - suf;
+    if (!A || !Bn) return map;
+    if (A * Bn > 1000000) return null;
+    var dp = [];
+    for (i = 0; i <= A; i++) { var row = []; for (j = 0; j <= Bn; j++) row.push(0); dp.push(row); }
+    for (i = A - 1; i >= 0; i--) {
+      for (j = Bn - 1; j >= 0; j--) {
+        dp[i][j] = a[pre + i] === b[pre + j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    i = 0; j = 0;
+    while (i < A && j < Bn) {
+      if (a[pre + i] === b[pre + j]) { map[pre + i] = pre + j; i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+      else j++;
+    }
+    return map;
+  },
+  // (pure) A three-way merge (diff3): B what both had, L this device's, S
+  // what is stored. A stretch only one side changed takes that side's; one
+  // both changed the same way, that; both differently -- or next to each
+  // other -- null. keyOf: what makes two entries the same (default: itself).
+  _merge3: function(B, L, S, keyOf) {
+    var k = keyOf || function(x) { return x; };
+    var bk = B.map(k), lk = L.map(k), sk = S.map(k);
+    var mL = SBQ._lcsMap(bk, lk), mS = SBQ._lcsMap(bk, sk);
+    if (!mL || !mS) return null;
+    var out = [], o = 0, l = 0, s = 0, i;
+    var chunk = function(oe, le, se) {
+      var cb = JSON.stringify(bk.slice(o, oe)), cl = JSON.stringify(lk.slice(l, le)), cs = JSON.stringify(sk.slice(s, se));
+      if (cl === cb) Array.prototype.push.apply(out, S.slice(s, se));
+      else if (cs === cb || cs === cl) Array.prototype.push.apply(out, L.slice(l, le));
+      else return false;
+      return true;
+    };
+    for (i = 0; i < B.length; i++) {
+      if (mL[i] < 0 || mS[i] < 0) continue;            // only lines both sides kept hold the stretches apart
+      if (!chunk(i, mL[i], mS[i])) return null;
+      out.push(L[mL[i]]);
+      o = i + 1; l = mL[i] + 1; s = mS[i] + 1;
+    }
+    if (!chunk(B.length, L.length, S.length)) return null;
+    return out;
+  },
+  // (pure) Three texts a line at a time -> the text, or null.
+  _merge3Text: function(b, l, s) {
+    var sp = function(x) { return String(x == null ? '' : x).split('\n'); };
+    var m = SBQ._merge3(sp(b), sp(l), sp(s));
+    return m ? m.join('\n') : null;
+  },
+  // (pure) Slides one by one (each by all it holds but its place), numbered again.
+  _mergeSlides: function(b, l, s) {
+    var key = function(x) { var o = Object.assign({}, x || {}); delete o.index; return SBQ._clashJ(o); };
+    var m = SBQ._merge3(b, l, s, key);
+    if (!m) return null;
+    return m.map(function(x, i) { var o = Object.assign({}, x || {}); o.index = i; return o; });
+  },
+  // (pure) One value: this device's (l), stored (s), this device's base (b)
+  // -> { v, merged?, clash?, quiet? }. Changed on one side only: that side's,
+  // as it always was. Both: see _CLASH_*; a text a line at a time; failing
+  // all of those, the stored one, a clash.
+  _mergeVals: function(path, l, s, b) {
+    var J = SBQ._clashJ;
+    if (J(l) === J(b)) return { v: s };                       // not changed here: as stored
+    if (J(s) === J(b) || J(s) === J(l)) return { v: l };      // changed here only, or the same both ways
+    var p = /^backgrounds\./.test(path) ? 'backgrounds.*' : path;
+    if (SBQ._CLASH_LOCAL[p]) return { v: l };
+    if (SBQ._CLASH_STORED[p]) return { v: s, quiet: true };
+    var arr = Array.isArray;
+    var str = function(x) { return x == null || typeof x === 'string'; };
+    var lists = function() { return [l, s, b].every(function(x) { return x == null || arr(x); }); };
+    if (str(l) && str(s) && str(b)) {
+      var t = SBQ._merge3Text(b || '', l || '', s || '');
+      if (t !== null) return { v: t, merged: true };
+    } else if (SBQ._CLASH_SETS[p] && lists()) {
+      var sm = SBQ._tplSetMerge(l, s, b);
+      if (sm) return { v: sm, merged: true };
+    } else if (p === 'slides' && lists()) {
+      var sl = SBQ._mergeSlides(b || [], l || [], s || []);
+      if (sl) return { v: sl, merged: true };
+    } else if (SBQ._CLASH_MAPS[p] && [l, s, b].every(function(x) { return x == null || (typeof x === 'object' && !arr(x)); })) {
+      var L = l || {}, S = s || {}, B = b || {}, o = {}, ks = {};
+      [L, S, B].forEach(function(x) { Object.keys(x).forEach(function(k) { ks[k] = 1; }); });
+      Object.keys(ks).forEach(function(k) {
+        var v = (J(L[k]) !== J(B[k]) && J(S[k]) === J(B[k])) ? L[k] : S[k];
+        if (v !== undefined) o[k] = v;
+      });
+      return { v: o, merged: true };
+    }
+    if (/^template\./.test(p) && !SBQ._CLASH_TPL_TOLD[p]) return { v: s, quiet: true };
+    return { v: s, clash: true };
+  },
+  // (pure) A copy's words and their drawn form, as one (W the words, R the
+  // drawn form; eff(x) the words a side shows -- its own, else the song's).
+  // Both changed: a line at a time, the drawn form made again from the words
+  // when on each side it was only ever made from them (SBQ._richOfWords);
+  // else the stored ones, a clash. -> { w, r, merged?, clash?, text? }
+  _wordsMerge: function(L, S, B, W, R, eff) {
+    var J = SBQ._clashJ;
+    var same = function(a, c) { return J(a[W]) === J(c[W]) && J(a[R]) === J(c[R]); };
+    if (same(L, B)) return { w: S[W], r: S[R] };
+    if (same(S, B) || same(S, L)) return { w: L[W], r: L[R] };
+    var der = typeof SBQ._richOfWords === 'function' ? SBQ._richOfWords : null;
+    var plain = function(x) {
+      if (!x[R]) return true;
+      try { return !!der && der(eff(x)) === x[R]; } catch (e) { return false; }
+    };
+    if (plain(L) && plain(S)) {
+      var t = SBQ._merge3Text(eff(B), eff(L), eff(S));
+      if (t !== null) {
+        if (t === eff(S)) return { w: S[W], r: S[R], merged: true };
+        if (t === eff(L)) return { w: L[W], r: L[R], merged: true };
+        var r = (L[R] || S[R]) ? der(t) : S[R];
+        return { w: t, r: r, merged: true, text: t };
+      }
+    }
+    return { w: S[W], r: S[R], clash: true };
+  },
   // (pure) One row: this device's copy, what is stored now, and its base.
   // A column this device did not change is taken as stored; content,
-  // customizations and backgrounds key by key the same way. -> { row, taken:
-  // the columns and keys taken from what is stored }.
+  // customizations and backgrounds key by key the same way; one changed on
+  // both sides by the clash rule above. -> { row, taken: the columns and keys
+  // taken from what is stored, clashes: [{ path, keep, mine, theirs }],
+  // merged: the paths put together from both }.
   _rowMerge: function(local, stored, base) {
-    if (!base || !stored) return { row: local, taken: [] };
-    var J = function(v) { return JSON.stringify(v === undefined ? null : v, SBQ._stableKeys); };
-    var out = Object.assign({}, local), taken = [];
+    if (!base || !stored) return { row: local, taken: [], clashes: [], merged: [] };
+    var J = SBQ._clashJ;
+    var out = Object.assign({}, local), taken = [], clashes = [], merged = [];
+    var type = local.item_type || stored.item_type || base.item_type || '';
+    var put = function(path, r, l) {
+      if (J(r.v) !== J(l)) { taken.push(path); if (r.merged) merged.push(path); }
+      if (r.clash) clashes.push({ path: path, keep: SBQ._clashKeep(type, path), mine: l, theirs: r.v });
+    };
     SBQ._ROW_COLS.forEach(function(c) {
-      if (J(local[c]) === J(base[c]) && J(stored[c]) !== J(local[c])) { out[c] = stored[c]; taken.push(c); }
+      var r = SBQ._mergeVals(c, local[c], stored[c], base[c]);
+      out[c] = r.v;
+      put(c, r, local[c]);
     });
+    var words = null;
     SBQ._ROW_MAPS.forEach(function(c) {
       var L = local[c] || {}, S = stored[c] || {}, B = base[c] || {}, o = {}, keys = {};
       [L, S, B].forEach(function(x) { Object.keys(x).forEach(function(k) { keys[k] = 1; }); });
+      if (c === 'customizations' && (keys.customLyrics || keys.customRichLyrics)) {
+        words = SBQ._wordsMerge(L, S, B, 'customLyrics', 'customRichLyrics',
+          function(x) { return x.customLyrics || x.masterLyrics || ''; });
+        [['customLyrics', words.w], ['customRichLyrics', words.r]].forEach(function(p) {
+          if (p[1] !== undefined) o[p[0]] = p[1];
+          if (J(p[1]) !== J(L[p[0]])) { taken.push(c + '.' + p[0]); if (words.merged) merged.push(c + '.' + p[0]); }
+        });
+        if (words.clash) clashes.push({ path: 'customizations.customLyrics', keep: SBQ._clashKeep(type, 'customizations.customLyrics'),
+          mine: { customLyrics: L.customLyrics, customRichLyrics: L.customRichLyrics },
+          theirs: { customLyrics: S.customLyrics, customRichLyrics: S.customRichLyrics } });
+        delete keys.customLyrics; delete keys.customRichLyrics;
+      }
       Object.keys(keys).forEach(function(k) {
-        var v;
-        if (J(L[k]) !== J(B[k])) v = L[k];                     // changed (or taken out) here
-        else { v = S[k]; if (J(S[k]) !== J(L[k])) taken.push(c + '.' + k); }
-        if (v !== undefined) o[k] = v;
+        var r = SBQ._mergeVals(c + '.' + k, L[k], S[k], B[k]);
+        if (r.v !== undefined) o[k] = r.v;
+        put(c + '.' + k, r, L[k]);
       });
       out[c] = o;
     });
-    return { row: out, taken: taken };
+    // A song's slides are made from its words: words put together from two
+    // devices' are split into slides again (the stored slides' backgrounds by
+    // place), as the Songbook splits them after an edit.
+    if (words && words.text != null && type === 'song' && typeof SBQ._slidesOfWords === 'function') {
+      var sl = null;
+      try { sl = SBQ._slidesOfWords(words.text, stored.slides || []); } catch (e) { sl = null; }
+      if (Array.isArray(sl)) {
+        out.slides = sl;
+        clashes = clashes.filter(function(x) { return x.path !== 'slides'; });
+      }
+    }
+    return { row: out, taken: taken, clashes: clashes, merged: merged };
   },
   // The stored rows of these ids, whole, as { id: row }. A read that fails
   // throws: a merge is never made against nothing (gotcha 181).
@@ -39803,7 +40003,7 @@ var SBQ = {
   },
   // (pure) -> { template, taken: the keys whose stored value was kept over this device's }
   _tplMerge: function(local, stored, base) {
-    var L = local || {}, S = stored || {}, J = SBQ._tplJson, out = {}, taken = [], keys = {};
+    var L = local || {}, S = stored || {}, J = SBQ._tplJson, out = {}, taken = [], keys = {}, clashes = [];
     Object.keys(L).forEach(function(k) { keys[k] = 1; });
     Object.keys(S).forEach(function(k) { keys[k] = 1; });
     Object.keys(keys).forEach(function(k) {
@@ -39816,15 +40016,25 @@ var SBQ = {
         // key's shape allows -- the sections one by one -- rather than one
         // device's whole list over the other's (gotcha 186).
         var how = SBQ._TPL_MERGE && SBQ._TPL_MERGE[k];
-        if (how && typeof SBQ._tplMergeValue === 'function' && J(S[k]) !== J(base[k]) && J(S[k]) !== J(L[k])) {
-          var mv = SBQ._tplMergeValue(how, L[k], S[k], base[k]);
+        var both = J(S[k]) !== J(base[k]) && J(S[k]) !== J(L[k]);
+        if (how && typeof SBQ._tplMergeValue === 'function' && both) {
+          var mv = SBQ._tplMergeValue(how, L[k], S[k], base[k], clashes, k);
           if (mv !== null) { v = mv; if (J(mv) !== J(L[k])) taken.push(k); }
+        } else if (!how && both && typeof SBQ._mergeVals === 'function' &&
+                   (typeof L[k] === 'string' || typeof S[k] === 'string')) {
+          // A text (the service notes): a line at a time; the same lines
+          // changed both ways keep the stored ones (gotcha 196).
+          var tr = SBQ._mergeVals('template.' + k, L[k], S[k], base[k]);
+          v = tr.v;
+          if (J(v) !== J(L[k])) taken.push(k);
+          if (tr.clash) clashes.push({ where: 'tpl', key: k, path: 'template.' + k,
+            keep: SBQ._clashKeep('', 'template.' + k), mine: L[k], theirs: tr.v });
         }
       }
       else { v = S[k]; if (J(S[k]) !== J(L[k])) taken.push(k); }                 // not changed here: as stored
       if (v !== undefined) out[k] = v;
     });
-    return { template: out, taken: taken };
+    return { template: out, taken: taken, clashes: clashes };
   },
   // Template keys two devices may both change at once, and how the two are
   // put together (gotcha 186). Any other key: this device's change is written.
@@ -39835,19 +40045,23 @@ var SBQ = {
     clearedSections: 'set', docText: 'map', docDesign: 'map', sectionBackgrounds: 'map',
     rosterReadings: 'map', rosterReadingTitles: 'map' },
   // (pure) -> the merged value, or null when the shapes do not allow it.
-  _tplMergeValue: function(how, l, s, b) {
-    if (how === 'list') return SBQ._tplListMerge(l, s, b);
+  _tplMergeValue: function(how, l, s, b, clashes, key) {
+    if (how === 'list') return SBQ._tplListMerge(l, s, b, clashes, key);
     if (how === 'set') return SBQ._tplSetMerge(l, s, b);
-    if (how === 'map') return SBQ._tplMapMerge(l, s, b);
+    if (how === 'map') return SBQ._tplMapMerge(l, s, b, clashes, key);
     return null;
   },
   // (pure) Entries with ids. An entry added on either side is kept; one taken
-  // out on one side goes, unless the other side changed it since (a change
-  // beats a removal); one changed on both sides is merged field by field,
-  // this device's change winning a field both changed. The order is the one
-  // that was changed -- this device's when it moved entries, else as stored --
-  // with the other side's new entries after the entry they follow there.
-  _tplListMerge: function(L, S, B) {
+  // out here goes, unless the other side changed it since (a change beats a
+  // removal); one taken out THERE goes even when this device changed it --
+  // that removal was saved first, and a slow device's edit must not bring a
+  // section back (gotcha 196: said, and the section kept in the change log);
+  // one changed on both sides is merged field by field, a
+  // field both changed by the clash rule (_mergeVals: a text a line at a
+  // time, else the stored one -- gotcha 196). The order is the one that was
+  // changed -- this device's when it moved entries, else as stored -- with
+  // the other side's new entries after the entry they follow there.
+  _tplListMerge: function(L, S, B, clashes, key) {
     var J = SBQ._tplJson;
     L = L || []; S = S || []; B = B || [];
     if (!Array.isArray(L) || !Array.isArray(S) || !Array.isArray(B)) return null;
@@ -39855,6 +40069,7 @@ var SBQ = {
     if (!ok(L) || !ok(S) || !ok(B)) return null;
     var by = function(a) { var m = {}; a.forEach(function(x) { m[x.id] = x; }); return m; };
     var Lm = by(L), Sm = by(S), Bm = by(B);
+    var Li = L.map(function(x) { return x.id; });
     var entry = function(k) {
       var l = Lm[k], s = Sm[k], b = Bm[k];
       if (l && s) {
@@ -39862,17 +40077,28 @@ var SBQ = {
         var o = {}, fs = {};
         [l, s, b].forEach(function(x) { Object.keys(x).forEach(function(f) { fs[f] = 1; }); });
         Object.keys(fs).forEach(function(f) {
-          var v = J(l[f]) !== J(b[f]) ? l[f] : s[f];
-          if (v !== undefined) o[f] = v;
+          var r = SBQ._mergeVals('template.' + key + '.' + f, l[f], s[f], b[f]);
+          if (r.clash && clashes) clashes.push({ where: 'tpl', key: key, id: k, field: f, label: s.title || l.title || '',
+            path: 'template.' + key + '.' + f, keep: SBQ._clashKeep('', 'template.' + key + '.' + f), mine: l[f], theirs: r.v });
+          if (r.v !== undefined) o[f] = r.v;
         });
         return o;
       }
-      if (l) return (b && J(l) === J(b)) ? null : l;
+      if (l) {
+        if (!b) return l;                                   // added here
+        if (J(l) !== J(b) && clashes && key === 'sectionLayout') {
+          var at = Li.indexOf(k);
+          clashes.push({ where: 'tpl', key: key, id: k, removed: true, entry: l, after: at > 0 ? Li[at - 1] : null,
+            label: l.title || '', path: 'template.' + key + '.title', keep: SBQ._clashKeep('', 'template.' + key + '.title'),
+            mine: l, theirs: undefined });
+        }
+        return null;                                        // taken out there
+      }
       if (s) return (b && J(s) === J(b)) ? null : s;
       return null;
     };
     var ids = function(a) { return a.map(function(x) { return x.id; }); };
-    var Li = ids(L), Si = ids(S), Bi = ids(B);
+    var Si = ids(S), Bi = ids(B);
     var common = Li.filter(function(k) { return Bi.indexOf(k) !== -1; });
     var movedHere = J(common) !== J(Bi.filter(function(k) { return common.indexOf(k) !== -1; }));
     var first = movedHere ? Li : Si, second = movedHere ? Si : Li;
@@ -39907,8 +40133,8 @@ var SBQ = {
     return out;
   },
   // (pure) An object by name: a name this device changed is its own, every
-  // other name as stored.
-  _tplMapMerge: function(L, S, B) {
+  // other name as stored; one changed both ways by the clash rule.
+  _tplMapMerge: function(L, S, B, clashes, key) {
     var J = SBQ._tplJson;
     var isMap = function(x) { return x == null || (typeof x === 'object' && !Array.isArray(x)); };
     if (!isMap(L) || !isMap(S) || !isMap(B)) return null;
@@ -39916,7 +40142,7 @@ var SBQ = {
     var out = {}, ks = {};
     [L, S, B].forEach(function(x) { Object.keys(x).forEach(function(k) { ks[k] = 1; }); });
     Object.keys(ks).forEach(function(k) {
-      var v = J(L[k]) !== J(B[k]) ? L[k] : S[k];
+      var v = SBQ._mergeVals('template.' + key + '.*', L[k], S[k], B[k]).v;
       if (v !== undefined) out[k] = v;
     });
     return out;
@@ -39926,14 +40152,14 @@ var SBQ = {
     // The stored template could not be read (gotcha 181): written whole, this
     // device's copy -- {} from a list entry, or an hour old -- took every key
     // it lacked. Left out of this save instead; what is stored stays.
-    var plain = function() { delete row.template; return { template: null, taken: [], skipped: true }; };
+    var plain = function() { delete row.template; return { template: null, taken: [], clashes: [], skipped: true }; };
     var q;
     try { q = sb.from('orders').select('template').eq('id', id).maybeSingle(); } catch (e) { return Promise.resolve(plain()); }
     return Promise.resolve(q).then(function(r) {
       if (!r || r.error || !r.data) return plain();
       var m = SBQ._tplMerge(local, r.data.template || {}, SBQ._tplBase[id] || null);
       row.template = m.template;
-      return { template: SBQ._tplPlain(m.template), taken: m.taken };
+      return { template: SBQ._tplPlain(m.template), taken: m.taken, clashes: m.clashes || [] };
     }, plain);
   },
 
@@ -40120,6 +40346,7 @@ var SBQ = {
     // returns the rows it touched, so an empty result is the order telling us
     // it is gone.
     var _tplMerged = null, _tplTaken = [];
+    var _clashes = [];   // changed here and on another device since (gotcha 196)
     var _orderRowWritten = _isNewOrder
       ? sb.from('orders').upsert(orderRow, { onConflict: 'id' }).then(function(r) {
           if (r.error) sbqError(r.error, 'saveOrder/orders-upsert');
@@ -40128,6 +40355,7 @@ var SBQ = {
         })
       : SBQ._tplWithStored(sb, id, orderRow).then(function(m) {
           _tplMerged = m.template; _tplTaken = m.taken;
+          (m.clashes || []).forEach(function(c) { _clashes.push(c); });
           return sb.from('orders').update(orderRow).eq('id', id).select('id');
         }).then(function(r) {
           if (r.error) sbqError(r.error, 'saveOrder/orders-update');
@@ -40355,6 +40583,14 @@ var SBQ = {
                   if (!storedNow[row.id] || !_bases || !_bases[row.id]) return row;
                   var m = SBQ._rowMerge(row, storedNow[row.id], _bases[row.id]);
                   if (m.taken.length) _mergedCount++;
+                  // Changed both ways (gotcha 196): the stored value was kept,
+                  // and what this device had goes to SBQ._onClashes below.
+                  (m.clashes || []).forEach(function(c) {
+                    c.where = 'row'; c.id = row.id; c.itemType = row.item_type;
+                    c.title = row.title || storedNow[row.id].title || ''; c.row = row;
+                    _clashes.push(c);
+                  });
+                  if (m.merged && m.merged.length) _clashes.push({ where: 'row', id: row.id, keep: 'merged', paths: m.merged });
                   return m.row;
                 });
                 var inner = Promise.resolve(), bi2;
@@ -40399,10 +40635,16 @@ var SBQ = {
         // One place, so every path that saves an order tells the other
         // devices -- rather than each caller remembering to.
         try { if (window._orderTouchSend) window._orderTouchSend(id); } catch (e) {}
-        if (res && res.__itemsPreserved) {
-          return { success: true, id: id, lastEdited: now, itemsSaved: 0, itemsPreserved: res.__itemsPreserved, template: _tplMerged, tplTaken: _tplTaken };
+        // What this device changed that another had changed first: set aside
+        // and said (gotcha 196). After the write, so what is kept aside is
+        // beside what is stored.
+        if (_clashes.length && typeof SBQ._onClashes === 'function') {
+          try { SBQ._onClashes(id, _clashes); } catch (e) { console.warn('[SBQ.saveOrder] clashes:', e); }
         }
-        return { success: true, id: id, lastEdited: now, template: _tplMerged, tplTaken: _tplTaken,
+        if (res && res.__itemsPreserved) {
+          return { success: true, id: id, lastEdited: now, itemsSaved: 0, itemsPreserved: res.__itemsPreserved, template: _tplMerged, tplTaken: _tplTaken, clashes: _clashes };
+        }
+        return { success: true, id: id, lastEdited: now, template: _tplMerged, tplTaken: _tplTaken, clashes: _clashes,
                  // The number of rows the order now has, not the number the
                  // caller handed over. Those differ by every duplicate the
                  // filters above dropped -- measured at 22 collected for 13
@@ -40545,7 +40787,12 @@ var SBQ = {
         // of its copy may be older than what another phone has saved since. A
         // snapshot that names no __fields is merged whole, as before.
         var ownOf = {};   // what this phone wrote of each row (gotcha 186)
+        var clashes = []; // changed here and on another device since (gotcha 196)
+        var prevOf = (SBQ._baseRows && SBQ._baseRows[orderId]) || {};
         var rows = snaps
+          // A row this phone had a copy of that is not stored now was taken
+          // out on another device: a slow phone's sync never makes it again.
+          .filter(function(snap) { return !!stored[snap.id] || !prevOf[snap.id]; })
           .map(function(snap) {
             var base = stored[snap.id] || {};
             var whole = !stored[snap.id] || !Array.isArray(snap.__fields);
@@ -40576,7 +40823,7 @@ var SBQ = {
             if (mine('customDocs'))      cont.customDocs      = snap.customDocs      || [];
             if (mine('sbLinks'))         cont.sbLinks         = snap.sbLinks         || [];
             ownOf[snap.id] = { cust: cust, cont: cont, slides: mine('slides') ? (snap.slides || []) : undefined };
-            return {
+            var out = {
               id:             snap.id,
               order_id:       orderId,
               customizations: Object.assign({}, base.customizations || {}, cust),
@@ -40584,7 +40831,27 @@ var SBQ = {
               slides:         mine('slides') ? (snap.slides || []) : (base.slides || []),
               last_edited:    now
             };
+            // What this phone wrote, put together with what another device
+            // stored since this phone last had the row (gotcha 196): the same
+            // value changed both ways keeps the stored one, and this phone's is
+            // set aside (SBQ._onClashes) -- it no longer goes over the other's.
+            var prev = prevOf[snap.id];
+            if (stored[snap.id] && prev && typeof SBQ._rowMerge === 'function') {
+              var mineRow = SBQ._baseWithOwn(prev, ownOf[snap.id]);
+              var mm = SBQ._rowMerge(mineRow, stored[snap.id], prev);
+              out.customizations = mm.row.customizations || {};
+              out.content = mm.row.content || {};
+              out.slides = mm.row.slides || [];
+              (mm.clashes || []).forEach(function(c) {
+                c.where = 'row'; c.id = snap.id; c.itemType = stored[snap.id].item_type;
+                c.title = stored[snap.id].title || ''; c.row = mineRow;
+                clashes.push(c);
+              });
+              if (mm.merged && mm.merged.length) clashes.push({ where: 'row', id: snap.id, keep: 'merged', paths: mm.merged });
+            }
+            return out;
           });
+        var built = rows;
         // Rows whose merged result is what is already stored are not sent.
         // The Songbook pushes a snapshot on a timer whether or not anything was
         // typed, so simply opening it rewrote every song page -- identical bytes,
@@ -40597,8 +40864,40 @@ var SBQ = {
           });
           return SBQ._rowFingerprint(wouldBe) !== SBQ._rowFingerprint(base);
         });
+        // This phone's own copy of each row is its base: the copy it had, and
+        // what it wrote (gotcha 186). Never the row as stored -- that holds
+        // other devices' newer values, which this phone has not taken, and the
+        // next full save would take them for changes made here and write the
+        // old ones back (gotcha 194).
+        var noteBases = function(list) {
+          if (typeof SBQ._setBase !== 'function') return;
+          var bb = SBQ._baseRows && SBQ._baseRows[orderId];
+          list.forEach(function(row) {
+            var own = ownOf[row.id] || {}, prev = bb && bb[row.id], paths = [];
+            Object.keys(own.cust || {}).forEach(function(k) { paths.push('customizations.' + k); });
+            Object.keys(own.cont || {}).forEach(function(k) { paths.push('content.' + k); });
+            if (own.slides !== undefined) paths.push('slides');
+            if (prev) SBQ._setBase(orderId, SBQ._baseWithOwn(prev, own), paths);
+            else SBQ._setBase(orderId, SBQ._rowCopy(Object.assign({}, stored[row.id] || { id: row.id }, {
+              content: row.content, customizations: row.customizations, slides: row.slides
+            })));
+          });
+        };
+        // A row not written because all this phone changed was set aside is
+        // based on this phone's copy too, or the next save clashes again.
+        var clashIds = {};
+        clashes.forEach(function(c) { if (c.keep !== 'merged') clashIds[c.id] = 1; });
+        var unwritten = function() {
+          return built.filter(function(row) { return clashIds[row.id] && rows.indexOf(row) === -1; });
+        };
+        var answer = function(n) { var a = { ok: true, written: n }; if (clashes.length) a.clashes = clashes; return a; };
+        var tell = function() {
+          if (clashes.length && typeof SBQ._onClashes === 'function') {
+            try { SBQ._onClashes(orderId, clashes); } catch (e) { console.warn('[SyncItems] clashes:', e); }
+          }
+        };
         // Nothing to write is a sync that worked: what this phone changed is stored.
-        if (!rows.length) return { ok: true, written: 0 };
+        if (!rows.length) { noteBases(unwritten()); tell(); return answer(0); }
         SBQ._noteOwnEdit(orderId, now);
         // The rows first, then the order's time (gotcha 185). The other way
         // round, another device's poll could see the time move, read the rows
@@ -40615,27 +40914,11 @@ var SBQ = {
             // row with no item_type, section_id, sort_order, source_id or
             // title, which never matches anything and made every Songbook
             // visit report four changes it had not made.
-            // This phone's own copy of each row is its base now: the copy it
-            // had, and what it wrote (gotcha 186). Never the row as stored --
-            // that holds other devices' newer values, which this phone has not
-            // taken, and the next full save would take them for changes made
-            // here and write the old ones back (gotcha 194).
-            if (typeof SBQ._setBase === 'function') {
-              var bb = SBQ._baseRows && SBQ._baseRows[orderId];
-              rows.forEach(function(row) {
-                var own = ownOf[row.id] || {}, prev = bb && bb[row.id], paths = [];
-                Object.keys(own.cust || {}).forEach(function(k) { paths.push('customizations.' + k); });
-                Object.keys(own.cont || {}).forEach(function(k) { paths.push('content.' + k); });
-                if (own.slides !== undefined) paths.push('slides');
-                if (prev) SBQ._setBase(orderId, SBQ._baseWithOwn(prev, own), paths);
-                else SBQ._setBase(orderId, SBQ._rowCopy(Object.assign({}, stored[row.id] || { id: row.id }, {
-                  content: row.content, customizations: row.customizations, slides: row.slides
-                })));
-              });
-            }
+            noteBases(rows.concat(unwritten()));
+            tell();
             // Touch the order row's last_edited so the poll's timestamp check
             // fires on other devices. The rows are saved whatever this does.
-            var done = function() { return { ok: true, written: rows.length }; };
+            var done = function() { return answer(rows.length); };
             return sb.from('orders').update({ last_edited: now }).eq('id', orderId).then(done, done);
           });
       })
@@ -42905,7 +43188,9 @@ var SBQ_SONGBOOKS = {
   },
   _BOOK_GROUPS: [['customLyrics', 'hasCustomLyrics', 'richLyrics']],
   // (pure) L this device's book, S the stored one, B this device's base.
-  _mergeBook: function(L, S, B) {
+  // ctx.libWords(songId): a song's library words, what a copy with none of
+  // its own shows. -> { name, songIds, items, clashes }
+  _mergeBook: function(L, S, B, ctx) {
     var J = function(v) { return JSON.stringify(v === undefined ? null : v, SBQ._stableKeys); };
     var K = SBQ_SONGBOOKS._bookKeys, songOf = function(it) { return it && it.songId; };
     var set = function(l) { var o = {}; l.forEach(function(k) { o[k] = 1; }); return o; };
@@ -42928,30 +43213,44 @@ var SBQ_SONGBOOKS = {
       });
     }
     var Li = mapOf(L.items), Si = mapOf(S.items), Bi = mapOf(B.items);
-    var grouped = {};
-    SBQ_SONGBOOKS._BOOK_GROUPS.forEach(function(g) { g.forEach(function(f) { grouped[f] = g; }); });
+    var clashes = [];
+    var libWords = (ctx && typeof ctx.libWords === 'function') ? ctx.libWords : function() { return ''; };
     var items = order.map(function(k) {
       var l = Li[k], st = Si[k], b = Bi[k];
       if (!l) return st || { songId: k.slice(0, k.lastIndexOf('#')) };
       if (!st || !b) return l;
-      var out = {}, fields = {}, done = {};
+      var out = {}, fields = {}, sid = l.songId || st.songId;
       [l, st, b].forEach(function(x) { Object.keys(x).forEach(function(f) { fields[f] = 1; }); });
+      // The words travel as one (_BOOK_GROUPS). Changed on both sides: a line
+      // at a time; the same lines both ways keep the stored ones and this
+      // device's are set aside (gotcha 196).
+      if (fields.customLyrics || fields.richLyrics || fields.hasCustomLyrics) {
+        var wm = SBQ._wordsMerge(l, st, b, 'customLyrics', 'richLyrics',
+          function(x) { return x.customLyrics || libWords(sid) || ''; });
+        if (wm.w !== undefined) out.customLyrics = wm.w;
+        if (wm.r !== undefined) out.richLyrics = wm.r;
+        if (fields.hasCustomLyrics) out.hasCustomLyrics = !!out.customLyrics;
+        if (wm.clash) clashes.push({ where: 'book', key: k, songId: sid, path: 'book.customLyrics', keep: 'version', item: l,
+          title: l.title || st.title || '', mine: { customLyrics: l.customLyrics, richLyrics: l.richLyrics },
+          theirs: { customLyrics: st.customLyrics, richLyrics: st.richLyrics } });
+        else if (wm.merged) clashes.push({ where: 'book', key: k, songId: sid, keep: 'merged', paths: ['book.customLyrics'] });
+        delete fields.customLyrics; delete fields.richLyrics; delete fields.hasCustomLyrics;
+      }
       Object.keys(fields).forEach(function(f) {
-        if (done[f]) return;
-        var g = grouped[f] || [f];
-        var mine = g.some(function(x) { return J(l[x]) !== J(b[x]); });
-        g.forEach(function(x) {
-          done[x] = 1;
-          var v = mine ? l[x] : st[x];
-          if (v !== undefined) out[x] = v;
-        });
+        var r = SBQ._mergeVals('book.' + f, l[f], st[f], b[f]);
+        if (r.v !== undefined) out[f] = r.v;
+        if (r.clash) clashes.push({ where: 'book', key: k, songId: sid, path: 'book.' + f, keep: SBQ._clashKeep('', 'book.' + f),
+          item: l, title: l.title || st.title || '', mine: l[f], theirs: r.v });
       });
       return out;
     });
+    var nm = SBQ._mergeVals('book.name', L.name, S.name, B.name);
+    if (nm.clash) clashes.push({ where: 'book', path: 'book.name', keep: 'none', title: 'the name of the songbook', mine: L.name, theirs: nm.v });
     return {
-      name: J(L.name) !== J(B.name) ? L.name : S.name,
+      name: nm.v,
       songIds: order.map(function(k) { return k.slice(0, k.lastIndexOf('#')); }),
-      items: items
+      items: items,
+      clashes: clashes
     };
   },
 
@@ -42981,19 +43280,29 @@ var SBQ_SONGBOOKS = {
     };
     var base = opts && opts.base;
     if (!base) return write();
+    var clashes = [];
     return sb.from('songbooks').select('id,name,song_ids,items,created_date').eq('id', sbObj.id).maybeSingle()
       .then(function(r) {
         if (!r || r.error) throw new Error('Could not read the songbook to merge into' + (r && r.error ? ': ' + r.error.message : ''));
         if (r.data) {
           var m = SBQ_SONGBOOKS._mergeBook({ name: row.name, songIds: row.song_ids, items: row.items },
-            { name: r.data.name || '', songIds: r.data.song_ids || [], items: r.data.items || [] }, base);
+            { name: r.data.name || '', songIds: r.data.song_ids || [], items: r.data.items || [] }, base,
+            { libWords: opts.libWords });
+          clashes = m.clashes || [];
           row.name = m.name || row.name;
           row.song_ids = m.songIds;
           row.items = m.items;
           if (r.data.created_date) row.created_date = r.data.created_date;
           if (!sbObj.createdBy) delete row.created_by;   // never a blank over the maker
         }
-        return write();
+        return write().then(function() {
+          // What this device changed that another had changed first: set
+          // aside and said, as an order's are (gotcha 196).
+          if (clashes.length && typeof SBQ._onClashes === 'function') {
+            try { SBQ._onClashes('standalone_' + sbObj.id, clashes); } catch (e) { console.warn('[SBQ_SONGBOOKS.save] clashes:', e); }
+          }
+          return { clashes: clashes };
+        });
       });
   },
 
@@ -47491,7 +47800,7 @@ var WO = (function() {
         songIds: songIds, items: items };
       SBQ_SONGBOOKS.save(Object.assign({}, _sbMine, {
         createdDate: currentOrderData.createdDate || new Date().toISOString()
-      }), { base: SBQ_SONGBOOKS._base[_sbId] }).then(function() {
+      }), { base: SBQ_SONGBOOKS._base[_sbId], libWords: function(id) { var ls = _lbdLibSong(id); return (ls && ls.lyrics) || ''; } }).then(function() {
         SBQ_SONGBOOKS.noteBase(_sbId, _sbMine);   // this device's copy, the base of its next save
         _sbOriginalSongIds = songIds.slice(); // update guard after successful save
         sbSetSaveStatus('saved');
@@ -48099,11 +48408,14 @@ var WO = (function() {
       // Robust transposeSteps: check both songData and the transpose tracking map
       var transposeSteps = songData.transposeSteps || songTransposeSemitones[songData.id] || 0;
 
-      // If lyrics were transposed, save as customLyrics
+      // The copy's own words, and only those (gotcha 196). A key moved is its
+      // transposeSteps alone -- the Songbook draws the words in the key sung.
+      // This used to write the words it showed as the copy's own whenever the
+      // key was not the song's, so a phone that had missed another device's
+      // change to a song's words and then moved its key saved its older words
+      // with the key. Words transposed in place (the retired Song Order's)
+      // still differ from the master and are kept by the line below.
       var customLyrics = songData.customLyrics || '';
-      if (transposeSteps !== 0) {
-        customLyrics = currentLyrics; // Save transposed lyrics
-      }
       // Also detect edits: if lyrics differ from master, save them
       if (!customLyrics && currentLyrics && masterLyrics && currentLyrics !== masterLyrics) {
         customLyrics = currentLyrics;
@@ -107269,6 +107581,739 @@ var WO = (function() {
       _ologRedraw(id);
       return fid;
     });
+  }
+
+  // ---- what a device changed that another device had changed first (gotcha 196) ----
+  //
+  // A save found the same thing changed on this device and, since this device
+  // last had it, on another: the stored one was kept (SBQ._mergeVals). What
+  // this device had is set aside where it can be had again -- a song's words
+  // and key as a version of the song (Save / Load Versions, made from this
+  // order), a part's words or name and a section's name or notes as a file in
+  // the change log -- and the person is told. Words changed on both sides in
+  // different lines were put together and need nothing set aside. Either way
+  // the Songbook takes what is stored: its poll counts this device's own save
+  // as nothing new.
+  function _woAsideWhen() {
+    var d = new Date();
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' +
+      d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  }
+  function _woAsideName(who, when) {
+    return 'Not saved: ' + (who ? who + "'s version" : 'a version from a device with no name') + ', ' + when;
+  }
+  // (pure) This device's copy of a song, as a version keeps one.
+  function _woAsideSong(c, libWords) {
+    if (c.where === 'book') {
+      var it = c.item || {};
+      return { songId: it.songId || c.songId || '', lyrics: it.customLyrics || (libWords ? libWords(it.songId) : '') || '',
+        rich: it.richLyrics || null, steps: parseInt(it.transposeSteps, 10) || 0 };
+    }
+    var r = c.row || {}, cu = r.customizations || {};
+    return { songId: r.source_id || '', lyrics: cu.customLyrics || cu.masterLyrics || '',
+      rich: cu.customRichLyrics || null, steps: parseInt(cu.transposeSteps, 10) || 0 };
+  }
+  function _woAsideVersion(orderId, c, name) {
+    var sup = window._supabase;
+    var w = _woAsideSong(c, function(id) { var ls = _lbdLibSong(id); return (ls && ls.lyrics) || ''; });
+    if (!sup || !w.songId) return Promise.reject(new Error('no song to keep it with'));
+    var row = { song_id: w.songId, name: name, transpose_steps: w.steps, lyrics: w.lyrics, rich_lyrics: w.rich, made_from: orderId };
+    return Promise.resolve(sup.from('song_versions').insert(row).select()).then(function(r) {
+      if (!r || r.error || !(r.data || []).length) throw new Error(r && r.error ? r.error.message : 'the version did not come back');
+      var v = r.data[0];
+      if (_sbVers[w.songId]) _sbVers[w.songId].push(v);
+      return v;
+    });
+  }
+  // (pure) Put what this device had back into a copy of the order as stored.
+  function _woAsidePut(c, items, tpl) {
+    if (c.where === 'tpl') {
+      if (c.removed && c.entry) {
+        var list = Array.isArray(tpl[c.key]) ? tpl[c.key] : (tpl[c.key] = []);
+        if (list.some(function(x) { return x && x.id === c.id; })) return;
+        var ai = -1;
+        for (var i = 0; i < list.length; i++) { if (list[i] && list[i].id === c.after) ai = i; }
+        list.splice(ai + 1, 0, JSON.parse(JSON.stringify(c.entry)));
+        return;
+      }
+      if (c.id != null && Array.isArray(tpl[c.key])) {
+        var e = tpl[c.key].filter(function(x) { return x && x.id === c.id; })[0];
+        if (e) { if (c.mine === undefined) delete e[c.field]; else e[c.field] = c.mine; }
+      } else if (c.id == null) {
+        if (c.mine === undefined) delete tpl[c.key]; else tpl[c.key] = c.mine;
+      }
+      return;
+    }
+    var it = items.filter(function(x) { return x && x.id === c.id; })[0];
+    if (!it) return;
+    var m = /^(content|customizations)\.(.+)$/.exec(c.path || '');
+    if (m) {
+      it[m[1]] = Object.assign({}, it[m[1]] || {});
+      if (c.mine === undefined) delete it[m[1]][m[2]]; else it[m[1]][m[2]] = c.mine;
+    } else if (c.path === 'title' || c.path === 'slides') it[c.path] = c.mine;
+  }
+  // The order as it is stored now, with what this device had put back: a
+  // file of the change log, whose Restore shows the difference and puts it in.
+  function _woAsideLog(orderId, list, name) {
+    return _ologProbe().then(function(ok) {
+      var sb = ok ? _ologSb() : null;
+      if (!sb) throw new Error('the change log is not there');
+      return Promise.all([
+        Promise.resolve(sb.from('orders').select('*').eq('id', orderId).maybeSingle()),
+        Promise.resolve(sb.from('order_items').select('*').eq('order_id', orderId))
+      ]).then(function(rs) {
+        if (!rs[0] || rs[0].error || !rs[0].data || !rs[1] || rs[1].error) throw new Error('the order could not be read');
+        var o = SBQ._orderFromRow(rs[0].data);
+        var items = (rs[1].data || []).map(SBQ._itemFromRow);
+        var tpl = JSON.parse(JSON.stringify(rs[0].data.template || {}));
+        list.forEach(function(c) { _woAsidePut(c, items, tpl); });
+        var data = _ologData({ title: o.title, type: o.type, serviceDate: o.serviceDate, template: tpl }, items);
+        return _ologInsert(sb, orderId, name, 'manual', data, _ologWho()).then(function(fid) { _ologRedraw(orderId); return fid; });
+      });
+    });
+  }
+  // (pure) What to tell the person. kept: [{ c, where: 'version'|'log'|'lost' }]
+  function _woAsideSay(kept, name) {
+    var q = function(t) { return '“' + t + '”'; };
+    var names = function(list) {
+      var seen = {}, out = [];
+      list.forEach(function(k) {
+        var t = k.c.title || k.c.label || (k.c.key === 'serviceNotes' ? 'the service notes' : 'a part of the service');
+        if (!seen[t]) { seen[t] = 1; out.push(q(t)); }
+      });
+      return out.length > 3 ? out.slice(0, 3).join(', ') + ' and ' + (out.length - 3) + ' more' : out.join(', ');
+    };
+    var by = function(w) { return kept.filter(function(k) { return k.where === w; }); };
+    var v = by('version'), g = by('log'), x = by('lost');
+    var msg = ['Changed on another device before this one saved: ' + names(kept) + '. Theirs was kept.'];
+    if (v.length) msg.push('Yours of ' + names(v) + ' is a version of the song, ' + q(name) + ' (Save / Load Versions).');
+    if (g.length) msg.push('Yours of ' + names(g) + ' is in the change log (Log), ' + q(name) + '.');
+    if (x.length) msg.push('Yours of ' + names(x) + ' could not be kept.');
+    return msg.join(' ');
+  }
+  function _woKeepAside(orderId, clashes) {
+    if (!orderId || !clashes || !clashes.length) return Promise.resolve(null);
+    _sbTakeStored(orderId);
+    var real = clashes.filter(function(c) { return c && c.keep !== 'merged'; });
+    if (!real.length) return Promise.resolve(null);
+    var name = _woAsideName(_ologWho(), _woAsideWhen());
+    var songs = {}, logs = [], lost = [];
+    real.forEach(function(c) {
+      if (c.keep === 'version') { var k = c.where === 'book' ? 'b:' + c.key : 'r:' + c.id; if (!songs[k]) songs[k] = c; }
+      else if (c.keep === 'log' && !/^standalone_/.test(orderId)) logs.push(c);
+      else lost.push({ c: c, where: 'lost' });
+    });
+    var jobs = Object.keys(songs).map(function(k) {
+      var c = songs[k];
+      return _woAsideVersion(orderId, c, name).then(function() { return [{ c: c, where: 'version' }]; },
+        function(e) { console.warn('[KeepAside] version not kept:', e && e.message); return [{ c: c, where: 'lost' }]; });
+    });
+    if (logs.length) jobs.push(_woAsideLog(orderId, logs, name).then(
+      function() { return logs.map(function(c) { return { c: c, where: 'log' }; }); },
+      function(e) { console.warn('[KeepAside] change log not kept:', e && e.message); return logs.map(function(c) { return { c: c, where: 'lost' }; }); }));
+    return Promise.all(jobs).then(function(done) {
+      var kept = lost.slice();
+      done.forEach(function(d) { kept = kept.concat(d); });
+      // See both: the one in use beside this device's, before anything changes.
+      var ev = { orderId: orderId, who: _ologWho(), name: name, clashes: real, kept: kept };
+      try { showToast(_woAsideSay(kept, name), 'warning', { duration: 20000, close: true, action: 'See both', onAction: function() { _woBothOpen(ev); } }); } catch (e) {}
+      return kept;
+    });
+  }
+  // The Songbook shows what is stored after a save that kept another
+  // device's value or put two changes together: its 2-second poll counts this
+  // device's own save as nothing new, so the rows are read here once.
+  function _sbTakeStored(orderId) {
+    setTimeout(function() {
+      if (!currentOrderData || currentOrderData.id !== orderId) return;
+      if (typeof _sbmBookOpen === 'function' && !_sbmBookOpen()) return;
+      if (_sbStandaloneId && orderId === 'standalone_' + _sbStandaloneId) { _sbTakeBook(_sbStandaloneId); return; }
+      SBQ.loadOrder(orderId).then(function(res) {
+        if (!res || !res.items || !currentOrderData || currentOrderData.id !== orderId) return;
+        sbApplyBroadcast({ orderId: orderId, songs: res.items.map(_sbIncomingOf), src: 'db', rows: res._rows });
+      }).catch(function() {});
+    }, 400);
+  }
+  // A standalone songbook's own values are in its songbooks row.
+  function _sbTakeBook(sbId) {
+    var sup = window._supabase;
+    if (!sup) return;
+    Promise.resolve(sup.from('songbooks').select('items').eq('id', sbId).maybeSingle()).then(function(r) {
+      if (!r || r.error || !r.data || _sbStandaloneId !== sbId || !currentOrderData) return;
+      var items = r.data.items || [];
+      var keys = SBQ_SONGBOOKS._bookKeys(items, function(it) { return it && it.songId; });
+      var songs = [];
+      songOrderSections.forEach(function(song) {
+        var i = keys.indexOf(_sbBookKey(song));
+        if (i < 0) return;
+        var it = items[i] || {};
+        songs.push(_sbIncomingOf({ id: song.id, slides: it.slides,
+          customizations: { annotations: it.annotations, imgAnnotations: it.imgAnnotations, customRichLyrics: it.richLyrics,
+            transposeSteps: it.transposeSteps, liturgistNotes: it.liturgistNotes, versionId: it.versionId,
+            lineFmt: it.lineFmt, customLyrics: it.customLyrics || '', sbWords: true },
+          content: { textAnnotations: it.textAnnotations, sbLyricsColumns: it.sbLyricsColumns, customYoutube: it.customYoutube,
+            customDocs: it.customDocs, sbLinks: it.sbLinks } }));
+      });
+      if (songs.length) sbApplyBroadcast({ orderId: currentOrderData.id, songs: songs, src: 'db' });
+    }, function() {});
+  }
+  // A song's slides made again from its words, the old slides' backgrounds by
+  // place -- for words two devices' saves put together (SBQ._rowMerge).
+  function _woSlidesOfWords(words, old) {
+    var parsed = parseLyricsIntoSlides(_sbProjectionWords(words || '')) || [];
+    old = Array.isArray(old) ? old : [];
+    return parsed.map(function(sl, i) {
+      return { index: i, content: (sl.lines || []).join('\n'), header: sl.header || '', background: (old[i] && old[i].background) || '' };
+    }).filter(function(x) { return !_slideShowsNothing(x.content, x.header, x.background); })
+      .map(function(x, i) { x.index = i; return x; });
+  }
+  // ---- See both: the one in use beside the one set aside (gotcha 196) ----
+  //
+  // The operator, 2026-12-18: if I use mine, will it apply to everyone? Could
+  // we preview it first, and go back if we do not like it? The warning after
+  // a clash offers See both: what is in use NOW -- read again, not as it was
+  // at the clash -- beside what this device had, the differences lit: in the
+  // one in use the lines only it has, in this device's the lines only it has,
+  // and the changed part of a line marked. Keep the one in use changes
+  // nothing. Use mine writes this device's values into the shared service or
+  // songbook, so every device has them within seconds -- but first keeps the
+  // one it replaces (a song version, or a change-log file, "Before ..."), and
+  // offers Undo, which puts that back while nobody has changed it since.
+  var _woBoth = null;   // { orderId, who, name, cards, now, err, busy } while the window is open
+
+  // (pure) Two texts a line at a time -> { a, b, rows }: a and b each line
+  // { t, k: 'same' | 'gone' (only in a) | 'new' (only in b) }, a line that
+  // replaced one in the other text also { pre, mid, suf }, its changed middle;
+  // rows the two side by side, level -- [{ a, b, run }], a side with nothing
+  // there null (a verse taken out is blank opposite), run numbering each
+  // stretch that differs.
+  function _woDiffLines(a, b) {
+    var A = String(a == null ? '' : a).split('\n'), B = String(b == null ? '' : b).split('\n');
+    var m = SBQ._lcsMap(A, B) || A.map(function() { return -1; });
+    var outA = [], outB = [], rows = [], i = 0, j = 0, x, run = 0;
+    var flush = function(ai, bj) {
+      var ga = A.slice(i, ai), gb = B.slice(j, bj), n = Math.min(ga.length, gb.length), k;
+      if (!ga.length && !gb.length) return;
+      run++;
+      var pa = ga.map(function(t, k2) { return _woDiffPair(t, k2 < n ? gb[k2] : null, 'gone'); });
+      var pb = gb.map(function(t, k2) { return _woDiffPair(t, k2 < n ? ga[k2] : null, 'new'); });
+      pa.forEach(function(l) { outA.push(l); });
+      pb.forEach(function(l) { outB.push(l); });
+      for (k = 0; k < Math.max(pa.length, pb.length); k++) rows.push({ a: pa[k] || null, b: pb[k] || null, run: run });
+    };
+    for (x = 0; x < A.length; x++) {
+      if (m[x] < 0) continue;
+      flush(x, m[x]);
+      var sa = { t: A[x], k: 'same' }, sb = { t: B[m[x]], k: 'same' };
+      outA.push(sa); outB.push(sb); rows.push({ a: sa, b: sb, run: 0 });
+      i = x + 1; j = m[x] + 1;
+    }
+    flush(A.length, B.length);
+    return { a: outA, b: outB, rows: _woDiffSlide(rows) };
+  }
+  // (pure) Lines only one side has can often sit a few lines up or down --
+  // a chorus sung twice, a blank line -- and the first place found may cut a
+  // verse in two (a verse taken out shown as the end of the verse before and
+  // most of its own). Shown, such a run starts where a person reads one: at a
+  // section's tag, else after a blank line; else where it was found. Display
+  // only: the words are the same either way.
+  function _woDiffSlide(rows) {
+    var out = rows.slice(), i = 0;
+    while (i < out.length) {
+      if (!out[i].run) { i++; continue; }
+      var s = i, run = out[i].run;
+      while (i < out.length && out[i].run === run) i++;
+      var e = i, n = e - s, seg = out.slice(s, e);
+      var side = seg.every(function(r) { return !r.b; }) ? 'a' : (seg.every(function(r) { return !r.a; }) ? 'b' : '');
+      if (!side) continue;
+      var other = side === 'a' ? 'b' : 'a', kind = side === 'a' ? 'gone' : 'new';
+      var txt = function(r) { return r && r[side] ? r[side].t : null; };
+      var down = 0, up = 0, j;
+      while (e + down < out.length && !out[e + down].run && txt(out[e + down]) === txt(out[s + down])) down++;
+      while (s - up - 1 >= 0 && !out[s - up - 1].run && txt(out[s - up - 1]) === txt(out[e - up - 1])) up++;
+      if (!down && !up) continue;
+      var seq = [];
+      for (j = s - up; j < e + down; j++) seq.push(txt(out[j]));
+      var before = s - up - 1 >= 0 ? txt(out[s - up - 1]) : '';
+      var score = function(off) {
+        var at = up + off, first = seq[at], prev = at - 1 >= 0 ? seq[at - 1] : before;
+        return /^\s*\[/.test(first || '') ? 2 : (prev === '' ? 1 : 0);
+      };
+      var best = 0, bs = score(0), off;
+      for (off = -up; off <= down; off++) {
+        var sc = score(off);
+        if (sc > bs || (sc === bs && Math.abs(off) < Math.abs(best))) { best = off; bs = sc; }
+      }
+      if (!best) continue;
+      var others = [];
+      for (j = s - up; j < e + down; j++) if (!out[j].run) others.push(out[j][other]);
+      var rebuilt = [], o = 0;
+      for (j = 0; j < seq.length; j++) {
+        var r = { run: 0 };
+        if (j >= up + best && j < up + best + n) { r.run = run; r[side] = { t: seq[j], k: kind }; r[other] = null; }
+        else { r[side] = { t: seq[j], k: 'same' }; r[other] = others[o++]; }
+        rebuilt.push(r);
+      }
+      Array.prototype.splice.apply(out, [s - up, seq.length].concat(rebuilt));
+      i = s - up + seq.length;
+    }
+    return out;
+  }
+  function _woDiffPair(t, other, k) {
+    var o = { t: t, k: k };
+    if (other == null) return o;
+    var p = 0, s = 0;
+    while (p < t.length && p < other.length && t[p] === other[p]) p++;
+    while (s < t.length - p && s < other.length - p && t[t.length - 1 - s] === other[other.length - 1 - s]) s++;
+    o.pre = t.slice(0, p); o.mid = t.slice(p, t.length - s); o.suf = t.slice(t.length - s);
+    return o;
+  }
+  function _woDiffLine(l) {
+    if (!l) return '<div class="wob__l is-pad"></div>';
+    var body = l.mid != null && l.mid !== ''
+      ? escapeHtml(l.pre) + '<mark>' + escapeHtml(l.mid) + '</mark>' + escapeHtml(l.suf)
+      : escapeHtml(l.t);
+    return '<div class="wob__l is-' + l.k + '">' + (body || '&nbsp;') + '</div>';
+  }
+  // The two side by side a line pair a row, so they stay level whatever wraps
+  // (a desk); and as one list, each stretch's lines in use then this device's
+  // (a phone, where two columns of a chord sheet would be too narrow).
+  function _woDiffHtml(d, left, right) {
+    var grid = '<div class="wob__grid"><div class="wob__gh">' + escapeHtml(left) + '</div><div class="wob__gh wob__gh--mine">' + escapeHtml(right) + '</div>' +
+      d.rows.map(function(r) { return _woDiffLine(r.a) + _woDiffLine(r.b); }).join('') + '</div>';
+    var uni = [], i = 0;
+    while (i < d.rows.length) {
+      var r = d.rows[i];
+      if (!r.run) { uni.push(_woDiffLine(r.a)); i++; continue; }
+      var j = i, gone = [], come = [];
+      while (j < d.rows.length && d.rows[j].run === r.run) { if (d.rows[j].a) gone.push(d.rows[j].a); if (d.rows[j].b) come.push(d.rows[j].b); j++; }
+      gone.concat(come).forEach(function(l) { uni.push(_woDiffLine(l)); });
+      i = j;
+    }
+    return '<div class="wob__lines">' + grid + '<div class="wob__uni">' + uni.join('') + '</div></div>';
+  }
+  // (pure) A save's clashes as cards: one a part, song or section.
+  function _woBothCards(clashes) {
+    var by = {}, out = [];
+    (clashes || []).forEach(function(c) {
+      if (!c || c.keep === 'merged') return;
+      var k = c.where === 'book' ? 'b:' + (c.key || '') : c.where === 'tpl' ? 't:' + c.key + ':' + (c.id == null ? '' : c.id) : 'r:' + c.id;
+      if (!by[k]) { by[k] = { k: k, where: c.where, id: c.id, key: c.key, title: c.title || c.label || '', fields: [], state: '' }; out.push(by[k]); }
+      by[k].fields.push(c);
+    });
+    return out;
+  }
+  // (pure) One field's value in what was read (now: { rows, tpl, book }).
+  function _woBothGet(card, f, now) {
+    var p = f.path || '';
+    if (card.where === 'row') {
+      var r = now.rows && now.rows[card.id];
+      if (!r) return undefined;
+      if (p === 'customizations.customLyrics' && f.mine && typeof f.mine === 'object') {
+        var cu = r.customizations || {};
+        return { customLyrics: cu.customLyrics || '', customRichLyrics: cu.customRichLyrics || '' };
+      }
+      var m = /^(content|customizations)\.(.+)$/.exec(p);
+      return m ? (r[m[1]] || {})[m[2]] : r[p];
+    }
+    if (card.where === 'tpl') {
+      var t = now.tpl || {}, list = t[f.key];
+      if (f.removed || f.id != null) {
+        var e = Array.isArray(list) ? list.filter(function(x) { return x && x.id === f.id; })[0] : null;
+        return f.removed ? (e || undefined) : (e ? e[f.field] : undefined);
+      }
+      return t[f.key];
+    }
+    var it = now.book && now.book[card.key];
+    if (!it) return undefined;
+    if (p === 'book.customLyrics' && f.mine && typeof f.mine === 'object') return { customLyrics: it.customLyrics || '', richLyrics: it.richLyrics || null };
+    return it[p.slice(5)];
+  }
+  // (pure) Whether what the card is about is still there to change.
+  function _woBothGone(card, now) {
+    if (card.where === 'row') return !(now.rows && now.rows[card.id]);
+    if (card.where === 'book') return !(now.book && now.book[card.key]);
+    return card.fields.some(function(f) {
+      if (f.removed || f.id == null) return false;
+      var list = (now.tpl || {})[f.key];
+      return !(Array.isArray(list) && list.some(function(x) { return x && x.id === f.id; }));
+    });
+  }
+  function _woKeyLabel(key, steps) {
+    var n = parseInt(steps, 10) || 0, shown = '';
+    try { shown = key && typeof transposeChord === 'function' ? transposeChord(key, n) : ''; } catch (e) { shown = ''; }
+    var move = n ? (n > 0 ? n + ' up' : (-n) + ' down') : 'as written';
+    return (shown ? 'Key ' + shown + ', ' : '') + move;
+  }
+  // (pure but for the library) A value as text to compare and show.
+  function _woBothText(card, f, v, now) {
+    var p = f.path || '';
+    if (/customLyrics$/.test(p) && v && typeof v === 'object') {
+      if (v.customLyrics) return v.customLyrics;
+      if (card.where === 'row') {
+        var r = (now.rows && now.rows[card.id]) || f.row || {};
+        return ((r.customizations || {}).masterLyrics) || '';
+      }
+      var it = (now.book && now.book[card.key]) || f.item || {}, ls = _lbdLibSong(it.songId);
+      return (ls && ls.lyrics) || '';
+    }
+    if (/transposeSteps$/.test(p)) {
+      var sid = card.where === 'book' ? (((now.book && now.book[card.key]) || f.item || {}).songId)
+        : (((now.rows && now.rows[card.id]) || f.row || {}).source_id);
+      var ls2 = _lbdLibSong(sid);
+      return _woKeyLabel(ls2 && ls2.key, v);
+    }
+    if (p === 'slides' && Array.isArray(v)) {
+      return v.map(function(x, i) { return 'Slide ' + (i + 1) + (x && x.header ? ' - ' + x.header : '') + '\n' + ((x && x.content) || ''); }).join('\n\n');
+    }
+    if (f.removed) return v ? 'Name: ' + (v.title || '') + (v.notes ? '\nNotes:\n' + v.notes : '') : '(taken out of the service)';
+    if (v == null) return '';
+    if (typeof v === 'string') return v;
+    if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+    if (Array.isArray(v)) return v.map(function(x) { return x && typeof x === 'object' ? (x.url || x.name || x.title || JSON.stringify(x)) : String(x); }).join('\n');
+    return JSON.stringify(v, null, 2);
+  }
+  function _woBothLabel(f) {
+    var p = f.path || '';
+    if (/customLyrics$/.test(p)) return 'Words and chords';
+    if (/transposeSteps$/.test(p)) return 'Key';
+    if (/versionId$/.test(p)) return 'Version sung';
+    if (p === 'slides') return 'Slides';
+    if (p === 'title') return 'Name';
+    if (f.removed) return 'The section';
+    if (f.where === 'tpl') return f.key === 'serviceNotes' ? 'Service notes' : (f.field === 'notes' ? 'Section notes' : 'Section name');
+    if (/liturgistNotes$/.test(p)) return 'Notes';
+    return p.replace(/^(content|customizations|book)\./, '');
+  }
+  // (pure) Put a value into a template at a field.
+  function _woBothPut(tpl, f, v) {
+    var list = tpl[f.key];
+    if (f.removed) {
+      list = Array.isArray(list) ? list : (tpl[f.key] = []);
+      var at = -1, i;
+      for (i = 0; i < list.length; i++) { if (list[i] && list[i].id === f.id) at = i; }
+      if (!v) { if (at >= 0) list.splice(at, 1); return; }
+      if (at >= 0) { list[at] = JSON.parse(JSON.stringify(v)); return; }
+      var ai = -1;
+      for (i = 0; i < list.length; i++) { if (list[i] && list[i].id === f.after) ai = i; }
+      list.splice(ai + 1, 0, JSON.parse(JSON.stringify(v)));
+      return;
+    }
+    if (f.id != null) {
+      var e = Array.isArray(list) ? list.filter(function(x) { return x && x.id === f.id; })[0] : null;
+      if (!e) throw new Error('that section is no longer in the service');
+      if (v === undefined) delete e[f.field]; else e[f.field] = v;
+      return;
+    }
+    if (v === undefined) delete tpl[f.key]; else tpl[f.key] = v;
+  }
+  // What is in use now, for the cards: their rows, the template, the book's songs.
+  function _woBothRead(orderId, cards) {
+    var sup = window._supabase;
+    if (!sup) return Promise.reject(new Error('not connected to the database'));
+    var rowIds = cards.filter(function(c) { return c.where === 'row'; }).map(function(c) { return c.id; });
+    var needTpl = cards.some(function(c) { return c.where === 'tpl'; });
+    var book = /^standalone_/.test(orderId) && cards.some(function(c) { return c.where === 'book'; }) ? orderId.slice(11) : '';
+    return Promise.all([
+      rowIds.length ? Promise.resolve(sup.from('order_items').select('*').in('id', rowIds)) : Promise.resolve({ data: [] }),
+      needTpl ? Promise.resolve(sup.from('orders').select('template').eq('id', orderId).maybeSingle()) : Promise.resolve({ data: null }),
+      book ? Promise.resolve(sup.from('songbooks').select('items').eq('id', book).maybeSingle()) : Promise.resolve({ data: null })
+    ]).then(function(rs) {
+      rs.forEach(function(r) { if (!r || r.error) throw new Error((r && r.error && r.error.message) || 'no answer'); });
+      var rows = {}, items = {}, list = (rs[2].data && rs[2].data.items) || [];
+      (rs[0].data || []).forEach(function(r) { rows[r.id] = r; });
+      if (book) SBQ_SONGBOOKS._bookKeys(list, function(it) { return it && it.songId; }).forEach(function(k, i) { if (!items[k]) items[k] = list[i]; });
+      return { rows: rows, tpl: (rs[1].data && rs[1].data.template) || null, book: items };
+    });
+  }
+  // Write a card's fields (pick(f): the value for each) into what is stored,
+  // read back. expect(f), when given: the value each must hold now, or the
+  // write is refused (code 'changed') -- Undo never goes over a later change.
+  function _woBothWrite(orderId, card, pick, expect) {
+    var sup = window._supabase, at = new Date().toISOString();
+    if (!sup) return Promise.reject(new Error('not connected to the database'));
+    var same = function(a, b) { return typeof lhcJsonSame === 'function' ? lhcJsonSame(a, b) : JSON.stringify(a) === JSON.stringify(b); };
+    var check = function(now) {
+      if (!expect) return;
+      card.fields.forEach(function(f) {
+        if (_woBothText(card, f, _woBothGet(card, f, now), now) !== _woBothText(card, f, expect(f), now)) {
+          var e = new Error('it was changed again since'); e.code = 'changed'; throw e;
+        }
+      });
+    };
+    var kept = function(u, col, want) {
+      if (!u || u.error || !(u.data || []).length) throw new Error((u && u.error && u.error.message) || 'the database did not keep it');
+      if (col && !same(u.data[0][col], want)) throw new Error('the database did not keep it');
+      return Promise.resolve(sup.from('orders').update({ last_edited: at }).eq('id', orderId)).then(function() {}, function() {});
+    };
+    if (card.where === 'row') {
+      return Promise.resolve(sup.from('order_items').select('*').eq('id', card.id).maybeSingle()).then(function(r) {
+        if (!r || r.error || !r.data) throw new Error((r && r.error && r.error.message) || 'that part is no longer in the service');
+        var row = r.data, cu = Object.assign({}, row.customizations || {}), co = Object.assign({}, row.content || {});
+        var now = { rows: {} }; now.rows[card.id] = row;
+        check(now);
+        var patch = {}, was = null, words = null;
+        card.fields.forEach(function(f) {
+          var v = pick(f), m = /^(content|customizations)\.(.+)$/.exec(f.path || '');
+          if (f.path === 'customizations.customLyrics' && v && typeof v === 'object') {
+            was = cu.customLyrics || cu.masterLyrics || '';
+            cu.customLyrics = v.customLyrics || ''; cu.customRichLyrics = v.customRichLyrics || '';
+            words = cu.customLyrics || cu.masterLyrics || '';
+          } else if (m) {
+            var o = m[1] === 'content' ? co : cu;
+            if (v === undefined) delete o[m[2]]; else o[m[2]] = v;
+          } else patch[f.path] = v === undefined ? null : v;
+        });
+        patch.customizations = cu; patch.content = co;
+        // A song's slides follow its words when the words on the wall changed.
+        if (words != null && row.item_type === 'song' && !('slides' in patch) &&
+            _sbProjectionWords(words) !== _sbProjectionWords(was)) patch.slides = _woSlidesOfWords(words, row.slides || []);
+        patch.last_edited = at;
+        return Promise.resolve(sup.from('order_items').update(patch).eq('id', card.id).select()).then(function(u) {
+          return kept(u, 'customizations', cu);
+        });
+      });
+    }
+    if (card.where === 'tpl') {
+      return Promise.resolve(sup.from('orders').select('template').eq('id', orderId).maybeSingle()).then(function(r) {
+        if (!r || r.error || !r.data) throw new Error((r && r.error && r.error.message) || 'the service could not be read');
+        var tpl = JSON.parse(JSON.stringify(r.data.template || {}));
+        check({ tpl: tpl });
+        card.fields.forEach(function(f) { _woBothPut(tpl, f, pick(f)); });
+        return Promise.resolve(sup.from('orders').update({ template: tpl, last_edited: at }).eq('id', orderId).select('template')).then(function(u) {
+          return kept(u, 'template', tpl);
+        });
+      });
+    }
+    var sbId = String(orderId).replace(/^standalone_/, '');
+    return Promise.resolve(sup.from('songbooks').select('items').eq('id', sbId).maybeSingle()).then(function(r) {
+      if (!r || r.error || !r.data) throw new Error((r && r.error && r.error.message) || 'the songbook could not be read');
+      var items = JSON.parse(JSON.stringify(r.data.items || []));
+      var i = SBQ_SONGBOOKS._bookKeys(items, function(x) { return x && x.songId; }).indexOf(card.key);
+      if (i < 0) throw new Error('that song is no longer in the songbook');
+      var it = items[i], now = { book: {} };
+      now.book[card.key] = it;
+      check(now);
+      card.fields.forEach(function(f) {
+        var v = pick(f);
+        if (f.path === 'book.customLyrics' && v && typeof v === 'object') {
+          it.customLyrics = v.customLyrics || ''; it.richLyrics = v.richLyrics || null; it.hasCustomLyrics = !!it.customLyrics;
+        } else {
+          var k = (f.path || '').slice(5);
+          if (v === undefined) delete it[k]; else it[k] = v;
+        }
+      });
+      return Promise.resolve(sup.from('songbooks').update({ items: items }).eq('id', sbId).select('items')).then(function(u) {
+        return kept(u, 'items', items);
+      });
+    });
+  }
+  // The one Use mine replaces, kept first: a song's as a version of the song,
+  // anything else of a service as a change-log file of the service as it is.
+  function _woBothKeepBefore(orderId, card, now, name) {
+    var row = card.where === 'row' ? (now.rows && now.rows[card.id]) : null;
+    if (card.where === 'book' || (row && row.item_type === 'song')) {
+      var c = card.where === 'book' ? { where: 'book', item: now.book[card.key] } : { where: 'row', row: row };
+      return _woAsideVersion(orderId, c, name).then(function() { return { where: 'version', name: name }; });
+    }
+    if (/^standalone_/.test(orderId)) return Promise.resolve({ where: 'none', name: '' });
+    return _woAsideLog(orderId, [], name).then(function() { return { where: 'log', name: name }; });
+  }
+  function _woBothAfter(orderId) {
+    _sbTakeStored(orderId);
+    try { if (window._orderTouchSend) window._orderTouchSend(orderId); } catch (e) {}
+    try { if (typeof _sbmBookOpen === 'function' && _sbmBookOpen() && typeof _sbmLiveSend === 'function') _sbmLiveSend(); } catch (e) {}
+  }
+  function _woBothWho(who) { return who ? who + "'s" : 'yours'; }
+  function _woBothWhere(k) { return k && k.where === 'version' ? 'Save / Load Versions' : 'the change log (Log)'; }
+
+  function _woBothOpen(ev) {
+    if (!ev || !ev.clashes) return;
+    _woBoth = { orderId: ev.orderId, who: ev.who || '', name: ev.name || '', kept: ev.kept || [], cards: _woBothCards(ev.clashes), now: null, err: '', busy: false };
+    _woBothDraw();
+    document.addEventListener('keydown', _woBothKey, true);
+    var B = _woBoth;
+    _woBothRead(B.orderId, B.cards).then(function(now) {
+      if (_woBoth !== B) return;
+      B.now = now;
+      B.cards.forEach(function(card) {
+        if (_woBothGone(card, now)) { card.state = 'gone'; return; }
+        var alike = card.fields.every(function(f) { return _woBothText(card, f, _woBothGet(card, f, now), now) === _woBothText(card, f, f.mine, now); });
+        if (alike) card.state = 'same';
+      });
+      _woBothDraw();
+    }, function(e) {
+      if (_woBoth !== B) return;
+      B.err = (e && e.message) || 'no answer';
+      _woBothDraw();
+    });
+  }
+  function woBothClose() {
+    _woBoth = null;
+    document.removeEventListener('keydown', _woBothKey, true);
+    var el = document.getElementById('woBoth');
+    if (el) el.remove();
+  }
+  function _woBothKey(e) {
+    if (e.key === 'Escape' && _woBoth && !_woBoth.busy) { e.preventDefault(); e.stopPropagation(); woBothClose(); }
+  }
+  function _woBothClick(e) {
+    var el = document.getElementById('woBoth');
+    if (e.target === el) { if (_woBoth && !_woBoth.busy) woBothClose(); return; }
+    var b = e.target.closest('[data-wob]');
+    if (!b || !_woBoth) return;
+    var i = parseInt(b.getAttribute('data-i'), 10), act = b.getAttribute('data-wob');
+    if (act === 'close') woBothClose();
+    else if (act === 'keep') { var c = _woBoth.cards[i]; if (c && !c.state) { c.state = 'kept'; _woBothDraw(); } }
+    else if (act === 'use') woBothUse(i);
+    else if (act === 'undo') { var u = _woBoth.cards[i]; if (u) _woBothUndo(_woBoth.orderId, u); }
+  }
+  function woBothUse(i) {
+    var B = _woBoth;
+    if (!B || B.busy || !B.now) return;
+    var card = B.cards[i];
+    if (!card || card.state) return;
+    B.busy = true; card.state = 'working'; _woBothDraw();
+    var before = [];
+    _woBothRead(B.orderId, [card]).then(function(now) {
+      card.fields.forEach(function(f, j) { before[j] = _woBothGet(card, f, now); });
+      var bname = 'Before ' + (B.who ? B.who + "'s version" : "this device's version") + ', ' + _woAsideWhen();
+      return _woBothKeepBefore(B.orderId, card, now, bname).then(function(k) {
+        return _woBothWrite(B.orderId, card, function(f) { return f.mine; }).then(function() { return k; });
+      });
+    }).then(function(k) {
+      card.state = 'used'; card.before = before; card.beforeKept = k; B.busy = false;
+      _woBothAfter(B.orderId);
+      _woBothDraw();
+      var orderId = B.orderId;
+      showToast('“' + (card.title || 'It') + '”: ' + _woBothWho(B.who) + ' is in use now, on every device.' +
+        (k && k.name ? ' The one it replaced is kept as “' + k.name + '” (' + _woBothWhere(k) + ').' : ''),
+        'success', { action: 'Undo', onAction: function() { _woBothUndo(orderId, card); }, duration: 10000, close: true });
+    }).catch(function(e) {
+      card.state = ''; B.busy = false; _woBothDraw();
+      showToast('Could not put it in: ' + ((e && e.message) || 'no answer') + '. Nothing was changed.', 'error');
+    });
+  }
+  // Undo: the one it replaced, back -- only while what Use mine wrote is
+  // still what is stored; a change made since is left as it is.
+  function _woBothUndo(orderId, card) {
+    if (!card || card.state !== 'used' || card.undoing) return;
+    card.undoing = true;
+    var idx = function(f) { return card.fields.indexOf(f); };
+    _woBothWrite(orderId, card, function(f) { return card.before[idx(f)]; }, function(f) { return f.mine; }).then(function() {
+      card.undoing = false; card.state = ''; _woBothAfter(orderId);
+      if (_woBoth && _woBoth.cards.indexOf(card) !== -1) _woBothDraw();
+      showToast('Put back: the one that was in use before.', 'success');
+    }, function(e) {
+      card.undoing = false;
+      showToast(e && e.code === 'changed'
+        ? 'Not put back: it has been changed again since. The one from before is kept as “' + ((card.beforeKept && card.beforeKept.name) || '') + '”.'
+        : 'Could not put it back: ' + ((e && e.message) || 'no answer'), 'warning', { duration: 10000, close: true });
+    });
+  }
+  function _woBothCardHtml(card, i) {
+    var B = _woBoth, now = B.now, who = _woBothWho(B.who);
+    var head = '<div class="wob__ctitle">' + escapeHtml(card.title || (card.where === 'tpl' ? 'A section' : 'A part of the service')) + '</div>';
+    if (card.state === 'gone') return '<div class="wob__card">' + head + '<div class="wob__note">No longer in the service: somebody took it out.</div></div>';
+    var fields = card.fields.map(function(f) {
+      var cur = card.state === 'used' ? f.mine : _woBothGet(card, f, now);
+      var was = card.state === 'used' ? card.before[card.fields.indexOf(f)] : cur;
+      var d = _woDiffLines(_woBothText(card, f, was, now), _woBothText(card, f, f.mine, now));
+      var mineHead = who.charAt(0).toUpperCase() + who.slice(1) + (card.state === 'used' ? ' (in use now)' : ' (set aside)');
+      return '<div class="wob__field"><div class="wob__flabel">' + escapeHtml(_woBothLabel(f)) + '</div>' +
+        '<div class="wob__fbox">' + _woDiffHtml(d, card.state === 'used' ? 'Before' : 'In use now', mineHead) + '</div></div>';
+    }).join('');
+    var aside = B.kept.filter(function(k) { return k.c && (card.fields.indexOf(k.c) !== -1); })[0];
+    var foot = '';
+    if (card.state === 'same') foot = '<div class="wob__same">They are the same now: nothing to choose.</div>';
+    else if (card.state === 'working') foot = '<div class="wob__note">Putting ' + escapeHtml(who) + ' in...</div>';
+    else if (card.state === 'used') foot = '<div class="wob__note">' + escapeHtml(who.charAt(0).toUpperCase() + who.slice(1)) + ' is in use on every device.' +
+      (card.beforeKept && card.beforeKept.name ? ' The one it replaced is kept as “' + escapeHtml(card.beforeKept.name) + '” (' + escapeHtml(_woBothWhere(card.beforeKept)) + ').' : '') +
+      '</div><div class="wob__acts"><button type="button" class="wob__btn" data-wob="undo" data-i="' + i + '">Undo</button></div>';
+    else if (card.state === 'kept') foot = '<div class="wob__note">The one in use stays.' + (aside && aside.where !== 'lost'
+      ? ' ' + escapeHtml(who.charAt(0).toUpperCase() + who.slice(1)) + ' is still kept as “' + escapeHtml(B.name) + '” (' + escapeHtml(_woBothWhere(aside)) + ').' : '') + '</div>';
+    else foot = (aside && aside.where === 'lost' ? '<div class="wob__note">This window is the only place ' + escapeHtml(who) + ' is kept.</div>' : '') +
+      '<div class="wob__acts"><button type="button" class="wob__btn" data-wob="keep" data-i="' + i + '">Keep the one in use</button>' +
+      '<button type="button" class="wob__btn wob__btn--use" data-wob="use" data-i="' + i + '">Use mine</button></div>';
+    return '<div class="wob__card">' + head + fields + foot + '</div>';
+  }
+  function _woBothDraw() {
+    var B = _woBoth;
+    if (!B) return;
+    _woBothCss();
+    var el = document.getElementById('woBoth');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'woBoth'; el.className = 'wob';
+      el.addEventListener('click', _woBothClick);
+      document.body.appendChild(el);
+    }
+    var who = _woBothWho(B.who);
+    var body = B.err ? '<p class="wob__note">Could not read what is in use now: ' + escapeHtml(B.err) + '</p>'
+      : !B.now ? '<p class="wob__note">Reading what is in use now...</p>'
+      : B.cards.map(_woBothCardHtml).join('');
+    var keep = el.querySelector('.wob__body'), top = keep ? keep.scrollTop : 0;
+    el.innerHTML = '<div class="wob__panel" role="dialog" aria-modal="true" aria-label="See both">' +
+      '<div class="wob__head"><div><div class="wob__title">Changed on two devices</div>' +
+      '<div class="wob__sub">The one in use was saved first. Use mine puts ' + escapeHtml(who) + ' in on every device, and keeps the one it replaces.</div></div>' +
+      '<button type="button" class="wob__x" data-wob="close" aria-label="Close">&times;</button></div>' +
+      '<div class="wob__legend"><span><i class="wob__key wob__key--gone"></i>Only in the one in use</span>' +
+      '<span><i class="wob__key wob__key--new"></i>Only in ' + escapeHtml(who) + '</span><span><mark>marked</mark> what changed in a line</span></div>' +
+      '<div class="wob__body">' + body + '</div></div>';
+    var nb = el.querySelector('.wob__body');
+    if (nb) nb.scrollTop = top;
+  }
+  function _woBothCss() {
+    if (document.getElementById('wob-css')) return;
+    var st = document.createElement('style');
+    st.id = 'wob-css';
+    st.textContent = [
+      '#woBoth.wob{position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px}',
+      '.wob__panel{background:#fff;color:#1f2933;border-radius:14px;width:100%;max-width:980px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.35);font-family:Lato,system-ui,sans-serif}',
+      '.wob__head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:16px 18px 10px;border-bottom:1px solid #e5e7eb}',
+      '.wob__title{font-weight:800;font-size:1.1rem}',
+      '.wob__sub{font-size:.85rem;color:#4b5563;margin-top:2px}',
+      '.wob__x{border:0;background:#f3f4f6;border-radius:8px;width:40px;height:40px;font-size:1.4rem;line-height:1;cursor:pointer;flex:none}',
+      '.wob__legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:.78rem;color:#4b5563;padding:8px 18px}',
+      '.wob__legend mark{background:#f8c06a;border-radius:2px;padding:0 2px}',
+      '.wob__key{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}',
+      '.wob__key--gone{background:#fde2e2;border:1px solid #f19a9a}',
+      '.wob__key--new{background:#d9f5e1;border:1px solid #79c995}',
+      '.wob__body{overflow:auto;padding:4px 18px 18px;-webkit-overflow-scrolling:touch}',
+      '.wob__card{border:2px solid #2b2419;border-radius:12px;padding:12px;margin-top:12px}',
+      '.wob__ctitle{font-weight:800;font-size:1rem}',
+      '.wob__field{margin-top:10px}',
+      '.wob__flabel{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#6b7280;margin-bottom:6px}',
+      '.wob__fbox{border:1px solid #d1d5db;border-radius:10px;overflow:hidden}',
+      '.wob__lines{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;line-height:1.45;max-height:360px;overflow:auto;padding-bottom:6px}',
+      '.wob__grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:1px;background:#e5e7eb}',
+      '.wob__grid > *{background:#fff}',
+      '.wob__gh{position:sticky;top:0;z-index:1;font-family:Lato,system-ui,sans-serif;font-size:.78rem;font-weight:700;padding:6px 10px;background:#f8fafc !important;border-bottom:1px solid #e5e7eb}',
+      '.wob__gh--mine{background:#f0fdf4 !important}',
+      '.wob__uni{display:none}',
+      '.wob__l{position:relative;white-space:pre-wrap;word-break:break-word;padding:0 10px 0 22px;min-height:1.45em}',
+      '.wob__l.is-gone::before,.wob__l.is-new::before{position:absolute;left:8px;font-weight:700}',
+      '.wob__l.is-gone::before{content:"-";color:#b42318}',
+      '.wob__l.is-new::before{content:"+";color:#166534}',
+      '.wob__l.is-pad{background:repeating-linear-gradient(135deg,#f8fafc 0 6px,#eef1f5 6px 12px) !important}',
+      '.wob__l.is-gone{background:#fde2e2}',
+      '.wob__l.is-new{background:#d9f5e1}',
+      '.wob__l mark{color:inherit;border-radius:2px;padding:0 1px}',
+      '.wob__l.is-gone mark{background:#f19a9a}',
+      '.wob__l.is-new mark{background:#79c995}',
+      '.wob__acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:10px}',
+      '.wob__btn{border:2px solid #2b2419;background:#fff;color:#1f2933;border-radius:10px;min-height:40px;padding:8px 14px;font-weight:700;cursor:pointer}',
+      '.wob__btn--use{background:#166534;border-color:#166534;color:#fff}',
+      '.wob__note{font-size:.86rem;margin-top:10px;color:#374151}',
+      '.wob__same{font-size:.86rem;margin-top:10px;color:#166534;font-weight:700}',
+      '@media (max-width:700px){#woBoth.wob{padding:0}.wob__panel{max-height:100vh;height:100%;border-radius:0}.wob__grid{display:none}.wob__uni{display:block;padding-top:6px}.wob__acts .wob__btn{flex:1}}'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
+  if (typeof SBQ !== 'undefined') {
+    SBQ._onClashes = _woKeepAside;
+    SBQ._richOfWords = formatLyricsWithHighlights;
+    SBQ._slidesOfWords = _woSlidesOfWords;
   }
   function _ologList(id) {
     return _ologProbe().then(function(ok) {

@@ -92,25 +92,27 @@ function hdr(init, name) {
   console.log('1. Every database write carries the save version; nothing else does');
   {
     const S = netSandbox();
-    check('LHC_SAVE_VERSION is 1', S.win.LHC_SAVE_VERSION, 1);
-    check('LHC_Net.saveVersion is the same', S.win.LHC_Net.saveVersion, 1);
+    // The page's own save version: raised whenever older copies must stop saving (2 since gotcha 196).
+    const PV = +((LF.match(/var SAVE = (\d+);/) || [])[1]);
+    check('LHC_SAVE_VERSION is the page\'s save version (' + PV + ', at least 2)', [S.win.LHC_SAVE_VERSION, PV >= 2], [PV, true]);
+    check('LHC_Net.saveVersion is the same', S.win.LHC_Net.saveVersion, PV);
 
     await S.win.fetch(SUPA + '/rest/v1/order_items?on_conflict=id', { method: 'POST', headers: { apikey: 'k', Prefer: 'resolution=merge-duplicates' }, body: '[1]' });
     let c = S.calls[0];
-    check('a POST to the database carries x-lhc-save: 1', hdr(c.init, 'x-lhc-save'), '1');
+    check('a POST to the database carries x-lhc-save', hdr(c.init, 'x-lhc-save'), String(PV));
     check('... and keeps its own headers', [hdr(c.init, 'apikey'), hdr(c.init, 'prefer')], ['k', 'resolution=merge-duplicates']);
     check('... its method and body', [c.init.method, c.init.body], ['POST', '[1]']);
 
     await S.win.fetch(SUPA + '/rest/v1/orders?id=eq.o1', { method: 'PATCH', headers: new Headers({ apikey: 'k2' }) });
     c = S.calls[1];
-    check('a PATCH whose headers are a Headers object carries it too', [hdr(c.init, 'x-lhc-save'), hdr(c.init, 'apikey')], ['1', 'k2']);
+    check('a PATCH whose headers are a Headers object carries it too', [hdr(c.init, 'x-lhc-save'), hdr(c.init, 'apikey')], [String(PV), 'k2']);
 
     await S.win.fetch(SUPA + '/rest/v1/order_items?id=in.(a)', { method: 'delete', headers: { apikey: 'k' } });
-    check('a DELETE (any case) carries it', hdr(S.calls[2].init, 'x-lhc-save'), '1');
+    check('a DELETE (any case) carries it', hdr(S.calls[2].init, 'x-lhc-save'), String(PV));
 
     await S.win.fetch(new Request(SUPA + '/rest/v1/orders', { method: 'POST', headers: { apikey: 'k3' }, body: '{}' }));
     c = S.calls[3];
-    check('a POST given as a Request alone carries it, with the Request\'s own headers', [hdr(c.init, 'x-lhc-save'), hdr(c.init, 'apikey'), c.input.method], ['1', 'k3', 'POST']);
+    check('a POST given as a Request alone carries it, with the Request\'s own headers', [hdr(c.init, 'x-lhc-save'), hdr(c.init, 'apikey'), c.input.method], [String(PV), 'k3', 'POST']);
 
     const getInit = { headers: { apikey: 'k' } };
     await S.win.fetch(SUPA + '/rest/v1/orders?select=id', getInit);

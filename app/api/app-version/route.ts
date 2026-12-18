@@ -13,7 +13,7 @@ import { NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const SAVE = 1;
+const SAVE = 2;
 
 export async function GET() {
   return NextResponse.json(
