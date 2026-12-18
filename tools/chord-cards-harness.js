@@ -805,6 +805,7 @@ const writeEnv = async (stored, change, kept, readBack) => {
   check('...and on a phone, still three a row', /\.cc \.cc-dg \{ width: calc\(\(100% - 16px\) \/ 3\); padding: 8px 3px; \}/.test(css3) && /\.cc-dg \.cc-kbwrap--read \.cc-kb \{ height: 58px; \}/.test(css3));
   check('a chord of the sheet goes on through the whole song; a sequence\'s through its own steps', /var all = el\.getAttribute && el\.getAttribute\('data-spot'\) \? _ccBigSong\(el\.getAttribute\('data-spot'\)\) : null;/.test(fnSrc('_ccBigOpen') || '') && /closest\('\.cc-dgrow'\)/.test(fnSrc('_ccBigOpen') || ''));
   check('the chord large is nearly the whole screen, over the card', /\.ccb \{ position: fixed; inset: 0; z-index: 3900;/.test(css3) && /width: min\(1320px, 100%\); min-height: min\(88vh, 100%\);/.test(css3) && /\.sbm-sheet-backdrop \{\s*position: fixed; inset: 0; z-index: 3790;/.test(SRC));
+  check('a fifth smaller on a desk or a tablet, by a transform (every browser alike); a phone keeps the whole screen', /@media \(min-width: 821px\) \{ \.ccb__card \{ transform: scale\(\.8\); \} \}/.test(css3) && !/\.ccb__card \{[^}]*\bzoom:/.test(css3));
   check('...centred by auto margins, so a tall one scrolls from its top on a phone', /\.ccb__card > \.ccb__head \{ margin-top: auto; \}/.test(css3) && !/\.ccb__card \{[^}]*justify-content: center/.test(css3));
 
   section('8. the wiring');

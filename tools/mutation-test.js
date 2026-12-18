@@ -6039,6 +6039,8 @@ const CASES = [
     s => s.replace("_ccBigStep(dx < 0 ? 1 : -1);", "_ccBigStep(dx < 0 ? -1 : 1);")],
   ["chord-cards-harness.js", "the pictures not made bigger",
     s => s.replace(".cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; width: 152px;", ".cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; width: 142px;")],
+  ["chord-cards-harness.js", "the chord large not made smaller on a desk",
+    s => s.replace("@media (min-width: 821px) { .ccb__card { transform: scale(.8); } }", "@media (min-width: 821px) { .ccb__card { } }")],
   // Next runs on through the song (2026-12-18).
   ["chord-cards-harness.js", "the chord large stops at the end of its row again",
     s => s.replace("    var all = el.getAttribute && el.getAttribute('data-spot') ? _ccBigSong(el.getAttribute('data-spot')) : null;", "    var all = null;")],

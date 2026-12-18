@@ -12538,6 +12538,12 @@ the anon key -- verify as `postgres`, not as the app.
     - **The pictures 10px bigger again** (the same day): 152px wide, the
       keyboard 64px tall, the name 22px; a phone's three a row, the keyboard
       58px.
+    - **The chord large a fifth smaller on a desk** (the same day: "decrease
+      the overall size of the full screen chord by 20%"): `.ccb__card` is
+      `transform: scale(.8)` from 821px wide -- measured 1320 x 841 to
+      1056 x 672 at 1752 x 955, centred, a tap just outside it closing it. A
+      transform, not `zoom`, which browsers lay out differently (gotcha
+      71). A phone keeps the whole screen.
     `tools/chord-cards-harness.js` sections 7b and 7c check it (236 checks
     in all), with 52 mutation cases.
 
