@@ -12538,14 +12538,19 @@ the anon key -- verify as `postgres`, not as the app.
     - **The pictures 10px bigger again** (the same day): 152px wide, the
       keyboard 64px tall, the name 22px; a phone's three a row, the keyboard
       58px.
-    - **The chord large a fifth smaller on a desk** (the same day: "decrease
-      the overall size of the full screen chord by 20%"): `.ccb__card` is
-      `transform: scale(.8)` from 821px wide -- measured 1320 x 841 to
-      1056 x 672 at 1752 x 955, centred, a tap just outside it closing it. A
-      transform, not `zoom`, which browsers lay out differently (gotcha
-      71). A phone keeps the whole screen.
-    `tools/chord-cards-harness.js` sections 7b and 7c check it (236 checks
-    in all), with 52 mutation cases.
+    - **The chord large smaller on a desk** (the same day: "decrease the
+      overall size of the full screen chord by 20%", then "by 15%" more):
+      `.ccb__card` is `transform: scale(.68)` (0.8 x 0.85) from 821px wide --
+      1320 wide drawn 898 at 1400 x 780, centred, a tap just outside it
+      closing it. A transform, not `zoom`, which browsers lay out
+      differently (gotcha 71). A phone keeps the whole screen.
+    - **The pictures a fifth bigger** (the same day, after two rounds of
+      10px): 182px wide, the keyboard 77px, the name 26px, the notes 14px and
+      the word 16px, the guitar cells 22px -- every size x1.2; still four to a
+      row in a line. A phone keeps three a row: its keyboard 70px and name
+      24px, its notes and word 12 and 14px so they fit.
+    `tools/chord-cards-harness.js` sections 7b and 7c check it (237 checks
+    in all), with 56 mutation cases.
 
 199. **The Songbook's Refresh goes to what changed.** From the operator
     (2026-12-18), on the "This songbook changed on another device" banner:
