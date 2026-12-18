@@ -79,7 +79,10 @@ const PROPS = ['_ROW_COLS', '_ROW_MAPS', '_TPL_MERGE'];
 const missing = METHODS.filter(m => !method(m)).concat(PROPS.filter(p => !prop(p)));
 if (missing.length) { console.log('FAIL  missing: ' + missing.join(', ')); process.exit(1); }
 const PRUNED = fn('_prunedSlides');
-const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(NEW.map(method).filter(Boolean)).join(',\n');
+// The clash rule (gotcha 196). Optional, so the harness still runs on source from before.
+const CLASH = ['_CLASH_LOCAL', '_CLASH_STORED', '_CLASH_SETS', '_CLASH_MAPS', '_CLASH_TPL_TOLD'].map(prop)
+  .concat(['_clashJ', '_clashKeep', '_lcsMap', '_merge3', '_merge3Text', '_mergeSlides', '_mergeVals', '_wordsMerge'].map(method)).filter(Boolean);
+const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(NEW.map(method).filter(Boolean)).concat(CLASH).join(',\n');
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
@@ -395,7 +398,7 @@ function practice() {
   if (bookSrc.every(Boolean)) {
     const makeBooks = (client) => new Function('SBQ', 'client', 'getSupabaseClient',
       'var SBQ_SONGBOOKS = {' + bookSrc.join(',\n') + ',\n_sb: function() { return client; }, _tableExists: true };\nreturn SBQ_SONGBOOKS;')(
-      { _stableKeys: S._stableKeys, invalidateUsageIndex() {} }, client, () => client);
+      Object.assign({}, S, { invalidateUsageIndex() {}, _onClashes: undefined }), client, () => client);
     const item = (songId, extra) => Object.assign({ songId, transposeSteps: 0, customLyrics: '', hasCustomLyrics: false,
       richLyrics: null, annotations: [] }, extra || {});
     const book = (ids, items, name) => ({ name: name || 'LHC Caroling 2026', songIds: ids, items });
@@ -410,9 +413,15 @@ function practice() {
     check('...its own change goes in, the other\'s words stay', [m.items[0].transposeSteps, m.items[0].customLyrics], [2, 'A two verses']);
     // The words travel as one: changed here, all three are this device's.
     const L2 = clone(B0); L2.items[1].customLyrics = 'B mine'; L2.items[1].hasCustomLyrics = true;
-    m = SB._mergeBook(L2, book(['a', 'b'], [item('a'), item('b', { richLyrics: '<i>B theirs</i>' })]), clone(B0));
-    check('...the words, whether it has words and the drawn words go together (never theirs drawn over mine)',
+    m = SB._mergeBook(L2, book(['a', 'b'], [item('a'), item('b')]), clone(B0));
+    check('...the words and whether it has words go together',
       [m.items[1].customLyrics, m.items[1].hasCustomLyrics, m.items[1].richLyrics], ['B mine', true, null]);
+    // Changed on both sides (gotcha 196): the stored words and their drawn
+    // form stay together -- never mine drawn as theirs -- and mine are set aside.
+    m = SB._mergeBook(L2, book(['a', 'b'], [item('a'), item('b', { richLyrics: '<i>B theirs</i>' })]), clone(B0));
+    check('...changed both ways: the stored words stay as one, and this device\'s are set aside as the song\'s',
+      [m.items[1].customLyrics, m.items[1].hasCustomLyrics, m.items[1].richLyrics, (m.clashes || []).map(c => c.keep)],
+      ['', false, '<i>B theirs</i>', ['version']]);
     // The songs and their order.
     m = SB._mergeBook(clone(B0), book(['b', 'a', 'c'], [item('b'), item('a'), item('c')]), clone(B0));
     check('songs reordered and added elsewhere: as stored', m.songIds, ['b', 'a', 'c']);
@@ -426,9 +435,10 @@ function practice() {
       book(['a', 'a'], [item('a', { transposeSteps: 1 }), item('a', { transposeSteps: 3 })]),
       book(['a', 'a'], [item('a', { transposeSteps: 1 }), item('a', { transposeSteps: 3 })]));
     check('a song sung twice is two entries, each its own', m.items.map(x => x.transposeSteps), [1, 5]);
-    check('the name: this device\'s when it renamed the book, else as stored',
-      [SB._mergeBook(book(['a'], [], 'New name'), book(['a'], [], 'Stored'), book(['a'], [], 'Old')).name,
-       SB._mergeBook(book(['a'], [], 'Old'), book(['a'], [], 'Stored'), book(['a'], [], 'Old')).name], ['New name', 'Stored']);
+    check('the name: this device\'s when it renamed the book, else as stored; renamed both ways, the stored one (gotcha 196)',
+      [SB._mergeBook(book(['a'], [], 'New name'), book(['a'], [], 'Old'), book(['a'], [], 'Old')).name,
+       SB._mergeBook(book(['a'], [], 'Old'), book(['a'], [], 'Stored'), book(['a'], [], 'Old')).name,
+       SB._mergeBook(book(['a'], [], 'New name'), book(['a'], [], 'Stored'), book(['a'], [], 'Old')).name], ['New name', 'Stored', 'Stored']);
     SB.noteBase('sb1', clone(B0));
     SB.takeFields('sb1', 'b#1', { customLyrics: 'Taken', transposeSteps: 4 });
     check('what this device takes from another goes into its copy', [SB._base.sb1.items[1].customLyrics, SB._base.sb1.items[1].hasCustomLyrics, SB._base.sb1.items[1].transposeSteps], ['Taken', true, 4]);
@@ -485,7 +495,7 @@ function practice() {
     /if \(!_sbListFromDevice && currentOrderData && currentOrderData\.id === 'standalone_' \+ sbId\) \{\n\s*SBQ_SONGBOOKS\.noteBase\(sbId, \{/.test(sbOpen) && /items: _sbStandaloneItems\(\) \}\);/.test(sbOpen));
   const fsave = fn('saveCurrentOrder') || '';
   check('the open songbook\'s save is merged against that copy, and the copy moves on',
-    /\}\), \{ base: SBQ_SONGBOOKS\._base\[_sbId\] \}\)\.then\(function\(\) \{\n\s*SBQ_SONGBOOKS\.noteBase\(_sbId, _sbMine\);/.test(fsave) && /var items = _sbStandaloneItems\(\);/.test(fsave));
+    /\}\), \{ base: SBQ_SONGBOOKS\._base\[_sbId\](?:, libWords: [^\n]*)? \}\)\.then\(function\(\) \{\n\s*SBQ_SONGBOOKS\.noteBase\(_sbId, _sbMine\);/.test(fsave) && /var items = _sbStandaloneItems\(\);/.test(fsave));
   check('what the Songbook takes goes into a standalone book\'s copy too',
     /SBQ_SONGBOOKS\.takeFields\(_sbStandaloneId, _sbBookKey\(song\), vals\);/.test(fn('sbApplyBroadcast') || ''));
 

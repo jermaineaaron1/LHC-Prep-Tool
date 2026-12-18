@@ -123,7 +123,10 @@ function makeDb(order, items) {
 // Since gotcha 194 a read is noted apart from a copy taken. Optional, so the
 // harness still runs on source from before.
 const READ_METHODS = ['_setBase', '_noteRead', '_J', '_H', '_rowPaths', '_pathGet', '_pathSet', '_adoptRows', '_takePaths', '_agree'].map(method).filter(Boolean);
-const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(READ_METHODS).join(',\n');
+// The clash rule (gotcha 196). Optional, so the harness still runs on source from before.
+const CLASH = ['_CLASH_LOCAL', '_CLASH_STORED', '_CLASH_SETS', '_CLASH_MAPS', '_CLASH_TPL_TOLD'].map(prop)
+  .concat(['_clashJ', '_clashKeep', '_lcsMap', '_merge3', '_merge3Text', '_mergeSlides', '_mergeVals', '_wordsMerge'].map(method)).filter(Boolean);
+const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(READ_METHODS).concat(CLASH).join(',\n');
 function makeDevice(db) {
   const SBQ = new Function('db', 'window', 'console',
     (PRUNED || 'function _prunedSlides(s) { return s || []; }') + '\n' +
@@ -229,8 +232,9 @@ const row = (id, type, secId, sort, title, extra) => Object.assign({ id, order_i
   check('taken out here but renamed elsewhere since: a change beats a removal', out.map(s => s.title), ['A', 'Renamed', 'C', 'D']);
   out = S._tplListMerge([sec('a', 'A'), sec('b', 'B', { notes: 'mine' }), sec('c', 'C'), sec('d', 'D')], [sec('a', 'A'), sec('b', 'Theirs'), sec('c', 'C'), sec('d', 'D')], L0);
   check('one section, two different fields changed: both', [out[1].title, out[1].notes], ['Theirs', 'mine']);
-  out = S._tplListMerge([sec('a', 'A'), sec('b', 'Mine'), sec('c', 'C'), sec('d', 'D')], [sec('a', 'A'), sec('b', 'Theirs'), sec('c', 'C'), sec('d', 'D')], L0);
-  check('one field changed on both sides: this device\'s', out[1].title, 'Mine');
+  let cl = [];
+  out = S._tplListMerge([sec('a', 'A'), sec('b', 'Mine'), sec('c', 'C'), sec('d', 'D')], [sec('a', 'A'), sec('b', 'Theirs'), sec('c', 'C'), sec('d', 'D')], L0, cl, 'sectionLayout');
+  check('one field changed on both sides: the stored one, and a clash to tell (gotcha 196)', [out[1].title, cl.map(c => [c.field, c.keep, c.mine])], ['Theirs', [['title', 'log', 'Mine']]]);
   out = S._tplListMerge([sec('b', 'B'), sec('a', 'A'), sec('c', 'C'), sec('d', 'D')], [sec('a', 'A'), sec('b', 'B'), sec('c', 'C'), sec('d', 'D'), sec('e', 'E')], L0);
   check('moved here, one added elsewhere: this device\'s order, the new one after its neighbour', out.map(s => s.id), ['b', 'a', 'c', 'd', 'e']);
   out = S._tplListMerge([sec('a', 'A'), sec('b', 'B'), sec('c', 'C'), sec('d', 'D'), sec('z', 'Z')], [sec('d', 'D'), sec('a', 'A'), sec('b', 'B'), sec('c', 'C')], L0);
@@ -239,8 +243,10 @@ const row = (id, type, secId, sort, title, extra) => Object.assign({ id, order_i
   check('entries without ids are not merged', S._tplListMerge([{ title: 'x' }], [], []), null);
   check('a list of things without ids is merged as a set: taken out on a side goes, added on either side stays',
     S._tplSetMerge([{ s: 1 }, { s: 3 }], [{ s: 1 }, { s: 2 }, { s: 4 }], [{ s: 1 }, { s: 2 }]), [{ s: 1 }, { s: 3 }, { s: 4 }]);
-  check('an object by name: each side\'s own change kept',
-    S._tplMapMerge({ a: 1, b: 2, c: 9 }, { a: 1, b: 5, d: 7 }, { a: 1, b: 2, c: 3 }), { a: 1, b: 5, c: 9, d: 7 });
+  check('an object by name: each side\'s own change kept; one changed here and taken out there first goes (gotcha 196)',
+    S._tplMapMerge({ a: 1, b: 2, c: 9 }, { a: 1, b: 5, d: 7 }, { a: 1, b: 2, c: 3 }), { a: 1, b: 5, d: 7 });
+  check('...a name changed here only is this device\'s',
+    S._tplMapMerge({ a: 1, b: 2, c: 9 }, { a: 1, b: 2, c: 3 }, { a: 1, b: 2, c: 3 }), { a: 1, b: 2, c: 9 });
   let m = S._tplMerge({ serviceLiturgy: { id: 'mine' } }, { serviceLiturgy: { id: 'theirs' } }, { serviceLiturgy: { id: 'old' } });
   check('a key not named for merging: this device\'s, as before', m.template.serviceLiturgy, { id: 'mine' });
   m = S._tplMerge({ sectionLayout: [sec('a', 'A'), sec('m', 'M')] }, { sectionLayout: [sec('a', 'A'), sec('t', 'T')] }, { sectionLayout: [sec('a', 'A')] });
@@ -352,11 +358,15 @@ check('the sync reads again for a change to the sections alone', /_orderSyncClea
     check('...and notes the row as this phone has it, not as stored', P.SBQ._baseRows.o20.S1.title, 'GonTell it on a Mountain');
     // The other device then moves the key again; the phone closes the book: a
     // full save, its copy still the old title and its own key.
+    // ...had not seen the phone's key (gotcha 196): its 5 is set aside, the 2 stays.
     B2.item('S1').customizations.transposeSteps = 5;
-    await B2.save();
+    const r5 = await B2.save();
+    check('the other device, which had not seen the phone\'s key, keeps it and sets its own aside (gotcha 196)',
+      [db3.items.S1.customizations.transposeSteps, ((r5 && r5.clashes) || []).filter(c => c.keep !== 'merged').map(c => [c.path, c.keep, c.mine])],
+      [2, [['customizations.transposeSteps', 'version', 5]]]);
     await P.save();
     check('the phone\'s full save does not write the old title back', db3.items.S1.title, 'Go Tell it on a Mountain');
-    check('...nor its own key over the one moved since', db3.items.S1.customizations.transposeSteps, 5);
+    check('...nor any key over the one stored', db3.items.S1.customizations.transposeSteps, 2);
     check('a row this phone never read: the record is the row as written',
       P.SBQ._baseWithOwn({ id: 'x', title: 'a', customizations: { k: 1 } }, { cust: { t: 2 }, slides: [] }), { id: 'x', title: 'a', customizations: { k: 1, t: 2 }, slides: [] });
   }

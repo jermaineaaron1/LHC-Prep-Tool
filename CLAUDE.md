@@ -11415,8 +11415,9 @@ the anon key -- verify as `postgres`, not as the app.
       `_tplMergeValue`): `sectionLayout`, `medleys`, `docFloats` and `docPics`
       entry by entry by id (`_tplListMerge`: added on either side kept; taken
       out on one side gone, unless the other side CHANGED it since -- a change
-      beats a removal; an entry changed on both merged field by field, this
-      device winning a field both changed; the order the one that moved -- this
+      beats a removal (since gotcha 196, only a removal made HERE: one saved
+      first by another device wins); an entry changed on both merged field by
+      field, a field both changed by gotcha 196's rule; the order the one that moved -- this
       device's when it moved entries, else as stored -- with the other side's
       new entries after the entry they follow there), `clearedSections` as a
       set (`_tplSetMerge`), and `docText`, `docDesign`, `sectionBackgrounds`,
@@ -11465,7 +11466,7 @@ the anon key -- verify as `postgres`, not as the app.
     from `ownOf`).
     Not covered, said rather than discovered: two people changing the same
     field of the same part, or the same section's name, at once is last
-    writer wins; a quiet reload ends the Builder's Undo history (it always did
+    writer wins (since gotcha 196: first saved wins, the other set aside); a quiet reload ends the Builder's Undo history (it always did
     on a reload); and phones still on the old copy write rows whole until they
     reload. Measured in the read-only preview on the 20 Dec order: with a
     stand-in read giving the order a section "added on another device", the
@@ -12253,6 +12254,117 @@ the anon key -- verify as `postgres`, not as the app.
     overlapping. `tools/liturgy-two-col-harness.js` checks it (71 checks:
     the fit, the size, the choice, the pages over a stub DOM, the chord rows,
     the plain PDF, Word, the sizes and the wiring), with 31 mutation cases.
+
+196. **A slow device's change never goes over another's: changed both ways, the
+    one saved first stays, and the other is set aside, not lost.** From the
+    operator (2026-12-18): what if somebody on a weak connection is in a
+    songbook, the Liturgy Book, the Builder or LCD Projection, does not get
+    other people's changes, and presses back -- which saves? Gotcha 194 made a
+    device write only what it changed; but what it HAD changed still won over
+    another device's change to the same thing made meanwhile, and a song's
+    words were one value: a chord fixed in a Bridge on a slow phone put back
+    the verse another phone had taken out. And a key moved on a copy with no
+    words of its own wrote its words too.
+    - **One rule, `SBQ._mergeVals(path, mine, stored, base)`**, run by the full
+      save (`_rowMerge`), the Songbook's quick save (`syncItems`: the phone's
+      fields over its base, `_baseWithOwn`, merged against the stored row), the
+      template (`_tplMerge`, `_tplListMerge`, `_tplMapMerge`) and a standalone
+      songbook (`SBQ_SONGBOOKS._mergeBook`). Changed on one side only: that
+      side's, as ever. Changed both ways the same: that. Both ways differently
+      -- a CLASH: a text (words, notes, a title) a line at a time (`_merge3Text`
+      over `_merge3`, a diff3 over `_lcsMap`, the longest common run; lines
+      next to each other changed by each are a clash; past a million cells,
+      no merge, never a guess); a list of things (`_CLASH_SETS`: links, files,
+      drawings) what either side added (`_tplSetMerge`); an object by name
+      (`_CLASH_MAPS`) each side's own names; slides slide by slide
+      (`_mergeSlides`, numbered again); and failing all of those, **the stored
+      one** -- it reached the database first, from a device that had the
+      latest. `_CLASH_LOCAL` keeps this device's (`sort_order`, renumbered on
+      every save); `_CLASH_STORED` keeps the stored one and says nothing (a
+      part's section, what follows the library, backgrounds). In the template
+      only a section's name and notes and the service notes are said
+      (`_CLASH_TPL_TOLD`); the rest keep the stored one quietly.
+    - **A copy's words and their drawn form are one value** (`_wordsMerge`):
+      put together from the words each side SHOWS (its own, else the song's:
+      `masterLyrics`, a standalone book's library words through
+      `opts.libWords`), and the drawn form made again from them
+      (`SBQ._richOfWords` = WO's `formatLyricsWithHighlights`) -- only when on
+      each side the drawn form was nothing but those words drawn; formatted by
+      hand, a clash. A song's words put together are split into slides again
+      (`SBQ._slidesOfWords` = `_woSlidesOfWords`, the stored slides'
+      backgrounds by place).
+    - **Removals:** a section another device took out stays out though a slow
+      device changed it (`_tplListMerge`; said, and kept for the change log as
+      the whole entry after the one it followed); a row taken out elsewhere is
+      not made again by a slow phone's quick save (`syncItems` skips a row it
+      has a base for that is no longer stored). A row it never had is still
+      made thin: that is how a standalone book's rows come into being.
+    - **What this device had is set aside** (`SBQ._onClashes` =
+      `_woKeepAside`, called after the write, with `{ path, keep, mine,
+      theirs }` per clash): `keep` (`_clashKeep`) 'version' -- a song's words,
+      drawn words, key or version -- inserted as a `song_versions` row named
+      "Not saved: <name>'s version, 18 Dec, 21:04" (`_woAsideVersion`, made
+      from the order; Save / Load Versions lists it, and Use puts it back);
+      'log' -- a part's slides or name, a section's name or notes, the service
+      notes -- one `order_logs` file, kind 'manual', the same name: the order
+      as stored now with this device's values put back (`_woAsideLog`,
+      `_woAsidePut`), so the change log's Restore shows exactly the
+      difference; 'none' -- said only. One toast says what was changed on
+      another device, that theirs was kept, and where this device's went
+      (`_woAsideSay`). Words put together need nothing set aside: entries
+      `keep: 'merged'` only make the Songbook read what is stored
+      (`_sbTakeStored`, or `_sbTakeBook` for a standalone book), because its
+      2-second poll counts this device's own save as nothing new. The LCD and
+      the Builder take it through the order sync, which noted this device's
+      items as seen.
+    - **See both** (the operator, the same day: "if I use Mine will it apply
+      to everyone? could we preview it first ... and revert back ... if we
+      don't like the latest?"). The warning's action opens `#woBoth`
+      (`_woBothOpen`, z-index 10050, the whole screen on a phone): a card a
+      part, song or section (`_woBothCards`), what is in use NOW -- read again
+      (`_woBothRead`), not as it was at the clash -- beside this device's, a
+      field at a time (`_woBothGet`, `_woBothText`: a song's words as the copy
+      shows them, a key as a key, slides slide by slide, a section taken out as
+      taken out). `_woDiffLines` (pure, over `SBQ._lcsMap`) pairs the lines:
+      only in the one in use red, only in this device's green, a changed line's
+      changed part marked (`pre/mid/suf`); `rows` keep the two level side by
+      side, a verse taken out blank opposite, and `_woDiffSlide` moves a run
+      only one side has to start at a section's tag or after a blank line --
+      the first place found cut a verse in two where a chorus repeats. On a
+      phone one list, each stretch's lines in use then this device's.
+      **Keep the one in use** changes nothing. **Use mine** (`woBothUse`)
+      reads again, keeps the one it replaces FIRST (`_woBothKeepBefore`: a
+      song's as a version, "Before <name>'s version, <time>"; anything else
+      of a service as a change-log file of the service as it is; a failure
+      changes nothing), then writes this device's values straight into what
+      is stored (`_woBothWrite`: the row, the template or the book's song,
+      read back; a song's slides split again when the words on the wall
+      changed; the order's `last_edited` moved), so every device has it
+      within seconds; this device's Songbook takes it (`_woBothAfter`).
+      **Undo** (the toast and the card) writes the one before back only
+      while what Use mine wrote is still what is stored (`expect`): changed
+      since, it is left as it is and said, the one before still kept.
+    - **The base after a clash is this device's copy** (the full save's
+      `_noteStored`; the quick save's `noteBases`, even for a row it did not
+      write because all it changed was set aside): its next save, with nothing
+      new, takes the stored value and sets nothing aside again.
+    - **A key moved saves only the key** (`collectOrderItems`): it wrote the
+      words the copy showed as its own whenever the key was not the song's.
+      Words transposed in place (the retired Song Order) still differ from the
+      master and are kept by the line after.
+    - **Save version 2** (gotcha 192), page and route: copies from before this
+      are told to refresh; once it is live, `update app_guard set min_save =
+      2;` makes the database refuse their order saves.
+    Not covered, said rather than discovered: two devices changing the same
+    line at the same moment keep whichever reached the database first (the
+    other is set aside, never lost); a standalone songbook's non-word clashes
+    (notes, links' order) are said but kept nowhere -- it has no change log.
+    `tools/slow-device-clash-harness.js` checks it (103 checks: the merges
+    on their own, two devices through the real `saveOrder` and `syncItems`, a
+    standalone book, the set-aside step and See both against stand-ins --
+    the diff, Use mine, the one before kept, Undo and its refusal -- the
+    wiring), with 41 mutation cases; `--expect-broken` against master fails
+    the replay.
 
 
 ## Quick Commands for Claude Code
