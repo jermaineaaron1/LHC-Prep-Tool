@@ -180800,26 +180800,26 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-vchip.is-on { background: #04756f; border-color: #04756f; color: #fff; }
 .cc-dgrow { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 8px 10px; }
 .cc-dgrow.is-this { background: #fbf3df; border-radius: 0 0 10px 10px; box-shadow: inset 3px 0 0 #b8862f; }
-.cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; width: 152px; padding: 11px 8px; border-radius: 12px; border: 1.5px solid #e3ddcf; background: #fff; color: inherit; cursor: pointer;
+.cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; width: 182px; padding: 13px 10px; border-radius: 14px; border: 1.5px solid #e3ddcf; background: #fff; color: inherit; cursor: pointer;
   touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: background .12s, border-color .12s, transform .12s, box-shadow .12s; }
 .cc-dg:hover { border-color: #8fd8cd; }
 .cc-dg:focus-visible { outline: 2px solid #04756f; outline-offset: 2px; }
-.cc-dg__n { font: 700 22px/1 Georgia, 'Source Serif 4', serif; color: #04756f; }
+.cc-dg__n { font: 700 26px/1 Georgia, 'Source Serif 4', serif; color: #04756f; }
 .cc-dg.has-card .cc-dg__n { text-decoration: underline dotted #b8862f; text-underline-offset: 3px; }
 .cc-dg__pic { display: flex; justify-content: center; width: 100%; }
 .cc-dg .cc-kbwrap { display: block; width: 100%; overflow: hidden; pointer-events: none; }
-.cc-dg .cc-kbwrap--read .cc-kb { height: 64px; min-width: 0; }
+.cc-dg .cc-kbwrap--read .cc-kb { height: 77px; min-width: 0; }
 .cc-dg .cc-k__n { display: none; }
-.cc-dg .cc-gb { --cc-gw: 18px; --cc-gh: 18px; padding-left: 18px; pointer-events: none; }
-.cc-dg .cc-gb__top { height: 16px; }
-.cc-dg .cc-gb__nut { font-size: 11px; }
-.cc-dg .cc-gb__neck.is-nut::before { height: 4px; }
-.cc-dg .cc-gb__cell i { width: 12px; height: 12px; margin: -6px 0 0 -6px; }
+.cc-dg .cc-gb { --cc-gw: 22px; --cc-gh: 22px; padding-left: 22px; pointer-events: none; }
+.cc-dg .cc-gb__top { height: 19px; }
+.cc-dg .cc-gb__nut { font-size: 13px; }
+.cc-dg .cc-gb__neck.is-nut::before { height: 5px; }
+.cc-dg .cc-gb__cell i { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
 .cc-dg .cc-gb__cell.is-on i { box-shadow: 0 0 0 1px #fff; }
-.cc-dg .cc-gb__fr { left: -18px; font-size: 10px; top: calc(var(--cc-gh) / 2 - 6px); }
-.cc-dg__notes { font-size: 12px; color: #5b564b; letter-spacing: .02em; }
-.cc-dg__w { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: italic 13px/1.2 'Source Serif 4', Georgia, serif; color: #8a8270; }
-.cc-dg__none { display: block; padding: 10px 2px; font-size: 11px; color: #8a8270; }
+.cc-dg .cc-gb__fr { left: -22px; font-size: 12px; top: calc(var(--cc-gh) / 2 - 7px); }
+.cc-dg__notes { font-size: 14px; color: #5b564b; letter-spacing: .02em; }
+.cc-dg__w { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: italic 16px/1.2 'Source Serif 4', Georgia, serif; color: #8a8270; }
+.cc-dg__none { display: block; padding: 12px 2px; font-size: 13px; color: #8a8270; }
 .cc .cc-dg.is-now { border-color: #04756f; background: #e6f4f1; transform: translateY(-2px); box-shadow: 0 6px 16px rgba(4, 117, 111, .22); }
 .cc-dg.is-hit, .cc-sc.is-hit, .cc-chip.is-hit, .cc-step.is-hit { animation: ccHit .2s ease-out; }
 @keyframes ccHit { 0% { filter: brightness(1.25); box-shadow: 0 0 0 4px rgba(4, 117, 111, .28); } 100% { filter: none; } }
@@ -180839,10 +180839,12 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 /* A phone: three chords a row, each setting's name over its choices. */
 @media (max-width: 520px) {
   .cc .cc-dg { width: calc((100% - 16px) / 3); padding: 8px 3px; }
-  .cc-dg .cc-kbwrap--read .cc-kb { height: 58px; }
-  .cc-dg .cc-gb { --cc-gw: 14px; --cc-gh: 17px; padding-left: 14px; }
-  .cc-dg .cc-gb__fr { left: -14px; }
-  .cc-dg__n { font-size: 20px; }
+  .cc-dg .cc-kbwrap--read .cc-kb { height: 70px; }
+  .cc-dg .cc-gb { --cc-gw: 16px; --cc-gh: 20px; padding-left: 16px; }
+  .cc-dg .cc-gb__fr { left: -16px; }
+  .cc-dg__n { font-size: 24px; }
+  .cc-dg__notes { font-size: 12px; }
+  .cc-dg__w { font-size: 14px; }
   .cc-pset__l { flex-basis: 100%; }
 }
 /* A chord large: nearly the whole screen, over the card. */
@@ -180855,11 +180857,12 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
    screen then scrolls from its top instead of losing it. */
 .ccb__card > .ccb__head { margin-top: auto; }
 .ccb__card > .ccb__acts { margin-bottom: auto; }
-/* A fifth smaller on a desk or a tablet (2026-12-18, the operator: "decrease
-   the overall size of the full screen chord by 20%"). A transform, not zoom:
-   every browser draws it the same, and nothing in the card is measured
-   (gotcha 71). A phone keeps the whole screen for its keys. */
-@media (min-width: 821px) { .ccb__card { transform: scale(.8); } }
+/* Smaller on a desk or a tablet (2026-12-18, the operator: "decrease the
+   overall size of the full screen chord by 20%", then "by 15%" more: 0.8 x
+   0.85). A transform, not zoom: every browser draws it the same, and nothing
+   in the card is measured (gotcha 71). A phone keeps the whole screen for
+   its keys. */
+@media (min-width: 821px) { .ccb__card { transform: scale(.68); } }
 .ccb__x { position: absolute; top: 12px; right: 12px; width: 48px; height: 48px; border-radius: 50%; border: 1.5px solid #d8d2c2; background: #fff; color: #1c1a16; font-size: 20px; cursor: pointer; z-index: 1; }
 .ccb__head { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 0 52px; }
 .ccb__t { min-width: 0; text-align: center; }
