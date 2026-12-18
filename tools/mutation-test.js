@@ -6341,7 +6341,7 @@ const CASES = [
   ["liturgy-two-col-harness.js", "a chord alone past the column's edge leaves its first row empty",
     s => s.replace("        else x = Math.max(0, avail - w);\r\n      }\r\n      x = Math.max(x, prev + gap);", "        else { row++; shift = x0; x = 0; }\r\n      }\r\n      x = Math.max(x, prev + gap);")],
   ["liturgy-two-col-harness.js", "the rows of chords alone are not kept to the column",
-    s => s.replace("      if (!(nx && nx.classList.contains('wo-lyrics-lyric-line'))) _ldoc2cChordRows(cl, avail);\r\n", "")],
+    s => s.replace("      if (!(nx && nx.classList.contains('wo-lyrics-lyric-line'))) _ldoc2cChordRows(cl, cl.clientWidth || avail);\r\n", "")],
   ["liturgy-two-col-harness.js", "a page's window lets its first margin out again (every page 21px lower than its break)",
     s => s.replace(".ldoc.ldoc--print { display: flow-root; }\r\n", "")],
   // Gotcha 196: a long line cut into rows with its own chords; a passing chord in brackets.
@@ -6360,7 +6360,22 @@ const CASES = [
   ["liturgy-two-col-harness.js", "every row keeps the stanza's end, not only the last",
     s => s.replace("if (i === rows.length - 1 && l.end) o.end = true;", "if (l.end) o.end = true;")],
   ["liturgy-two-col-harness.js", "the printed pages leave passing chords unmarked",
-    s => s.replace("      _ldocPassingIn(flow);\r\n      _ldoc2cLayout(flow, D, ch, cw);", "      _ldoc2cLayout(flow, D, ch, cw);")],
+    s => s.replace("      _ldocPassingIn(flow);\r\n      Array.prototype.forEach.call(flow.querySelectorAll('.ldoc-songw:not(.is-2col)", "      Array.prototype.forEach.call(flow.querySelectorAll('.ldoc-songw:not(.is-2col)")],
+  // Gotcha 197: the book on the screen, one size, as on paper.
+  ["liturgy-two-col-harness.js", "the book on the screen shrinks a long chord line again",
+    s => s.replace("if (ly.closest && ly.closest('.ldoc')) _ldoc2cFitPairs(ly); else _sbmFitChordPairsIn(ly);", "_sbmFitChordPairsIn(ly);")],
+  ["liturgy-two-col-harness.js", "the book on the screen shows no passing chords in brackets",
+    s => s.replace("    _ldocPassingIn(body);\r\n    Array.prototype.forEach.call(body.querySelectorAll('.lb2-song-lyrics:not", "    Array.prototype.forEach.call(body.querySelectorAll('.lb2-song-lyrics:not")],
+  ["liturgy-two-col-harness.js", "the book re-places words being typed on",
+    s => s.replace("      if (ly.classList.contains('is-editing') || ly.getAttribute('contenteditable') === 'true') return;\r\n", "")],
+  ["liturgy-two-col-harness.js", "the placing is left on the words when they are typed on",
+    s => s.replace("  function _lb2EditStart(box, song, x, y) {\r\n    _ldocUnplace(box);\r\n", "  function _lb2EditStart(box, song, x, y) {\r\n")],
+  ["liturgy-two-col-harness.js", "the passing chord's brackets are saved into the song",
+    s => s.replace("var t = cl.__pass != null ? cl.__pass : cl.textContent;", "var t = cl.textContent;")],
+  ["liturgy-two-col-harness.js", "on paper a one-column song keeps the shrunk grid",
+    s => s.replace("      Array.prototype.forEach.call(flow.querySelectorAll('.ldoc-songw:not(.is-2col) > .lb2-song-lyrics:not(.lb2-song-lyrics--nochords)'), _ldoc2cFitPairs);\r\n", "")],
+  ["liturgy-two-col-harness.js", "the chords drift right under the book's zoom",
+    s => s.replace("    if (!(zk > 0.05) || Math.abs(zk - 1) < 0.01) zk = 1;\r\n", "    zk = 1;\r\n")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

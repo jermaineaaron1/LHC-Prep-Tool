@@ -304,9 +304,9 @@ console.log('\n4b. Chords in a column: one size, each over its letter; a row of 
 {
   const fit = fn('_ldoc2cFitPairs'), rowsFn = fn('_ldoc2cChordRows');
   check('a chord line and its words in a column are set as the song view sets them, every line one size (_sbvFitPlace), never the grid set smaller to fit its row',
-    !!fit && /_sbvFitPlace\(box\)/.test(fit) && !/_sbmFitChordPairsIn/.test(fit) && /classList\.add\('ldoc-2c-pl'\)/.test(fit) && /removeProperty\('--sbm-fit'\)/.test(fit));
+    !!fit && /_sbvFitPlace\(box\)/.test(fit) && !/_sbmFitChordPairsIn/.test(fit) && /classList\.add\('ldoc-chpl'\)/.test(fit) && /removeProperty\('--sbm-fit'\)/.test(fit));
   check('...and its rows of chords with no words under them are kept to the column',
-    !!fit && /if \(!\(nx && nx\.classList\.contains\('wo-lyrics-lyric-line'\)\)\) _ldoc2cChordRows\(cl, avail\);/.test(fit));
+    !!fit && /if \(!\(nx && nx\.classList\.contains\('wo-lyrics-lyric-line'\)\)\) _ldoc2cChordRows\(cl, cl\.clientWidth \|\| avail\);/.test(fit));
   if (!rowsFn) check('a row of chords is kept to its column by _ldoc2cChordRows', false);
   else {
     const R = new Function(rowsFn + '\nreturn _ldoc2cChordRows;')();
@@ -330,9 +330,9 @@ console.log('\n4b. Chords in a column: one size, each over its letter; a row of 
     check('...two that would touch are kept apart', parseFloat(d.sps[1].style.left) >= 30 + 7, d.sps[1].style.left);
   }
   check('on paper the words under chords are the song\'s face at its size, the chords that size, bold, over their letters',
-    /\.ldoc \.ldoc-songw \.lb2-song-lyrics\.ldoc-2c-pl:not\(\.lb2-song-lyrics--nochords\) \.wo-lyrics-lyric-line \{\s*font-family: var\(--ld-words-f\); font-size: var\(--ld-words-s\);/.test(SRC) &&
-    /\.ldoc \.lb2-song-lyrics\.ldoc-2c-pl \.sbv-ch \{ position: absolute; top: 0; left: 0; font: 700 var\(--ld-words-s\)\/1\.2 var\(--ld-words-f\);/.test(SRC) &&
-    /\.ldoc \.lb2-song-lyrics\.ldoc-2c-pl \.sbv-brk \{ display: block; height: 0; \}/.test(SRC));
+    /\.ldoc \.ldoc-songw \.lb2-song-lyrics\.ldoc-chpl:not\(\.lb2-song-lyrics--nochords\) \.wo-lyrics-lyric-line \{\s*font-family: var\(--ld-words-f, 'Times New Roman', Times, serif\); font-size: var\(--ld-words-s, 14pt\);/.test(SRC) &&
+    /\.ldoc \.lb2-song-lyrics\.ldoc-chpl \.sbv-ch \{ position: absolute; top: 0; left: 0; font: 700 var\(--ld-words-s, 14pt\)\/1\.2 var\(--ld-words-f, 'Times New Roman', Times, serif\);/.test(SRC) &&
+    /\.ldoc \.lb2-song-lyrics\.ldoc-chpl \.sbv-brk \{ display: block; height: 0; \}/.test(SRC));
   check('a page\'s window and the flow its breaks were measured on hold their first margin inside them (flow-root): no page is set lower than its break',
     /\.ldoc\.ldoc--print \{ display: flow-root; \}/.test(SRC));
 }
@@ -512,7 +512,49 @@ console.log('\n6b. Chords: a long line cut into rows, each row\'s chords over it
     /\{ lines: _lbdDocxSongRows\(_lbdDocxSongLines\(p\), BODY, fullW\), z: BODY, fresh: false \}/.test(xs));
   const pg = fn('_ldocPages'), pin = fn('_ldocPassingIn');
   check('the printed pages set a passing chord in brackets too, before the columns are laid out',
-    /_ldocPassingIn\(flow\);\s*_ldoc2cLayout\(flow, D, ch, cw\);/.test(pg) && /now = _lbdPassing\(was, ly\.textContent\)/.test(pin) && /if \(now !== was\) cl\.textContent = now;/.test(pin));
+    /_ldocPassingIn\(flow\);[^\n]*\n[^\n]*_ldoc2cFitPairs\);\s*_ldoc2cLayout\(flow, D, ch, cw\);/.test(pg) && /now = _lbdPassing\(was, ly\.textContent\)/.test(pin) &&
+    /if \(now !== was\) \{ if \(cl\.__pass == null\) cl\.__pass = was; cl\.textContent = now; \}/.test(pin));
+}
+
+// ------------------------------------------------------------ 6c. the book on the screen
+console.log('\n6c. The book on the screen: every line one size, a long one carried on with its chords, as on paper');
+{
+  const fit = fn('_lb2FitChords'), ed = fn('_lb2EditStart'), pg = fn('_ldocPages');
+  check('the book places every song shown with chords as the pages do (one size, rows, chords over letters), passing chords in brackets',
+    /_ldocPassingIn\(body\);/.test(fit) && /if \(ly\.closest && ly\.closest\('\.ldoc'\)\) _ldoc2cFitPairs\(ly\); else _sbmFitChordPairsIn\(ly\);/.test(fit), fit.slice(0, 300));
+  check('...never under words being typed on', /if \(ly\.classList\.contains\('is-editing'\) \|\| ly\.getAttribute\('contenteditable'\) === 'true'\) return;/.test(fit));
+  check('...and the placing taken off before the words are typed on, so only the stored words can be saved', /function _lb2EditStart\(box, song, x, y\) \{\s*_ldocUnplace\(box\);/.test(ed));
+  check('on paper a song in one column is placed the same way', /querySelectorAll\('\.ldoc-songw:not\(\.is-2col\) > \.lb2-song-lyrics:not\(\.lb2-song-lyrics--nochords\)'\), _ldoc2cFitPairs\)/.test(pg));
+  const un = fn('_ldocUnplace');
+  if (!un) check('_ldocUnplace is in the page', false);
+  else {
+    const U = new Function(un + '\nreturn _ldocUnplace;')();
+    const gone = [];
+    const brk = () => { const e = { parentNode: { removeChild: x => gone.push(x) } }; return e; };
+    const cls = on => { const s = new Set(on); return { contains: c => s.has(c), remove: c => s.delete(c), has: c => s.has(c) }; };
+    const cl = { textContent: 'D   G    (A)', __pass: 'D   G         A', __sbvT: 'x', style: { height: '40px', removeProperty(k) { delete this[k]; } } };
+    const ly = { normalized: false, __sbvBrk: 'a', __sbvOffs: [4], querySelectorAll: () => [brk(), brk()], normalize() { this.normalized = true; } };
+    const box = { classList: cls(['lb2-song-lyrics', 'ldoc-chpl']), querySelectorAll: q => /chord/.test(q) ? [cl] : [ly] };
+    U(box);
+    check('the placing taken off: the chord line\'s own text back (the brackets out), its height its own, the breaks gone',
+      cl.textContent === 'D   G         A' && cl.__pass == null && !cl.style.height && gone.length === 2 && ly.normalized && !ly.__sbvOffs && !box.classList.has('ldoc-chpl'),
+      JSON.stringify({ t: cl.textContent, h: cl.style.height, gone: gone.length }));
+  }
+  const pl = fn('_sbvPlace');
+  check('a chord is placed in the line\'s own pixels under the book\'s zoom (measured on the screen, divided by the zoom)',
+    /var zk = cl\.offsetWidth \? cr\.width \/ cl\.offsetWidth : 1;/.test(pl) && /x = \(b\.left - cr\.left\) \/ zk; y = first \? \(b\.top - first\.top\) \/ zk : 0;/.test(pl) &&
+    /end \? \(end\.right - cr\.left\) \/ zk : null/.test(pl));
+  const lay = fn('_sbvLayout');
+  if (pl && lay) {
+    // A line under a 200% zoom: on the screen twice its own pixels. Its
+    // letters 5px each in its own pixels, so 10px on the screen.
+    const P = new Function('_sbmTextPx', '_sbvTextEnd', '_sbvCharBox', lay + '\n' + pl + '\nreturn _sbvPlace;')(
+      () => 0, () => ({ right: 100 + 80, top: 50, len: 8 }), (el, i) => ({ left: 100 + 10 * i, top: 50 }));
+    const sp = { getAttribute: () => '4', offsetWidth: 10, style: {} };
+    const cl = { querySelectorAll: () => [sp], getBoundingClientRect: () => ({ left: 100, width: 200 }), offsetWidth: 100 };
+    P(cl, { textContent: 'abcdefgh', __sbvOffs: [] });
+    check('...run: a chord over the 5th letter of a line zoomed to 200% is set 20px in (its own pixels), not 40', sp.style.left === '20px', sp.style.left);
+  }
 }
 
 // ------------------------------------------------------------ 7. the sizes
@@ -535,7 +577,7 @@ check('the Songbook in Word: 14pt, its floor, a point less after a line (words u
 
 // ------------------------------------------------------------ 8. the wiring
 console.log('\n8. The wiring and the look');
-check('the pages lay songs in two columns out after the overview is fitted, before the cut', /_ldocFitOverview\(flow, D, ch\);\s*_ldocPassingIn\(flow\);\s*_ldoc2cLayout\(flow, D, ch, cw\);/.test(fn('_ldocPages')));
+check('the pages lay songs in two columns out after the overview is fitted, before the cut', /_ldocFitOverview\(flow, D, ch\);\s*_ldocPassingIn\(flow\);[^\n]*\n[^\n]*_ldoc2cFitPairs\);\s*_ldoc2cLayout\(flow, D, ch, cw\);/.test(fn('_ldocPages')));
 check('...every song so set, from the order\'s words or its stored paragraphs', /flow\.querySelectorAll\('\.ldoc-songw\.is-2col > \.lb2-song-lyrics, \.ldoc-sw\.is-2col'\)/.test(fn('_ldoc2cLayout')));
 const PH = fn('_ldocPartHtml');
 check('a song in two columns says so on the page: in the book, on paper, from the stored order (not its choir score)',
