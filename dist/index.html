@@ -180855,6 +180855,11 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
    screen then scrolls from its top instead of losing it. */
 .ccb__card > .ccb__head { margin-top: auto; }
 .ccb__card > .ccb__acts { margin-bottom: auto; }
+/* A fifth smaller on a desk or a tablet (2026-12-18, the operator: "decrease
+   the overall size of the full screen chord by 20%"). A transform, not zoom:
+   every browser draws it the same, and nothing in the card is measured
+   (gotcha 71). A phone keeps the whole screen for its keys. */
+@media (min-width: 821px) { .ccb__card { transform: scale(.8); } }
 .ccb__x { position: absolute; top: 12px; right: 12px; width: 48px; height: 48px; border-radius: 50%; border: 1.5px solid #d8d2c2; background: #fff; color: #1c1a16; font-size: 20px; cursor: pointer; z-index: 1; }
 .ccb__head { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 0 52px; }
 .ccb__t { min-width: 0; text-align: center; }
