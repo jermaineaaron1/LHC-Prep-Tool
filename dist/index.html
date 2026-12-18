@@ -102898,6 +102898,50 @@ var WO = (function() {
     while (out.length && (out[out.length - 1].k === 'label' || out[out.length - 1].k === 'chord') && !out[out.length - 1].t.trim()) out.pop();
     return out;
   }
+  // A chord played after the last word (gotcha 196): the chords past the
+  // words' end set straight after them, in brackets -- "(A)", "(Esus A)" --
+  // so a musician plays them after the line, not with its last word (pure).
+  // Chords over a word, and a chord line over no words, are as they were.
+  function _lbdPassing(ct, wt) {
+    ct = String(ct || '');
+    if (wt == null) return ct;
+    var n = String(wt).replace(/\s+$/, '').length, keep = [], pass = [];
+    _sbWordToks(ct).forEach(function(k) { (k.s >= n ? pass : keep).push({ c: k.s, t: ct.slice(k.s, k.e) }); });
+    if (!pass.length) return ct;
+    var p = pass.map(function(k) { return k.t; }).join(' ');
+    if (!/^\(.*\)$/.test(p)) p = '(' + p + ')';
+    return _sbWordChordRow(keep.concat([{ c: n + 1, t: p }]));
+  }
+  // A song's lines as rows that fit a column colW wide at z points (pure,
+  // gotcha 196): a chord line and its words too long for the column cut at
+  // a word into rows, each row's chords over its own words
+  // (_sbWordSplitPair) -- never left for Word to wrap, which stacked the
+  // chords past the column's edge one over another; a passing chord in
+  // brackets after the last word (_lbdPassing); chords over no words cut
+  // into rows (_sbWordSplitChords). A row with no chords has no chord line,
+  // and only the last row keeps the stanza's end.
+  function _lbdDocxSongRows(lines, z, colW) {
+    var out = [], cw = colW - 1.5, L = lines || [];
+    L.forEach(function(l, j) {
+      if (l.k === 'chord') {
+        var u = L[j + 1];
+        if (u && u.k === 'cw') return;
+        _sbWordSplitChords(l.t, z, cw).forEach(function(r) { if (String(r).trim()) out.push({ k: 'chord', t: r, under: null }); });
+        return;
+      }
+      if (l.k !== 'cw') { out.push(l); return; }
+      var c = L[j - 1], rows = _sbWordSplitPair(_lbdPassing(c && c.k === 'chord' ? c.t : '', l.t), l.t, z, cw);
+      rows.forEach(function(r, i) {
+        var w = String(r[1] || '').replace(/\s+$/, '');
+        if (String(r[0] || '').trim()) out.push({ k: 'chord', t: r[0], under: w });
+        var o = { k: 'cw', t: w };
+        if (i) o.cont = true;
+        if (i === rows.length - 1 && l.end) o.end = true;
+        out.push(o);
+      });
+    });
+    return out;
+  }
   // How high each line stands in Word at z points in a column colW wide
   // (pure, Times New Roman's widths, _sbWordLay), as units for the columns
   // (_ldocColPlan): a verse's name and a chord line go with what follows.
@@ -102943,8 +102987,8 @@ var WO = (function() {
     var twoFit = function(p) {
       var lines = _lbdDocxSongLines(p), headH = 34 + (p.notes ? 26 : 0), memo = {};
       var def = (X && X.wordsPt) || BODY;
-      var pick = _ldocColChoose(function(z) { return memo[z] || (memo[z] = _lbdDocxSongUnits(lines, z, colW2, lm)); }, def, null, pageH - headH - 6, pageH - 6);
-      return { lines: lines, z: pick.size, fresh: pick.plan.pages > 1 || pick.plan.h + headH > pageH * 0.4 };
+      var pick = _ldocColChoose(function(z) { return memo[z] || (memo[z] = _lbdDocxSongUnits(_lbdDocxSongRows(lines, z, colW2), z, colW2, lm)); }, def, null, pageH - headH - 6, pageH - 6);
+      return { lines: _lbdDocxSongRows(lines, pick.size, colW2), z: pick.size, fresh: pick.plan.pages > 1 || pick.plan.h + headH > pageH * 0.4 };
     };
     // A song's lines as Word paragraphs at z points: the chords on tab stops
     // over their letters (_sbWordChordLay); keepNext within a stanza when it
@@ -102994,7 +103038,7 @@ var WO = (function() {
         // A song in two columns, or with its chords (gotcha 195).
         var two = twoOf(p), cl = p.type === 'song' && p.chords && p.chords.length;
         if (two || cl) {
-          var f = two ? (fits[p.id] || twoFit(p)) : { lines: _lbdDocxSongLines(p), z: BODY, fresh: false };
+          var f = two ? (fits[p.id] || twoFit(p)) : { lines: _lbdDocxSongRows(_lbdDocxSongLines(p), BODY, fullW), z: BODY, fresh: false };
           var hs = [];
           var hk = Rn(p.kind, (X && X.kind) || { font: 'Arial', b: true, caps: true, sz: 19, color: '6B7280', spacing: 20 }) + Rn('   ') + (p.title ? Rn(p.title) : '') +
             (p.meta ? Rn('   ' + p.meta, (X && X.meta) || { b: false, i: true, sz: 24, color: '6B7280' }) : '');
@@ -109414,6 +109458,17 @@ var WO = (function() {
     box.classList.add('is-laid');
     return pick;
   }
+  // On the printed pages, a chord played after the last word is set in
+  // brackets straight after it (_lbdPassing, gotcha 196), in every song
+  // shown with its chords; the screen's book is left as it is.
+  function _ldocPassingIn(flow) {
+    Array.prototype.forEach.call(flow.querySelectorAll('.ldoc-songw > .lb2-song-lyrics:not(.lb2-song-lyrics--nochords) .wo-lyrics-chord-line'), function(cl) {
+      var ly = cl.nextElementSibling;
+      if (!ly || !ly.classList.contains('wo-lyrics-lyric-line')) return;
+      var was = cl.textContent, now = _lbdPassing(was, ly.textContent);
+      if (now !== was) cl.textContent = now;
+    });
+  }
   function _ldoc2cLayout(flow, D, ch, cw) {
     Array.prototype.slice.call(flow.querySelectorAll('.ldoc-songw.is-2col > .lb2-song-lyrics, .ldoc-sw.is-2col')).forEach(function(box) {
       try { _ldoc2cSong(flow, box, D, ch, cw); } catch (e) { console.warn('Two columns:', e); }
@@ -109436,6 +109491,7 @@ var WO = (function() {
     }).then(function() {
       var flow = stage.firstChild;
       _ldocFitOverview(flow, D, ch);
+      _ldocPassingIn(flow);
       _ldoc2cLayout(flow, D, ch, cw);
       var fr = flow.getBoundingClientRect(), total = fr.height;
       // The floating objects (gotcha 147): measured where they lie, then

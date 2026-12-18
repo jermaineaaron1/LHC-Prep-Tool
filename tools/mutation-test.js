@@ -6344,6 +6344,23 @@ const CASES = [
     s => s.replace("      if (!(nx && nx.classList.contains('wo-lyrics-lyric-line'))) _ldoc2cChordRows(cl, avail);\r\n", "")],
   ["liturgy-two-col-harness.js", "a page's window lets its first margin out again (every page 21px lower than its break)",
     s => s.replace(".ldoc.ldoc--print { display: flow-root; }\r\n", "")],
+  // Gotcha 196: a long line cut into rows with its own chords; a passing chord in brackets.
+  ["liturgy-two-col-harness.js", "Word leaves a long line's chords for Word to wrap (they stack)",
+    s => s.replace("{ lines: _lbdDocxSongRows(_lbdDocxSongLines(p), BODY, fullW), z: BODY, fresh: false }", "{ lines: _lbdDocxSongLines(p), z: BODY, fresh: false }")],
+  ["liturgy-two-col-harness.js", "a song in two columns is fitted without cutting its long lines into rows",
+    s => s.replace("memo[z] = _lbdDocxSongUnits(_lbdDocxSongRows(lines, z, colW2), z, colW2, lm)", "memo[z] = _lbdDocxSongUnits(lines, z, colW2, lm)")],
+  ["liturgy-two-col-harness.js", "a long line is not cut into rows at all",
+    s => s.replace("rows = _sbWordSplitPair(_lbdPassing(c && c.k === 'chord' ? c.t : '', l.t), l.t, z, cw);", "rows = [[_lbdPassing(c && c.k === 'chord' ? c.t : '', l.t), l.t]];")],
+  ["liturgy-two-col-harness.js", "a passing chord is not put in brackets",
+    s => s.replace("    if (!/^\\(.*\\)$/.test(p)) p = '(' + p + ')';\r\n", "")],
+  ["liturgy-two-col-harness.js", "a passing chord stays where its column put it, far past the words",
+    s => s.replace("return _sbWordChordRow(keep.concat([{ c: n + 1, t: p }]));", "return _sbWordChordRow(keep.concat([{ c: pass[0].c, t: p }]));")],
+  ["liturgy-two-col-harness.js", "a chord over the last word is taken for a passing chord",
+    s => s.replace("(k.s >= n ? pass : keep).push(", "(k.e >= n ? pass : keep).push(")],
+  ["liturgy-two-col-harness.js", "every row keeps the stanza's end, not only the last",
+    s => s.replace("if (i === rows.length - 1 && l.end) o.end = true;", "if (l.end) o.end = true;")],
+  ["liturgy-two-col-harness.js", "the printed pages leave passing chords unmarked",
+    s => s.replace("      _ldocPassingIn(flow);\r\n      _ldoc2cLayout(flow, D, ch, cw);", "      _ldoc2cLayout(flow, D, ch, cw);")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

@@ -400,7 +400,8 @@ console.log('\n5. The plain PDF: two columns side by side, nothing over anything
 console.log('\n6. Word: a section of two columns of its own; a song with its chords on tab stops');
 {
   const need = ['_lbdX', '_lbdDocxRun', '_lbdDocxP', '_lbdVerseRuns', '_lbdExportCol', '_lbdDocxXml', '_lbdSpeakerCol', '_lbdDocxPt', '_lbdOvLabel', '_lbdDocxLines',
-    '_lbdDocxOvCols', '_lbdDocxOvScale', '_lbdDocxOv', '_lbdDocxKeeps', '_lbdDocxSongLines', '_lbdDocxSongUnits', '_sbWordCharW', '_sbWordToks', '_sbWordLay', '_sbWordChordLay'];
+    '_lbdDocxOvCols', '_lbdDocxOvScale', '_lbdDocxOv', '_lbdDocxKeeps', '_lbdDocxSongLines', '_lbdDocxSongUnits', '_sbWordCharW', '_sbWordToks', '_sbWordLay', '_sbWordChordLay',
+    '_sbWordChordRow', '_sbWordSplitPair', '_sbWordSplitChords', '_lbdPassing', '_lbdDocxSongRows'];
   const missing = need.filter(n => !fn(n));
   if (!C || missing.length) check('Word\'s functions are in the page', false, missing.join(', '));
   else {
@@ -468,6 +469,52 @@ console.log('\n6. Word: a section of two columns of its own; a song with its cho
   }
 }
 
+// ------------------------------------------------------------ 6b. chords in rows, and a passing chord
+console.log('\n6b. Chords: a long line cut into rows, each row\'s chords over its own words; a chord after the last word in brackets');
+{
+  const need = ['_sbWordCharW', '_sbWordToks', '_sbWordLay', '_sbWordChordLay', '_sbWordChordRow', '_sbWordSplitPair', '_sbWordSplitChords', '_lbdPassing', '_lbdDocxSongRows'];
+  const missing = need.filter(n => !fn(n));
+  if (missing.length) check('the rows and the passing chord are worked out in the page', false, missing.join(', '));
+  else {
+    const R = new Function([extractVar('_SB_TIMES'), extractVar('_SB_TIMES_B')].concat(need.map(fn)).join('\n') +
+      '\nreturn { pass: _lbdPassing, rows: _lbdDocxSongRows, lay: _sbWordChordLay, toks: _sbWordToks };')();
+    check('a chord past the last word is set straight after it, in brackets; one over the last word is not',
+      R.pass('         A        Esus A', 'and in great humility:') === '         A        Esus (A)' &&
+      R.pass('A   D               Esus A', 'Thy kingly crown') === 'A   D' + ' '.repeat(12) + '(Esus A)' &&
+      R.pass('      A     Esus A', 'Thy holy nativity:') === '      A     Esus A',
+      J([R.pass('         A        Esus A', 'and in great humility:'), R.pass('A   D               Esus A', 'Thy kingly crown'), R.pass('      A     Esus A', 'Thy holy nativity:')]));
+    check('...never twice in brackets, and a chord line over no words left as it is',
+      R.pass('G          (A)', 'Glory') === 'G' + ' '.repeat(5) + '(A)' && R.pass('D   A   Bm   G', null) === 'D   A   Bm   G',
+      J([R.pass('G          (A)', 'Glory'), R.pass('D   A   Bm   G', null)]));
+    // Which word each chord is played on: the word its column falls in, or
+    // the next one after the spaces; past the end, '(after)'.
+    const onWords = (ct, wt) => R.toks(ct).map(k => {
+      const words = R.toks(wt), c = k.s, inW = words.find(w => c >= w.s && c < w.e) || words.find(w => w.s >= c);
+      return ct.slice(k.s, k.e) + '@' + (inW ? wt.slice(inW.s, inW.e) : '(after)');
+    });
+    const ct = 'A           D       C#            F#m         Esus', wt = 'but in Bethlehem’s home was there found no room for';
+    const rows = R.rows([{ k: 'chord', t: ct }, { k: 'cw', t: wt, end: true }], 14, 221);
+    const got = [], cw = [];
+    rows.forEach((r, i) => { if (r.k === 'chord') got.push(...onWords(r.t, rows[i + 1].t)); else cw.push(r); });
+    check('a line too long for its column cut into rows at a word, every chord still over the word it was over (no stacking)',
+      cw.length >= 2 && J(got) === J(onWords(ct, wt)) && cw.map(r => r.t).join(' ') === wt, J({ rows: rows.map(r => r.k + ':' + r.t), got, want: onWords(ct, wt) }));
+    check('...every chord row fits the column, the rows after the first marked as carried on, the stanza\'s end on the last',
+      rows.filter(r => r.k === 'chord').every(r => R.lay(r.t, r.under, 14).end <= 221) && cw.slice(1).every(r => r.cont) && !cw[0].cont &&
+      cw.filter(r => r.end).length === 1 && cw[cw.length - 1].end, J(rows));
+    const intro = R.rows([{ k: 'chord', t: 'D   A   Bm   G   D   A   Bm   G   D   A   Bm   G   D   A   Bm   G   D   A' }, { k: 'label', t: 'Verse 1' }], 14, 221);
+    check('...a row of chords over no words too long for the column cut into rows, in order',
+      intro.filter(r => r.k === 'chord').length >= 2 && intro.filter(r => r.k === 'chord').every(r => R.lay(r.t, null, 14).end <= 221) &&
+      intro.filter(r => r.k === 'chord').map(r => r.t.trim().split(/\s+/).join(' ')).join(' ') === 'D A Bm G D A Bm G D A Bm G D A Bm G D A', J(intro));
+  }
+  const xs = fn('_lbdDocxXml');
+  check('Word writes a song\'s rows, two columns and one: fitted at each size, and at the words\' size in one column',
+    /memo\[z\] = _lbdDocxSongUnits\(_lbdDocxSongRows\(lines, z, colW2\), z, colW2, lm\)/.test(xs) && /lines: _lbdDocxSongRows\(lines, pick\.size, colW2\)/.test(xs) &&
+    /\{ lines: _lbdDocxSongRows\(_lbdDocxSongLines\(p\), BODY, fullW\), z: BODY, fresh: false \}/.test(xs));
+  const pg = fn('_ldocPages'), pin = fn('_ldocPassingIn');
+  check('the printed pages set a passing chord in brackets too, before the columns are laid out',
+    /_ldocPassingIn\(flow\);\s*_ldoc2cLayout\(flow, D, ch, cw\);/.test(pg) && /now = _lbdPassing\(was, ly\.textContent\)/.test(pin) && /if \(now !== was\) cl\.textContent = now;/.test(pin));
+}
+
 // ------------------------------------------------------------ 7. the sizes
 console.log('\n7. Times New Roman 14 and a point less between lines, in every export');
 if (L) check('the liturgy\'s design: its words, speakers, people\'s lines and overview 14pt, on 1.33', [L.BASE.words.s, L.BASE.spk.s, L.BASE.ppl.s, L.BASE.ov.s, L.BASE.words.f, L.SP.line].join() === '14,14,14,14,times,1.33');
@@ -488,7 +535,7 @@ check('the Songbook in Word: 14pt, its floor, a point less after a line (words u
 
 // ------------------------------------------------------------ 8. the wiring
 console.log('\n8. The wiring and the look');
-check('the pages lay songs in two columns out after the overview is fitted, before the cut', /_ldocFitOverview\(flow, D, ch\);\s*_ldoc2cLayout\(flow, D, ch, cw\);/.test(fn('_ldocPages')));
+check('the pages lay songs in two columns out after the overview is fitted, before the cut', /_ldocFitOverview\(flow, D, ch\);\s*_ldocPassingIn\(flow\);\s*_ldoc2cLayout\(flow, D, ch, cw\);/.test(fn('_ldocPages')));
 check('...every song so set, from the order\'s words or its stored paragraphs', /flow\.querySelectorAll\('\.ldoc-songw\.is-2col > \.lb2-song-lyrics, \.ldoc-sw\.is-2col'\)/.test(fn('_ldoc2cLayout')));
 const PH = fn('_ldocPartHtml');
 check('a song in two columns says so on the page: in the book, on paper, from the stored order (not its choir score)',

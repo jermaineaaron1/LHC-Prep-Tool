@@ -12255,6 +12255,41 @@ the anon key -- verify as `postgres`, not as the app.
     the plain PDF, Word, the sizes and the wiring), with 31 mutation cases.
 
 
+196. **A song's chords in print: a long line cut into rows, each row's
+    chords over its own words, and a chord after the last word in
+    brackets.** From the operator (2026-12-18), on the 25 Dec Word export
+    with two columns: "theres a few chords stacks over a lyric line. It
+    should be one lyric line 1 stack of chords", a long line's chords should
+    "sit according to right position of the lyric line" where it carries on
+    to the next row, and a chord played after the lyric marked so "the
+    musicians know that the chord is a passing chord". Asked, they chose
+    brackets.
+    - **Why the chords stacked**: Word was given each chord on a tab stop at
+      its letter in the WHOLE line (`_sbWordChordLay`), and the words left to
+      wrap in a 221pt column; every tab stop past the column's edge put its
+      chord on a line of its own. Now `_lbdDocxSongRows(lines, z, colW)`
+      (pure) cuts a chord line and its words into rows before Word sees
+      them -- the Songbook's own `_sbWordSplitPair` (gotcha 187), at a word,
+      each row's chords over its own words; chords over no words by
+      `_sbWordSplitChords` -- in two columns (fitted at every size tried, so
+      the units count the rows) and in one (`fullW`) alike. A row after the
+      first is marked `cont`; only the last keeps the stanza's end.
+    - **A passing chord** (a chord whose column is at or past the end of the
+      words, trailing spaces aside) is set straight after the last word in
+      brackets by `_lbdPassing(ct, wt)` (pure): "(A)", several as one
+      "(Esus A)", never bracketed twice, a chord over the last letter left
+      alone, a chord line over no words left as it is. Word applies it before
+      the rows are cut, so the bracket rides on the last row. The printed
+      pages apply it too (`_ldocPassingIn`, in `_ldocPages` before
+      `_ldoc2cLayout`, rewriting the print clone's chord line text), in every
+      song shown with chords, one column or two. The screen's book is left as
+      it is; the Songbook's own print and Word are not changed.
+    Checked on 25 Dec, every song 2 Col and Chords: Word 365 opened it, and
+    "Thou Didst Leave Thy Throne" read one row of chords over each row of
+    words, "Esus (A)" after "come to earth,"; the designed pages likewise,
+    nothing cut, no chord past its column. `tools/liturgy-two-col-harness.js`
+    section 6b, with 8 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
