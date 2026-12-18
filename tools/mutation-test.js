@@ -6335,7 +6335,7 @@ const CASES = [
   ["liturgy-book-design-harness.js", "the plain Word document keeps its old line spacing",
     s => s.replace("w:line=\"' + ((X && X.line) || 277) + '\"", "w:line=\"' + ((X && X.line) || 300) + '\"")],
   ["liturgy-two-col-harness.js", "a column's chords are set as the old fixed-width grid, shrunk to fit their row",
-    s => s.replace("    if (typeof _sbvFitPlace === 'function' && box.clientWidth) _sbvFitPlace(box);\r\n", "    if (typeof _sbmFitChordPairsIn === 'function') _sbmFitChordPairsIn(box);\r\n")],
+    s => s.replace("    _sbvFitPlace(box);\r\n    var avail = box.clientWidth;", "    if (typeof _sbmFitChordPairsIn === 'function') _sbmFitChordPairsIn(box);\r\n    var avail = box.clientWidth;")],
   ["liturgy-two-col-harness.js", "a row of chords alone runs past its column",
     s => s.replace("        if (prev > -1e8) { row++; shift = x0; x = 0; prev = -1e9; }\r\n", "        if (false) { row++; shift = x0; x = 0; prev = -1e9; }\r\n")],
   ["liturgy-two-col-harness.js", "a chord alone past the column's edge leaves its first row empty",
@@ -6363,9 +6363,9 @@ const CASES = [
     s => s.replace("      _ldocPassingIn(flow);\r\n      Array.prototype.forEach.call(flow.querySelectorAll('.ldoc-songw:not(.is-2col)", "      Array.prototype.forEach.call(flow.querySelectorAll('.ldoc-songw:not(.is-2col)")],
   // Gotcha 197: the book on the screen, one size, as on paper.
   ["liturgy-two-col-harness.js", "the book on the screen shrinks a long chord line again",
-    s => s.replace("if (ly.closest && ly.closest('.ldoc')) _ldoc2cFitPairs(ly); else _sbmFitChordPairsIn(ly);", "_sbmFitChordPairsIn(ly);")],
+    s => s.replace("if (ly.closest && ly.closest('.ldoc')) { _ldoc2cFitPairs(ly); _lb2WatchChords(ly); } else _sbmFitChordPairsIn(ly);", "_sbmFitChordPairsIn(ly);")],
   ["liturgy-two-col-harness.js", "the book on the screen shows no passing chords in brackets",
-    s => s.replace("    _ldocPassingIn(body);\r\n    Array.prototype.forEach.call(body.querySelectorAll('.lb2-song-lyrics:not", "    Array.prototype.forEach.call(body.querySelectorAll('.lb2-song-lyrics:not")],
+    s => s.replace("    _ldocPassingIn(body);\r\n    if (_lb2ChRO) _lb2ChRO.disconnect();", "    if (_lb2ChRO) _lb2ChRO.disconnect();")],
   ["liturgy-two-col-harness.js", "the book re-places words being typed on",
     s => s.replace("      if (ly.classList.contains('is-editing') || ly.getAttribute('contenteditable') === 'true') return;\r\n", "")],
   ["liturgy-two-col-harness.js", "the placing is left on the words when they are typed on",
@@ -6376,6 +6376,17 @@ const CASES = [
     s => s.replace("      Array.prototype.forEach.call(flow.querySelectorAll('.ldoc-songw:not(.is-2col) > .lb2-song-lyrics:not(.lb2-song-lyrics--nochords)'), _ldoc2cFitPairs);\r\n", "")],
   ["liturgy-two-col-harness.js", "the chords drift right under the book's zoom",
     s => s.replace("    if (!(zk > 0.05) || Math.abs(zk - 1) < 0.01) zk = 1;\r\n", "    zk = 1;\r\n")],
+  // Gotcha 197: never a clash.
+  ["liturgy-two-col-harness.js", "a placed line wraps by itself again (under the next row's chords)",
+    s => s.replace("  white-space: pre; overflow-wrap: normal; margin: 0; }", "  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }")],
+  ["liturgy-two-col-harness.js", "a song not yet on the screen is marked placed with no chords shown",
+    s => s.replace("    if (typeof _sbvFitPlace !== 'function' || !(box.clientWidth > 0)) return;\r\n", "")],
+  ["liturgy-two-col-harness.js", "a song is not placed again when its width changes",
+    s => s.replace("        if (_lb2ChRedo.indexOf(b) < 0) _lb2ChRedo.push(b);", "        b.__noop = 1;")],
+  ["liturgy-two-col-harness.js", "a song is placed again under words being typed on",
+    s => s.replace("          if (b.isConnected && !b.classList.contains('is-editing') && b.getAttribute('contenteditable') !== 'true') _ldoc2cFitPairs(b);", "          _ldoc2cFitPairs(b);")],
+  ["liturgy-two-col-harness.js", "a resize with a zoom chosen leaves the songs as they were placed",
+    s => s.replace("if (_lb2ZoomChosen()) { _lb2FitChords(); return; }", "if (_lb2ZoomChosen()) return;")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

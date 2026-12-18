@@ -521,7 +521,7 @@ console.log('\n6c. The book on the screen: every line one size, a long one carri
 {
   const fit = fn('_lb2FitChords'), ed = fn('_lb2EditStart'), pg = fn('_ldocPages');
   check('the book places every song shown with chords as the pages do (one size, rows, chords over letters), passing chords in brackets',
-    /_ldocPassingIn\(body\);/.test(fit) && /if \(ly\.closest && ly\.closest\('\.ldoc'\)\) _ldoc2cFitPairs\(ly\); else _sbmFitChordPairsIn\(ly\);/.test(fit), fit.slice(0, 300));
+    /_ldocPassingIn\(body\);/.test(fit) && /if \(ly\.closest && ly\.closest\('\.ldoc'\)\) \{ _ldoc2cFitPairs\(ly\); _lb2WatchChords\(ly\); \} else _sbmFitChordPairsIn\(ly\);/.test(fit), fit.slice(0, 300));
   check('...never under words being typed on', /if \(ly\.classList\.contains\('is-editing'\) \|\| ly\.getAttribute\('contenteditable'\) === 'true'\) return;/.test(fit));
   check('...and the placing taken off before the words are typed on, so only the stored words can be saved', /function _lb2EditStart\(box, song, x, y\) \{\s*_ldocUnplace\(box\);/.test(ed));
   check('on paper a song in one column is placed the same way', /querySelectorAll\('\.ldoc-songw:not\(\.is-2col\) > \.lb2-song-lyrics:not\(\.lb2-song-lyrics--nochords\)'\), _ldoc2cFitPairs\)/.test(pg));
@@ -555,6 +555,43 @@ console.log('\n6c. The book on the screen: every line one size, a long one carri
     P(cl, { textContent: 'abcdefgh', __sbvOffs: [] });
     check('...run: a chord over the 5th letter of a line zoomed to 200% is set 20px in (its own pixels), not 40', sp.style.left === '20px', sp.style.left);
   }
+}
+
+// ------------------------------------------------------------ 6d. never a clash
+console.log('\n6d. Never a clash: the words break only where they were placed, and a song is placed again at a new width');
+{
+  check('a placed line never wraps by itself (white-space: pre): it breaks only where its chords were set for it',
+    /\.lb2-song-lyrics\.ldoc-chpl:not\(\.lb2-song-lyrics--nochords\) \.wo-lyrics-lyric-line \{[^}]*white-space: pre; overflow-wrap: normal;/.test(SRC));
+  const fp = fn('_ldoc2cFitPairs');
+  if (!fp) check('_ldoc2cFitPairs is in the page', false);
+  else {
+    let placed = 0;
+    const F = new Function('_sbvFitPlace', '_ldoc2cChordRows', fp + '\nreturn _ldoc2cFitPairs;')(() => { placed++; }, () => 0);
+    const mk = w => { const set = new Set(['lb2-song-lyrics']); return { clientWidth: w, classList: { contains: c => set.has(c), add: c => set.add(c) }, querySelectorAll: () => [], has: c => set.has(c) }; };
+    const hidden = mk(0), shown = mk(500);
+    F(hidden); F(shown);
+    check('a song with no width yet (not on the screen) is left as it is -- placed, a chord line has no size and its chords would not show',
+      !hidden.has('ldoc-chpl') && shown.has('ldoc-chpl') && placed === 1, JSON.stringify({ hidden: hidden.has('ldoc-chpl'), placed }));
+  }
+  const wc = fn('_lb2WatchChords'), vars = lines.find(l => /^  var _lb2ChRO = null, _lb2ChRedo = \[\], _lb2ChT = 0;/.test(l));
+  if (!wc || !vars) check('the book watches its songs\' widths', false);
+  else {
+    let cb = null; const seen = [], redone = [];
+    function RO(f) { cb = f; this.observe = el => seen.push(el); this.disconnect = () => {}; }
+    const W = new Function('ResizeObserver', '_ldoc2cFitPairs', 'setTimeout', 'clearTimeout', vars + '\n' + wc + '\nreturn _lb2WatchChords;')(
+      RO, b => redone.push(b), f => f(), () => {});
+    const attrs = {};
+    const box = { clientWidth: 600, isConnected: true, classList: { contains: () => false }, getAttribute: k => attrs[k] || null };
+    W(box);
+    cb([{ target: box }]);
+    const same = redone.length;
+    box.clientWidth = 520; cb([{ target: box }]);
+    const after = redone.length;
+    attrs.contenteditable = 'true'; box.clientWidth = 480; cb([{ target: box }]);
+    check('a song is watched, and placed again when its width changes -- not when it does not, never under words being typed on',
+      seen[0] === box && same === 0 && after === 1 && redone.length === 1, JSON.stringify({ same, after, total: redone.length }));
+  }
+  check('a resize with a zoom chosen places the songs again (the zoom is left as chosen)', /if \(_lb2ZoomChosen\(\)\) \{ _lb2FitChords\(\); return; \}/.test(fn('openLiturgyBook')));
 }
 
 // ------------------------------------------------------------ 7. the sizes

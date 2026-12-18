@@ -12322,7 +12322,25 @@ the anon key -- verify as `postgres`, not as the app.
       1.5px of their letter, 5 moved right off the chord before, none past
       its column, every chord row one row high; a double-tap opened the words
       plain and Escape put the placing back.
-    `tools/liturgy-two-col-harness.js` section 6c, with 7 mutation cases.
+    - **Never a clash** (the operator, the same day, a screenshot of "there"
+      under F#m: "please ensure no clashes with lyrics and chords"). The
+      lines are broken for the width they had when placed; when the column
+      then got narrower -- the pane resized with a zoom chosen, whose resize
+      handler left everything as it was, a scrollbar, the Design panel --
+      the browser wrapped a line by itself, under the chords set for the row
+      after it. So a placed line is `white-space: pre` (it breaks only where
+      `_sbvWrap` broke it; a narrower column can push it past the edge, never
+      under a chord), every placed song is watched (`_lb2WatchChords`, a
+      ResizeObserver, placed again 60ms after its width changes, never under
+      typing), a resize with a zoom chosen places the songs again, and a song
+      with no width yet is not marked placed (its chord line would have no
+      size). A hidden browser pane runs no animation frames, so a
+      ResizeObserver never fires there: test by a `resize` event. Measured at
+      700, 900 and 1280px and 100-130%: 713 chords, none over a word, a
+      heading or another chord, none past its column; the printed pages
+      likewise.
+    `tools/liturgy-two-col-harness.js` sections 6c and 6d, with 12 mutation
+    cases.
 
 ## Quick Commands for Claude Code
 

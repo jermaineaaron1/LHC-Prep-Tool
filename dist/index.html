@@ -106802,7 +106802,9 @@ var WO = (function() {
     _lb2Zoom = _lb2ZoomChosen() || _lb2FitZoom(window.innerWidth);
     if (_lb2ResizeHandler) window.removeEventListener('resize', _lb2ResizeHandler);
     _lb2ResizeHandler = function() {
-      if (_lb2ZoomChosen()) return;
+      // A zoom chosen stays, but the songs' lines are broken again for the
+      // width they now have (gotcha 197).
+      if (_lb2ZoomChosen()) { _lb2FitChords(); return; }
       _lb2Zoom = _lb2FitZoom(window.innerWidth);
       _lb2ApplyZoom();
     };
@@ -106900,10 +106902,37 @@ var WO = (function() {
     var body = $('lb2Body');
     if (!body) return;
     _ldocPassingIn(body);
+    if (_lb2ChRO) _lb2ChRO.disconnect();
     Array.prototype.forEach.call(body.querySelectorAll('.lb2-song-lyrics:not(.lb2-song-lyrics--nochords)'), function(ly) {
       if (ly.classList.contains('is-editing') || ly.getAttribute('contenteditable') === 'true') return;
-      if (ly.closest && ly.closest('.ldoc')) _ldoc2cFitPairs(ly); else _sbmFitChordPairsIn(ly);
+      if (ly.closest && ly.closest('.ldoc')) { _ldoc2cFitPairs(ly); _lb2WatchChords(ly); } else _sbmFitChordPairsIn(ly);
     });
+  }
+  // A song's width can change with no resize to say so -- a scrollbar, the
+  // Design panel, a zoom chosen (the resize handler then leaves the zoom
+  // alone) -- and its lines were broken for the width they had (gotcha
+  // 197): each placed song is watched, and placed again at its new width.
+  var _lb2ChRO = null, _lb2ChRedo = [], _lb2ChT = 0;
+  function _lb2WatchChords(ly) {
+    if (typeof ResizeObserver !== 'function') return;
+    if (!_lb2ChRO) _lb2ChRO = new ResizeObserver(function(ents) {
+      ents.forEach(function(e) {
+        var b = e.target, w = Math.round(b.clientWidth);
+        if (b.__chW === w) return;
+        b.__chW = w;
+        if (_lb2ChRedo.indexOf(b) < 0) _lb2ChRedo.push(b);
+      });
+      if (!_lb2ChRedo.length) return;
+      clearTimeout(_lb2ChT);
+      _lb2ChT = setTimeout(function() {
+        var list = _lb2ChRedo; _lb2ChRedo = [];
+        list.forEach(function(b) {
+          if (b.isConnected && !b.classList.contains('is-editing') && b.getAttribute('contenteditable') !== 'true') _ldoc2cFitPairs(b);
+        });
+      }, 60);
+    });
+    ly.__chW = Math.round(ly.clientWidth);
+    _lb2ChRO.observe(ly);
   }
 
   function lb2ZoomIn() { _lb2SetZoom(_lb2Zoom + 0.1); }
@@ -109384,9 +109413,12 @@ var WO = (function() {
   // a column's down to 8pt, and let a chord line wrap into a stack.
   function _ldoc2cFitPairs(box) {
     if (!box.classList.contains('lb2-song-lyrics') || box.classList.contains('lb2-song-lyrics--nochords')) return;
+    // Only once it has a width (on the screen): placed, a chord line has no
+    // size of its own, and unplaced chords would not show at all.
+    if (typeof _sbvFitPlace !== 'function' || !(box.clientWidth > 0)) return;
     box.classList.add('ldoc-chpl');
     Array.prototype.forEach.call(box.querySelectorAll('.wo-lyrics-chord-line, .wo-lyrics-lyric-line'), function(el) { el.style.removeProperty('--sbm-fit'); });
-    if (typeof _sbvFitPlace === 'function' && box.clientWidth) _sbvFitPlace(box);
+    _sbvFitPlace(box);
     var avail = box.clientWidth;
     if (avail > 0) Array.prototype.forEach.call(box.querySelectorAll('.wo-lyrics-chord-line'), function(cl) {
       var nx = cl.nextElementSibling;
@@ -158778,7 +158810,7 @@ html.lbw-ovp-drag, html.lbw-ovp-drag * { cursor: grabbing !important; }
    chords that size too, bold, each over its letter (_ldoc2cFitPairs). */
 .ldoc .ldoc-songw .lb2-song-lyrics.ldoc-chpl:not(.lb2-song-lyrics--nochords) .wo-lyrics-lyric-line {
   font-family: var(--ld-words-f, 'Times New Roman', Times, serif); font-size: var(--ld-words-s, 14pt); line-height: var(--ld-line, 1.33); letter-spacing: 0;
-  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  white-space: pre; overflow-wrap: normal; margin: 0; }
 .ldoc .ldoc-songw .lb2-song-lyrics.ldoc-chpl:not(.lb2-song-lyrics--nochords) .wo-lyrics-chord-line {
   position: relative; display: block; height: calc(var(--ld-words-s, 14pt) * 1.2); margin: calc(var(--ld-words-s, 14pt) * 0.3) 0 0; padding: 0;
   font-size: 0; line-height: 0; white-space: pre; overflow: visible; }
