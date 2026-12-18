@@ -12454,6 +12454,59 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/liturgy-two-col-harness.js` sections 6c and 6d, with 12 mutation
     cases.
 
+198. **A chord card is practised on: the editor fits the keyboard, a chord is
+    renamed on the sheet, the chords are drawn to play along with, and each
+    is struck in a rhythm.** From the operator (2026-12-18), on the editor
+    ("increase the width of the window to fit all the octaves") and In
+    context ("show a way to see the guitar tab / piano key side by side"):
+    rename a chord so the songbook shows it, and the tempo, staccato, "2
+    times or 3 times and in what beat". Asked: a rename is THIS songbook's,
+    and the rhythm is the playing section's with a card's own over it.
+    - **Wide** (`cc-wide` on `#sbmSheet`, set by `_ccPaint`: the editor, or
+      the chords drawn): on a desk `min(1100px, 100vw - 32px)`. The songbook
+      sheet's own desk rule is `width: min(460px, 92vw)` -- the card's
+      `max-width: 640px` never mattered -- so it is `width` with
+      `max-width: none`. The editor's keyboard (C2 to C6, 29 white keys) is
+      26px a key there and needs no scrolling; a phone still scrolls it.
+    - **Rename** (the pen by the name, card and editor: `_ccRenBtn`,
+      `_ccRenHtml`, `_ccRename`): only this chord or every one of its name
+      (`L.same`, so D/F# is not D) on this sheet. `_ccRenPlan` reads the
+      copy's words (`_sbmLinesOf`; formatted words are refused, as the line
+      transpose refuses them), renames each chord with `lhcChords.renameIn`
+      (brackets kept, the next chord's column kept where the spaces allow,
+      one space always left) and refuses a name that stops the line reading
+      as chords. The CARDS are written first (`_ccWrite`, read back), then
+      the words (`_sbSetCopyWords`: the copy, its LCD slides if they change,
+      the saves and the live nudge), so a refused card write changes
+      nothing. A card renamed keeps its old name as `was`, and `cardFor`
+      answers it too: the other services that still sing F keep the card
+      exactly as it was. Only this F when the card is every F's: a copy for
+      this spot, the every-F card left. Undo (the toast) puts back the words
+      while nobody has changed them since, and the cards.
+    - **Play along** (this device's, `lhc_cc_view`: Names / Keyboard /
+      Guitar, `_ccViewHtml`): In context, the song's sections in All chord
+      cards and a sequence draw each chord as a tile (`_ccTileHtml` over
+      `_ccDiagOf`: its card's keys or frets, else a plain voicing or shape;
+      a small keyboard round its notes, `_ccTileRange`; the word it is
+      played on, `_ccWordAt`, the whole word its column falls in). A tile is
+      the chip's button (`data-cc-act="chip"`, the same `data-cc-step`), so
+      it lights as the run plays, pulses on each strike (`_ccPulse`), and
+      the sheet scrolls to keep it in sight (`_ccReveal`); a double-tap
+      writes it. The sound follows the drawing (`_ccItemOfCard`'s `prefer`).
+    - **Rhythm** (`lhcChords`: `normRhy`, `evenHits`, `playDefault`,
+      `timeline`, `rhyWords`): `{ len: beats, hits: eighths struck (0 is
+      beat 1, 1 its "and"), stac }`. The playing section (`_ccPlayHtml`,
+      this device's `lhc_cc_play`: tempo 30-240, beats a chord, held or
+      short, struck 1-4 times; the old Slow/Medium/Fast carried over) is
+      every chord's; a card's own (`card.rhy`, the editor's `_ccRhyHtml`:
+      lasts 1-8 beats, held or short, struck n times or on the beats ticked)
+      wins for its chord. `_ccRun(items, { bpm, dflt }, tag)` plays the
+      `timeline`: a held strike sounds until the next, a short one about a
+      third of a beat (0.32s at most), the run's last held strike rings on.
+      A sequence keeps its own speed and beats a chord.
+    `tools/chord-cards-harness.js` section 7b checks it (207 checks in all),
+    with 26 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
