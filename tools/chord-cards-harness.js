@@ -706,6 +706,7 @@ const writeEnv = async (stored, change, kept, readBack) => {
       function _ccShown(c) { return c; }
       function _ccBook() { return C.book({ cards: o.cards || [] }); }
       function _ccSpotsOf() { return SPOTS; }
+      function _ccSheetOf() { return { rows: o.rows || [], spots: SPOTS }; }
       function _ccView() { return o.view || 'keys'; }
       function _ccPlayNotes(n, k, s) { ctx.played.push([k, s, n.length > 0]); }
       function _ccCustomise(tok) { ctx.wrote.push(tok); }
@@ -718,6 +719,11 @@ const writeEnv = async (stored, change, kept, readBack) => {
       ${fnOrStub('_ccFretBase')}
       ${fnOrStub('_ccDiagOf')}
       var _ccBigS = null, _ccBigTouch = null;
+      ${fnOrStub('_ccLyricOf')}
+      ${fnOrStub('_ccWordAt')}
+      ${fnOrStub('_ccOrd')}
+      ${fnOrStub('_ccBigSong')}
+      ${fnOrStub('_ccBigLineHtml')}
       ${fnOrStub('_ccBigItem')}
       ${fnOrStub('_ccBigData')}
       ${fnOrStub('_ccBigOpen')}
@@ -738,19 +744,25 @@ const writeEnv = async (stored, change, kept, readBack) => {
     return ctx;
   };
   const line1 = (SC[0] && SC[0].tokens) || [];
-  const B1 = L(() => bigEnv({ toks: line1, spots: SC, words: ['Long', 'Bethlehem', 'Holy', 'say'] }));
+  // Every chord of the song, line after line (2026-12-18: "the next button
+  // also allows to play the subsequent line chords - all the way to the end").
+  const ALL = SC.reduce((n, s) => n + s.tokens.length, 0);
+  const B1 = L(() => bigEnv({ toks: line1, spots: SC, rows: C.rowsOf(CTX, isLine), words: ['Long', 'Bethlehem', 'Holy', 'say'] }));
   if (B1) {
     B1.open(B1.tiles[1]);
-    check('a tap on a picture opens it large, at that chord of its row, and sounds it', L(() => [!!B1.box(), B1.state().items.length, B1.state().i, B1.played]), [true, 4, 1, [['piano', 'block', true]]]);
-    check('...named large, with the word it is played on and its place in the row', L(() => [/<div class="ccb__name">Bb<\/div>/.test(B1.html()), /on \u201cBethlehem\u201d \u00b7 2 of 4/.test(B1.html())]), [true, true]);
+    check('a tap on a picture opens it large, at that chord of the whole song, and sounds it', L(() => [!!B1.box(), B1.state().items.length, B1.state().i, B1.played]), [true, ALL, 1, [['piano', 'block', true]]]);
+    check('...named large, with the word it is played on, its section and its place in the song', L(() => [/<div class="ccb__name">Bb<\/div>/.test(B1.html()), new RegExp('on \u201cBethlehem\u201d \u00b7 Verse 1 \u00b7 2 of ' + ALL).test(B1.html())]), [true, true]);
+    check('...the line it is played in, its word marked', L(() => (B1.html().match(/<div class="ccb__line">[^]*?<\/div>/) || [''])[0]), '<div class="ccb__line">Long time ago in <b>Bethlehem,</b> so the Holy Bible say,</div>');
     check('...a keyboard round its notes, Play, one note at a time, and the way to write it', L(() => [/class="cc-kb"/.test(B1.html()), /data-ccb="play"/.test(B1.html()), /data-ccb="arp"/.test(B1.html()), /Write how this Bb is played/.test(B1.html())]), [true, true, true, true]);
     check('...a history entry of its own, so the device\'s Back closes it', L(() => [B1.hist, B1.hstate, B1.win.indexOf('+popstate') > -1]), [['push'], { ccBig: true }, true]);
     B1.click({ target: B1.btn('next') });
-    check('the next chord: its name, its place, its sound', L(() => [/<div class="ccb__name">C<\/div>/.test(B1.html()), /3 of 4/.test(B1.html()), B1.played.length]), [true, true, 2]);
-    B1.key(B1.ev('ArrowRight')); B1.key(B1.ev('ArrowRight'));
-    check('...the arrow keys too, never past the row\'s end', L(() => [B1.state().i, B1.played.length, /data-ccb="next" aria-label="The next chord" disabled/.test(B1.html())]), [3, 3, true]);
+    check('the next chord: its name, its place, its sound', L(() => [/<div class="ccb__name">C<\/div>/.test(B1.html()), new RegExp('3 of ' + ALL).test(B1.html()), B1.played.length]), [true, true, 2]);
+    B1.key(B1.ev('ArrowRight'));
+    check('...the arrow keys too; on a line\'s last chord the next arrow says it goes on to the next line', L(() => [B1.state().i, B1.played.length, /class="ccb__nav is-across" data-ccb="next" aria-label="The next chord, on the next line"/.test(B1.html()), /data-ccb="next"[^>]*disabled/.test(B1.html())]), [3, 3, true, false]);
+    B1.key(B1.ev('ArrowRight'));
+    check('...and on it goes into the next line, said, its words shown', L(() => [B1.state().i, /<span class="ccb__lnnew">Next line<\/span>/.test(B1.html()), /on \u201cMary's\u201d/.test(B1.html()), /<b>Mary's<\/b> boy child/.test(B1.html())]), [4, true, true, true]);
     B1.swipe({ type: 'touchstart', changedTouches: [{ clientX: 100, clientY: 300 }] }); B1.swipe({ type: 'touchend', changedTouches: [{ clientX: 320, clientY: 310 }] });
-    check('...and a swipe: right to left is the next, left to right the one before', L(() => B1.state().i), 2);
+    check('...and a swipe: right to left is the next, left to right the one before', L(() => [B1.state().i, /ccb__lnnew/.test(B1.html())]), [3, false]);
     B1.click({ target: B1.btn('tab', 'guitar') });
     check('the guitar: its chord box, the strings named, heard as a guitar', L(() => [/class="cc-gb"/.test(B1.html()), /<div class="ccb__str"/.test(B1.html()), B1.played[B1.played.length - 1][0]]), [true, true, 'guitar']);
     B1.open(B1.tiles[0]);
@@ -759,7 +771,7 @@ const writeEnv = async (stored, change, kept, readBack) => {
     B1.key(B1.ev('Escape'));
     check('Escape closes it, and only it (the card under it stays)', L(() => [B1.box(), B1.stopped === stop0 + 1, B1.hist, B1.win.indexOf('-popstate') > -1, B1.doc.indexOf('-keydown') > -1]), [null, true, ['push', 'back'], true, true]);
   }
-  const B2 = L(() => bigEnv({ toks: line1, spots: SC }));
+  const B2 = L(() => bigEnv({ toks: line1, spots: SC, rows: C.rowsOf(CTX, isLine) }));
   if (B2) {
     B2.open(B2.tiles[0]); B2.pop();
     check('the device\'s Back closes it, and goes back no further', L(() => [B2.box(), B2.hist]), [null, ['push']]);
@@ -769,6 +781,11 @@ const writeEnv = async (stored, change, kept, readBack) => {
     check('...and its X', B2.box(), null);
     B2.open(B2.tiles[2]); B2.click({ target: B2.btn('write') });
     check('Write how it is played: it closes and the editor opens on that chord', L(() => [B2.box(), B2.wrote]), [null, [{ spot: line1[2].spot, chord: 'C' }]]);
+    // To the song's last chord, and no further.
+    B2.open(B2.tiles[0]);
+    for (let k = 0; k < ALL + 3; k++) B2.key(B2.ev('ArrowRight'));
+    check('all the way to the end of the song, the last chord in the Bridge, and no further', L(() => [B2.state().i, new RegExp(ALL + ' of ' + ALL).test(B2.html()), /Bridge/.test(B2.html()), /data-ccb="next"[^>]*disabled/.test(B2.html())]), [ALL - 1, true, true, true]);
+    B2.close();
   }
   const B3 = L(() => bigEnv({ toks: [{ t: 0, col: 0, chord: 'Xq', spot: 'nope' }], spots: [{ row: 0, line: 'x', tokens: [{ t: 0, col: 0, chord: 'Xq', spot: 'nope' }] }], view: 'guitar' }));
   if (B3) { B3.open(B3.tiles[0]); check('a chord with no guitar shape says so', /No guitar shape for Xq yet/.test(B3.html())); }
@@ -784,7 +801,9 @@ const writeEnv = async (stored, change, kept, readBack) => {
   check('a picture in the line, the song\'s sections and a sequence opens the chord large', /'data-cc-act="big" data-spot="' \+ escapeHtml\(sg\.spot\) \+ '"'/.test(line3) && /'data-cc-act="big" data-spot="' \+ escapeHtml\(t\.spot\) \+ '"'/.test(book3) && /else if \(act === 'big'\) _ccBigOpen\(b\);/.test(click3));
   check('closing the card closes the chord large over it', /function _ccClosed\(\) \{\s*_ccBigClose\(\);/.test(fnSrc('_ccClosed') || ''));
   const css3 = (SRC.match(/<style id="cc-css">[^]*?<\/style>/) || [''])[0];
-  check('the pictures 10px bigger: 142px wide, the keyboard 56px tall', /\.cc \.cc-dg \{[^}]*width: 142px;/.test(css3) && /\.cc-dg \.cc-kbwrap--read \.cc-kb \{ height: 56px; min-width: 0; \}/.test(css3));
+  check('the pictures 10px bigger again (2026-12-18): 152px wide, the keyboard 64px tall, the name 22px', /\.cc \.cc-dg \{[^}]*width: 152px;/.test(css3) && /\.cc-dg \.cc-kbwrap--read \.cc-kb \{ height: 64px; min-width: 0; \}/.test(css3) && /\.cc-dg__n \{ font: 700 22px\/1/.test(css3));
+  check('...and on a phone, still three a row', /\.cc \.cc-dg \{ width: calc\(\(100% - 16px\) \/ 3\); padding: 8px 3px; \}/.test(css3) && /\.cc-dg \.cc-kbwrap--read \.cc-kb \{ height: 58px; \}/.test(css3));
+  check('a chord of the sheet goes on through the whole song; a sequence\'s through its own steps', /var all = el\.getAttribute && el\.getAttribute\('data-spot'\) \? _ccBigSong\(el\.getAttribute\('data-spot'\)\) : null;/.test(fnSrc('_ccBigOpen') || '') && /closest\('\.cc-dgrow'\)/.test(fnSrc('_ccBigOpen') || ''));
   check('the chord large is nearly the whole screen, over the card', /\.ccb \{ position: fixed; inset: 0; z-index: 3900;/.test(css3) && /width: min\(1320px, 100%\); min-height: min\(88vh, 100%\);/.test(css3) && /\.sbm-sheet-backdrop \{\s*position: fixed; inset: 0; z-index: 3790;/.test(SRC));
   check('...centred by auto margins, so a tall one scrolls from its top on a phone', /\.ccb__card > \.ccb__head \{ margin-top: auto; \}/.test(css3) && !/\.ccb__card \{[^}]*justify-content: center/.test(css3));
 

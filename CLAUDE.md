@@ -12522,8 +12522,24 @@ the anon key -- verify as `postgres`, not as the app.
       (`{ ccBig: true }`) and takes it back when closed any other way, never
       twice (`_ccBigClose(fromBack)`). Centred by auto margins, not
       `justify-content`, or a card taller than a phone loses its top.
-    `tools/chord-cards-harness.js` sections 7b and 7c check it (231 checks
-    in all), with 43 mutation cases.
+    - **Next runs on through the song** (the operator, 2026-12-18, the next
+      arrow greyed at "4 of 4": "the next button also allows to play the
+      subsequent line chords - all the way to the end"). A chord of the
+      sheet -- a tile under a line, or in the song's sections -- opens with
+      EVERY chord of the song a step away (`_ccBigSong(spot)`: the sheet's
+      spots line after line, each with the word it is played on, read from
+      the lyric line under its chord line by its column, and its section),
+      at the one tapped. The sub says "on “Jesus” · Chorus · 13 of 120"; the
+      line it is played in is shown with its word marked
+      (`_ccBigLineHtml`); the next arrow is gold when it goes on to the next
+      line (`is-across`), and the first chord of a new line says "Next line".
+      Greyed only at the song's last chord. A sequence's steps go through
+      its own row, as before.
+    - **The pictures 10px bigger again** (the same day): 152px wide, the
+      keyboard 64px tall, the name 22px; a phone's three a row, the keyboard
+      58px.
+    `tools/chord-cards-harness.js` sections 7b and 7c check it (236 checks
+    in all), with 52 mutation cases.
 
 199. **The Songbook's Refresh goes to what changed.** From the operator
     (2026-12-18), on the "This songbook changed on another device" banner:
