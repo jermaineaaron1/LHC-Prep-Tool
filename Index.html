@@ -46464,23 +46464,32 @@ var WO = (function() {
   // `seen` is the reading the screen already reflects. It is what makes the
   // slide index possible: without the previous hashes there is nothing to
   // compare the current ones against.
+  //
+  // Since 2026-12-18 every change is kept, not only the first: the first is
+  // the one revealed, and `more` the rest, which the toast's Next goes
+  // through (gotcha 200). Each group in the order the items stand.
   function _orderSyncTargetFor(liveItems, added, edited, moved, seen) {
-    var pick = (edited && edited[0]) || (added && added[0]) || (moved && moved[0]) || null;
-    if (!pick) return null;
-    var it = null;
-    for (var i = 0; i < liveItems.length; i++) {
-      if (liveItems[i] && liveItems[i].id === pick) { it = liveItems[i]; break; }
-    }
-    if (!it) return null;
-    var key = (it.itemType === 'liturgy') ? (it.sourceId || it.id) : it.id;
-    // Only an edit can name a slide. An addition has no previous version to
-    // diff against, and a move changed position rather than words.
-    var slideIdx = null;
-    if (seen && edited && edited.length && edited[0] === pick) {
-      slideIdx = _orderSyncChangedSlide(seen[pick], it);
-    }
-    return { key: String(key).replace(/["\\]/g, ''), title: it.title || '',
-             slideIdx: slideIdx };
+    var at = {}, out = [], had = {};
+    (liveItems || []).forEach(function(it, i) { if (it && it.id && at[it.id] === undefined) at[it.id] = i; });
+    var byPlace = function(ids) {
+      return (ids || []).filter(function(id) { return at[id] !== undefined; }).sort(function(x, y) { return at[x] - at[y]; });
+    };
+    [['words', edited], ['added', added], ['moved', moved]].forEach(function(g) {
+      byPlace(g[1]).forEach(function(id) {
+        if (had[id]) return;
+        had[id] = 1;
+        var it = liveItems[at[id]];
+        var key = (it.itemType === 'liturgy') ? (it.sourceId || it.id) : it.id;
+        // Only an edit can name a slide. An addition has no previous version
+        // to diff against, and a move changed position rather than words.
+        var slideIdx = (g[0] === 'words' && seen) ? _orderSyncChangedSlide(seen[id], it) : null;
+        out.push({ key: String(key).replace(/["\\]/g, ''), title: it.title || '',
+                   slideIdx: slideIdx, what: g[0] });
+      });
+    });
+    if (!out.length) return null;
+    out[0].more = out.slice(1);
+    return out[0];
   }
 
   // Which rail row stands for a given slide key, or null while the rail has
@@ -46598,6 +46607,8 @@ var WO = (function() {
       try { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
       _lcdFlashEl(box, ORDER_SYNC_FLASH_MS);
     }
+    // Said by the queue of what changed, with Next to the rest (gotcha 200).
+    if (_woSeeQ && _woSeeQ.length) { _woSeeTell(0, false); return; }
     var _what = target.title || '';
     if (target.slideIdx !== null && target.slideIdx !== undefined) {
       _what += (_what ? ', slide ' : 'Slide ') + (target.slideIdx + 1);
@@ -46711,7 +46722,13 @@ var WO = (function() {
       target: _orderSyncBannerTarget,
       live: mode === 'service' ? _orderSyncRememberLive() : null,
       fs: mode === 'service' && document.body.classList.contains('lcd-workspace-fullscreen'),
-      scroll: _orderSyncScrollTop()
+      scroll: _orderSyncScrollTop(),
+      // What is on screen, to go to what changed once the order is back
+      // (gotcha 200): the builder's and the book's whole order; LCD
+      // Projection's sections (its items are the tick's own, `target`).
+      quiet: quiet,
+      book: _lb2Open(),
+      see: mode === 'liturgy' ? _woSeeSnap() : (mode === 'service' ? { secs: _woSeeSecs(), parts: [] } : null)
     };
     _orderSyncClearBanner();
     _orderSyncPending = null;
@@ -46723,6 +46740,222 @@ var WO = (function() {
     if (quiet) _orderSyncQuietLoad = true;
     else showToast('Reloading order\u2026', 'info');
     loadOrder(oid);
+  }
+
+  // ---- After a reload: go to what another device changed (gotcha 200) ----
+  // The operator (2026-12-18), once the Songbook's Refresh went to what
+  // changed (gotcha 199): "can the same be done for liturgy builder/book and
+  // LCD?" Reload order kept the place but said nothing of where the change
+  // was; in the builder it lost the place too, and an open Liturgy Book kept
+  // the old order's words. Now what is on screen is noted as the order is
+  // read again (_orderSyncReload), and once it is back the changes are gone
+  // to and lit, a toast saying what each was, with Next to the rest.
+  //   The builder and the book: the order before and after, compared
+  //   (_woSeeSnap over _lbdExportModel, _woSeeDiff).
+  //   LCD Projection: the items the tick saw change (its `target`, with
+  //   `more`), and the sections compared as above.
+  // A reload the builder made by itself, being quiet (gotcha 186), does not
+  // move the page: what changed is lit where it is, the toast offers Show.
+  var _woSeeQ = null, _woSeeT = 0;
+  function _woSeePlain(t) { return String(t == null ? '' : t).replace(/\r/g, '').replace(/[ \t]+$/gm, '').replace(/\n+$/, ''); }
+  // (pure) The order as the builder and the book show it, from the export's
+  // model: its sections, and each part with its words a slide at a time.
+  function _woSeeSnapOf(m) {
+    var out = { secs: [], parts: [] };
+    ((m && m.sections) || []).forEach(function(s) {
+      var sid = String((s && s.id) || '');
+      out.secs.push({ id: sid, title: String(s.title || ''), notes: String(s.notes || '') });
+      (s.parts || []).forEach(function(p) {
+        if (!p || !p.id) return;
+        var it = p.item || null, e = p.entry || null, slides;
+        if (e) slides = [(e.hasCustomLyrics && e.customLyrics) ? e.customLyrics : (e.lyrics || e.masterLyrics || '')];
+        else if (it && it.itemType === 'content') slides = [(it.content && it.content.text) || ''];
+        else slides = ((it && Array.isArray(it.slides)) ? it.slides : []).map(function(sl) { return (sl && sl.content) || ''; });
+        slides = slides.map(_woSeePlain);
+        var km = /(?:^|\u00b7 )Key ([^\u00b7]+?)(?: \u00b7|$)/.exec(String(p.meta || ''));
+        var first = (slides[0] || '').split('\n')[0].trim();
+        out.parts.push({ id: String(p.id), sec: sid, type: String(p.type || ''), title: String(p.title || ''),
+          name: p.title || (p.type === 'content' && first ? '\u201c' + (first.length > 32 ? first.slice(0, 30) + '\u2026' : first) + '\u201d' : (p.kind || 'A part')),
+          slides: slides, key: km ? km[1].trim() : '' });
+      });
+    });
+    return out;
+  }
+  function _woSeeSnap() { try { return _woSeeSnapOf(_lbdExportModel()); } catch (e) { return null; } }
+  function _woSeeSecs() {
+    try { return _woSectionList().map(function(s) { return { id: String(s.id || ''), title: String(s.title || ''), notes: String(s.notes || '') }; }); }
+    catch (e) { return []; }
+  }
+  // (pure) What changed between two notes, in the order the page now has:
+  // each section (added, renamed, moved, its notes, parts taken out of it),
+  // then its parts (added, moved, renamed, words -- the first slide that
+  // changed -- and a song's key). A section added is said once, not part by
+  // part. What was taken out is counted.
+  function _woSeeDiff(a, b, lcs) {
+    var out = { list: [], goneSecs: 0, goneParts: 0 };
+    if (!a || !b) return out;
+    var AS = {}, BS = {}, AP = {}, BP = {};
+    (a.secs || []).forEach(function(x) { AS[x.id] = x; });
+    (b.secs || []).forEach(function(x) { BS[x.id] = x; });
+    (a.parts || []).forEach(function(x) { AP[x.id] = x; });
+    (b.parts || []).forEach(function(x) { BP[x.id] = x; });
+    // Which of `now` kept their order: the longest run in the order they had.
+    var kept = function(was, now) {
+      var k = {}, m = lcs ? lcs(was, now) : null;
+      if (!m) { now.forEach(function(x) { k[x] = 1; }); return k; }
+      m.forEach(function(j) { if (j > -1) k[now[j]] = 1; });
+      return k;
+    };
+    var secKept = kept((a.secs || []).filter(function(x) { return BS[x.id]; }).map(function(x) { return x.id; }),
+                       (b.secs || []).filter(function(x) { return AS[x.id]; }).map(function(x) { return x.id; }));
+    out.goneSecs = (a.secs || []).filter(function(x) { return !BS[x.id]; }).length;
+    var outOf = {};
+    (a.parts || []).forEach(function(p) {
+      if (BP[p.id]) return;
+      out.goneParts++;
+      if (BS[p.sec]) outOf[p.sec] = (outOf[p.sec] || 0) + 1;
+    });
+    (b.secs || []).forEach(function(s) {
+      var was = AS[s.id], what = [], se = { sec: s.id, name: s.title || 'A section', what: what };
+      if (!was) what.push('added');
+      else {
+        if (was.title !== s.title) { what.push('renamed'); se.was = was.title; }
+        if (!secKept[s.id]) what.push('moved');
+        if (was.notes !== s.notes) what.push('notes');
+      }
+      if (outOf[s.id]) { what.push('out'); se.out = outOf[s.id]; }
+      if (what.length) out.list.push(se);
+      if (!was) return;
+      var mine = (b.parts || []).filter(function(p) { return p.sec === s.id; });
+      var pKept = kept((a.parts || []).filter(function(p) { return p.sec === s.id && BP[p.id] && BP[p.id].sec === s.id; }).map(function(p) { return p.id; }),
+                       mine.filter(function(p) { return AP[p.id] && AP[p.id].sec === s.id; }).map(function(p) { return p.id; }));
+      mine.forEach(function(p) {
+        var o = AP[p.id], w = [], pe = { part: p.id, sec: s.id, name: p.name || p.title || 'A part', what: w, slide: null, many: (p.slides || []).length > 1 };
+        if (!o) w.push('added');
+        else {
+          if (o.sec !== p.sec) { w.push('moved'); pe.from = AS[o.sec] ? AS[o.sec].title : ''; }
+          else if (!pKept[p.id]) w.push('moved');
+          if (o.title !== p.title) { w.push('renamed'); pe.was = o.title; }
+          var os = o.slides || [], ps = p.slides || [], at = -1;
+          for (var i = 0; i < Math.max(os.length, ps.length); i++) { if ((os[i] || '') !== (ps[i] || '')) { at = i; break; } }
+          if (at > -1) { w.push('words'); if (p.type !== 'song' && ps.length) pe.slide = Math.min(at, ps.length - 1); }
+          if ((o.key || '') !== (p.key || '')) w.push('key');
+        }
+        if (w.length) out.list.push(pe);
+      });
+    });
+    return out;
+  }
+  // (pure) What changed, in words for the toast.
+  function _woSeeWords(e) {
+    return (e.what || []).map(function(w) {
+      if (w === 'added') return e.part || e.lcd ? 'added' : 'section added';
+      if (w === 'moved') return e.from ? 'moved here from ' + e.from : (e.part || e.lcd ? 'moved' : 'section moved');
+      if (w === 'renamed') return 'renamed' + (e.was ? ' (was \u201c' + e.was + '\u201d)' : '');
+      if (w === 'words') return (e.slide !== null && e.slide !== undefined && e.many) ? 'slide ' + (e.slide + 1) + ' changed' : 'its words changed';
+      if (w === 'key') return 'its key changed';
+      if (w === 'notes') return 'its notes changed';
+      if (w === 'out') return e.out + ' part' + (e.out === 1 ? '' : 's') + ' taken out';
+      if (w === 'changed') return 'changed';
+      return w;
+    }).join(', ');
+  }
+  // One of the tick's targets, as the queue has it.
+  function _woSeeOfTarget(t) {
+    return { lcd: { key: t.key, slideIdx: t.slideIdx, title: t.title }, name: t.title || 'A part',
+             what: [t.what === 'words' && (t.slideIdx === null || t.slideIdx === undefined) ? 'changed' : (t.what || 'changed')],
+             slide: t.slideIdx, many: true };
+  }
+  // The queue once the order is back, by where the reader is.
+  function _woSeeQueue(rs) {
+    if (!rs) return [];
+    if (rs.mode === 'service') {
+      var q = [], t = rs.target;
+      if (t) [t].concat(t.more || []).forEach(function(x) { q.push(_woSeeOfTarget(x)); });
+      if (rs.see) _woSeeDiff(rs.see, { secs: _woSeeSecs(), parts: [] }, SBQ._lcsMap).list.forEach(function(e) { q.push(e); });
+      return q;
+    }
+    if (rs.mode === 'liturgy' && rs.see) return _woSeeDiff(rs.see, _woSeeSnap(), SBQ._lcsMap).list;
+    return [];
+  }
+  function _woSeeStart(list, quiet) {
+    _woSeeQ = list;
+    if (!list || !list.length) return;
+    if (quiet) { _woSeeLight(list, false); _woSeeTell(0, true); }
+    else _woSeeGo(0);
+  }
+  function _woSeeGo(k) {
+    var e = _woSeeQ && _woSeeQ[k];
+    if (!e) return;
+    _woSeeLight([e], true);
+    _woSeeTell(k, false);
+  }
+  function _woSeeTell(k, quiet) {
+    var q = _woSeeQ, e = q && q[k];
+    if (!e) return;
+    var n = q.length - k - 1;
+    var msg = (quiet ? 'Updated from another device: ' : 'Changed on another device: ') + e.name + ' \u2014 ' + _woSeeWords(e) +
+      (n ? ' \u00b7 ' + n + ' more' : '');
+    showToast(msg, 'info', quiet ? { action: 'Show', duration: 10000, onAction: function() { _woSeeGo(k); } }
+      : n ? { action: 'Next', duration: 10000, onAction: function() { _woSeeGo(k + 1); } } : { duration: 6000 });
+  }
+  // Where a change is on the page: the book when it is open, else the builder.
+  function _woSeeEl(e) {
+    var q = function(v) { return String(v == null ? '' : v).replace(/["\\]/g, ''); };
+    if (_lb2Open()) {
+      var bk = $('lb2Body');
+      if (!bk) return null;
+      var bsec = e.sec ? bk.querySelector('.ldoc-sec[data-sec="' + q(e.sec) + '"]') : null;
+      if (e.part) {
+        var p = bk.querySelector('.ldoc-part[data-part="' + q(e.part) + '"]');
+        if (p && e.slide !== null && e.slide !== undefined && e.many) {
+          var sl = p.querySelectorAll('.ldoc-slide')[e.slide];
+          if (sl) return sl;
+        }
+        return p || bsec;
+      }
+      return bsec ? (bsec.querySelector('.ldoc-sh, .ldoc-h, h2, h3') || bsec) : null;
+    }
+    var host = $('woLiturgyBuilder');
+    if (!host || !_lbdIsActive()) return null;
+    if (e.part) {
+      var el = host.querySelector('.lbw-el[data-song="' + q(e.part) + '"], .lbw-el[data-item="' + q(e.part) + '"]');
+      if (el && e.slide !== null && e.slide !== undefined && e.many) {
+        var bs = el.querySelector('.lbw-slide[data-idx="' + e.slide + '"]');
+        if (bs && bs.getClientRects().length) return bs;
+      }
+      if (el && el.getClientRects().length) return el;
+    }
+    // A part folded under its section's heading: the heading.
+    return e.sec ? host.querySelector('.lbw-sec[data-sec="' + q(e.sec) + '"] > .lbw-h') : null;
+  }
+  // Lit for three seconds, found again as the page redraws; the first brought
+  // into sight when asked (its section unfolded in the builder first).
+  function _woSeeLight(list, scroll) {
+    if (document.body.classList.contains('lcd-console-open')) {
+      var f = list[0];
+      if (!f) return;
+      if (f.lcd) _orderSyncFlash(f.lcd);
+      else if (f.sec) _orderSyncFlashSections([f.sec]);
+      return;
+    }
+    var f0 = list[0];
+    if (scroll && f0 && f0.part && f0.sec && !_lb2Open() && _lbdFolded[f0.sec]) { delete _lbdFolded[f0.sec]; lbdRender(); }
+    clearInterval(_woSeeT);
+    var off = function() { Array.prototype.forEach.call(document.querySelectorAll('.wo-chg'), function(x) { x.classList.remove('wo-chg'); }); };
+    off();
+    var until = Date.now() + ORDER_SYNC_FLASH_MS, went = !scroll;
+    var tick = function() {
+      list.forEach(function(e, i) {
+        var el = _woSeeEl(e);
+        if (!el) return;
+        if (!el.classList.contains('wo-chg')) el.classList.add('wo-chg');
+        if (!went && i === 0) { went = true; try { el.scrollIntoView({ block: 'center' }); } catch (x) {} }
+      });
+      if (Date.now() >= until) { clearInterval(_woSeeT); _woSeeT = 0; off(); }
+    };
+    tick();
+    _woSeeT = setInterval(tick, 400);
   }
 
   // Back online (the offline bar's Refresh, window.lhcRefreshHere): what the
@@ -47116,7 +47349,17 @@ var WO = (function() {
         if (_rs.mode === 'service' && _rs.fs && !document.body.classList.contains('lcd-workspace-fullscreen')) {
           lcdToggleWorkspaceFullscreen(true);
         }
-        if (_rs.target) { _orderSyncRevealTarget(_rs.target); return; }
+        // The Liturgy Book left open over the builder: drawn again from the
+        // order as it now is. It kept the old order's words (gotcha 200).
+        if (_rs.book && _lb2Open()) _lb2Rerender(true);
+        // What changed, to go to (gotcha 200).
+        var _see = [];
+        try { _see = _woSeeQueue(_rs); } catch (e) { console.warn('[OrderSync] what changed:', e); }
+        _woSeeQ = _see;
+        // Only LCD Projection has the rail the target is a row of: in the
+        // builder this looked for slide boxes that are not there, gave up,
+        // and left the page at its top.
+        if (_rs.mode === 'service' && _rs.target) { _orderSyncRevealTarget(_rs.target); return; }
         if (_rs.mode === 'service' && _rs.live) {
           // The slide the operator had, once the schedule is drawn again.
           var _tries = 0;
@@ -47127,11 +47370,16 @@ var WO = (function() {
             if (k === _rs.live.key) return;
             if (++_tries < 12) setTimeout(_back, 250);
           })();
-        } else if (_rs.mode === 'liturgy' && _rs.scroll) {
-          setTimeout(function() {
-            var se = document.scrollingElement || document.documentElement;
-            if (se) se.scrollTop = _rs.scroll;
-          }, 0);
+          // A section changed: shown on the rail, the slide left as it was.
+          if (_see.length) setTimeout(function() { _woSeeStart(_see, !!_rs.quiet); }, 700);
+        } else if (_rs.mode === 'liturgy') {
+          if (_rs.scroll) {
+            setTimeout(function() {
+              var se = document.scrollingElement || document.documentElement;
+              if (se) se.scrollTop = _rs.scroll;
+            }, 0);
+          }
+          if (_see.length) setTimeout(function() { _woSeeStart(_see, !!_rs.quiet); }, 120);
         }
       }, 60);
     }
@@ -66227,6 +66475,7 @@ var WO = (function() {
   // is opened again the way it was opened.
   function sbmLiveRefresh() {
     _sbmLiveBanner(false);
+    var snap = _sbmRefreshSnap(_sbmSongs());
     var ids = _sbmLive ? _sbmLive.ids.slice() : [];
     var cur = _sbmSong(), keep = null;
     if (cur) {
@@ -66255,22 +66504,181 @@ var WO = (function() {
       // Back to the song the reader was on. A standalone book's item ids carry
       // their place in it, so a reorder on another device renumbers them and
       // the old id is gone: found again by which copy of which song it was.
-      if (keep) {
-        var t0 = Date.now();
-        (function back() {
-          if (songOrderSections === before && Date.now() - t0 < 10000) { setTimeout(back, 200); return; }
-          // The reader's own id, not _sbmSid: a render in between has already
-          // moved _sbmSid to the first song when the old id went. And only
-          // on the reading surface -- in Page view this drew it over the pages.
-          var list = _sbmSongs();
-          if (list.length && _sbmActive() && !list.some(function(x) { return x.id === keep.sid; })) {
-            var hit = _sbmPhoneFind(list, keep.sid, keep.base, keep.nth);
-            if (hit && hit.id !== _sbmSid) sbmSelectSong(hit.id);
-          }
-        })();
-      }
+      var t0 = Date.now();
+      (function back() {
+        if (songOrderSections === before && Date.now() - t0 < 10000) { setTimeout(back, 200); return; }
+        // The reader's own id, not _sbmSid: a render in between has already
+        // moved _sbmSid to the first song when the old id went. And only
+        // on the reading surface -- in Page view this drew it over the pages.
+        var list = _sbmSongs();
+        if (keep && list.length && _sbmActive() && !list.some(function(x) { return x.id === keep.sid; })) {
+          var hit = _sbmPhoneFind(list, keep.sid, keep.base, keep.nth);
+          if (hit && hit.id !== _sbmSid) sbmSelectSong(hit.id);
+        }
+        // Then to what changed (2026-12-18).
+        _sbmRefreshAfter(snap);
+      })();
       if (_sbmLive) _sbmLiveCheck(true);
     });
+  }
+
+  // ---- Refresh goes to what changed (2026-12-18) ----
+  // The operator, on the "This songbook changed on another device" banner:
+  // "everytime a user hits the refresh, can they be directed to the part
+  // that was changed?" What the reader sees of every song -- its name, the
+  // key it is sung in, its version, its words a line at a time, its choir
+  // parts -- is noted as Refresh is pressed and again once the book has
+  // it; the song in front when it changed, else the first that did, is
+  // opened at the first line that changed and the changed lines are lit
+  // for a few seconds. A toast says what changed, with Next for any other
+  // song that changed.
+  var _sbmRefreshQ = null, _sbmRefreshT = 0;
+  function _sbmRefreshSnap(list) {
+    var all = (list || []).filter(function(x) { return x && x.itemType !== 'blank'; });
+    return all.map(function(x, i) {
+      var base = _sbBaseSongId(x), nth = 0, lines = null;
+      for (var k = 0; k < i; k++) if (_sbBaseSongId(all[k]) === base) nth++;
+      try { lines = _sbmLinesOf(x); } catch (e) { lines = null; }
+      var rows = _sbVoiceLines[base];
+      return { id: x.id, base: base, nth: nth, title: String(x.title || ''), steps: _sbmStepsOf(x) || 0, version: String(x.versionId || ''),
+        lines: lines, text: lines ? '' : _sbmLiveText(_sbmLyricsSource(x)),
+        hasChoir: Array.isArray(rows), choir: (rows || []).map(function(r) { return { id: String(r.id || ''), k: [r.part || '', r.section || '', String(r.text == null ? '' : r.text).replace(/\s+$/, '')].join('|') }; }) };
+    });
+  }
+  // (pure) The places of b, the lines now, that are new or changed since a;
+  // lines only taken out are marked at the line that now follows them.
+  function _sbmChangedAt(a, b, lcs) {
+    var m = lcs(a, b), out = [], j, i;
+    if (!m) { for (j = 0; j < b.length; j++) if (a[j] !== b[j]) return [j]; return b.length < a.length && b.length ? [b.length - 1] : []; }
+    var hit = {};
+    m.forEach(function(x) { if (x > -1) hit[x] = true; });
+    for (j = 0; j < b.length; j++) if (!hit[j]) out.push(j);
+    if (out.length) return out;
+    for (i = 0; i < a.length; i++) {
+      if (m[i] > -1) continue;
+      for (var k = i + 1; k < a.length; k++) if (m[k] > -1) return [m[k]];
+      return b.length ? [b.length - 1] : [];
+    }
+    return [];
+  }
+  // (pure) What changed between two notes of the book: each song by which
+  // copy of which song it is, in the order it is sung now.
+  function _sbmRefreshDiff(before, after, lcs) {
+    var key = function(x) { return x.base + '#' + x.nth; }, B = {}, seen = {}, out = [];
+    (before || []).forEach(function(b) { B[key(b)] = b; });
+    (after || []).forEach(function(a) {
+      var b = B[key(a)];
+      if (!b) { out.push({ sid: a.id, title: a.title, what: ['added'], lines: [], choir: [] }); return; }
+      seen[key(a)] = true;
+      var what = [], lines = [], choir = [];
+      if (a.title !== b.title) what.push('title');
+      if (a.steps !== b.steps) what.push('key');
+      if (a.version !== b.version) what.push('version');
+      if (a.lines && b.lines) {
+        if (a.lines.join('\n') !== b.lines.join('\n')) { what.push('words'); lines = _sbmChangedAt(b.lines, a.lines, lcs); }
+      } else if ((a.lines ? a.lines.join('\n') : a.text) !== (b.lines ? b.lines.join('\n') : b.text)) what.push('words');
+      if (a.hasChoir && b.hasChoir) {
+        var ak = a.choir.map(function(r) { return r.k; }), bk = b.choir.map(function(r) { return r.k; });
+        if (ak.join('\n') !== bk.join('\n')) { what.push('choir'); choir = _sbmChangedAt(bk, ak, lcs).map(function(j) { return a.choir[j] ? a.choir[j].id : ''; }).filter(Boolean); }
+      }
+      if (what.length) out.push({ sid: a.id, title: a.title, what: what, lines: lines, choir: choir, sec: lines.length && a.lines ? _sbmSecAt(a.lines, lines[0]) : '' });
+    });
+    var gone = (before || []).filter(function(b) { return !seen[key(b)]; }).length;
+    var nowOrder = (after || []).map(key).filter(function(k) { return B[k]; }).join(',');
+    var wasOrder = (before || []).map(key).filter(function(k) { return seen[k]; }).join(',');
+    return { changes: out, gone: gone, moved: nowOrder !== wasOrder };
+  }
+  // (pure) The section a line is in: the nearest section name above it.
+  function _sbmSecAt(lines, at) {
+    for (var i = Math.min(at, lines.length - 1); i >= 0; i--) {
+      var t = String(lines[i] || '').trim(), m = /^\[(.+)\]$/.exec(t);
+      if (m) return m[1].trim();
+      if (/^(verse|chorus|bridge|pre-?chorus|ending|outro|intro|tag|interlude)(\s*\d*)?:?$/i.test(t)) return t.replace(/:$/, '');
+    }
+    return '';
+  }
+  // (pure) What changed in a song, in words for the toast.
+  function _sbmRefreshWhat(c) {
+    var bits = [];
+    c.what.forEach(function(w) {
+      if (w === 'added') bits.push('added to the songbook');
+      else if (w === 'title') bits.push('its name');
+      else if (w === 'key') bits.push('its key');
+      else if (w === 'version') bits.push('the version sung');
+      else if (w === 'words') {
+        var n = c.lines.length;
+        bits.push(n ? n + ' line' + (n === 1 ? '' : 's') + (c.sec ? ' in ' + c.sec : '') : 'its words');
+      } else if (w === 'choir') bits.push('its choir parts');
+    });
+    return bits.join(', ');
+  }
+  // Once the book has what changed: the choir parts it had read again
+  // first (a few seconds at most), then noted again and compared.
+  function _sbmRefreshAfter(snap, none) {
+    var t0 = Date.now(), need = (snap || []).filter(function(x) { return x.hasChoir; }).map(function(x) { return x.base; });
+    (function wait() {
+      if (!_sbmBookOpen()) return;
+      if (need.some(function(b) { return !_sbVoiceLines[b]; }) && Date.now() - t0 < 4000) { setTimeout(wait, 250); return; }
+      _sbmRefreshShow(_sbmRefreshDiff(snap, _sbmRefreshSnap(_sbmSongs()), SBQ._lcsMap), none);
+    })();
+  }
+  // The song in front first when it is one of them, then the rest as sung.
+  function _sbmRefreshShow(res, none) {
+    var ch = res.changes.slice(), at = ch.findIndex(function(c) { return c.sid === _sbmSid; });
+    if (at > 0) ch.unshift(ch.splice(at, 1)[0]);
+    if (!ch.length) {
+      showToast(res.gone || res.moved ? 'The song order changed on another device' : (none || 'Up to date: nothing you can see here changed'), 'info');
+      return;
+    }
+    _sbmRefreshQ = ch;
+    _sbmRefreshGo(0);
+  }
+  function _sbmRefreshGo(k) {
+    var q = _sbmRefreshQ, c = q && q[k]; if (!c) return;
+    var here = _sbmActive();
+    if (here && c.sid !== _sbmSid && _sbmSongs().some(function(x) { return x.id === c.sid; })) sbmSelectSong(c.sid, true);
+    if (here) setTimeout(function() { _sbmRefreshLight(c); }, 150);
+    var n = q.length - k - 1;
+    showToast('Changed on another device: ' + (c.title || 'a song') + ' \u2014 ' + _sbmRefreshWhat(c) + (n ? ' \u00b7 ' + n + ' more song' + (n === 1 ? '' : 's') : ''), 'info',
+      n ? { action: 'Next', duration: 10000, onAction: function() { _sbmRefreshGo(k + 1); } } : { duration: 6000 });
+  }
+  // What changed, found on the song as drawn (and found again while the
+  // light lasts: a redraw makes new lines), brought into sight once, lit.
+  function _sbmRefreshFind(c) {
+    var root = document.getElementById('sbmRoot'), out = []; if (!root) return out;
+    var ly = document.getElementById('sbmLyrics');
+    if (ly && c.lines.length) {
+      var blocks = _sbmXpBlocks(ly);
+      c.lines.forEach(function(i) { if (blocks[i]) out.push(blocks[i]); });
+    }
+    c.choir.forEach(function(id) {
+      var el = root.querySelector('.vl-ln[data-line-id="' + String(id).replace(/["\\]/g, '') + '"]');
+      if (el) out.push(el);
+    });
+    if (!out.length && c.what.indexOf('words') > -1) { var w = document.getElementById('sbmWordsCard'); if (w) out.push(w); }
+    if (c.what.indexOf('key') > -1) { var kc = root.querySelector('.sbv-cell--key'); if (kc) out.push(kc); }
+    if (c.what.indexOf('title') > -1 || c.what.indexOf('version') > -1 || c.what.indexOf('added') > -1) { var tt = root.querySelector('.sbv-title'); if (tt) out.push(tt); }
+    return out;
+  }
+  function _sbmRefreshLight(c) {
+    clearInterval(_sbmRefreshT);
+    var until = Date.now() + 3200, scrolled = false;
+    var tick = function() {
+      var els = _sbmRefreshFind(c), root = document.getElementById('sbmRoot');
+      els.forEach(function(el) { if (!el.classList.contains('sbm-chg')) el.classList.add('sbm-chg'); });
+      if (!scrolled && els.length && root) {
+        scrolled = true;
+        var first = els.filter(function(el) { return el.closest && el.closest('#sbmWordsCard, .sbm-score, #sbmLyrics'); })[0] || els[0];
+        var r = first.getBoundingClientRect(), rr = root.getBoundingClientRect();
+        if (r.top < rr.top + 90 || r.bottom > rr.bottom - 120) root.scrollTop += r.top - rr.top - Math.round(rr.height * 0.3);
+      }
+      if (Date.now() >= until) {
+        clearInterval(_sbmRefreshT); _sbmRefreshT = 0;
+        Array.prototype.forEach.call(document.querySelectorAll('#sbmRoot .sbm-chg'), function(el) { el.classList.remove('sbm-chg'); });
+      }
+    };
+    tick();
+    _sbmRefreshT = setInterval(tick, 400);
   }
 
   // ==================== PHONE VIEW: THE SONG AS A PHONE SHOWS IT ====================
@@ -83531,6 +83939,7 @@ var WO = (function() {
     var btn = $('sbRefreshBtn');
     if (btn) { btn.disabled = true; btn.querySelector('i').className = 'fa-solid fa-spinner fa-spin'; }
 
+    var snap = _sbmRefreshSnap(_sbmSongs());
     SBQ.loadOrder(currentOrderData.id).then(function(result) {
       // The poll's own way in (gotcha 194). Refresh used to take the drawn
       // words (richLyrics) and leave the words themselves (customLyrics): the
@@ -83543,7 +83952,9 @@ var WO = (function() {
         sbApplyBroadcast({ orderId: currentOrderData.id, songs: result.items.map(_sbIncomingOf), src: 'db', rows: result._rows });
       }
       sbSyncFromRemote();
-      showToastWO('Synced latest changes', 'success');
+      // What changed is gone to and lit, as the banner's Refresh does; the
+      // redraw the changes ask for comes first (_sbmRemoteRedraw, 120ms).
+      setTimeout(function() { _sbmRefreshAfter(snap, 'Synced: nothing here changed'); }, 400);
     }).catch(function(e) {
       console.warn('[sbRefresh] Failed:', e);
       showToastWO('Sync failed — check connection', 'error');
@@ -162462,6 +162873,10 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .ver-pill--orig { background: var(--sbm-navy); color: #fff; }
 
 /* ---- Live: the banner for a change made on another device ------------- */
+/* What changed on another device, lit after Refresh (2026-12-18). */
+/* What another device changed, lit after Reload order (gotcha 200). */
+.wo-chg { background-color: rgba(245, 158, 11, .2) !important; box-shadow: 0 0 0 3px rgba(245, 158, 11, .55) !important; border-radius: 6px; transition: background-color .6s, box-shadow .6s; }
+#sbmRoot .sbm-chg { background: rgba(245, 158, 11, .32); box-shadow: 0 0 0 4px rgba(245, 158, 11, .32); border-radius: 6px; transition: background .6s, box-shadow .6s; }
 .sbm-live { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 3650; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 999px; background: #b45309; color: #fff; font: 600 13px/1.2 var(--sbm-font-ui); box-shadow: 0 10px 30px rgba(0,0,0,0.3); max-width: calc(100vw - 16px); animation: sbmLivePulse 1.6s ease-in-out infinite; }
 @keyframes sbmLivePulse { 0%, 100% { background: #b45309; } 50% { background: #f59e0b; } }
 .sbm-live__btn { min-height: 30px; padding: 0 12px; }
