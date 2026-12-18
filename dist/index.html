@@ -69240,12 +69240,49 @@ var WO = (function() {
     var notes = which === 'guitar' ? (d.frets ? L.fretNotes(d.frets) : []) : d.notes;
     return { shown: shown, d: d, notes: notes, flats: L.flatsFor(shown) };
   }
+  // A chord of the sheet: every chord of the song is a step away, the line
+  // it is on and every line after it to the song's end (2026-12-18: "the
+  // next button also allows to play the subsequent line chords - all the
+  // way to the end"), each with the words it is played on. -> { items, at }
+  // or null when the chord is not on the sheet.
+  function _ccBigSong(spot) {
+    var S = _ccS, L = _ccL(), song = S ? _ccSongOf(S.sid) : null;
+    if (!song || !spot) return null;
+    var book = _ccBook(S.base), sheet = _ccSheetOf(song), items = [], at = -1;
+    sheet.spots.forEach(function(line) {
+      var lyric = _ccLyricOf(sheet.rows, line.row);
+      var sec = line.secName ? line.secName + (line.run > 1 ? ' (' + _ccOrd(line.run) + ' time)' : '') : '';
+      line.tokens.forEach(function(tok) {
+        if (tok.spot === spot) at = items.length;
+        items.push({ spot: tok.spot, chord: tok.chord, card: L.cardFor(book.cards, tok.spot, tok.chord),
+          word: _ccWordAt(lyric, tok.col), seq: null, sec: sec, lyric: lyric, col: tok.col, line: line.line });
+      });
+    });
+    return at < 0 ? null : { items: items, at: at };
+  }
+  // The line the chord is played in, its word marked.
+  function _ccBigLineHtml(lyric, col) {
+    var w = String(lyric == null ? '' : lyric), sq = function(t) { return escapeHtml(t.replace(/\s{2,}/g, ' ')); };
+    if (!w.trim()) return '';
+    var i = Math.max(0, col | 0);
+    if (i >= w.length) return '<div class="ccb__line">' + sq(w.trim()) + '</div>';
+    while (i < w.length && /\s/.test(w.charAt(i))) i++;
+    var a = i, b = i;
+    while (a > 0 && /\S/.test(w.charAt(a - 1))) a--;
+    while (b < w.length && /\S/.test(w.charAt(b))) b++;
+    return '<div class="ccb__line">' + sq(w.slice(0, a).replace(/^\s+/, '')) + '<b>' + sq(w.slice(a, b)) + '</b>' + sq(w.slice(b).replace(/\s+$/, '')) + '</div>';
+  }
   function _ccBigOpen(el) {
     var S = _ccS; if (!S || !el) return;
-    var row = el.closest ? el.closest('.cc-dgrow') : null;
-    var tiles = row ? Array.prototype.slice.call(row.querySelectorAll('.cc-dg')) : [el];
     var items = [], at = 0;
-    tiles.forEach(function(t) { var it = _ccBigItem(t); if (!it) return; if (t === el) at = items.length; items.push(it); });
+    var all = el.getAttribute && el.getAttribute('data-spot') ? _ccBigSong(el.getAttribute('data-spot')) : null;
+    if (all) { items = all.items; at = all.at; }
+    else {
+      // A sequence's steps: its own row.
+      var row = el.closest ? el.closest('.cc-dgrow') : null;
+      var tiles = row ? Array.prototype.slice.call(row.querySelectorAll('.cc-dg')) : [el];
+      tiles.forEach(function(t) { var it = _ccBigItem(t); if (!it) return; if (t === el) at = items.length; items.push(it); });
+    }
     if (!items.length) return;
     var was = _ccBigS;
     _ccBigS = { items: items, i: at, which: _ccView() === 'guitar' ? 'guitar' : 'keys', pushed: !!(was && was.pushed), from: el };
@@ -69273,7 +69310,8 @@ var WO = (function() {
     };
     var nav = function(d) {
       var off = d === 'prev' ? B.i === 0 : B.i >= n - 1;
-      return '<button type="button" class="ccb__nav" data-ccb="' + d + '" aria-label="' + (d === 'prev' ? 'The chord before' : 'The next chord') + '"' + (off ? ' disabled' : '') + '>' +
+      var nx = d === 'next' && !off ? B.items[B.i + 1] : null, across = !!(nx && nx.line && nx.line !== it.line);
+      return '<button type="button" class="ccb__nav' + (across ? ' is-across' : '') + '" data-ccb="' + d + '" aria-label="' + (d === 'prev' ? 'The chord before' : (across ? 'The next chord, on the next line' : 'The next chord')) + '"' + (off ? ' disabled' : '') + '>' +
         '<i class="fa-solid fa-chevron-' + (d === 'prev' ? 'left' : 'right') + '" aria-hidden="true"></i></button>';
     };
     var pic;
@@ -69285,11 +69323,14 @@ var WO = (function() {
       var r = _ccKeysRange(g.notes);
       pic = '<div class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(g.notes, r[0], r[1], g.flats, false) + '</div>';
     } else pic = '<p class="ccb__none">This chord' + '\u2019' + 's name cannot be read, so it has no picture.</p>';
-    var sub = [it.word ? 'on \u201c' + it.word + '\u201d' : '', it.seq != null ? 'step ' + (it.seq + 1) : '', n > 1 ? (B.i + 1) + ' of ' + n : ''].filter(Boolean).join(' \u00b7 ');
+    var sub = [it.word ? 'on \u201c' + it.word + '\u201d' : '', it.sec || '', it.seq != null ? 'step ' + (it.seq + 1) : '', n > 1 ? (B.i + 1) + ' of ' + n : ''].filter(Boolean).join(' \u00b7 ');
+    // A new line: said, as the arrow goes on into it.
+    var prev = B.items[B.i - 1], newLine = !!(it.line && prev && prev.line && prev.line !== it.line);
     box.innerHTML = '<div class="ccb__card" tabindex="-1">' +
       '<button type="button" class="ccb__x" data-ccb="close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>' +
       '<div class="ccb__head">' + (n > 1 ? nav('prev') : '') + '<div class="ccb__t"><div class="ccb__name">' + escapeHtml(g.shown) + '</div>' +
         (sub ? '<div class="ccb__sub">' + escapeHtml(sub) + '</div>' : '') + '</div>' + (n > 1 ? nav('next') : '') + '</div>' +
+      (it.line ? '<div class="ccb__lnwrap' + (newLine ? ' is-new' : '') + '">' + (newLine ? '<span class="ccb__lnnew">Next line</span>' : '') + _ccBigLineHtml(it.lyric, it.col) + '</div>' : '') +
       '<div class="ccb__tabs" role="group">' + tab('keys', 'fa-keyboard', 'Keyboard') + tab('guitar', 'fa-guitar', 'Guitar') + '</div>' +
       '<div class="ccb__pic">' + pic + '</div>' +
       (g.notes.length ? '<div class="ccb__notes"><span>Low to high</span>' + g.notes.map(function(m) { return '<b>' + escapeHtml(L.noteName(m, g.flats)) + '</b>'; }).join('<i aria-hidden="true">\u00b7</i>') + '</div>' : '') +
@@ -180344,17 +180385,17 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-vchip.is-on { background: #04756f; border-color: #04756f; color: #fff; }
 .cc-dgrow { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 8px 10px; }
 .cc-dgrow.is-this { background: #fbf3df; border-radius: 0 0 10px 10px; box-shadow: inset 3px 0 0 #b8862f; }
-.cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; width: 142px; padding: 10px 7px; border-radius: 12px; border: 1.5px solid #e3ddcf; background: #fff; color: inherit; cursor: pointer;
+.cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; width: 152px; padding: 11px 8px; border-radius: 12px; border: 1.5px solid #e3ddcf; background: #fff; color: inherit; cursor: pointer;
   touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: background .12s, border-color .12s, transform .12s, box-shadow .12s; }
 .cc-dg:hover { border-color: #8fd8cd; }
 .cc-dg:focus-visible { outline: 2px solid #04756f; outline-offset: 2px; }
-.cc-dg__n { font: 700 20px/1 Georgia, 'Source Serif 4', serif; color: #04756f; }
+.cc-dg__n { font: 700 22px/1 Georgia, 'Source Serif 4', serif; color: #04756f; }
 .cc-dg.has-card .cc-dg__n { text-decoration: underline dotted #b8862f; text-underline-offset: 3px; }
 .cc-dg__pic { display: flex; justify-content: center; width: 100%; }
 .cc-dg .cc-kbwrap { display: block; width: 100%; overflow: hidden; pointer-events: none; }
-.cc-dg .cc-kbwrap--read .cc-kb { height: 56px; min-width: 0; }
+.cc-dg .cc-kbwrap--read .cc-kb { height: 64px; min-width: 0; }
 .cc-dg .cc-k__n { display: none; }
-.cc-dg .cc-gb { --cc-gw: 17px; --cc-gh: 16px; padding-left: 18px; pointer-events: none; }
+.cc-dg .cc-gb { --cc-gw: 18px; --cc-gh: 18px; padding-left: 18px; pointer-events: none; }
 .cc-dg .cc-gb__top { height: 16px; }
 .cc-dg .cc-gb__nut { font-size: 11px; }
 .cc-dg .cc-gb__neck.is-nut::before { height: 4px; }
@@ -180383,10 +180424,10 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 /* A phone: three chords a row, each setting's name over its choices. */
 @media (max-width: 520px) {
   .cc .cc-dg { width: calc((100% - 16px) / 3); padding: 8px 3px; }
-  .cc-dg .cc-kbwrap--read .cc-kb { height: 52px; }
-  .cc-dg .cc-gb { --cc-gw: 13px; --cc-gh: 15px; padding-left: 14px; }
+  .cc-dg .cc-kbwrap--read .cc-kb { height: 58px; }
+  .cc-dg .cc-gb { --cc-gw: 14px; --cc-gh: 17px; padding-left: 14px; }
   .cc-dg .cc-gb__fr { left: -14px; }
-  .cc-dg__n { font-size: 18px; }
+  .cc-dg__n { font-size: 20px; }
   .cc-pset__l { flex-basis: 100%; }
 }
 /* A chord large: nearly the whole screen, over the card. */
@@ -180404,6 +180445,14 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .ccb__t { min-width: 0; text-align: center; }
 .ccb__name { font: 700 clamp(46px, 8vw, 76px)/1 Georgia, 'Source Serif 4', serif; color: #04756f; }
 .ccb__sub { margin-top: 6px; font-size: 15px; color: #5b564b; }
+/* The line the chord is played in (2026-12-18): Next runs on into the next. */
+.ccb__lnwrap { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: -4px auto 0; max-width: 100%; padding: 0 12px; }
+.ccb__line { max-width: 100%; font: italic 18px/1.35 'Source Serif 4', Georgia, serif; color: #5b564b; text-align: center; overflow-wrap: anywhere; }
+.ccb__line b { font-style: normal; color: #04756f; background: #e6f4f1; border-radius: 4px; padding: 0 3px; }
+.ccb__lnnew { font: 700 11px/1 var(--sbm-font-ui, inherit); letter-spacing: .06em; text-transform: uppercase; color: #fff; background: #b8862f; border-radius: 999px; padding: 4px 9px; }
+.ccb__lnwrap.is-new .ccb__line { animation: ccbLineIn .35s ease-out; }
+@keyframes ccbLineIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.ccb__nav.is-across { border-color: #b8862f; color: #8a6a1f; }
 .ccb__nav { flex: 0 0 auto; width: 52px; height: 52px; border-radius: 50%; border: 1.5px solid #04756f; background: #fff; color: #04756f; font-size: 20px; cursor: pointer; touch-action: manipulation; }
 .ccb__nav:disabled { opacity: .25; cursor: default; }
 .ccb__tabs { display: flex; gap: 8px; justify-content: center; }
@@ -180444,6 +180493,7 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
   .ccb__str { padding-left: 34px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .ccb__lnwrap.is-new .ccb__line { animation: none; }
   .cc .cc-dg, .cc .cc-dg.is-now { transition: none; transform: none; }
   .cc-dg.is-hit, .cc-sc.is-hit, .cc-chip.is-hit, .cc-step.is-hit { animation: none; }
   .cc .cc-mic.is-recording { animation: none; }
