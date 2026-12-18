@@ -12525,6 +12525,92 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/chord-cards-harness.js` sections 7b and 7c check it (231 checks
     in all), with 43 mutation cases.
 
+199. **The Songbook's Refresh goes to what changed.** From the operator
+    (2026-12-18), on the "This songbook changed on another device" banner:
+    "everytime a user hits the refresh, can they be directed to the part that
+    was changed?" Refresh opened the book again on the song the reader was on
+    and said nothing of where the change was.
+    - **What the reader sees is noted twice**: as Refresh is pressed and once
+      the book has the change (`_sbmRefreshSnap`): every song by WHICH COPY OF
+      WHICH SONG it is (its library song and which time it comes, never its
+      id: a standalone book's ids carry their place and are renumbered by a
+      move, gotcha 20), its name, the key it is sung in (`_sbmStepsOf`), its
+      version, its words a line at a time (`_sbmLinesOf`: the song view's own
+      blocks; formatted words that are not one line a block as their text), and
+      its choir parts (`_sbVoiceLines`, by part, section and words).
+    - **Compared** (`_sbmRefreshDiff`, pure, over `SBQ._lcsMap`): a line new
+      or changed is marked where it is now; lines only taken out are marked at
+      the line that now follows them (`_sbmChangedAt`); the section a changed
+      line is in is named (`_sbmSecAt`); choir rows by their ids now; a song
+      added; songs taken out or moved only said. The choir parts are compared
+      only when both notes have them, and the second note waits up to four
+      seconds for the parts Refresh read again (`_sbmRefreshAfter`).
+    - **Gone to** (`_sbmRefreshShow`, `_sbmRefreshGo`): the song in front
+      first when it changed, else the first that did as sung, opened without
+      a scroll to its top (`sbmSelectSong(sid, true)`) -- only on the reading
+      surface: in Page view it is said, nothing is drawn over the pages. A
+      toast: "Changed on another device: <song> -- 1 line in Chorus", with
+      **Next** (ten seconds) to each other song that changed. Nothing seen
+      changed is said too.
+    - **Lit** (`_sbmRefreshLight`): the changed lines (`#sbmLyrics` blocks by
+      their place), choir lines (`.vl-ln[data-line-id]`), the Key cell or the
+      title, amber (`.sbm-chg`) for about three seconds, found again every
+      400ms because a redraw makes new lines, the first brought into sight
+      once, a third of the way down.
+    - Both Refreshes do it: the banner's (`sbmLiveRefresh`, after the book is
+      open again and the reader is back on their song) and More's
+      (`sbRefresh`, 400ms after its redraw).
+    `tools/songbook-refresh-goto-harness.js` checks it (36 checks: the lines,
+    the comparison, the order and the toast, the wait, the wiring), with 20
+    mutation cases.
+
+200. **An order's Reload goes to what changed, in the Liturgy Builder, the
+    Liturgy Book and LCD Projection.** From the operator (2026-12-18), once
+    the Songbook's Refresh did (gotcha 199): "can the same be done for
+    liturgy builder/book and LCD?" Reload order (the banner, the offline
+    bar's Refresh) kept the step but said nothing of where the change was.
+    LCD Projection showed the first change only (gotcha 191). In the builder
+    a target kept from a banner sent the reload looking for LCD slide boxes
+    that are not there: it gave up quietly and RETURNED before the scroll
+    was put back, so the page sat at its top. An open Liturgy Book kept the
+    old order's words: nothing drew it again.
+    - **Noted as the order is read again** (`_orderSyncReload`, in
+      `_orderSyncResume`): `see` -- in the builder (the book open over it or
+      not) the whole order as the export's model has it (`_woSeeSnap` ->
+      `_woSeeSnapOf`, pure: sections, and each part's name and words a slide
+      at a time, a song's key from its line); in LCD Projection its sections
+      only (`_woSeeSecs`), its items being the tick's own -- plus `book` and
+      `quiet`.
+    - **Compared** (`_woSeeDiff`, pure, over `SBQ._lcsMap`), in the order the
+      page now has: a section added (said once, not part by part), renamed,
+      moved, its notes, parts taken out of it; a part added, moved (and from
+      where), renamed, its words -- the first slide that changed -- and a
+      song's key. Sections taken out are counted.
+    - **The tick keeps every change** (`_orderSyncTargetFor`): edits first,
+      then additions, then moves, each group in the order the items stand,
+      each with `what`; the first is the target, `more` the rest. LCD's queue
+      is those (`_woSeeOfTarget`; an edit with no slide named is "changed",
+      as a part may only have been renamed) and then the sections compared.
+    - **Gone to** (`_woSeeQueue`, `_woSeeStart`, `_woSeeGo`, `_woSeeTell`):
+      the resume draws an open Book again (`_lb2Rerender(true)`), makes the
+      queue once the step is back, and: in LCD Projection the first through
+      the rail's own reveal as before -- its toast now the queue's -- and the
+      rest by the rail's focus, never selected (the slide on the wall is the
+      congregation's); in the builder its scroll put back, then the first
+      brought into sight and lit. A toast: "Changed on another device:
+      Confession -- slide 2 changed · 1 more", with Next. A reload the
+      builder made by itself, being quiet (gotcha 186), does not move the
+      page: every change is lit where it is, and the toast offers Show.
+    - **Lit** (`_woSeeLight`, `.wo-chg`, amber): the slide when it is shown,
+      else the part, else its section's heading (`_woSeeEl`: the book's
+      `.ldoc-part[data-part]` and `.ldoc-slide`, the builder's
+      `.lbw-el[data-song|data-item]` and `.lbw-slide[data-idx]`), found again
+      every 400ms for three seconds as the page redraws; a part folded under
+      its section is unfolded first. In LCD Projection the rail's own light.
+    `tools/order-refresh-goto-harness.js` checks it (39 checks: the tick's
+    list, the note, the comparison, the words, each place's queue, going,
+    quiet and Next, the wiring), with 25 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
