@@ -336,6 +336,7 @@ const chipEnv = () => {
     function _ccFind(spots, sp) { return sp ? { tok: { spot: sp, chord: sp.toUpperCase() } } : null; }
     function _ccBook() { return { cards: [] }; }
     function _ccItemFor(cards, tok) { return { notes: [1], kind: 'piano', style: 'block', label: tok.chord }; }
+    function _ccView() { return 'chips'; }
     function _ccPlayNotes(n, k, s) { ctx.played.push(k); }
     function _ccCustomise(tok) { ctx.wrote.push(tok.chord); }
     ${fnOrStub('_ccOnClick')}
@@ -428,6 +429,240 @@ const writeEnv = async (stored, change, kept, readBack) => {
   check('a sequence\'s take by its name', where('cs:q1 (voicing)', []), 'Sequence: Into the chorus');
   check('a card since deleted is still a chord card', where('cc:gone (voicing)', []), 'Chord card');
   check('any other take is not one', where('Verse 1', []), '');
+
+  section('7b. playing along, rhythm and renaming (2026-12-18)');
+  // The operator (2026-12-18): the editor wide enough for every octave; a
+  // chord renamed, the sheet following; the chords drawn side by side on
+  // a keyboard or a guitar to play along with; the tempo, staccato, how
+  // many times a chord is struck and on which beats. Asked: a rename is
+  // this songbook's, and the rhythm is the playing section's with a card's
+  // own over it.
+  check('times spread over the beats: twice in 4 beats is 1 and 3', L(() => C.evenHits(4, 2)), [0, 4]);
+  check('...three times in 2 beats is 1, 1& and 2&', L(() => C.evenHits(2, 3)), [0, 1, 3]);
+  check('...never past the chord\'s length', L(() => C.evenHits(1, 4)), [0, 1]);
+  check('a rhythm is held to its length, its strikes in order, each once', L(() => C.normRhy({ len: 2, hits: [3, 1, 1, 9, -1, 'x'], stac: 1 })), { len: 2, hits: [1, 3], stac: true });
+  check('...with no strikes it is struck on its first beat', L(() => C.normRhy({ len: 3, hits: [] }).hits), [0]);
+  check('...nothing, or a list, is no rhythm of its own', L(() => [C.normRhy(null), C.normRhy([1, 2])]), [null, null]);
+  check('the playing section\'s rhythm: its beats, times and sound', L(() => C.playDefault({ beats: 4, times: 2, stac: true })), { len: 4, hits: [0, 4], stac: true });
+  const tl = L(() => C.timeline([{ len: 2, hits: [0], stac: false }, { len: 2, hits: [0, 2], stac: true }, null], 60));
+  check('at 60 bpm a held chord sounds until the next strike', tl && tl.hits[0], { i: 0, t: 0, hold: 2, stac: false });
+  check('...a short one stops after a moment, struck on each beat asked', tl && tl.hits.slice(1, 3), [{ i: 1, t: 2, hold: 0.32, stac: true }, { i: 1, t: 3, hold: 0.32, stac: true }]);
+  check('...a chord with none takes the default, and the run\'s last strike rings on', tl && [tl.hits[3].i, tl.hits[3].t, tl.hits[3].hold], [2, 4, null]);
+  check('...each chord starts where the one before ended', tl && [tl.starts, tl.total], [[0, 2, 4], 6]);
+  check('the tempo moves every strike', L(() => C.timeline([{ len: 4, hits: [0, 4] }], 120).hits.map(h => h.t)), [0, 1]);
+  check('a rhythm in words', L(() => C.rhyWords({ len: 4, hits: [0, 3, 4], stac: true })), 'short (staccato), 3 times in 4 beats, on 1, 2& and 3');
+  check('...the beats named 1 & 2 &', L(() => [0, 1, 2, 3].map(C.beatName)), ['1', '&', '2', '&']);
+
+  const kc = L(() => C.book({ cards: [{ id: 'r', chord: 'G/B', was: 'G', at: 'v#1|w#1/1', rhy: { len: 4, hits: [4, 0], stac: true } }, { id: 's', chord: 'D', was: 'D', all: true }] }).cards);
+  check('a card keeps its own rhythm, read again', kc && kc[0].rhy, { len: 4, hits: [0, 4], stac: true });
+  check('...and the name it had before it was renamed, but not its own name again', kc && [kc[0].was, 'was' in kc[1], 'rhy' in kc[1]], ['G', false, false]);
+  check('a renamed card still answers its old name, where another service still sings it', L(() => [C.cardFor(kc, 'v#1|w#1/1', 'G').id, C.cardFor(kc, 'v#1|w#1/1', 'G/B').id, C.cardFor([kc[0]], 'v#1|w#1/1', 'Am')]), ['r', 'r', null]);
+
+  check('a chord renamed keeps the next one in its column', L(() => C.renameIn('D                      G           Bm', [23], 'G/B')), 'D                      G/B         Bm');
+  check('...a shorter name leaves the next where it was', L(() => C.renameIn('Bbmaj7  C', [0], 'Bb')), 'Bb      C');
+  check('...a name with no room moves the rest on, one space always left', L(() => C.renameIn('G C', [0], 'G/B')), 'G/B C');
+  check('...brackets round a chord stay', L(() => C.renameIn('(F)  C', [0], 'F/A')), '(F/A) C');
+  check('...every one asked, on one line', L(() => C.renameIn('D   D   D', [0, 4, 8], 'D2')), 'D2  D2  D2');
+
+  // What a rename changes on the sheet.
+  const sayCtx = SC[0] && SC[0].tokens[3] && SC[0].tokens[3].spot;
+  const planOf = (lines, shown, spot, chord, all, name) => L(() => new Function('C', 'lines', 'shown', 'isLine', `
+    function _ccL() { return C; }
+    function _sbmLinesOf() { return lines; }
+    function _ccSpotsOf() { return C.spots(C.rowsOf(shown, isLine)); }
+    ${fnOrStub('_ccFind')}
+    ${fnOrStub('_ccRenPlan')}
+    return _ccRenPlan({}, { spot: ${JSON.stringify(spot)}, chord: ${JSON.stringify(chord)} }, ${JSON.stringify(name)}, ${!!all});`)(C, lines, shown, isLine));
+  const p1 = planOf(CTX, CTX, sayCtx, 'F', false, 'F/A');
+  check('only this F: that chord renamed, the line\'s others where they were', p1 && [p1.n, p1.after.split('\n')[1]], [1, at([[0, 'F'], [17, 'Bb'], [35, 'C'], [46, 'F/A']])]);
+  const p2 = planOf(CTX, CTX, sayCtx, 'F', true, 'F/A');
+  check('every F in the song: all eight, and nothing else', p2 && [p2.n, (p2.after.match(/(^|\s)F(?=\s|$)/gm) || []).length, (p2.after.match(/Bb/g) || []).length], [8, 0, (CTX.join('\n').match(/Bb/g) || []).length]);
+  const kinds = L(() => C.rowsOf(CTX, isLine).map(r => r.kind)) || [];
+  check('...every line that is not chords untouched', p2 && p2.after.split('\n').filter((l, i) => kinds[i] !== 'chord'), CTX.filter((l, i) => kinds[i] !== 'chord'));
+  check('a name that would make the line read as words is refused', !!(planOf(CTX, CTX, sayCtx, 'F', false, 'hello there') || {}).error);
+  const p3 = planOf(null, CTX, sayCtx, 'F', false, 'F/A');
+  check('words kept as formatted text cannot be told apart: refused, not guessed', p3 && /formatted text/.test(p3.error || ''));
+  const p4 = planOf(null, CTX, '', 'Bbmaj9', true, 'Bbmaj7');
+  check('a chord not on this sheet: only its card takes the name', p4 && [p4.n, p4.after], [0, null]);
+
+  // The rename itself: the cards first, then the words; Undo.
+  const renEnv = (S, book, fail) => {
+    const ctx = { order: [], toasts: [], book: JSON.parse(JSON.stringify(book)), fail: !!fail, song: { id: 'sid', customLyrics: CTX.join('\n') }, S: S };
+    const fns = new Function('C', 'ctx', 'isLine', 'isChordToken', `
+      var _ccS = ctx.S;
+      function _ccL() { return C; }
+      function _ccSongOf() { return ctx.song; }
+      function _ccSteps() { return 0; }
+      function _ccShown(c) { return c; }
+      function _ccWordsOf(c) { return c; }
+      function _sbmLinesOf(song) { return song.customLyrics.split('\\n'); }
+      function _ccSpotsOf(song) { return C.spots(C.rowsOf(song.customLyrics.split('\\n'), isLine)); }
+      function _sbEditMayWrite() { return true; }
+      function _ccMe() { return 'Ada'; }
+      function _ccPaint() {}
+      function _ccBook() { return C.book(ctx.book); }
+      function _ccCardNow() { var b = C.book(ctx.book), c = _ccS.cardId ? b.cards.filter(function(x) { return x.id === _ccS.cardId; })[0] : C.cardFor(b.cards, _ccS.spot, _ccS.chord); return { book: b, card: c || null }; }
+      function _sbSetCopyWords(song, w) { ctx.order.push('words'); song.customLyrics = w; }
+      function _ccWrite(base, change, kept) {
+        ctx.order.push('cards');
+        if (ctx.fail) return Promise.reject(new Error('refused'));
+        var b = C.book(JSON.parse(JSON.stringify(change(ctx.book))));
+        if (!kept(b)) return Promise.reject(new Error('not kept'));
+        ctx.book = b; return Promise.resolve(b);
+      }
+      function showToast(m, t, o) { ctx.toasts.push({ m: m, type: t, o: o }); }
+      ${fnOrStub('_ccFind')}
+      ${fnOrStub('_ccRenPlan')}
+      ${fnOrStub('_ccRename')}
+      ${fnOrStub('_ccRenameUndo')}
+      return _ccRename;`)(C, ctx, isLine, G.isChordToken);
+    ctx.rename = fns;
+    return ctx;
+  };
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  const SS = (all, v, extra) => Object.assign({ sid: 'sid', base: 'b', spot: sayCtx, chord: 'F', cardId: '', ren: { v: v || 'F/A', all: !!all } }, extra || {});
+  if (has) {
+    const r1 = renEnv(SS(false), { cards: [{ id: 'k', chord: 'F', at: sayCtx, all: false, notes: [45, 53, 57, 60] }] });
+    await r1.rename();
+    const k1 = r1.book.cards.filter(c => c.id === 'k')[0];
+    check('only this F, its own card: the card first, then the words', r1.order, ['cards', 'words']);
+    check('...the card takes the new name and keeps the old for the services that still sing it', k1 && [k1.chord, k1.was], ['F/A', 'F']);
+    check('...the sheet has it, the card stays open on it, and Undo is offered', [r1.song.customLyrics.split('\n')[1], r1.S.chord, r1.S.ren, r1.toasts[0] && r1.toasts[0].m, r1.toasts[0] && r1.toasts[0].o && r1.toasts[0].o.action],
+      [at([[0, 'F'], [17, 'Bb'], [35, 'C'], [46, 'F/A']]), 'F/A', null, 'F is now F/A in this songbook', 'Undo']);
+    r1.toasts[0].o.onAction(); await tick(); await tick();
+    const k1b = r1.book.cards.filter(c => c.id === 'k')[0];
+    check('Undo: the words and the card back as they were', [r1.song.customLyrics, k1b && k1b.chord, k1b && ('was' in k1b), r1.S.chord], [CTX.join('\n'), 'F', false, 'F']);
+
+    const r2 = renEnv(SS(false), { cards: [{ id: 'e', chord: 'F', all: true, notes: [41, 57, 60, 65] }] });
+    await r2.rename();
+    const copy = r2.book.cards.filter(c => c.id !== 'e')[0], e2 = r2.book.cards.filter(c => c.id === 'e')[0];
+    check('only this F when its card is every F\'s: that card stays every F\'s, and this one gets a copy', [e2 && e2.chord, copy && copy.chord, copy && copy.at, copy && copy.all, copy && copy.notes, r2.S.cardId === (copy && copy.id)],
+      ['F', 'F/A', sayCtx, false, [41, 57, 60, 65], true]);
+
+    const r3 = renEnv(SS(true), { cards: [{ id: 'e', chord: 'F', all: true }, { id: 'k', chord: 'F', at: 'chorus#1|harknowhear#1/0' }, { id: 'b', chord: 'Bb', all: true }] });
+    await r3.rename();
+    check('every F: every F card renamed, each keeping its old name; another chord\'s card left', r3.book.cards.map(c => c.id + ':' + c.chord + ':' + (c.was || '')), ['e:F/A:F', 'k:F/A:F', 'b:Bb:']);
+    check('...and the toast counts them', r3.toasts[0] && r3.toasts[0].m, 'F is now F/A (8 chords) in this songbook');
+
+    const r4 = renEnv(SS(false), { cards: [{ id: 'k', chord: 'F', at: sayCtx }] }, true);
+    await r4.rename();
+    check('the card write refused: the words are not touched', [r4.order, r4.song.customLyrics === CTX.join('\n'), /Could not rename it/.test(r4.toasts[0] && r4.toasts[0].m)], [['cards'], true, true]);
+
+    const r5 = renEnv(SS(false), { cards: [] });
+    await r5.rename();
+    r5.song.customLyrics += '\nA line typed since';
+    r5.toasts[0].o.onAction(); await tick();
+    check('Undo after the words changed since: they are left, and it says so', [/A line typed since$/.test(r5.song.customLyrics), /changed since/.test(r5.toasts[1] && r5.toasts[1].m)], [true, true]);
+
+    const r6 = renEnv(SS(false, 'hello'), { cards: [{ id: 'k', chord: 'F', at: sayCtx }] });
+    await r6.rename();
+    check('a name that is no chord is refused, nothing written', [r6.order, /not a chord name/.test(r6.toasts[0] && r6.toasts[0].m)], [[], true]);
+  }
+
+  // Heard as drawn; each in its rhythm.
+  const itemOf = L(() => new Function('C', `
+    function _ccL() { return C; }
+    function _ccShown(c) { return c; }
+    ${fnOrStub('_ccDiagOf')}
+    ${fnOrStub('_ccItemOfCard')}
+    return _ccItemOfCard;`)(C));
+  const cardB = { id: 'x', chord: 'F', inst: 'keys', notes: [41, 57, 60, 65], frets: [1, 3, 3, 2, 1, 1], step: 0, style: 'up', rhy: { len: 2, hits: [0, 1], stac: true } };
+  check('drawn as a guitar: heard as its guitar shape', L(() => { const i = itemOf(cardB, 'F', 0, 'guitar'); return [i.kind, i.notes]; }), ['guitar', L(() => C.fretNotes([1, 3, 3, 2, 1, 1]))]);
+  check('drawn as a keyboard: heard as its keys', L(() => { const i = itemOf(cardB, 'F', 0, 'keys'); return [i.kind, i.notes]; }), ['piano', [41, 57, 60, 65]]);
+  check('...by name: as its card says, in its own rhythm', L(() => { const i = itemOf(cardB, 'F', 0, ''); return [i.kind, i.style, i.rhy]; }), ['piano', 'up', { len: 2, hits: [0, 1], stac: true }]);
+  check('a chord with no card drawn as a guitar: its plain shape', L(() => itemOf(null, 'G', 0, 'guitar').kind), 'guitar');
+
+  const runOf = (items, opt) => L(() => {
+    const ctx = { sounds: [], timers: [] };
+    new Function('C', 'ctx', 'items', 'opt', `
+      var _ccTimers = [], _ccNow = '';
+      function _ccL() { return C; }
+      function _ccCtx() { return { currentTime: 10 }; }
+      function _ccStop() {}
+      function _ccSound(n, k, s, t, h, st) { ctx.sounds.push([n[0], k, Math.round((t - 10.06) * 1000) / 1000, h, !!st]); }
+      function _ccMarkNow() {}
+      function _ccPulse() {}
+      function setTimeout(f, ms) { ctx.timers.push(ms); return 1; }
+      ${fnOrStub('_ccRun')}
+      _ccRun(items, opt, 'line');`)(C, ctx, items, opt);
+    return ctx.sounds;
+  });
+  check('played in order: each chord struck as the playing section says, a card\'s own rhythm over it',
+    runOf([{ notes: [1], kind: 'piano' }, { notes: [2], kind: 'guitar', rhy: { len: 1, hits: [0, 1], stac: true } }], { bpm: 60, dflt: L(() => C.playDefault({ beats: 2, times: 2 })) }),
+    [[1, 'piano', 0, 1, false], [1, 'piano', 1, 1, false], [2, 'guitar', 2, 0.32, true], [2, 'guitar', 2.5, 0.32, true]]);
+  check('...the tempo asked', runOf([{ notes: [1], kind: 'piano' }, { notes: [2], kind: 'piano' }], { bpm: 120, dflt: L(() => C.playDefault({ beats: 2 })) }).map(s => s[2]), [0, 1]);
+
+  // The chords drawn to play along with.
+  const tileFns = L(() => new Function('C', `
+    function _ccL() { return C; }
+    function _ccShown(c, s) { return c; }
+    function escapeHtml(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+    ${fnOrStub('_ccBlack')}
+    ${fnOrStub('_ccKeysHtml')}
+    ${fnOrStub('_ccGuitarHtml')}
+    ${fnOrStub('_ccFretBase')}
+    ${fnOrStub('_ccDiagOf')}
+    ${fnOrStub('_ccTileRange')}
+    ${fnOrStub('_ccTileHtml')}
+    ${fnOrStub('_ccWordAt')}
+    ${fnOrStub('_ccLyricOf')}
+    ${fnOrStub('_ccLineHtml')}
+    return { line: _ccLineHtml, word: _ccWordAt, range: _ccTileRange, black: _ccBlack };`)(C));
+  const oo2 = (view) => ({ cards: [], steps: 0, here: sayCtx, view: view, step: g => 'line:' + g.t, cls: 'cc-ln--one' });
+  const kHtml = L(() => tileFns.line(SC[0], CTX[2], oo2('keys'))) || '';
+  const tiles = (html) => (html.match(/<button type="button" class="cc-dg[^>]*>/g) || []);
+  check('drawn on a keyboard: a picture for each chord of the line, under it', [tiles(kHtml).length, /<\/div><div class="cc-dgrow">/.test(kHtml), (kHtml.match(/class="cc-kb"/g) || []).length], [4, true, 4]);
+  check('...lit as the chips are while it plays, a tap on one hearing it', L(() => tiles(kHtml).map(b => /data-cc-act="chip" data-spot="[^"]+"/.test(b) && (b.match(/data-cc-step="([^"]*)"/) || [])[1])), ['line:0', 'line:1', 'line:2', 'line:3']);
+  check('...each named with the word it is played on', L(() => (kHtml.match(/class="cc-dg__w">([^<]*)</g) || []).map(m => m.slice(17, -1))), ['Long', 'Bethlehem', 'Holy', 'say']);
+  const gHtml = L(() => tileFns.line(SC[0], CTX[2], oo2('guitar'))) || '';
+  check('drawn on a guitar: a chord box for each', (gHtml.match(/class="cc-gb"/g) || []).length, 4);
+  check('by name: no pictures', /cc-dgrow/.test(L(() => tileFns.line(SC[0], CTX[2], oo2('chips'))) || 'cc-dgrow'), false);
+  check('a chord with no guitar shape says so, rather than drawing nothing', /No guitar shape yet/.test(L(() => tileFns.line({ tokens: [{ t: 0, col: 0, chord: 'Xq', spot: 's' }] }, 'x', oo2('guitar'))) || ''));
+  check('the word: the whole of a word the chord falls in', L(() => tileFns.word('Thou didst leave Thy throne', 'Thou didst leave Thy throne'.indexOf('rone'))), 'throne');
+  check('...the next word, when it falls between two; none past the end', L(() => [tileFns.word('Hark, now hear', 5), tileFns.word('Hark now', 12)]), ['now', '']);
+  check('a small keyboard round a chord: white keys at its ends, ten at least, every note on it', L(() => [[41, 57, 60, 65], [60, 64, 67]].map(ns => {
+    const r = tileFns.range(ns); let w = 0; for (let m = r[0]; m <= r[1]; m++) if (!tileFns.black(m)) w++;
+    return !tileFns.black(r[0]) && !tileFns.black(r[1]) && w >= 10 && ns.every(n => n >= r[0] && n <= r[1]);
+  })), [true, true]);
+
+  // This device's playing settings.
+  const playEnv = (stored, oldTempo) => L(() => new Function('stored', 'oldTempo', `
+    var mem = {}; if (stored) mem.lhc_cc_play = stored; if (oldTempo) mem.lhc_cc_tempo = oldTempo;
+    var localStorage = { getItem: function(k) { return k in mem ? mem[k] : null; }, setItem: function(k, v) { mem[k] = String(v); } };
+    var _CC_TEMPI = { slow: { bpm: 60, beats: 2, label: 'Slow' }, medium: { bpm: 80, beats: 2, label: 'Medium' }, fast: { bpm: 104, beats: 2, label: 'Fast' } };
+    ${fnOrStub('_ccTempo')}
+    var _ccPlayMem = null, _ccViewMem = '';
+    ${fnOrStub('_ccPlay')}
+    ${fnOrStub('_ccPlaySet')}
+    ${fnOrStub('_ccView')}
+    ${fnOrStub('_ccViewSet')}
+    return { play: _ccPlay, set: _ccPlaySet, view: _ccView, setView: _ccViewSet, mem: mem };`)(stored, oldTempo));
+  check('playing: 80 bpm, 2 beats a chord, once, held, to start', L(() => playEnv().play()), { bpm: 80, beats: 2, stac: false, times: 1 });
+  check('...the speed chosen before (Slow) carried over', L(() => playEnv(null, 'slow').play().bpm), 60);
+  check('...a change kept on the device, held to what can be played', L(() => { const e = playEnv(); e.set({ bpm: 400, times: 9, stac: true }); return [e.play(), JSON.parse(e.mem.lhc_cc_play).bpm]; }), [{ bpm: 240, beats: 2, stac: true, times: 4 }, 240]);
+  check('the chords shown by name until a keyboard or guitar is chosen, kept on the device', L(() => { const e = playEnv(); const a = e.view(); e.setView('guitar'); const b = e.view(); e.setView('banjo'); return [a, b, e.view(), e.mem.lhc_cc_view]; }), ['chips', 'guitar', 'chips', 'chips']);
+
+  // The editor keeps a card's rhythm and the name it was renamed from.
+  check('a card written with a rhythm of its own keeps it, and the name it had', L(() => { const d = D0(); d.rhyOn = true; d.rhy = { len: 4, hits: [6, 0], stac: true }; const c = draftEnv(d, 0, { id: 'k', chord: 'G/B', was: 'G' }); return [c.rhy, c.was, c.chord]; }),
+    [{ len: 4, hits: [0, 6], stac: true }, 'G', 'G/B']);
+  check('..."like the other chords" keeps none', L(() => { const d = D0(); d.rhyOn = false; d.rhy = { len: 4, hits: [0] }; return draftEnv(d, 0, null).rhy; }), null);
+
+  // The wiring.
+  const paint = fnSrc('_ccPaint') || '', card2 = fnSrc('_ccCardHtml') || '', edit2 = fnSrc('_ccEditHtml') || '', book2 = fnSrc('_ccBookHtml') || '', seq2 = fnSrc('_ccSeqHtml') || '', click2 = fnSrc('_ccOnClick') || '';
+  check('the sheet is wide in the editor, and with the chords drawn', /if \(bd\) bd\.classList\.toggle\('cc-wide', _ccS\.view === 'edit' \|\| _ccView\(\) !== 'chips'\);/.test(paint));
+  const css2 = (SRC.match(/<style id="cc-css">[^]*?<\/style>/) || [''])[0];
+  check('...its width on a desk, past the songbook sheet\'s own 460px, every octave of the keyboard in it',
+    /@media \(min-width: 821px\) \{\s*\.cc-sheet\.cc-wide \.sbm-sheet \{ width: min\(1100px, calc\(100vw - 32px\)\); max-width: none; \}\s*\.cc-sheet\.cc-wide \.cc-kb\.is-edit \{ min-width: calc\(var\(--cc-w\) \* 26px\); \}/.test(css2) &&
+    SRC.indexOf('width: min(460px, 92vw)') > -1 && SRC.indexOf('width: min(460px, 92vw)') < SRC.indexOf('<style id="cc-css">'));
+  check('...the hint to scroll the keyboard only where it does not fit', /\.cc-sheet\.cc-wide \.cc-hint__narrow \{ display: none; \}/.test(css2) && /<span class="cc-hint__narrow"> Scroll sideways/.test(edit2));
+  check('the card and the editor each have the rename, its panel under their head', /_ccRenBtn\(\) \+ '<div class="cc-where">'[^]*?_ccRenHtml\(\);/.test(card2) && /_ccRenBtn\(\) \+ '<div class="cc-where">'[^]*?_ccRenHtml\(\) \+/.test(edit2));
+  check('In context and the song\'s chords offer the pictures and the playing settings', /_ccViewHtml\(\) \+/.test(card2) && /_ccPlayHtml\(\) \+ '<\/div>';/.test(card2) && /_ccViewHtml\(\);/.test(book2) && /html \+= _ccPlayHtml\(\) \+ '<\/div>';/.test(book2));
+  check('...a sequence too', /html \+= _ccViewHtml\(\);/.test(seq2) && /data-cc-act="seq-tile"/.test(seq2));
+  check('a line or a section is played at the tempo and rhythm chosen, heard as drawn', /_ccRun\(toks\.map\(function\(t\) \{ return _ccItemFor\(cards, t, steps, pv\); \}\), _ccPlayOpt\(\), b\.getAttribute\('data-cc-run'\)\);/.test(click2));
+  check('...a sequence at its own speed', /_ccRun\(_ccSeqItems\(q0, _ccView\(\)\), _ccSeqOpt\(q0\)/.test(click2) && /_ccRun\(_ccSeqItems\(S\.seq, _ccView\(\)\), _ccSeqOpt\(S\.seq\), 'seq'\);/.test(click2));
+  check('the editor asks a card\'s rhythm', /html \+= _ccRhyHtml\(D\);/.test(edit2));
+  check('Enter renames; Escape puts the panel away without closing the card', /if \(e\.key === 'Enter'\) \{ e\.preventDefault\(\); _ccRename\(\); return; \}/.test(fnSrc('_ccOnKey') || '') && /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\);/.test(fnSrc('_ccOnKey') || ''));
+  check('the pulse and the pictures\' lift stop for reduced motion', /prefers-reduced-motion[^]*?\.cc-dg\.is-hit, \.cc-sc\.is-hit, \.cc-chip\.is-hit, \.cc-step\.is-hit \{ animation: none; \}/.test(css2));
 
   section('8. the wiring');
   const bind = fnSrc('_sbmDblBind') || '';
