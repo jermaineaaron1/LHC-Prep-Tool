@@ -68665,13 +68665,16 @@ var WO = (function() {
   }
 
   // ---- sheets ----
-  function _sbmSheet(title, bodyHtml) {
+  // headHtml: what goes in the head before the close button (More's PDF /
+  // Word on a phone). Never an .sbm-btn: the chord card finds its close by
+  // the head's first .sbm-btn.
+  function _sbmSheet(title, bodyHtml, headHtml) {
     _sbmCloseSheet();
     var bd = document.createElement('div');
     bd.className = 'sbm-sheet-backdrop is-open sbm'; bd.id = 'sbmSheet';
     bd.innerHTML = '<div class="sbm-sheet" role="dialog" aria-label="' + escapeHtml(title) + '">' +
       '<div class="sbm-sheet__grab"></div>' +
-      '<div class="sbm-sheet__head"><div class="sbm-sheet__title">' + escapeHtml(title) + '</div>' +
+      '<div class="sbm-sheet__head"><div class="sbm-sheet__title">' + escapeHtml(title) + '</div>' + (headHtml || '') +
         '<button class="sbm-btn" style="min-height:40px;padding:0 12px;" onclick="WO.sbmCloseSheet()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>' +
       bodyHtml + '</div>';
     bd.addEventListener('click', function(e) { if (e.target === bd) _sbmCloseSheet(); });
@@ -68734,7 +68737,10 @@ var WO = (function() {
       return '<button class="sbm-btn" onclick="' + r[2] + '"><i class="fa-solid ' + r[0] + '" style="color:' + r[3] + '"></i>' + r[1] + '</button>';
     }).join('');
     if (song) html += '<button class="sbm-btn sbm-btn--danger" style="margin-top:10px;" onclick="WO.sbmCloseSheet();WO.sbRemoveSong(\'' + escapeJsArg(song.id) + '\')"><i class="fa-solid fa-trash"></i>Remove this song from the songbook</button>';
-    _sbmSheet('More', html + '</div>');
+    // A phone has no top bar, so its PDF / Word is here, at the top of More
+    // (the operator, 2026-12-20); a desk has the top bar's.
+    var pdf = _sbmWideNow() ? '' : '<button type="button" class="sbm-sheet__pdf" onclick="WO.sbmCloseSheet();WO.sbSavePDF()" title="Print, PDF or Word \u2014 as Words, Choir or 2 Col"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i>PDF / Word</button>';
+    _sbmSheet('More', html + '</div>', pdf);
   }
 
   // ==================== CHORD CARDS: HOW A CHORD IS PLAYED (2026-12-15) ====================
@@ -161825,6 +161831,11 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbm-sheet__grab { width: 40px; height: 4px; border-radius: 2px; background: rgba(15,31,61,0.22); margin: 0 auto 12px; }
 .sbm-sheet__head { display: flex; align-items: center; gap: 10px; margin: 0 0 var(--sbm-space-md); }
 .sbm-sheet__title { font: 700 var(--sbm-t-section)/1.2 var(--sbm-font-serif); color: var(--sbm-text); flex: 1 1 auto; min-width: 0; }
+.sbm-sheet__pdf { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border-radius: 999px;
+  border: 2px solid #b91c1c; background: #fff5f5; color: #991b1b; font: 700 14px/1 var(--sbm-font-ui); cursor: pointer; white-space: nowrap;
+  -webkit-tap-highlight-color: transparent; }
+.sbm-sheet__pdf i { color: #b91c1c; font-size: 16px; }
+.sbm-sheet__pdf:active { background: #fee2e2; }
 
 /* Sticky bottom action bar: Cancel | Save Parts */
 .sbm-sticky {

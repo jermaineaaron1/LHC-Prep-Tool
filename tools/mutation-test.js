@@ -6587,6 +6587,12 @@ const CASES = [
   ["liturgy-two-col-harness.js", "a resize with a zoom chosen leaves the songs as they were placed",
     s => s.replace("if (_lb2ZoomChosen()) { _lb2FitChords(); return; }", "if (_lb2ZoomChosen()) return;")],  ["songbook-print-views-harness.js", "the top bar's Print, PDF or Word goes back to Page view",
     s => s.replace("onclick=\"WO.sbSavePDF()\" title=\"Print, PDF or Word \\u2014 as Words, Choir or 2 Col\" aria-label=\"Print, PDF or Word\"><i class=\"fa-solid fa-file-pdf\"></i><span class=\"lbl\">PDF / Word</span>", "onclick=\"WO.sbmPageView(true)\" title=\"Page view\"><i class=\"fa-solid fa-file-lines\"></i><span class=\"lbl\">Page view</span>")],
+  ["songbook-print-views-harness.js", "More's PDF / Word shown on a desk too",
+    s => s.replace("    var pdf = _sbmWideNow() ? '' : '<button type=\"button\" class=\"sbm-sheet__pdf\"", "    var pdf = false ? '' : '<button type=\"button\" class=\"sbm-sheet__pdf\"")],
+  ["songbook-print-views-harness.js", "More's PDF / Word never put in the head",
+    s => s.replace("    _sbmSheet('More', html + '</div>', pdf);", "    _sbmSheet('More', html + '</div>');")],
+  ["songbook-print-views-harness.js", "a sheet's head drops what it is given",
+    s => s.replace("escapeHtml(title) + '</div>' + (headHtml || '') +", "escapeHtml(title) + '</div>' +")],
   // Gotcha 201: Add a song in a standalone songbook.
   ["standalone-add-song-harness.js", "a standalone songbook told to add from Song Finder again",
     s => s.replace("    if (_sbStandaloneId && currentOrderData) { _sbmAddSongBook(); return; }\r\n", "")],
