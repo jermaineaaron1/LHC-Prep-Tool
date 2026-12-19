@@ -326,7 +326,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
      then Attached Resources (each opened where the words are, gotcha 183)
      and Liturgist Notes.
      **Print, PDF or Word** (More, and the top bar's PDF / Word, where Page
-     view was until 2026-12-20; Page view is in More) sets every song out as Words, Choir or 2
+     view was until 2026-12-20; Page view is in More; a phone, which has no
+     top bar, has PDF / Word in More's head, `_sbmSheet`'s `headHtml`)
+     sets every song out as Words, Choir or 2
      Col, with Chords + Lyrics or Lyrics Only, and its **Word** button writes
      the same as a .docx to edit -- the drawings on the words in both, a
      drawing on a chord not shown standing in at its letters -- in Times New
