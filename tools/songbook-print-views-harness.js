@@ -877,6 +877,13 @@ function part9() {
     /_sbMarksInjectScore\(_prChoir, _sbBaseSongId\(song\), song\.versionId, !_plan\.chords\)/.test(build2) && /_sbMarkPrintScoreEl\(sys, x\.sub, noCh\)/.test(injS) &&
     /if \(m\[1\] === 'c' && noCh\) \{ var hid = sys\.querySelector\('\.vl-chord-text'\); return _sbMarkPrintScoreStand\(hid, parseInt\(m\[2\], 10\)\); \}/.test(scoreEl));
 
+  // The operator (2026-12-20): Print, PDF or Word where the top bar had Page view.
+  const top = need('_sbmTopBar');
+  check('the songbook\'s top bar opens Print, PDF or Word where Page view was; Page view is in More',
+    [/<button class="sbm-btn sbm-btn--ghost sbm-top__print" onclick="WO\.sbSavePDF\(\)"[^>]*><i class="fa-solid fa-file-pdf"><\/i><span class="lbl">PDF \/ Word<\/span><\/button>/.test(top),
+     /sbmPageView/.test(top), top.indexOf('sbm-top__print') < top.indexOf('sbOpenPlaylist'),
+     /\['fa-file-lines', 'Page view [^']*', 'WO\.sbmPageView\(true\)'/.test(LINES.join('\n'))],
+    [true, false, true, true]);
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 }

@@ -74538,7 +74538,9 @@ var WO = (function() {
         // First of the book's buttons, before the Inbox.
         '<button class="sbm-top__wa" onclick="WO.sbShareWhatsApp()" title="Share the songbook on WhatsApp: the songs as the service runs, with the link"><i class="fa-brands fa-whatsapp"></i><span>WhatsApp</span></button>' +
         (_sbmOrderBook() ? '<button class="sbm-btn sbm-btn--ghost sbm-top__inbox" onclick="WO.sbmInbox()" title="Inbox: links and files shared to this service"><i class="fa-solid fa-inbox"></i><span class="lbl">Inbox</span>' + _sbmInboxBadge() + '</button>' : '') +
-        '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbmPageView(true)" title="Page view — the printed pages: annotate, set page breaks, print"><i class="fa-solid fa-file-lines"></i><span class="lbl">Page view</span></button>' +
+        // Print, PDF or Word where Page view was (the operator, 2026-12-20);
+        // Page view is in More.
+        '<button class="sbm-btn sbm-btn--ghost sbm-top__print" onclick="WO.sbSavePDF()" title="Print, PDF or Word \u2014 as Words, Choir or 2 Col" aria-label="Print, PDF or Word"><i class="fa-solid fa-file-pdf"></i><span class="lbl">PDF / Word</span></button>' +
         '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbOpenPlaylist()" title="Playlist"><i class="fa-solid fa-headphones"></i><span class="lbl">Playlist</span></button>' +
         '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbProjectMenu(this)" title="Project the songbook \u2014 lyrics only, full screen"><i class="fa-solid fa-display"></i><span class="lbl">Project</span></button>' +
         '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbOpenFullscreen()" title="Read in full screen" aria-label="Read in full screen"><i class="fa-solid fa-expand"></i></button>' +
