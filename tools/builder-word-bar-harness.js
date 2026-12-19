@@ -80,9 +80,13 @@ check('the sections button keeps the picker\'s job: the section you are in, by i
   /mc\.textContent = _lbdCurNum\(\);/.test(fn('_lbdSetCur') || SRC));
 check('collapse all says what it will do: collapse, or expand once everything is folded',
   /title="Collapse all sections"/.test(open) && /fa-angles-up/.test(open) && /title="Expand all sections"/.test(shut) && /fa-angles-down/.test(shut));
-check('each does what its name says: the PDF export, fold all, the Liturgy Book (ending the intro)',
-  has(/case 'export-pdf': lbdExport\('pdf'\); break;/) && has(/case 'fold-all': _lbdFoldAll\(\); break;/) &&
+check('each does what its name says: the PDF button asks PDF or Word, fold all, the Liturgy Book (ending the intro)',
+  has(/case 'export-pdf': _lbdExportMenu\(btn\); break;/) && has(/case 'fold-all': _lbdFoldAll\(\); break;/) &&
   has(/case 'open-book': _lbdBookIntroEnd\(\); openLiturgyBook\(\); break;/));
+check('...the choice it asks: a PDF document or a Word document, each the liturgy\'s own export',
+  /\{ label: 'PDF document', icon: 'fa-regular fa-file-pdf', run: function\(\) \{ lbdExport\('pdf'\); \} \}/.test(fn('_lbdExportMenu')) &&
+  /\{ label: 'Word document \(\.docx\)', icon: 'fa-regular fa-file-word', run: function\(\) \{ lbdExport\('docx'\); \} \}/.test(fn('_lbdExportMenu')) &&
+  /aria-label="Download the liturgy as a PDF or a Word document" title="PDF or Word: download the liturgy"/.test(SRC));
 check('on a phone they are 30px, the book takes what is left and shines',
   has(/\.lbw--sm \.lbw-mb\.lbw-mb-s \{ min-width: 30px; width: 30px; height: 34px;/) &&
   has(/\.lbw-mb-book \{\r?\n  flex: 1 1 auto; min-width: 74px; height: 42px;/) &&
