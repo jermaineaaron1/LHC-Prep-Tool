@@ -3286,7 +3286,7 @@ const CASES = [
   ['review-tidy-harness.js', 'a medley is made over a song its section already sings',
     s => s.replace('      return c && c !== s;\r\n', '      return false;\r\n')],
   ['review-tidy-harness.js', 'a saved medley\'s song takes an id the standalone book already has',
-    s => s.replace("      while (taken('sbsong_' + lib.id + '_' + n)) n++;\r\n", '')],
+    s => s.replace("    while (taken('sbsong_' + lib.id + '_' + n)) n++;\r\n    e.id = 'sbsong_' + lib.id + '_' + n;\r\n    e.serviceSections = []; e.sectionId = '';\r\n    return e;", "    e.id = 'sbsong_' + lib.id + '_' + n;\r\n    e.serviceSections = []; e.sectionId = '';\r\n    return e;")],
   ['review-tidy-harness.js', 'two sections of one name share a heading in the shared list again',
     s => s.replace("      var at = (r.secId ? r.secId + '|' : '') + (r.section || '');", '      var at = r.section;')],
   ['review-tidy-harness.js', 'a songbook\'s save blanks who made it again',
@@ -3628,7 +3628,7 @@ const CASES = [
     s => s.replace("      var pn = omit[m0] && !head[m0] ? _cvPlaceName(textOf(m0)) : '';", "      var pn = omit[m0] ? _cvPlaceName(textOf(m0)) : '';")],
   // Add New Song from the Songbook's Add a song (2026-12-04, gotcha 130).
   ['songs-waiting-harness.js', 'a new song saved after the Songbook closed still goes into a service',
-    s => s.replace("      if (!currentOrderData || currentOrderData.id !== orderId || !_sbmBookOpen()) {", "      if (false) {")],
+    s => s.replace("      if (!currentOrderData || currentOrderData.id !== orderId || (_sbStandaloneId || '') !== book || !_sbmBookOpen()) {", "      if (false) {")],
   ['songs-waiting-harness.js', 'the Songbook\'s Add a song has no Add New Song',
     s => s.replace("Add New Song<small>", "<small>")],
   ['songs-waiting-harness.js', 'a new song ignores the section Sung in said and always waits',
