@@ -6585,7 +6585,9 @@ const CASES = [
   ["liturgy-two-col-harness.js", "a song is placed again under words being typed on",
     s => s.replace("          if (b.isConnected && !b.classList.contains('is-editing') && b.getAttribute('contenteditable') !== 'true') _ldoc2cFitPairs(b);", "          _ldoc2cFitPairs(b);")],
   ["liturgy-two-col-harness.js", "a resize with a zoom chosen leaves the songs as they were placed",
-    s => s.replace("if (_lb2ZoomChosen()) { _lb2FitChords(); return; }", "if (_lb2ZoomChosen()) return;")],  // Gotcha 201: Add a song in a standalone songbook.
+    s => s.replace("if (_lb2ZoomChosen()) { _lb2FitChords(); return; }", "if (_lb2ZoomChosen()) return;")],  ["songbook-print-views-harness.js", "the top bar's Print, PDF or Word goes back to Page view",
+    s => s.replace("onclick=\"WO.sbSavePDF()\" title=\"Print, PDF or Word \\u2014 as Words, Choir or 2 Col\" aria-label=\"Print, PDF or Word\"><i class=\"fa-solid fa-file-pdf\"></i><span class=\"lbl\">PDF / Word</span>", "onclick=\"WO.sbmPageView(true)\" title=\"Page view\"><i class=\"fa-solid fa-file-lines\"></i><span class=\"lbl\">Page view</span>")],
+  // Gotcha 201: Add a song in a standalone songbook.
   ["standalone-add-song-harness.js", "a standalone songbook told to add from Song Finder again",
     s => s.replace("    if (_sbStandaloneId && currentOrderData) { _sbmAddSongBook(); return; }\r\n", "")],
   ["standalone-add-song-harness.js", "a song added after one in a medley goes inside the medley",
