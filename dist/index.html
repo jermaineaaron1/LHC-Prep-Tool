@@ -99311,7 +99311,7 @@ var WO = (function() {
     return '<div class="lbw-mbar" role="toolbar" aria-label="Liturgy Builder">' +
       '<button type="button" class="lbw-mb lbw-mb-s lbw-mb-pick" data-act="nav-toggle" aria-label="' + _lbdEsc('Sections: ' + cur) + '" title="' + _lbdEsc('Sections: ' + cur) + '">' +
         '<i class="fa-solid fa-list-ol" aria-hidden="true"></i><span class="lbw-mbar-cur">' + _lbdEsc(num) + '</span></button>' +
-      '<button type="button" class="lbw-mb lbw-mb-s" data-act="export-pdf" aria-label="Open or download the liturgy as a PDF" title="PDF: open or download the liturgy"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i></button>' +
+      '<button type="button" class="lbw-mb lbw-mb-s" data-act="export-pdf" aria-label="Download the liturgy as a PDF or a Word document" title="PDF or Word: download the liturgy"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i></button>' +
       '<button type="button" class="lbw-mb lbw-mb-s" data-act="fold-all" aria-label="' + (allFolded ? 'Expand all sections' : 'Collapse all sections') + '" title="' + (allFolded ? 'Expand all sections' : 'Collapse all sections') + '">' +
         '<i class="fa-solid ' + (allFolded ? 'fa-angles-down' : 'fa-angles-up') + '" aria-hidden="true"></i></button>' +
       '<button type="button" class="lbw-mb lbw-mb-book" data-act="open-book" aria-label="Open the Liturgy Book" title="The Liturgy Book: the whole liturgy as one document">' +
@@ -106316,7 +106316,9 @@ var WO = (function() {
         _lbdPrefs(true);
         lbdRender();
         break;
-      case 'export-pdf': lbdExport('pdf'); break;
+      // The phone's PDF button asks which: a PDF or a Word document
+      // (the operator, 2026-12-20), as the desk ribbon's Export does.
+      case 'export-pdf': _lbdExportMenu(btn); break;
       case 'sec-ins-at': _lbdAddSecMenu(btn, parseInt(btn.getAttribute('data-at'), 10)); break;
       case 'view-outline':
       case 'view-document':

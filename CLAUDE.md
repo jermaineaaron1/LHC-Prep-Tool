@@ -228,7 +228,7 @@ than a bash heredoc, which quietly eats a level of backslashes.
      comments. On a phone it works like Google Docs: a bottom bar with Add
      in the middle, the outline and the library as sheets from below, and
      the formatting keys over the keyboard; its top bar is small buttons --
-     the sections by number, the PDF, collapse all -- then the Liturgy Book,
+     the sections by number, PDF or Word, collapse all -- then the Liturgy Book,
      big, gold and shiny, then WhatsApp (the order's link), Save, Load, undo
      and redo, small (`_lbdMbarHtml`, 2026-11-20; gotcha 110). Load asks:
      "Load Liturgy for <occasion>" (the ones SAVED in the Liturgy Library)
@@ -6012,7 +6012,8 @@ the anon key -- verify as `postgres`, not as the app.
     - **The phone's top bar** (`_lbdMbarHtml`): small 30px buttons -- the
       sections (the outline, `nav-toggle`, showing the number of the section
       you are in, `_lbdCurNum`, its name in the title), the PDF (`export-pdf`
-      -> `lbdExport('pdf')`), collapse / expand all (`fold-all`, its icon and
+      -> `_lbdExportMenu`: a PDF or a Word document, asked as a sheet; it was
+      the PDF alone until 2026-12-20), collapse / expand all (`fold-all`, its icon and
       words saying which) -- then **the Liturgy Book**, gold, glossy, with a
       sheen sweeping it (`lbw-mb-book`, `flex: 1 1 auto`, two lines of words
       when narrow), then WhatsApp, Save, Load, undo, redo, small. At 375px it

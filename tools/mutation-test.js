@@ -6711,6 +6711,11 @@ const CASES = [
     s => s.replace("    var until = Date.now() + 3200, scrolled = false;", "    var until = Infinity, scrolled = false;")],
   ["songbook-refresh-goto-harness.js", "the changed line not brought into sight",
     s => s.replace("        if (r.top < rr.top + 90 || r.bottom > rr.bottom - 120) root.scrollTop += r.top - rr.top - Math.round(rr.height * 0.3);", "")],
+  // The phone's PDF button offers PDF or Word (2026-12-20).
+  ["builder-word-bar-harness.js", "the phone's PDF button makes a PDF straight away, never offering Word",
+    s => s.replace("      case 'export-pdf': _lbdExportMenu(btn); break;", "      case 'export-pdf': lbdExport('pdf'); break;")],
+  ["builder-word-bar-harness.js", "the export menu offers no Word document",
+    s => s.replace("      { label: 'Word document (.docx)', icon: 'fa-regular fa-file-word', run: function() { lbdExport('docx'); } }\r\n    ]);\r\n  }\r\n  var _LBD_SPK", "    ]);\r\n  }\r\n  var _LBD_SPK")],
 ];
 
 let caught = 0, missed = 0, stale = 0;
