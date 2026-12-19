@@ -884,6 +884,21 @@ function part9() {
      /sbmPageView/.test(top), top.indexOf('sbm-top__print') < top.indexOf('sbOpenPlaylist'),
      /\['fa-file-lines', 'Page view [^']*', 'WO\.sbmPageView\(true\)'/.test(LINES.join('\n'))],
     [true, false, true, true]);
+  // The operator (2026-12-20): a phone has no top bar, so PDF / Word goes at the top of More.
+  const more = need('sbmMore'), sheet = need('_sbmSheet');
+  const sheetRun = new Function('made', 'escapeHtml', 'function _sbmCloseSheet() {}\nvar document = { createElement: function() { var el = { addEventListener: function() {} }; made.push(el); return el; }, body: { appendChild: function() {} } };\n' + sheet + '\nreturn _sbmSheet;');
+  const made = [], mk = sheetRun(made, s => String(s));
+  mk('More', '<p>rows</p>', '<button class="sbm-sheet__pdf">PDF / Word</button>');
+  const headHtml = (made[0].innerHTML.match(/<div class="sbm-sheet__head">([\s\S]*?)<\/div><p>/) || [])[1] || '';
+  check('a sheet\'s head takes a button before its close, and its close stays the head\'s first .sbm-btn (the chord card finds it so)',
+    [headHtml.indexOf('sbm-sheet__pdf') > headHtml.indexOf('sbm-sheet__title'), headHtml.indexOf('sbm-sheet__pdf') < headHtml.indexOf('aria-label="Close"'),
+     (headHtml.match(/class="sbm-btn"/) || []).length === 1 && /<button class="sbm-btn"[^>]*aria-label="Close"/.test(headHtml)],
+    [true, true, true]);
+  mk('Song List', '<p>rows</p>');
+  check('...and a sheet asked for nothing more has nothing more', /<div class="sbm-sheet__title">Song List<\/div><button class="sbm-btn"/.test(made[1].innerHTML));
+  check('More, on a phone only, opens Print, PDF or Word from its head',
+    /var pdf = _sbmWideNow\(\) \? '' : '<button type="button" class="sbm-sheet__pdf" onclick="WO\.sbmCloseSheet\(\);WO\.sbSavePDF\(\)"[^>]*><i class="fa-solid fa-file-pdf"[^>]*><\/i>PDF \/ Word<\/button>';/.test(more) &&
+    /_sbmSheet\('More', html \+ '<\/div>', pdf\);/.test(more));
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 }
