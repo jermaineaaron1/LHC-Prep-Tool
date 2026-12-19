@@ -61,7 +61,7 @@ let side = null;
 try {
   // (2026-12-13: the list carries medley links and a Medley tick mode; off here -- see songbook-phone-lines-harness.)
   const mk = new Function('_sbmOrderBook', '_woMedleys', '_sbmSectionLabel', '_sbmPlaceLabel', '_sbmMdPick', '_sbmMdOk', '_sbmMdLinkHtml', '_sbmMdPickBarHtml',
-    ESC + extractFn('escapeJsArg') + '\n' + extractFn('_woUnits') + '\n' + extractFn('_sbmSideHtml') + '\nreturn _sbmSideHtml;');
+    'var _sbmCanAdd = _sbmOrderBook;\n' + ESC + extractFn('escapeJsArg') + '\n' + extractFn('_woUnits') + '\n' + extractFn('_sbmSideHtml') + '\nreturn _sbmSideHtml;');
   side = (a, b, c, d) => mk(a, b, c, d, null, () => false, () => '', () => '');
 } catch (e) { check('the list can be built', false, e.message); }
 const songs = [

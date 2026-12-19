@@ -242,7 +242,7 @@ run('the links drawn', () => {
   const meds = [{ id: 'm1', songs: ['b', "c'x"] }];
   const songs = [{ id: 'a', title: 'A', sec: 1 }, { id: 'b', title: 'B', sec: 1 }, { id: "c'x", title: "C's", sec: 1 }, { id: 'd', title: 'D', sec: 2 }, { id: 'e', title: 'E', sec: 2, itemType: 'blank' }];
   const mk = new Function('currentOrderData', '_woMedleys', '_sbmSectionLabel', '_sbmPlaceLabel', '_sbmOrderBook', '_sbmInboxWaiting', '_sbSongHasChoir', 'window', 'STATE', 'env',
-    ESC + 'var _sbmReorder = false, _sbmSid = "a", _sbmMdPick = null;\n' +
+    ESC + 'var _sbmReorder = false, _sbmSid = "a", _sbmMdPick = null, _sbmCanAdd = _sbmOrderBook;\n' +
     fn('_woUnits') + '\n' + fn('_woMedleyOf') + '\n' + fn('_sbmMedleyPlaces') + '\n' + fn('_sbmSameSection') + '\n' + fn('_sbmMdOk') + '\n' +
     fn('_sbmMdLinked') + '\n' + fn('_sbmMdLinkHtml') + '\n' + fn('_sbmMdPickBarInner') + '\n' + fn('_sbmMdPickBarHtml') + '\n' +
     fn('_sbmIndexHtml') + '\n' +

@@ -191,7 +191,7 @@ function sbWorld(cur, secs) {
     'function openNewSongFromWO() { B.formOpened = true; } function _sbmBookOpen() { return !B.closed; }',
     'function setTimeout() {} function _sbFoldPhone() { return true; }',
     'function escapeHtml(t) { return String(t); } function escapeJsArg(t) { return String(t); }',
-    'function _sbmOrderBook() { return true; } function _sbmSong() { return B.cur; }',
+    'function _sbmOrderBook() { return true; } function _sbmCanAdd() { return true; } var _sbStandaloneId = null; function _sbmSong() { return B.cur; }',
     'function _woSectionList() { return B.secs; }',
     'function _woSongFirstSec(s) { return (s.serviceSections || [])[0] || ""; }',
     'function _sbmSheet(t, h) { B.sheet = h; } function sbmAddSongFilter() {}',
@@ -222,7 +222,7 @@ check('picked with Not decided yet, the song waits, and the toast says the Build
 B = sbWorld(null, SECS); B.sel = 'wo-section-3'; B.pick('jw');
 check('...picked with a section, it goes into that section as before', JSON.stringify(B.added) === '[["wo-section-3","jw"]]');
 check('the search disables, while waiting, a song the service has anywhere',
-  /var here = !!\(o && \(wait \|\| _woSongCopyIn\(s\.id, secId, list\)\)\);/.test(fn('sbmAddSongFilter')));
+  /var here = !!\(o && \((?:book \|\| )?wait \|\| _woSongCopyIn\(s\.id, secId, list\)\)\);/.test(fn('sbmAddSongFilter')));
 
 // ------------------------------------------------------------ 6b. Add New Song
 // From the operator, the same day, on a screenshot of this sheet: "add a

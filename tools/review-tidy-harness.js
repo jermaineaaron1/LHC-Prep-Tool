@@ -98,6 +98,7 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the tidy-u
     function _woNewSongEntry(lib) { return { songId: lib.id, title: lib.title, lyrics: '' }; }
     function autoSaveOrder() {}
     function formatLyricsWithHighlights(x) { return x; }
+    ${fn('_sbStandaloneEntry') || ''}
     ${fn('_mdsAddToBook')}
     return _mdsAddToBook;`)(ctx);
   // The book had [L, B]; L was taken out and put back, so it is entry _1 with one entry.
