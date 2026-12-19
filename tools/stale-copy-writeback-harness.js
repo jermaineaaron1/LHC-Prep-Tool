@@ -496,7 +496,7 @@ function practice() {
     /if \(!_sbListFromDevice && currentOrderData && currentOrderData\.id === 'standalone_' \+ sbId\) \{\n\s*SBQ_SONGBOOKS\.noteBase\(sbId, \{/.test(sbOpen) && /items: _sbStandaloneItems\(\) \}\);/.test(sbOpen));
   const fsave = fn('saveCurrentOrder') || '';
   check('the open songbook\'s save is merged against that copy, and the copy moves on',
-    /\}\), \{ base: SBQ_SONGBOOKS\._base\[_sbId\](?:, libWords: [^\n]*)? \}\)\.then\(function\(\) \{\n\s*SBQ_SONGBOOKS\.noteBase\(_sbId, _sbMine\);/.test(fsave) && /var items = _sbStandaloneItems\(\);/.test(fsave));
+    /\}\), \{ base: SBQ_SONGBOOKS\._base\[_sbId\](?:, libWords: [^\n]*)? \}\)\.then\(function\(\) \{\n(?:\s*var _listMoved = [^\n]*\n)?\s*SBQ_SONGBOOKS\.noteBase\(_sbId, _sbMine\);/.test(fsave) && /var items = _sbStandaloneItems\(\);/.test(fsave));
   check('what the Songbook takes goes into a standalone book\'s copy too',
     /SBQ_SONGBOOKS\.takeFields\(_sbStandaloneId, _sbBookKey\(song\), vals\);/.test(fn('sbApplyBroadcast') || ''));
 

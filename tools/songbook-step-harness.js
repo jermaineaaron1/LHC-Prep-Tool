@@ -399,7 +399,10 @@ console.log('\nThe wiring');
   check('Use adds a song the book lacks the way Add a song does, or onto a standalone book\'s list',
     has(/e = _woAddSongToSection\(sec, lib\);/) && (has(/e\.id = 'sbsong_' \+ lib\.id \+ '_' \+ songOrderSections\.length;/) ||
       // since 2026-11-13: the first free place, not the count
-      has(/var n = songOrderSections\.length;[^]*?while \(taken\('sbsong_' \+ lib\.id \+ '_' \+ n\)\) n\+\+;\r?\n\s*e\.id = 'sbsong_' \+ lib\.id \+ '_' \+ n;/)));
+      has(/var n = songOrderSections\.length;[^]*?while \(taken\('sbsong_' \+ lib\.id \+ '_' \+ n\)\) n\+\+;\r?\n\s*e\.id = 'sbsong_' \+ lib\.id \+ '_' \+ n;/) ||
+      // since 2026-12-19: the same, in the entry maker Add a song shares
+      (has(/e = _sbStandaloneEntry\(lib\);\r?\n\s*songOrderSections\.push\(e\);/) &&
+       has(/var e = _woNewSongEntry\(lib, ''\), n = songOrderSections\.length;[^]*?while \(taken\('sbsong_' \+ lib\.id \+ '_' \+ n\)\) n\+\+;\r?\n\s*e\.id = 'sbsong_' \+ lib\.id \+ '_' \+ n;/))));
   // (Since 2026-11-07 Medley is in More, for every book, not a tile.)
   check('every book has Medley in More, and nothing hides medleys from a standalone one',
     has(/if \(song && currentOrderData\) rows\.push\(\['fa-layer-group', _woMedleyOf\(song\.id\) \? 'Edit the medley' : 'Make a medley', 'WO\.sbmMedley\(\)'/) &&

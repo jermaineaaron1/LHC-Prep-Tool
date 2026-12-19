@@ -48130,9 +48130,14 @@ var WO = (function() {
       SBQ_SONGBOOKS.save(Object.assign({}, _sbMine, {
         createdDate: currentOrderData.createdDate || new Date().toISOString()
       }), { base: SBQ_SONGBOOKS._base[_sbId], libWords: function(id) { var ls = _lbdLibSong(id); return (ls && ls.lyrics) || ''; } }).then(function() {
+        var _listMoved = songIds.join('|') !== (_sbOriginalSongIds || []).join('|');
         SBQ_SONGBOOKS.noteBase(_sbId, _sbMine);   // this device's copy, the base of its next save
         _sbOriginalSongIds = songIds.slice(); // update guard after successful save
         sbSetSaveStatus('saved');
+        // Its songs added, taken out or moved: the other devices are told, and
+        // this one takes its own change as seen rather than bannering itself
+        // half a minute on (gotcha 32).
+        if (_listMoved && typeof _sbmLiveSend === 'function') _sbmLiveSend();
       }).catch(function() {
         sbSetSaveStatus('');
       });
@@ -67247,7 +67252,7 @@ var WO = (function() {
     var pick = _sbmMdPick, mdOk = _sbmMdOk(list);
     var html = '<div class="sbm-stack"><div class="sbm-card sbm-index' + (pick ? ' is-picking' : '') + '">' +
       '<div class="sbm-index__head"><div class="sbm-label" style="margin:0;"><i class="fa-solid fa-list-ol"></i>Song List \u00b7 ' + list.length + ' song' + (list.length === 1 ? '' : 's') + '</div>' +
-      '<span class="sbm-index__chips">' + (_sbmOrderBook() && !_sbmReorder && !pick ? '<button class="sbm-chip" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add</button>' : '') +
+      '<span class="sbm-index__chips">' + (_sbmCanAdd() && !_sbmReorder && !pick ? '<button class="sbm-chip" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add</button>' : '') +
       (mdOk && !_sbmReorder ? '<button class="sbm-chip sbm-chip--md' + (pick ? ' is-on' : '') + '" onclick="WO.sbmMdPickMode()" aria-pressed="' + (pick ? 'true' : 'false') + '" title="Make a medley: tick its songs"><i class="fa-solid fa-layer-group"></i>Medley</button>' : '') +
       (pick ? '' : '<button class="sbm-chip' + (_sbmReorder ? ' is-on' : '') + '" onclick="WO.sbmIndexReorder()" aria-pressed="' + (_sbmReorder ? 'true' : 'false') + '"><i class="fa-solid fa-arrow-down-up-across-line"></i>' + (_sbmReorder ? 'Done' : 'Reorder') + '</button>') + '</span></div>';
     // Links shared to this service and not yet on a song.
@@ -68709,10 +68714,8 @@ var WO = (function() {
     if (song) rows.push(['fa-book-open', 'Book Mode — the songbook full screen', 'WO.sbmCloseSheet();WO.sbmBookMode()', '#0f766e']);
     if (song) rows.push(['fa-guitar', 'Chord cards — how each chord is played: hear it, record it', 'WO.sbmChordBook()', '#04756f']);
     if (song && _sbmMarksOk !== false) rows.push(['fa-pen-nib', 'Drawings — whose show, and who sees yours', 'WO.sbmLayers()', '#7c3aed']);
-    if (order) {
-      rows.push(['fa-plus', 'Add a song', 'WO.sbmAddSong()', '#16a34a']);
-      if (song) rows.push(['fa-right-left', 'Move to section\u2026 (Song of Preparation, Dismissal\u2026)', 'WO.sbmMoveToSection()', '#ea580c']);
-    }
+    if (_sbmCanAdd()) rows.push(['fa-plus', 'Add a song', 'WO.sbmAddSong()', '#16a34a']);
+    if (order && song) rows.push(['fa-right-left', 'Move to section\u2026 (Song of Preparation, Dismissal\u2026)', 'WO.sbmMoveToSection()', '#ea580c']);
     if (song && currentOrderData) rows.push(['fa-layer-group', _woMedleyOf(song.id) ? 'Edit the medley' : 'Make a medley', 'WO.sbmMedley()', '#ca8a04']);
     if (song && (order || _sbVerOk === true)) rows.push(['fa-code-branch', 'Save / Load Versions', 'WO.sbmVersions()', '#7c3aed']);
     if (song) rows.push(['fa-lightbulb', 'Show the tips again: how to draw, and past versions', 'WO.sbmCloseSheet();WO.sbmReplayTips()', '#f59e0b']);
@@ -70908,8 +70911,13 @@ var WO = (function() {
     });
   }
 
+  // Where Add a song is offered: a service's songbook, and a standalone one
+  // (the operator, 2026-12-19: "for standalone songbooks, can you also allow
+  // the user to add songs from it ... existing songs and also new songs").
+  function _sbmCanAdd() { return !!currentOrderData && (_sbmOrderBook() || !!_sbStandaloneId); }
   function sbmAddSong() {
-    if (!_sbmOrderBook()) { showToast('Add songs to a standalone songbook from Song Finder, with the bookmark button.', 'info'); return; }
+    if (_sbStandaloneId && currentOrderData) { _sbmAddSongBook(); return; }
+    if (!_sbmOrderBook()) return;
     var list = _woSectionList();
     var cur = _sbmSong();
     // The section of the song in front; Not decided yet when that song is
@@ -70934,11 +70942,90 @@ var WO = (function() {
     setTimeout(function() { var q = document.getElementById('sbmAddQ'); if (q && !_sbFoldPhone()) q.focus(); }, 40);
   }
 
+  // A standalone songbook's sheet: no sections, so where the song goes in
+  // the book -- after the song in front (after its medley, never inside one),
+  // or at the end -- then the library and Add New Song, as a service's.
+  function _sbmAddSongBook() {
+    if (_sbStandaloneHeld()) return;
+    var cur = _sbmSong();
+    var at = cur ? '<label class="sbm-add__sec"><span>Goes in</span><select id="sbmAddAt">' +
+        '<option value="after" selected>After \u201c' + escapeHtml(cur.title || 'the song in front') + '\u201d</option>' +
+        '<option value="end">At the end of the songbook</option></select></label>' : '';
+    _sbmSheet('Add a song', '<div class="sbm-add">' + at +
+      '<input type="search" class="sbm-input" id="sbmAddQ" placeholder="Search by title, artist, theme or key" oninput="WO.sbmAddSongFilter()" autocomplete="off">' +
+      '<button type="button" class="sbm-add__new" onclick="WO.sbmNewSong()"><i class="fa-solid fa-plus" aria-hidden="true"></i>' +
+        '<span class="sbm-add__t">Add New Song<small>Not in the song library yet? Add it here, and it goes straight into this songbook</small></span></button>' +
+      '<div class="sbm-add__list" id="sbmAddList"></div></div>');
+    var sh = document.getElementById('sbmSheet'); if (sh) sh.setAttribute('data-sheet', 'add');
+    sbmAddSongFilter();
+    setTimeout(function() { var q = document.getElementById('sbmAddQ'); if (q && !_sbFoldPhone()) q.focus(); }, 40);
+  }
+  // Where a song added after the song in front goes in the book's list: after
+  // the last song of its medley, so a medley is never split (gotcha 42). -1:
+  // at the end.
+  function _sbmBookAfterIndex(cur) {
+    if (!cur) return -1;
+    var last = cur;
+    _woUnits(_sbmSongs(), _woMedleys()).forEach(function(u) {
+      if (u.items.indexOf(cur) !== -1) last = u.items[u.items.length - 1];
+    });
+    return songOrderSections.indexOf(last);
+  }
+  // A standalone songbook's entry for a library song: numbered by place, as
+  // the book numbers its songs, at a place not taken (gotcha 95).
+  function _sbStandaloneEntry(lib) {
+    var e = _woNewSongEntry(lib, ''), n = songOrderSections.length;
+    var taken = function(x) { return songOrderSections.some(function(q) { return q && q.id === x; }); };
+    while (taken('sbsong_' + lib.id + '_' + n)) n++;
+    e.id = 'sbsong_' + lib.id + '_' + n;
+    e.serviceSections = []; e.sectionId = '';
+    return e;
+  }
+  // A library song into a standalone songbook, shown at once, with Undo.
+  function _sbmAddToBook(lib, at) {
+    if (!_sbStandaloneId || !currentOrderData || !lib) return false;
+    if (_sbStandaloneHeld()) return false;
+    var cur = _sbmSong(), entry = null;
+    var ok = _woSongsChange(function() {
+      entry = _sbStandaloneEntry(lib);
+      var i = at === 'end' ? -1 : _sbmBookAfterIndex(cur);
+      if (i < 0) songOrderSections.push(entry); else songOrderSections.splice(i + 1, 0, entry);
+    });
+    if (!ok || !entry) return false;
+    songOriginalLyrics[entry.id] = entry.masterLyrics || entry.lyrics || '';
+    songOriginalRichLyrics[entry.id] = entry.richLyrics || formatLyricsWithHighlights(songOriginalLyrics[entry.id]);
+    _sbArrSeedMarks(entry);
+    _sbStandaloneListCache();
+    _sbmCloseSheet();
+    _sbmSid = entry.id;
+    _sbmIndexOpen = false;
+    try { localStorage.setItem('lhc_sbm_song_' + _sbStandaloneId, entry.id); } catch (e) {}
+    renderSongbookLive();
+    var n = songOrderSections.indexOf(entry) + 1;
+    showToast('Added \u201c' + (lib.title || 'the song') + '\u201d to the songbook as song ' + n + '. Drag it in the song list to move it.', 'success', _woUndoOpts());
+    return true;
+  }
+  // The device's list of standalone songbooks keeps each one's songs (the
+  // Songbooks list's count), as taking a song out does.
+  function _sbStandaloneListCache() {
+    if (!_sbStandaloneId) return;
+    try {
+      var list = JSON.parse(localStorage.getItem('lhc_standalone_songbooks') || '[]');
+      var sb = list.find(function(x) { return x.id === _sbStandaloneId; });
+      if (sb) {
+        sb.songIds = songOrderSections.map(function(x) { return x.songId || x.id; });
+        sb.songCount = sb.songIds.length;
+        localStorage.setItem('lhc_standalone_songbooks', JSON.stringify(list));
+        if (window.renderSongbooksList) window.renderSongbooksList();
+      }
+    } catch (e) {}
+  }
+
   function sbmAddSongFilter() {
     var box = document.getElementById('sbmAddList'); if (!box) return;
     var q = String((document.getElementById('sbmAddQ') || {}).value || '').trim().toLowerCase();
     var secId = (document.getElementById('sbmAddSec') || {}).value || '';
-    var wait = secId === _SBM_WAIT;
+    var wait = secId === _SBM_WAIT, book = !!_sbStandaloneId;
     var lib = ((window.LHC_STATE && window.LHC_STATE.songs) || []).slice();
     if (!lib.length) { box.innerHTML = '<p class="sbm-empty">The song library is still loading…</p>'; return; }
     var list = _woSectionList(), inOrder = {};
@@ -70951,9 +71038,10 @@ var WO = (function() {
     rows.sort(function(a, b) { return String(a.title).localeCompare(String(b.title)); });
     box.innerHTML = rows.slice(0, 60).map(function(s) {
       var o = inOrder[s.id];
-      // Waiting, a song the service has anywhere is not added again.
-      var here = !!(o && (wait || _woSongCopyIn(s.id, secId, list)));
-      var badge = here ? '<span class="sbm-add__badge">' + (wait ? 'In this service' : 'In this section') + '</span>'
+      // Waiting, a song the service has anywhere is not added again; nor a
+      // song a standalone songbook has already.
+      var here = !!(o && (book || wait || _woSongCopyIn(s.id, secId, list)));
+      var badge = here ? '<span class="sbm-add__badge">' + (book ? 'In this songbook' : wait ? 'In this service' : 'In this section') + '</span>'
                 : (o ? '<span class="sbm-add__badge sbm-add__badge--soft">In this service</span>' : '');
       return '<button class="sbm-add__song"' + (here ? ' disabled' : '') + ' onclick="WO.sbmAddSongPick(\'' + escapeJsArg(s.id) + '\')">' +
         '<span class="sbm-add__t">' + escapeHtml(s.title) + '<small>' + escapeHtml([s.artist, s.key ? 'Key ' + s.key : '', s.theme].filter(Boolean).join(' · ')) + '</small></span>' +
@@ -70961,11 +71049,12 @@ var WO = (function() {
     }).join('') || ('<p class="sbm-empty">No songs match “' + escapeHtml(q) + '”.</p>' +
       '<button type="button" class="sbm-add__new" onclick="WO.sbmNewSong()"><i class="fa-solid fa-plus" aria-hidden="true"></i>' +
         '<span class="sbm-add__t">Add “' + escapeHtml(String((document.getElementById('sbmAddQ') || {}).value || '').trim()) + '” as a new song' +
-        '<small>Fill in the song, save it, and it goes straight into this service</small></span></button>');
+        '<small>Fill in the song, save it, and it goes straight into this ' + (book ? 'songbook' : 'service') + '</small></span></button>');
   }
 
   function sbmAddSongPick(libId) {
     var lib = _lbdLibSong(libId); if (!lib) return;
+    if (_sbStandaloneId) { _sbmAddToBook(lib, (document.getElementById('sbmAddAt') || {}).value || 'end'); return; }
     var secId = (document.getElementById('sbmAddSec') || {}).value || '';
     if (!secId) return;
     _sbmAddPicked(lib, secId);
@@ -70982,18 +71071,22 @@ var WO = (function() {
   // library.
   function sbmNewSong() {
     var orderId = currentOrderData && currentOrderData.id;
-    if (!orderId || !_sbmOrderBook()) return;
+    if (!orderId || !_sbmCanAdd()) return;
+    // A standalone songbook too (2026-12-19), where the sheet said: after the
+    // song in front, or at the end.
+    var book = _sbStandaloneId || '', where = book ? 'songbook' : 'service';
     var secId = (document.getElementById('sbmAddSec') || {}).value || _SBM_WAIT;
+    var at = (document.getElementById('sbmAddAt') || {}).value || 'end';
     var title = String((document.getElementById('sbmAddQ') || {}).value || '').trim();
     _sbmCloseSheet();
     window._lhcNewSongThen = function(songId) {
-      if (!currentOrderData || currentOrderData.id !== orderId || !_sbmBookOpen()) {
-        showToast('The song is in the library. Add it to the service from the Songbook’s Add a song.', 'info');
+      if (!currentOrderData || currentOrderData.id !== orderId || (_sbStandaloneId || '') !== book || !_sbmBookOpen()) {
+        showToast('The song is in the library. Add it to the ' + where + ' from the Songbook’s Add a song.', 'info');
         return;
       }
       var lib = _lbdLibSong(songId);
-      if (!lib) { showToast('The song is in the library, but could not be added to this service', 'error'); return; }
-      _sbmAddPicked(lib, secId);
+      if (!lib) { showToast('The song is in the library, but could not be added to this ' + where, 'error'); return; }
+      if (book) _sbmAddToBook(lib, at); else _sbmAddPicked(lib, secId);
     };
     openNewSongFromWO();
     var t = document.getElementById('newSongTitle');
@@ -72067,14 +72160,9 @@ var WO = (function() {
   function _mdsAddToBook(lib, sec, list) {
     var e;
     if (_sbStandaloneId) {
-      e = _woNewSongEntry(lib, '');
       // By place, as the book numbers its songs -- but a place not taken: after
       // a song is taken out the count can name an entry that is still there.
-      var n = songOrderSections.length;
-      var taken = function(x) { return songOrderSections.some(function(q) { return q && q.id === x; }); };
-      while (taken('sbsong_' + lib.id + '_' + n)) n++;
-      e.id = 'sbsong_' + lib.id + '_' + n;
-      e.serviceSections = []; e.sectionId = '';
+      e = _sbStandaloneEntry(lib);
       songOrderSections.push(e);
       currentOrderData.songs = songOrderSections.slice();
       autoSaveOrder();
@@ -74493,9 +74581,9 @@ var WO = (function() {
         (mdOk ? '<button type="button" class="sbm-side__mdbtn' + (pick ? ' is-on' : '') + '" onclick="WO.sbmMdPickMode()" title="Make a medley: tick its songs" aria-pressed="' + (pick ? 'true' : 'false') + '"><i class="fa-solid fa-layer-group" aria-hidden="true"></i>Medley</button>' : '') +
         '<button type="button" class="sbm-side__fold" onclick="WO.sbmSideFold(true)" title="Hide the song list: more room for the song" aria-label="Hide the song list"><i class="fa-solid fa-angles-left"></i></button></div>' + body +
       _sbmMdPickBarHtml() +
-      (order && !pick ? '<button class="sbm-side__add" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add a song</button>' : '') + '</div>' +
+      (_sbmCanAdd() && !pick ? '<button class="sbm-side__add" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add a song</button>' : '') + '</div>' +
       '<div class="sbm-side__rail"><button type="button" class="sbm-side__unfold" onclick="WO.sbmSideFold(false)" title="Show the song list" aria-label="Show the song list"><i class="fa-solid fa-angles-right"></i></button>' + rail +
-      (order ? '<button type="button" class="sbm-side__dot sbm-side__dot--add" onclick="WO.sbmAddSong()" title="Add a song" aria-label="Add a song"><i class="fa-solid fa-plus"></i></button>' : '') + '</div>';
+      (_sbmCanAdd() ? '<button type="button" class="sbm-side__dot sbm-side__dot--add" onclick="WO.sbmAddSong()" title="Add a song" aria-label="Add a song"><i class="fa-solid fa-plus"></i></button>' : '') + '</div>';
   }
   // Whether the list is folded: this device's, like the font (a laptop and
   // a tablet may want different things), and kept in the page as well for
@@ -74646,7 +74734,7 @@ var WO = (function() {
     if (!song) {
       html += '<div class="sbm-stack sbv-stack"><div class="sbm-card">' + (_sbmOrderBook()
         ? '<p class="sbm-empty">No songs in this service yet.</p><button class="sbm-btn sbm-btn--primary sbm-btn--block" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add a song</button>'
-        : '<p class="sbm-empty">This songbook is empty. Add songs from Song Finder with the bookmark button.</p>') + '</div></div>';
+        : '<p class="sbm-empty">This songbook is empty.</p><button class="sbm-btn sbm-btn--primary sbm-btn--block" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add a song</button>') + '</div></div>';
       root.innerHTML = (wide ? _sbmTopBar(orderTitle, null, list) : head0) + html; return;
     }
     if (!wide) {

@@ -12643,6 +12643,41 @@ the anon key -- verify as `postgres`, not as the app.
     list, the note, the comparison, the words, each place's queue, going,
     quiet and Next, the wiring), with 25 mutation cases.
 
+201. **A standalone songbook adds its songs from inside it, as a service's
+    does.** From the operator (2026-12-19), on LHC Caroling 2026's song list:
+    "for standalone songbooks, can you also allow the user to add songs from
+    it. Allow them to add existing songs and also new songs". Add a song was a
+    service's alone (`_sbmOrderBook()`): a standalone book said to add from
+    Song Finder with the bookmark button.
+    - **Every way in** asks `_sbmCanAdd()` (a service's book, or a standalone
+      one): the song list's Add a song, its folded rail's +, the phone's list,
+      More, and an empty book's page. Move to section stays a service's.
+    - **The sheet** (`_sbmAddSongBook`): no "Sung in" -- a book has no
+      sections -- but where the song goes: **After "<the song in front>"**
+      (the default) or **At the end of the songbook**; then the search, the
+      library list (a song the book has disabled, "In this songbook") and Add
+      New Song, worded for a songbook.
+    - **A library song** (`_sbmAddToBook`): an entry numbered by a place no
+      song holds (`_sbStandaloneEntry`, which `_mdsAddToBook` now shares),
+      put after the song in front -- after the last song of its medley, never
+      inside one (`_sbmBookAfterIndex`, gotcha 42) -- or at the end, through
+      `_woSongsChange` (so saved, with the book's own Undo on the toast:
+      "Added ... as song 7. Drag it in the song list to move it."), the song
+      put in front, the device's songbooks list count kept
+      (`_sbStandaloneListCache`). Refused while the book's saves are held
+      (gotcha 181).
+    - **A new song** (`sbmNewSong`): the library's Add Song form over the
+      songbook, as a service's (gotcha 130), and once saved the song goes
+      where the sheet said -- only while the same book is still open.
+    - **The book's save tells the others when its songs changed**: a
+      standalone book's full save that lands with another song list than it
+      last saved calls `_sbmLiveSend()` (gotcha 32), so other devices hear of
+      it at once and this device takes its own change as seen. Adding, taking
+      out and reordering a song never did, and the writer could banner
+      itself half a minute later.
+    `tools/standalone-add-song-harness.js` checks it (26 checks), with 16
+    mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
