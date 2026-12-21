@@ -12558,8 +12558,26 @@ the anon key -- verify as `postgres`, not as the app.
       read what note to play"): 218px. The keyboard fills the card, so every
       key widens with it -- measured, a white key 8.4 to 10.3px; still four
       to a row at 1400px. A phone keeps three a row.
-    `tools/chord-cards-harness.js` sections 7b and 7c check it (237 checks
-    in all), with 56 mutation cases.
+    - **A quarter bigger, the names on the keys, and the hands** (the
+      operator, 2026-12-22: "I want the note names on the keys (bold) ... it
+      will help also to advise which note(s) should be left hand and which
+      are right. The chords (up to 4 notes) on the higher octave should be
+      right hand while the bass note(s) much lower is the left"). The
+      pictures are 272px wide, the keyboard 96px, the name 32px, the notes
+      17px; a phone has two a row (it was three), or the names would not fit.
+      `lhcChords.hands(notes)` (pure) splits a voicing: the right hand the
+      chord on top, at most four notes within an octave of the highest; the
+      left what is under it; three notes or more all within that octave give
+      the lowest, the bass, to the left hand. `_ccKeysHtml(..., o)`: `hands`
+      marks each lit key `is-lh` (blue) or `is-rh` (the card's teal), never on
+      the keyboard written on; `bare` names a note without its octave (the
+      small pictures). A small picture names only the keys played, in bold; a
+      black key's name goes just under it in its hand's colour, as the key is
+      too narrow. Under a keyboard, `_ccHandsHtml`: "Left hand" and its notes,
+      then "Right hand" and its, low to high -- in the pictures, the chord
+      large, and the card's Keys and plain chord. A guitar keeps its list.
+    `tools/chord-cards-harness.js` sections 7b to 7d check it (258 checks
+    in all), with 103 mutation cases in all.
 
 199. **The Songbook's Refresh goes to what changed.** From the operator
     (2026-12-18), on the "This songbook changed on another device" banner:
