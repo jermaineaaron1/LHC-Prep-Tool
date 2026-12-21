@@ -12720,6 +12720,47 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/liturgy-builder-harness.js` (A part with no slides), 2 mutation
     cases.
 
+203. **A slide is deleted or dragged on its own in the Builder, and a size the
+    app never wrote is never drawn.** From the operator (2026-12-22), on the
+    25 Dec order: "I want to be able to delete an individual slide along with
+    it's content and also drag them to any part", and, circling two slides of
+    "The Opening": "why smaller?".
+    - **Every slide of an open liturgy or reading** carries a grip and a bin
+      (`_lbdSlideTools`): in the page's margin beside it on a desk, at its
+      left on a phone; shown on hover, or on the slide the cursor is in. The
+      bin (`lbdDeleteSlide`) asks first (`_lbdAskRemove`), then one Undo step
+      with the ten-second banner (gotcha 178); a part's only slide asks to
+      remove the part instead, since it would be left with no words (gotcha
+      202). The grip (`data-grip="slide"`, heard in `_lbdOnPointerDown` BEFORE
+      a part's and a section's grip, or it would drag the section) moves the
+      slide by pointer events (`_lbdSlDown` / `_lbdSlMove` / `_lbdSlEnd`, a
+      gold line where it would land, a folded part outlined to take it last):
+      within its part, or -- a liturgy's -- into any liturgy part in any
+      section (`_lbdSlOk`; a reading's verses stay in their reading). The drop
+      is `_lbdSlideMove`: the slide OBJECT moved (its formatting and own
+      background go with it), both parts renumbered, one `_lbdChange`, Undo on
+      the banner naming the part it went to. A part's only slide is not taken
+      out of it. Known limit, as gotcha 170: LCD Projection's
+      `sectionBackgrounds` are keyed by a slide's place, so a background set
+      there stays with the place.
+    - **The smaller lines** carried `font-size: 0.95rem` / `15.2px` in their
+      `richHtml`: the LCD's All Slides editor's own size
+      (`.wo-all-slides-editor { font-size: 0.95rem }`), copied in by the
+      browser when lines were joined or pasted there. The Builder drew them
+      small, and the wall drew them at 15.2px against 125px -- tiny. Every
+      size the app's own tools write is a whole px (the LCD's 6-200) or pt
+      (the Builder's menu), so `window.lhcSizeKept(v)` keeps only those and
+      `window.lhcDropStraySizes(html)` takes any other font-size out of the
+      style attributes and touches nothing else (a part may open a tag it does
+      not close, so it is never parsed and written again). Used by
+      `_lbdRichStyle` (the Builder and the Liturgy Book), `_projectionHtmlRich`
+      (the wall, the Program preview, the presenter overlay) and All Slides'
+      save (`saveAllSlidesModal`), so orders already saved draw right and none
+      are stored again; a save from the Builder drops them from the data.
+    `tools/builder-slide-move-harness.js` checks it (39 checks, running the
+    size rule, the Builder's reader, the move and the delete against stand-ins),
+    with 12 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

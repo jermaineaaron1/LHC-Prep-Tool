@@ -13841,6 +13841,29 @@ window.lhcJsonCanon = function(v) {
   return j === undefined ? 'null' : j;
 };
 window.lhcJsonSame = function(a, b) { return window.lhcJsonCanon(a) === window.lhcJsonCanon(b); };
+// A text size the app's own tools write in a slide's words: a whole number of
+// px (the LCD's sizes, 6-200) or pt (the Builder's menu). Any other size --
+// 0.95rem, 15.2px -- is the browser copying the size of the editor the words
+// were typed in (the LCD's All Slides editor is 0.95rem): drawn as it is, those
+// lines came out small in the Builder and TINY on the wall (the operator,
+// 2026-12-22, 25 Dec's "The Opening"). Such a size is left out wherever a
+// slide is drawn, and never stored again (gotcha 203).
+window.lhcSizeKept = function(v) { return /^\s*\d{1,3}(px|pt)\s*$/i.test(String(v == null ? '' : v)); };
+// The same HTML with every font-size the app could not have written taken out
+// of its style attributes; nothing else in it is touched (a part may open a
+// tag it does not close, so it is never parsed and written again).
+window.lhcDropStraySizes = function(html) {
+  var s = String(html == null ? '' : html);
+  if (!/font-size/i.test(s)) return s;
+  return s.replace(/(\sstyle\s*=\s*)(["'])([\s\S]*?)\2/gi, function(m, pre, q, css) {
+    var kept = css.split(';').filter(function(d) {
+      var k = d.indexOf(':');
+      if (k < 0 || !/^\s*font-size\s*$/i.test(d.slice(0, k))) return true;
+      return window.lhcSizeKept(d.slice(k + 1));
+    });
+    return pre + q + kept.join(';') + q;
+  });
+};
 
 // ---- Where an editor's cursor starts: on its first character -------------
 // (2026-11-06) A box filled from script keeps its cursor at the END of what it
@@ -99182,7 +99205,7 @@ var WO = (function() {
     var host = $('woLiturgyBuilder');
     if (!host || !_lbdIsActive() || !currentOrderData) return;
     // A section or a part being dragged: the drop redraws (gotchas 85, 121).
-    if ((_lbdPD && _lbdPD.on) || (_lbdED && _lbdED.on) || (_lbdOvP && _lbdOvP.on) || _lbdOvD) return;
+    if ((_lbdPD && _lbdPD.on) || (_lbdED && _lbdED.on) || (_lbdOvP && _lbdOvP.on) || _lbdOvD || (_lbdSD && _lbdSD.on)) return;
     // ...nor an object (gotcha 150).
     if (_ldocFlD && _ldocFlD.g) return;
     if (!_lbdPrefsRead) { _lbdPrefsRead = true; _lbdPrefs(); }
@@ -100185,6 +100208,17 @@ var WO = (function() {
   }
 
   // What a part is dragged by within its section (2026-11-27).
+  // Each slide's own grip and bin (the operator, 2026-12-22: "I want to be
+  // able to delete an individual slide along with it's content and also drag
+  // them to any part"). In the page's margin beside the slide on a desk, at
+  // its left on a phone; shown on hover, or on the slide the cursor is in.
+  function _lbdSlideTools(i) {
+    return '<span class="lbw-sl-tools">' +
+      '<button type="button" class="lbw-sl-grip" data-grip="slide" title="Drag to move this slide: within this part, or into another liturgy part" aria-label="Move slide ' + (i + 1) + '"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></button>' +
+      '<button type="button" class="lbw-sl-del" data-act="slide-del" title="Delete this slide and its words" aria-label="Delete slide ' + (i + 1) + '"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>' +
+    '</span>';
+  }
+
   function _lbdElGrip() {
     return '<span class="lbw-grip lbw-grip--el" data-grip="el" title="Drag to move it within this section" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>';
   }
@@ -100311,6 +100345,7 @@ var WO = (function() {
         }
         var flags = sl && sl.background ? '<span class="lbw-flag" title="Has its own background in LCD Projection">background</span>' : '';
         h += '<div class="lbw-slide" data-idx="' + i + '">' + (flags ? '<span class="lbw-flags">' + flags + '</span>' : '') +
+          (slides.length ? _lbdSlideTools(i) : '') +
           '<div class="lbw-text lbw-text--rich" contenteditable="true" data-field="slide" role="textbox" aria-multiline="true" aria-label="Slide ' + (i + 1) + '" data-ph="Type the words for this slide">' +
             (lay.html[i] || '') + '</div></div>';
       });
@@ -101024,6 +101059,8 @@ var WO = (function() {
     var bits = [];
     _LBD_RICH_CSS.forEach(function(p) {
       var v = String(el.style.getPropertyValue(p) || '').replace(/"/g, '\'');
+      // A size the app could not have written is the editor's own (gotcha 203).
+      if (p === 'font-size' && typeof window !== 'undefined' && window.lhcSizeKept && !window.lhcSizeKept(v)) return;
       if (v && /^[#\w(),.\s%'-]+$/.test(v)) bits.push(p + ': ' + v);
     });
     return bits.join('; ');
@@ -104941,6 +104978,176 @@ var WO = (function() {
     _lbdFocusSlide(itemId, idx - 1, join);
   }
 
+  // One slide out, with its words: asked first, and Undo on the banner for ten
+  // seconds (gotcha 178). A part keeps at least one slide -- its only slide
+  // is the part itself, so the bin asks to remove the part.
+  function lbdDeleteSlide(itemId, idx) {
+    var it = _lbdItem(itemId);
+    if (!it || !Array.isArray(it.slides) || !it.slides[idx]) return;
+    if (it.slides.length < 2) { lbdRemoveItem(itemId); return; }
+    var sl = it.slides[idx], words = String(sl.content || '').replace(/\s+/g, ' ').trim();
+    var what = words ? '“' + (words.length > 90 ? words.slice(0, 90) + '…' : words) + '”' : 'This empty slide';
+    _lbdAskRemove('Delete slide ' + (idx + 1) + ' of “' + (it.title || 'this part') + '”?',
+      what + ' goes from this service: the Liturgy Builder, the Liturgy Book and LCD Projection. You can undo this.').then(function(ok) {
+      if (!ok) return;
+      var now = _lbdItem(itemId), k = now && Array.isArray(now.slides) ? now.slides.indexOf(sl) : -1;
+      if (k < 0 || now.slides.length < 2) return;
+      _lbdOpen['item:' + itemId] = true;
+      if (_lbdChange(function() { now.slides.splice(k, 1); _lbdRenumber(now.slides); })) {
+        _lbdRemovedToast('Slide ' + (k + 1) + ' deleted from “' + (now.title || 'this part') + '”.');
+      }
+    });
+  }
+
+  // Where a slide may go: anywhere in its own part; a liturgy's slide into any
+  // other liturgy part too (a reading's verses stay in their reading).
+  function _lbdSlOk(kind, fromId, to) {
+    if (!to) return false;
+    if (to.id === fromId) return true;
+    return kind === 'liturgy' && to.itemType === 'liturgy';
+  }
+  // The place among slides whose middles are mids that a finger at y takes:
+  // before the first slide whose middle is below it.
+  function _lbdSlAt(mids, y) {
+    var n = 0;
+    while (n < mids.length && mids[n] <= y) n++;
+    return n;
+  }
+  // A slide moved: out of its part, into a part at the place given (counted
+  // among that part's slides as they stand before the move). One Undo step.
+  // Answers where it went, or null when nothing moved.
+  function _lbdSlideMove(fromId, sl, toId, at) {
+    var a = _lbdItem(fromId), b = _lbdItem(toId);
+    if (!a || !b || !Array.isArray(a.slides)) return null;
+    var k = a.slides.indexOf(sl);
+    if (k < 0 || !_lbdSlOk(a.itemType, fromId, b)) return null;
+    if (a === b && (at === k || at === k + 1)) return null;
+    if (a !== b && a.slides.length < 2) {
+      showToast('“' + (a.title || 'That part') + '” has only this slide, and a part keeps at least one. Move its words with a copy and paste, or delete the part once they are where you want them.', 'info');
+      return null;
+    }
+    if (!Array.isArray(b.slides)) b.slides = [];
+    var to = a === b && at > k ? at - 1 : at;
+    to = Math.max(0, Math.min(to, b.slides.length - (a === b ? 1 : 0)));
+    _lbdOpen['item:' + toId] = true;
+    var ok = _lbdChange(function() {
+      a.slides.splice(k, 1);
+      b.slides.splice(to, 0, sl);
+      _lbdRenumber(a.slides);
+      if (b !== a) _lbdRenumber(b.slides);
+    });
+    return ok ? { id: toId, idx: to, across: a !== b, title: b.title || '' } : null;
+  }
+
+  var _lbdSD = null;
+  function _lbdSlDown(e, grip) {
+    var slide = grip.closest('.lbw-slide[data-idx]'), row = slide && slide.closest('.lbw-el[data-item]');
+    if (!slide || !row) return;
+    var id = row.getAttribute('data-item'), it = _lbdItem(id), idx = parseInt(slide.getAttribute('data-idx'), 10);
+    if (!it || !Array.isArray(it.slides) || !it.slides[idx]) return;
+    e.preventDefault();
+    _lbdSD = { id: id, sl: it.slides[idx], idx: idx, kind: it.itemType, slide: slide, row: row,
+               x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false, to: null, dropRow: null };
+    document.addEventListener('pointermove', _lbdSlMove);
+    document.addEventListener('pointerup', _lbdSlUp);
+    document.addEventListener('pointercancel', _lbdSlCancel);
+  }
+  function _lbdSlMove(e) {
+    var d = _lbdSD;
+    if (!d) return;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    if (!d.on) {
+      if (Math.abs(d.y - d.y0) < 6 && Math.abs(d.x - d.x0) < 6) return;
+      _lbdSlBegin();
+    }
+    e.preventDefault();
+    _lbdSlDragMove();
+  }
+  function _lbdSlBegin() {
+    var d = _lbdSD;
+    d.on = true;
+    _lbdCloseMenu();
+    d.slide.classList.add('is-sl-dragging');
+    var g = document.createElement('div');
+    g.className = 'lbw-ghost';
+    g.innerHTML = '<i class="fa-solid fa-grip-vertical" aria-hidden="true"></i>';
+    var words = String(d.sl.content || '').replace(/\s+/g, ' ').trim();
+    g.appendChild(document.createTextNode('Slide ' + (d.idx + 1) + (words ? ': ' + words.slice(0, 50) : '')));
+    document.body.appendChild(g);
+    d.ghost = g;
+    var ln = document.createElement('div');
+    ln.className = 'lbw-sl-line';
+    ln.style.display = 'none';
+    document.body.appendChild(ln);
+    d.line = ln;
+    document.documentElement.classList.add('lbw-dragging');
+    d.timer = setInterval(_lbdSlAutoScroll, 30);
+  }
+  // Where it would land: the slide under the finger (before it or after, by
+  // its middle) of a part it may go into; on a folded part, last in it.
+  function _lbdSlDragMove() {
+    var d = _lbdSD;
+    if (!d || !d.on) return;
+    d.ghost.style.transform = 'translate(' + Math.round(d.x + 14) + 'px,' + Math.round(d.y - 16) + 'px)';
+    var el = document.elementFromPoint(d.x, d.y);
+    var row = el && el.closest ? el.closest('.lbw-page .lbw-el[data-item]') : null;
+    var it = row ? _lbdItem(row.getAttribute('data-item')) : null;
+    var to = null, r = null;
+    if (row && _lbdSlOk(d.kind, d.id, it)) {
+      var ss = Array.prototype.slice.call(row.querySelectorAll('.lbw-slides > .lbw-slide[data-idx]'));
+      if (!ss.length) to = { id: it.id, at: (it.slides || []).length, whole: true };
+      else {
+        var rects = ss.map(function(x) { return x.getBoundingClientRect(); });
+        var at = _lbdSlAt(rects.map(function(b) { return b.top + b.height / 2; }), d.y);
+        to = { id: it.id, at: at };
+        var ref = rects[Math.min(at, rects.length - 1)], top = at < rects.length ? ref.top - 4 : ref.bottom + 2;
+        r = { left: ref.left, width: ref.width, top: top };
+      }
+    }
+    d.to = to;
+    if (d.dropRow && d.dropRow !== (to && to.whole ? row : null)) { d.dropRow.classList.remove('is-sl-drop'); d.dropRow = null; }
+    if (to && to.whole) { row.classList.add('is-sl-drop'); d.dropRow = row; }
+    if (r) {
+      d.line.style.display = '';
+      d.line.style.left = Math.round(r.left) + 'px';
+      d.line.style.width = Math.round(r.width) + 'px';
+      d.line.style.top = Math.round(r.top) + 'px';
+    } else d.line.style.display = 'none';
+  }
+  function _lbdSlAutoScroll() {
+    var d = _lbdSD;
+    if (!d || !d.on) return;
+    var vv = window.visualViewport, top = vv ? vv.offsetTop : 0, bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    var v = d.y < top + 120 ? -14 : d.y > bottom - 60 ? 14 : 0;
+    if (v) { window.scrollBy(0, v); _lbdSlDragMove(); }
+  }
+  function _lbdSlUp() { _lbdSlEnd(true); }
+  function _lbdSlCancel() { _lbdSlEnd(false); }
+  function _lbdSlEnd(drop) {
+    var d = _lbdSD;
+    _lbdSD = null;
+    document.removeEventListener('pointermove', _lbdSlMove);
+    document.removeEventListener('pointerup', _lbdSlUp);
+    document.removeEventListener('pointercancel', _lbdSlCancel);
+    if (!d || !d.on) return;
+    clearInterval(d.timer);
+    [d.ghost, d.line].forEach(function(x) { if (x && x.parentNode) x.parentNode.removeChild(x); });
+    document.documentElement.classList.remove('lbw-dragging');
+    if (d.dropRow) d.dropRow.classList.remove('is-sl-drop');
+    d.slide.classList.remove('is-sl-dragging');
+    _lbdSuppressClick = Date.now();
+    var res = drop && d.to ? _lbdSlideMove(d.id, d.sl, d.to.id, d.to.at) : null;
+    if (!res) return;
+    _lbdUndoBanner('Slide moved' + (res.across ? ' to “' + res.title + '”' : '') + '. Undo if it went to the wrong place.');
+    var host = $('woLiturgyBuilder');
+    var nr = host && host.querySelector('[data-item="' + _lbdCssId(res.id) + '"] .lbw-slide[data-idx="' + res.idx + '"]');
+    if (!nr) return;
+    nr.classList.remove('is-flash');
+    void nr.offsetWidth;
+    nr.classList.add('is-flash');
+  }
+
   function _lbdFocusSlide(itemId, idx, pos) {
     var host = $('woLiturgyBuilder');
     var el = host && host.querySelector('[data-item="' + _lbdCssId(itemId) + '"] .lbw-slide[data-idx="' + idx + '"] [data-field="slide"]');
@@ -106435,6 +106642,7 @@ var WO = (function() {
       case 'song-2col': lb2SongTwoCol(c.song); break;
       case 'add-reading': _lbdInsert('reading', c.sec, btn.getAttribute('data-slot') || ''); break;
       case 'merge-break': _lbdMergeAt(c.item, c.idx); break;
+      case 'slide-del': lbdDeleteSlide(c.item, c.idx); break;
       case 'note-del': _lbdDeleteNote('sec', c.sec); break;
       case 'song-note-del': _lbdDeleteNote('song', c.song); break;
       case 'svc-note-del': _lbdDeleteNote('svc'); break;
@@ -106830,7 +107038,7 @@ var WO = (function() {
     // (a mouse is held off by _lbdOnMouseDown); the click still comes.
     if (e.pointerType !== 'mouse' && t.closest('.lbw-fb, .lbw-kb-b, .lbw-rb, .lbw-seg-b, .lbw-mb, .lbw-add')) e.preventDefault();
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (_lbdPD || _lbdED || _lbdOvD) return;    // a second finger
+    if (_lbdPD || _lbdED || _lbdOvD || _lbdSD) return;    // a second finger
     if (_lbdOvP) return;
     var opg = t.closest('.lbw-ov [data-grip="ovp"]');
     if (opg) { _lbdOvpDown(e, opg); return; }
@@ -106840,6 +107048,8 @@ var WO = (function() {
     // remove (_lbdOvHold). Not its bin.
     var ovt = t.closest('.lbw-ov .lbw-ov-go, .lbw-ov [data-ov-part]');
     if (ovt && !t.closest('.lbw-ovp-del')) { _lbdOvHold(e, ovt); return; }
+    var slg = t.closest('.lbw-page [data-grip="slide"]');
+    if (slg) { _lbdSlDown(e, slg); return; }
     var eg = t.closest('.lbw-page [data-grip="el"]');
     if (eg) { _lbdElDown(e, eg); return; }
     var grip = t.closest('[data-grip], .lbw-page .lbw-h-num');
@@ -122754,7 +122964,7 @@ var WO = (function() {
       // Preserve rich formatting if present (keeps its own spacing); otherwise
       // escape the raw text with the user's spaces intact.
       if (/<[bBiIuU]\b|<span|<font/i.test(part)) {
-        result.push(part);
+        result.push(typeof window !== 'undefined' && window.lhcDropStraySizes ? window.lhcDropStraySizes(part) : part);
       } else {
         result.push(escapeHtml(cleanRaw));
       }
@@ -123461,7 +123671,9 @@ var WO = (function() {
       nodes.forEach(function(node) {
         if (node.nodeName === 'P' || node.nodeName === 'DIV') {
           // Get innerHTML but strip bare <br> used as placeholder for empty paragraphs
-          var html = node.innerHTML;
+          // -- and the editor's own size the browser copies into words joined or
+          // pasted here (gotcha 203).
+          var html = window.lhcDropStraySizes(node.innerHTML);
           if (html === '<br>' || html === '') {
             lines.push(''); // empty line (gap)
           } else {
@@ -160597,6 +160809,25 @@ html.lbw-lib-dragging .lbw-page .lbw-sec > .lbw-h { outline: 1px dashed #a8cbb2;
 .lbw-page .lbw-el:hover { border-color: #efebe0; }
 .lbw-page .lbw-el.is-current { border-color: #e4dfcf; background: #fdfcf8; }
 .lbw:not(.lbw--sm) .lbw-page .lbw-el > .lbw-grip--el { position: absolute; left: -30px; top: 1px; margin: 0; opacity: 0; }
+/* A slide's grip and bin (2026-12-22): in the margin beside the slide on a
+   desk, at its left on a phone; on hover, or on the slide being typed in. */
+.lbw-page .lbw-slide { position: relative; }
+.lbw-sl-tools { position: absolute; top: 0; display: flex; gap: 2px; padding-right: 8px; opacity: 0; transition: opacity .12s; z-index: 2;
+  -webkit-user-select: none; user-select: none; }
+.lbw:not(.lbw--sm) .lbw-page .lbw-sl-tools { left: -37px; flex-direction: column; gap: 3px; padding-right: 13px; }
+.lbw-page .lbw-slide:hover > .lbw-sl-tools, .lbw-page .lbw-slide:focus-within > .lbw-sl-tools { opacity: 1; }
+.lbw .lbw-sl-tools button { width: 24px; height: 24px; min-width: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid #e3e8e3; border-radius: 6px; background: #fff; color: #6f8f78; font-size: 11px; line-height: 1; cursor: pointer; }
+.lbw .lbw-sl-tools .lbw-sl-grip { cursor: grab; touch-action: none; }
+.lbw .lbw-sl-tools .lbw-sl-del { color: #c0392b; }
+.lbw .lbw-sl-tools .lbw-sl-del:hover { background: #fdecea; border-color: #f1b8b1; }
+.lbw--sm .lbw-page .lbw-sl-tools { left: -31px; flex-direction: column; gap: 4px; padding-right: 3px; }
+.lbw--sm .lbw .lbw-sl-tools button, .lbw--sm .lbw-sl-tools button { width: 28px; height: 28px; font-size: 12px; }
+.lbw-page .lbw-slide.is-sl-dragging { opacity: .35; }
+.lbw-page .lbw-slide.is-flash { animation: lbwFlash 1.2s ease-out; }
+.lbw-page .lbw-el.is-sl-drop { outline: 2px dashed #c9a227; outline-offset: 2px; }
+.lbw-sl-line { position: fixed; height: 3px; margin-top: -1px; background: #c9a227; border-radius: 2px; pointer-events: none; z-index: 3000;
+  box-shadow: 0 0 0 2px rgba(201, 162, 39, .25); }
 .lbw:not(.lbw--sm) .lbw-page .lbw-el:hover > .lbw-grip--el, .lbw:not(.lbw--sm) .lbw-page .lbw-el.is-current > .lbw-grip--el { opacity: 1; }
 @media (hover: none) { .lbw:not(.lbw--sm) .lbw-page .lbw-el > .lbw-grip--el { opacity: 1; } }
 .lbw:not(.lbw--sm) .lbw-page .lbw-el > .lbw-tools {
