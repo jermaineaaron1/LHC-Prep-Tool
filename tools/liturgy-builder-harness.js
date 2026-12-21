@@ -221,6 +221,36 @@ console.log('\nSaving away from the schedule');
 })();
 
 // ---------------------------------------------------------------------------
+// A part saved with no slides (2026-12-21, the 25 Dec order): its loaded
+// content is an object, never words, and splitting it threw -- the Builder and
+// LCD Projection would not open at all.
+// ---------------------------------------------------------------------------
+console.log('\nA part with no slides');
+(function() {
+  const collectSrc = extractFn('collectOrderItems');
+  let uniqueSrc = '';
+  try { uniqueSrc = extractFn('_woUniqueItems'); } catch (e) { uniqueSrc = 'function _woUniqueItems(l) { return l; }'; }
+  const lit = { id: 'o1__liturgy_lit-9_s1', type: 'liturgy', sourceId: 'lit-9', title: 'Offering', sectionId: 's1', slides: [], content: {} };
+  const scr = { id: 'o1__scripture_s1_2', type: 'scripture', title: 'John 1:1-14', sectionId: 's1', slides: [], content: { reference: 'John 1:1-14', subLabel: 'Gospel' } };
+  const old = { id: 'o1__liturgy_lit-8_s1', type: 'liturgy', sourceId: 'lit-8', title: 'Kyrie', sectionId: 's1', content: 'Lord, have mercy\n═══════════════════════════════════\nChrist, have mercy' };
+  let out = null, err = '';
+  try {
+    const fn = new Function('document', 'window', 'currentOrderData',
+      'var songOrderSections = []; var console = { log: function() {} };' +
+      'function $(id) { return document.getElementById(id); }' +
+      'var _woSongsTakenOutOfSections = {}; var songOriginalLyrics = {}; var songTransposeSemitones = {};' +
+      'var sbTextAnnots = {}; var songOriginalRichLyrics = {}; var currentSermonSlides = {};' +
+      uniqueSrc + '\n' + collectSrc + '\nreturn collectOrderItems();');
+    out = fn(makeDocument(), { serviceSectionItems: { s1: [lit, scr, old] } }, { id: 'o1', allItems: [] });
+  } catch (e) { err = String(e && e.message || e); }
+  check('a liturgy and a reading saved with no slides do not stop the order opening', !!out, err);
+  const by = t => (out || []).find(i => i.title === t);
+  check('...both are kept, with no slides', by('Offering') && by('Offering').slides.length === 0 && by('John 1:1-14') && by('John 1:1-14').slides.length === 0,
+    JSON.stringify((out || []).map(i => [i.title, (i.slides || []).length])));
+  check('...and a part whose words are still text is split into its slides as before', by('Kyrie') && by('Kyrie').slides.length === 2);
+})();
+
+// ---------------------------------------------------------------------------
 // Readings: the LCD's insert is unchanged, and a restore draws what was saved
 // ---------------------------------------------------------------------------
 console.log('\nReadings');

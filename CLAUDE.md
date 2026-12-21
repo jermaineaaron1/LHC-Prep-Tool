@@ -12682,6 +12682,21 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/standalone-add-song-harness.js` checks it (26 checks), with 16
     mutation cases.
 
+202. **A part saved with no slides must not stop an order opening.** From
+    the operator (2026-12-21): the 25 Dec order "is blocked, I can't access
+    the liturgy builder and LCD, but the songbook is ok". An "Offering"
+    liturgy part, added to a new section that day with no words, was saved
+    with `slides: []` (a save drops blank slides), and a loaded part's
+    `content` is an OBJECT (`{}` for a liturgy, `{ reference, subLabel }` for a
+    reading), never its words. `collectOrderItems` -- which `snapshotCurrentState`
+    runs as `selectOrder` opens the Builder or LCD Projection -- fell back to
+    `item.content.split(...)` for a part with no slides and threw, so neither
+    step opened; the Songbook never reads liturgy. It now splits only a
+    string (a liturgy or a reading alike) and keeps the part with no slides.
+    Any reader of a loaded part's words must allow for none.
+    `tools/liturgy-builder-harness.js` (A part with no slides), 2 mutation
+    cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
