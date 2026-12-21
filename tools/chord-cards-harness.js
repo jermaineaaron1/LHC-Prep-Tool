@@ -599,6 +599,7 @@ const writeEnv = async (stored, change, kept, readBack) => {
     function escapeHtml(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
     ${fnOrStub('_ccBlack')}
     ${fnOrStub('_ccKeysHtml')}
+    ${fnOrStub('_ccHandsHtml')}
     ${fnOrStub('_ccGuitarHtml')}
     ${fnOrStub('_ccFretBase')}
     ${fnOrStub('_ccDiagOf')}
@@ -714,6 +715,7 @@ const writeEnv = async (stored, change, kept, readBack) => {
       ${fnOrStub('_ccFind')}
       ${fnOrStub('_ccBlack')}
       ${fnOrStub('_ccKeysHtml')}
+      ${fnOrStub('_ccHandsHtml')}
       ${fnOrStub('_ccKeysRange')}
       ${fnOrStub('_ccGuitarHtml')}
       ${fnOrStub('_ccFretBase')}
@@ -801,8 +803,54 @@ const writeEnv = async (stored, change, kept, readBack) => {
   check('a picture in the line, the song\'s sections and a sequence opens the chord large', /'data-cc-act="big" data-spot="' \+ escapeHtml\(sg\.spot\) \+ '"'/.test(line3) && /'data-cc-act="big" data-spot="' \+ escapeHtml\(t\.spot\) \+ '"'/.test(book3) && /else if \(act === 'big'\) _ccBigOpen\(b\);/.test(click3));
   check('closing the card closes the chord large over it', /function _ccClosed\(\) \{\s*_ccBigClose\(\);/.test(fnSrc('_ccClosed') || ''));
   const css3 = (SRC.match(/<style id="cc-css">[^]*?<\/style>/) || [''])[0];
-  check('the pictures a fifth bigger (2026-12-18, after 10px twice), then a fifth wider: 218px wide, the keyboard 77px tall, the name 26px, the words 14 and 16px', /\.cc \.cc-dg \{[^}]*gap: 6px; width: 218px; padding: 13px 10px;/.test(css3) && /\.cc-dg \.cc-kbwrap--read \.cc-kb \{ height: 77px; min-width: 0; \}/.test(css3) && /\.cc-dg__n \{ font: 700 26px\/1/.test(css3) && /\.cc-dg__notes \{ font-size: 14px;/.test(css3) && /font: italic 16px\/1\.2/.test(css3) && /--cc-gw: 22px; --cc-gh: 22px;/.test(css3));
-  check('...and on a phone, still three a row, the keyboard 70px, the name 24px, the small words as small as they fit', /\.cc \.cc-dg \{ width: calc\(\(100% - 16px\) \/ 3\); padding: 8px 3px; \}/.test(css3) && /\.cc-dg \.cc-kbwrap--read \.cc-kb \{ height: 70px; \}/.test(css3) && /  \.cc-dg__n \{ font-size: 24px; \}\s*\.cc-dg__notes \{ font-size: 12px; \}\s*\.cc-dg__w \{ font-size: 14px; \}/.test(css3));
+  check('the pictures a quarter bigger (2026-12-22), then the keys 15% wider and the words 15% bigger: 313px wide, the keyboard 110px tall, the name 37px, the words 20 and 23px, the guitar boxes 27px', /\.cc \.cc-dg \{[^}]*gap: 8px; width: 313px; padding: 16px 12px;/.test(css3) && /\.cc-dg \.cc-kbwrap--read \.cc-kb \{ height: 110px; min-width: 0; \}/.test(css3) && /\.cc-dg__n \{ font: 700 37px\/1/.test(css3) && /\.cc-dg__notes \{ font-size: 20px;/.test(css3) && /font: italic 23px\/1\.2/.test(css3) && /--cc-gw: 27px; --cc-gh: 27px;/.test(css3));
+  check('...and on a phone, two a row (it was three), the keyboard 96px, the name 32px: room for the names on the keys', /\.cc \.cc-dg \{ width: calc\(\(100% - 10px\) \/ 2\); padding: 10px 5px; \}/.test(css3) && /\.cc-dg \.cc-kbwrap--read \.cc-kb \{ height: 96px; \}/.test(css3) && /  \.cc-dg__n \{ font-size: 32px; \}\s*\.cc-dg__notes \{ font-size: 16px; \}\s*\.cc-dg__w \{ font-size: 18px; \}/.test(css3));
+
+  // 2026-12-22: the note names bold on the keys, and which hand plays which
+  // note -- "The chords (up to 4 notes) on the higher octave should be right
+  // hand while the bass note(s) much lower is the left".
+  console.log('\n7d. which hand plays which note, the names on the keys (2026-12-22)');
+  const HD = (ns) => L(() => { const h = C.hands(ns); return [h.left, h.right]; });
+  check('a card of six notes: the bass two to the left hand, the four on top to the right (the operator\'s F)', HD([41, 48, 57, 60, 65, 69]), [[41, 48], [57, 60, 65, 69]]);
+  check('...the right hand at most four notes, all within an octave of the highest', HD([43, 46, 48, 55, 58, 60, 70]), [[43, 46, 48, 55], [58, 60, 70]]);
+  check('...four, though more lie within the octave', HD([40, 60, 62, 64, 67, 69, 71]), [[40, 60, 62], [64, 67, 69, 71]]);
+  check('a plain chord: its bass to the left hand, the chord to the right', L(() => ['C', 'G', 'E', 'Bb'].map(n => { const v = C.voicing(n), h = C.hands(v); return [h.left.length, h.right.length, h.left[0] === v[0]]; })), [[1, 3, true], [1, 3, true], [1, 3, true], [1, 3, true]]);
+  check('...one whose bass is within the octave still gives the bass to the left hand', HD([51, 55, 58, 63]), [[51], [55, 58, 63]]);
+  check('one note, or two close together, are the right hand\'s; each note once, low to high', [HD([60]), HD([64, 60]), HD([60, 60, 64, 67])], [[[], [60]], [[], [60, 64]], [[60], [64, 67]]]);
+  check('nothing to play, nothing to split', HD([]), [[], []]);
+  const kbFns = L(() => new Function('C', `
+    function _ccL() { return C; }
+    function escapeHtml(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+    ${fnOrStub('_ccBlack')}
+    ${fnOrStub('_ccKeysHtml')}
+    ${fnOrStub('_ccHandsHtml')}
+    ${fnOrStub('_ccTileRange')}
+    ${fnOrStub('_ccTileHtml')}
+    return { keys: _ccKeysHtml, hands: _ccHandsHtml, tile: _ccTileHtml };`)(C));
+  const keyOf = (html, m) => (html.match(new RegExp('<span class="cc-k [^"]*" data-m="' + m + '"[^>]*><span class="cc-k__n">([^<]*)</span>')) || []);
+  const kH = L(() => kbFns.keys([41, 48, 57, 60, 65, 69], 40, 72, false, false, { hands: true, bare: true })) || '';
+  check('a small picture: each key played marked for its hand, named without its octave', L(() => [41, 48, 57, 60, 65, 69].map(m => { const k = keyOf(kH, m); return [/is-on is-lh/.test(k[0] || '') ? 'L' : /is-on is-rh/.test(k[0] || '') ? 'R' : '?', k[1]]; })),
+    [['L', 'F'], ['L', 'C'], ['R', 'A'], ['R', 'C'], ['R', 'F'], ['R', 'A']]);
+  check('...a black key too, and a key not played says nothing of a hand', L(() => { const h = kbFns.keys([46, 58, 62, 65], 40, 72, true, false, { hands: true, bare: true }); return [/is-on is-lh/.test(keyOf(h, 46)[0] || ''), keyOf(h, 46)[1], /is-lh|is-rh/.test(keyOf(h, 47)[0] || 'x')]; }), [true, 'Bb', false]);
+  check('the card\'s own keyboard to write on marks no hands, and names keep their octave', L(() => { const h = kbFns.keys([41, 57], 40, 72, false, true, { hands: true, bare: true }); return [/is-lh|is-rh/.test(h), /aria-label="F2"/.test(h)]; }), [false, true]);
+  check('without being asked, a keyboard is as it was', L(() => { const h = kbFns.keys([41, 57], 40, 72, false, false); return [/is-lh|is-rh/.test(h), /<span class="cc-k__n">F2<\/span>/.test(h)]; }), [false, true]);
+  const hl = L(() => kbFns.hands([41, 48, 57, 60, 65, 69], false, true)) || '';
+  check('under it: "Left hand" and its notes, then "Right hand" and its, low to high', hl.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), 'Left hand F C Right hand A C F A');
+  check('...each a chip in its hand\'s colour', [/<span class="cc-hand cc-hand--l">Left hand<\/span>/.test(hl), /<span class="cc-hand cc-hand--r">Right hand<\/span>/.test(hl)], [true, true]);
+  check('...no left hand line when the left hand has nothing', L(() => /Left hand/.test(kbFns.hands([60, 64], false, true))), false);
+  const tile = L(() => kbFns.tile({ shown: 'F', card: true, frets: null, notes: [41, 48, 57, 60, 65, 69] }, 'keys', 'line:0', '', 'Long')) || '';
+  check('a picture of the line: the hands on its keys and under them', [/is-on is-lh/.test(tile), /is-on is-rh/.test(tile), /<span class="cc-dg__notes"><span class="cc-hands">/.test(tile)], [true, true, true]);
+  check('...a guitar picture keeps its notes as a list (hands are for the keys)', L(() => /cc-hands/.test(kbFns.tile({ shown: 'C', card: false, frets: [-1, 3, 2, 0, 1, 0], notes: [] }, 'guitar', 'x', '', ''))), false);
+  if (B1) { B1.open(B1.tiles[1]); check('the chord large: its keys by hand, and the hands under them', L(() => [/is-on is-rh/.test(B1.html()), /class="cc-hand cc-hand--r">Right hand</.test(B1.html()), /Low to high/.test(B1.html())]), [true, true, false]); }
+  check('the card\'s own Keys and its plain chord: the same hands', /_ccKeysHtml\(keysN, r\[0\], r\[1\], flats, false, \{ hands: true \}\) \+ '<\/div>' \+ _ccNotesLine\(keysN, flats, true\)/.test(SRC) && /_ccKeysHtml\(plain, pr\[0\], pr\[1\], flats, false, \{ hands: true \}\) \+ '<\/div>' \+ _ccNotesLine\(plain, flats, true\)/.test(SRC));
+  check('the left hand blue, the right the card\'s teal; the names bold on the small pictures, only on the keys played',
+    [/\.cc-k--w\.is-on\.is-lh \{ background: #bcd4ff; border-color: #2f5fb3; \}/.test(css3), /\.cc-k--b\.is-on\.is-lh \{ background: #2f5fb3; \}/.test(css3),
+     /\.cc-dg \.cc-k:not\(\.is-on\) \.cc-k__n \{ display: none; \}/.test(css3), /\.cc-dg \.cc-k__n \{ bottom: 5px; font-size: 14px; font-weight: 800;/.test(css3), !/\.cc-dg \.cc-k__n \{ display: none; \}/.test(css3)],
+    [true, true, true, true, true]);
+  check('a black key played names itself in white, whichever hand', /\.cc-k--b\.is-on \.cc-k__n, \.cc-k--b\.is-on\.is-lh \.cc-k__n \{ color: #fff; \}/.test(css3));
+  check('...and on a small picture or the chord large, just under the key in its hand\'s colour, 13px (19.5px large)', /\.cc-dg \.cc-k--b \.cc-k__n \{ top: calc\(100% \+ 3px\); bottom: auto;[^}]*font-size: 13px;/.test(css3) && /\.ccb \.cc-k--b \.cc-k__n \{ top: calc\(100% \+ 6px\); bottom: auto;[^}]*font-size: clamp\(12px, 1\.84vw, 19\.5px\);/.test(css3) && /\.cc-dg \.cc-k--b\.is-on \.cc-k__n, \.ccb \.cc-k--b\.is-on \.cc-k__n \{ color: #04756f; \}\s*\.cc-dg \.cc-k--b\.is-on\.is-lh \.cc-k__n, \.ccb \.cc-k--b\.is-on\.is-lh \.cc-k__n \{ color: #1d4690; \}/.test(css3));
+  check('the chord large\'s black keys 15% wider, placed by the same share', /\.ccb \.cc-kb \{ --cc-bw: \.69; \}/.test(css3) && /\.cc-k--b \{ width: calc\(var\(--cc-bw, 0\.6\) \* 100% \/ var\(--cc-w\)\);/.test(SRC) && /' - var\(--cc-bw, 0\.6\) \* 50% \/ ' \+ W \+ '\)"><span class="cc-k__n">/.test(SRC));
+  check('...the names on its keys and the notes under it 15% bigger', /\.ccb \.cc-k__n \{ bottom: 10px; font-size: clamp\(11\.5px, 1\.84vw, 19\.5px\); \}/.test(css3) && /\.ccb__notes \{[^}]*font-size: clamp\(21px, 3vw, 30px\);/.test(css3));
   check('a chord of the sheet goes on through the whole song; a sequence\'s through its own steps', /var all = el\.getAttribute && el\.getAttribute\('data-spot'\) \? _ccBigSong\(el\.getAttribute\('data-spot'\)\) : null;/.test(fnSrc('_ccBigOpen') || '') && /closest\('\.cc-dgrow'\)/.test(fnSrc('_ccBigOpen') || ''));
   check('the chord large is nearly the whole screen, over the card', /\.ccb \{ position: fixed; inset: 0; z-index: 3900;/.test(css3) && /width: min\(1320px, 100%\); min-height: min\(88vh, 100%\);/.test(css3) && /\.sbm-sheet-backdrop \{\s*position: fixed; inset: 0; z-index: 3790;/.test(SRC));
   check('the chord large 0.68 on a desk or a tablet (a fifth, then 15% more, smaller), by a transform (every browser alike); a phone keeps the whole screen', /@media \(min-width: 821px\) \{ \.ccb__card \{ transform: scale\(\.68\); \} \}/.test(css3) && !/\.ccb__card \{[^}]*\bzoom:/.test(css3));

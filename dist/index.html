@@ -28679,6 +28679,23 @@ window.lhcChords = (function() {
     up.sort(function(a, b) { return a - b; });
     return [bass].concat(up.filter(function(x) { return x !== bass; }));
   }
+  // Which hand plays which note (the operator, 2026-12-22: "The chords (up
+  // to 4 notes) on the higher octave should be right hand while the bass
+  // note(s) much lower is the left"). The right hand takes the chord on top:
+  // up to four notes, within an octave of the highest. The left takes what
+  // is under it. Three notes or more all within that octave leave the lowest,
+  // the bass, to the left hand. Low to high, each note once.
+  function hands(notes) {
+    var s = [];
+    (notes || []).forEach(function(n) { n = Math.round(Number(n)); if (isFinite(n) && s.indexOf(n) < 0) s.push(n); });
+    s.sort(function(a, b) { return a - b; });
+    if (s.length < 2) return { left: [], right: s };
+    var top = s[s.length - 1], right = [];
+    for (var i = s.length - 1; i >= 0 && right.length < 4 && top - s[i] <= 12; i--) right.unshift(s[i]);
+    var left = s.slice(0, s.length - right.length);
+    if (!left.length && s.length >= 3) left = [right.shift()];
+    return { left: left, right: right };
+  }
   // The same chord, however it is spelt: root, bass and notes.
   function same(a, b) {
     var x = tones(a), y = tones(b);
@@ -29061,7 +29078,7 @@ window.lhcChords = (function() {
   return {
     SHARP: SHARP, FLAT: FLAT, TUNING: TUNING, LO: LO, HI: HI, STYLES: STYLES, STYLE_WORDS: STYLE_WORDS,
     clean: clean, parse: parse, intervals: intervals, tones: tones, flatsFor: flatsFor, noteName: noteName,
-    voicing: voicing, same: same, guitarShape: guitarShape, okFrets: okFrets, fretNotes: fretNotes,
+    voicing: voicing, hands: hands, same: same, guitarShape: guitarShape, okFrets: okFrets, fretNotes: fretNotes,
     shiftFrets: shiftFrets, shiftNotes: shiftNotes, cardNotes: cardNotes, cardFrets: cardFrets,
     wordsKey: wordsKey, secKey: secKey, rowsOf: rowsOf, spots: spots, segments: segments, cardFor: cardFor,
     book: book, put: put, drop: drop, newId: newId, takeKey: takeKey, takeOf: takeOf,
@@ -69210,23 +69227,29 @@ var WO = (function() {
   function _ccBlack(m) { var n = ((m % 12) + 12) % 12; return n === 1 || n === 3 || n === 6 || n === 8 || n === 10; }
   // A keyboard from lo to hi, the notes on it lit and named. edit: each
   // key is a button.
-  function _ccKeysHtml(on, lo, hi, flats, edit) {
-    var L = _ccL(), whites = [], set = {};
+  // o.hands: each lit key marked for the hand that plays it (is-lh / is-rh);
+  // o.bare: a note named without its octave (the small pictures).
+  function _ccKeysHtml(on, lo, hi, flats, edit, o) {
+    var L = _ccL(), whites = [], set = {}, lh = {};
+    o = o || {};
     (on || []).forEach(function(n) { set[n] = true; });
+    if (o.hands) L.hands(on).left.forEach(function(n) { lh[n] = true; });
+    var hand = function(m) { return o.hands && !edit ? (lh[m] ? ' is-lh' : ' is-rh') : ''; };
+    var nm = function(m) { var s = L.noteName(m, flats); return o.bare ? s.replace(/-?\d+$/, '') : s; };
     for (var m = lo; m <= hi; m++) if (!_ccBlack(m)) whites.push(m);
     var W = whites.length, tag = edit ? 'button type="button"' : 'span', end = edit ? 'button' : 'span';
     var html = '<div class="cc-kb' + (edit ? ' is-edit' : '') + '" style="--cc-w:' + W + '">';
     whites.forEach(function(w, i) {
       var lit = !!set[w];
-      html += '<' + tag + ' class="cc-k cc-k--w' + (lit ? ' is-on' : '') + '" data-m="' + w + '"' + (edit ? ' data-cc-act="key" aria-pressed="' + lit + '" aria-label="' + L.noteName(w, flats) + '"' : '') +
-        ' style="left:calc(' + i + ' * 100% / ' + W + ')"><span class="cc-k__n">' + (lit ? L.noteName(w, flats) : (w % 12 === 0 ? 'C' + (w / 12 - 1) : '')) + '</span></' + end + '>';
+      html += '<' + tag + ' class="cc-k cc-k--w' + (lit ? ' is-on' + hand(w) : '') + '" data-m="' + w + '"' + (edit ? ' data-cc-act="key" aria-pressed="' + lit + '" aria-label="' + L.noteName(w, flats) + '"' : '') +
+        ' style="left:calc(' + i + ' * 100% / ' + W + ')"><span class="cc-k__n">' + (lit ? nm(w) : (w % 12 === 0 ? 'C' + (w / 12 - 1) : '')) + '</span></' + end + '>';
     });
     for (var b = lo; b <= hi; b++) {
       if (!_ccBlack(b)) continue;
       var below = whites.indexOf(b - 1); if (below < 0) continue;
       var lit2 = !!set[b];
-      html += '<' + tag + ' class="cc-k cc-k--b' + (lit2 ? ' is-on' : '') + '" data-m="' + b + '"' + (edit ? ' data-cc-act="key" aria-pressed="' + lit2 + '" aria-label="' + L.noteName(b, flats) + '"' : '') +
-        ' style="left:calc(' + (below + 1) + ' * 100% / ' + W + ' - 0.3 * 100% / ' + W + ')"><span class="cc-k__n">' + (lit2 ? L.noteName(b, flats) : '') + '</span></' + end + '>';
+      html += '<' + tag + ' class="cc-k cc-k--b' + (lit2 ? ' is-on' + hand(b) : '') + '" data-m="' + b + '"' + (edit ? ' data-cc-act="key" aria-pressed="' + lit2 + '" aria-label="' + L.noteName(b, flats) + '"' : '') +
+        ' style="left:calc(' + (below + 1) + ' * 100% / ' + W + ' - var(--cc-bw, 0.6) * 50% / ' + W + ')"><span class="cc-k__n">' + (lit2 ? nm(b) : '') + '</span></' + end + '>';
     }
     return html + '</div>';
   }
@@ -69308,13 +69331,13 @@ var WO = (function() {
       notes = d.frets ? L.fretNotes(d.frets) : [];
     } else if (d.notes.length) {
       var r = _ccTileRange(d.notes);
-      pic = '<span class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(d.notes, r[0], r[1], flats, false) + '</span>';
+      pic = '<span class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(d.notes, r[0], r[1], flats, false, { hands: true, bare: true }) + '</span>';
       notes = d.notes;
     } else { pic = '<span class="cc-dg__none">This name cannot be read</span>'; notes = []; }
     return '<button type="button" class="cc-dg' + (d.card ? ' has-card' : '') + '" ' + attrs + ' data-cc-step="' + escapeHtml(step) + '"' +
       ' aria-label="' + escapeHtml(d.shown) + '. Tap to see it large" title="Tap to see it large">' +
       '<span class="cc-dg__n">' + escapeHtml(d.shown) + '</span><span class="cc-dg__pic">' + pic + '</span>' +
-      (notes.length ? '<span class="cc-dg__notes">' + notes.map(function(n) { return escapeHtml(L.noteName(n, flats).replace(/-?\d+$/, '')); }).join(' ') + '</span>' : '') +
+      (notes.length ? '<span class="cc-dg__notes">' + (which === 'guitar' ? notes.map(function(n) { return escapeHtml(L.noteName(n, flats).replace(/-?\d+$/, '')); }).join(' ') : _ccHandsHtml(notes, flats, true)) + '</span>' : '') +
       (word ? '<span class="cc-dg__w">' + escapeHtml(word) + '</span>' : '') + '</button>';
   }
   // The word a chord is played on, for its tile: the whole word its column
@@ -69337,8 +69360,19 @@ var WO = (function() {
     return '<div class="cc-view" role="group" aria-label="Show the chords as"><span>Show the chords as</span>' + b('chips', 'fa-font', 'Names') + b('keys', 'fa-keyboard', 'Keyboard') + b('guitar', 'fa-guitar', 'Guitar') + '</div>' +
       (v === 'chips' ? '' : '<p class="cc-hint cc-hint--tap"><i class="fa-solid fa-hand-pointer" aria-hidden="true"></i>Tap a chord' + '\u2019' + 's picture to see it large</p>');
   }
-  function _ccNotesLine(notes, flats) {
+  // Each hand's notes, the left first, each low to high: a chip in the
+  // hand's colour, then its notes (bare: without their octaves).
+  function _ccHandsHtml(notes, flats, bare) {
+    var L = _ccL(), h = L.hands(notes);
+    var nm = function(m) { var s = L.noteName(m, flats); return escapeHtml(bare ? s.replace(/-?\d+$/, '') : s); };
+    var row = function(k, label, ns) {
+      return ns.length ? '<span class="cc-hands__r"><span class="cc-hand cc-hand--' + k + '">' + label + '</span>' + ns.map(function(m) { return '<b>' + nm(m) + '</b>'; }).join(' ') + '</span>' : '';
+    };
+    return '<span class="cc-hands">' + row('l', 'Left hand', h.left) + row('r', 'Right hand', h.right) + '</span>';
+  }
+  function _ccNotesLine(notes, flats, hands) {
     var L = _ccL();
+    if (hands && notes.length) return '<div class="cc-notes cc-notes--hands">' + _ccHandsHtml(notes, flats, false) + '</div>';
     return notes.length ? '<div class="cc-notes"><span class="cc-notes__l">Low to high</span>' + notes.map(function(n) { return '<b>' + escapeHtml(L.noteName(n, flats)) + '</b>'; }).join('<i aria-hidden="true">·</i>') + '</div>' : '';
   }
 
@@ -69368,7 +69402,7 @@ var WO = (function() {
         var r = _ccFullRange(keysN);
         html += '<div class="cc-box"><div class="cc-box__h"><span><i class="fa-solid fa-keyboard"></i>Keys</span>' +
           '<button type="button" class="cc-play" data-cc-act="play" data-which="keys"><i class="fa-solid fa-play"></i>Play</button></div>' +
-          '<div class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(keysN, r[0], r[1], flats, false) + '</div>' + _ccNotesLine(keysN, flats) + '</div>';
+          '<div class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(keysN, r[0], r[1], flats, false, { hands: true }) + '</div>' + _ccNotesLine(keysN, flats, true) + '</div>';
       }
       if (hasGt) {
         html += '<div class="cc-box"><div class="cc-box__h"><span><i class="fa-solid fa-guitar"></i>Guitar</span>' +
@@ -69387,7 +69421,7 @@ var WO = (function() {
         html += '<div class="cc-box cc-box--plain"><div class="cc-box__h"><span>A plain ' + escapeHtml(shown) + '</span>' +
           '<span class="cc-box__btns"><button type="button" class="cc-play" data-cc-act="plain" data-which="keys"><i class="fa-solid fa-play"></i>Piano</button>' +
           (sh ? '<button type="button" class="cc-play" data-cc-act="plain" data-which="guitar"><i class="fa-solid fa-play"></i>Guitar</button>' : '') + '</span></div>' +
-          '<div class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(plain, pr[0], pr[1], flats, false) + '</div></div>';
+          '<div class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(plain, pr[0], pr[1], flats, false, { hands: true }) + '</div>' + _ccNotesLine(plain, flats, true) + '</div>';
       } else {
         html += '<p class="cc-none">This chord name cannot be read, so there is no plain sound for it. Write its notes below.</p>';
       }
@@ -69742,7 +69776,7 @@ var WO = (function() {
         : '<p class="ccb__none">No guitar shape for ' + escapeHtml(g.shown) + ' yet.</p>';
     } else if (g.notes.length) {
       var r = _ccKeysRange(g.notes);
-      pic = '<div class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(g.notes, r[0], r[1], g.flats, false) + '</div>';
+      pic = '<div class="cc-kbwrap cc-kbwrap--read">' + _ccKeysHtml(g.notes, r[0], r[1], g.flats, false, { hands: true }) + '</div>';
     } else pic = '<p class="ccb__none">This chord' + '\u2019' + 's name cannot be read, so it has no picture.</p>';
     var sub = [it.word ? 'on \u201c' + it.word + '\u201d' : '', it.sec || '', it.seq != null ? 'step ' + (it.seq + 1) : '', n > 1 ? (B.i + 1) + ' of ' + n : ''].filter(Boolean).join(' \u00b7 ');
     // A new line: said, as the arrow goes on into it.
@@ -69754,7 +69788,7 @@ var WO = (function() {
       (it.line ? '<div class="ccb__lnwrap' + (newLine ? ' is-new' : '') + '">' + (newLine ? '<span class="ccb__lnnew">Next line</span>' : '') + _ccBigLineHtml(it.lyric, it.col) + '</div>' : '') +
       '<div class="ccb__tabs" role="group">' + tab('keys', 'fa-keyboard', 'Keyboard') + tab('guitar', 'fa-guitar', 'Guitar') + '</div>' +
       '<div class="ccb__pic">' + pic + '</div>' +
-      (g.notes.length ? '<div class="ccb__notes"><span>Low to high</span>' + g.notes.map(function(m) { return '<b>' + escapeHtml(L.noteName(m, g.flats)) + '</b>'; }).join('<i aria-hidden="true">\u00b7</i>') + '</div>' : '') +
+      (g.notes.length ? '<div class="ccb__notes">' + (B.which === 'guitar' ? '<span>Low to high</span>' + g.notes.map(function(m) { return '<b>' + escapeHtml(L.noteName(m, g.flats)) + '</b>'; }).join('<i aria-hidden="true">\u00b7</i>') : _ccHandsHtml(g.notes, g.flats, false)) + '</div>' : '') +
       (it.card && it.card.rhy ? '<p class="ccb__rhy"><i class="fa-solid fa-drum" aria-hidden="true"></i>Its rhythm: ' + escapeHtml(L.rhyWords(it.card.rhy)) + '</p>' : '') +
       (it.card && it.card.memo ? '<p class="ccb__memo"><i class="fa-solid fa-quote-left" aria-hidden="true"></i>' + escapeHtml(it.card.memo) + '</p>' : '') +
       (it.card ? '' : '<p class="ccb__plain">A plain ' + escapeHtml(g.shown) + ': nobody has written down how it is played here yet.</p>') +
@@ -180758,7 +180792,7 @@ body.sbm-drawing #sbmRoot .sbv-book { display: none; }
 .cc-kbwrap--read .cc-kb { height: 84px; min-width: 0; }
 .cc-k { position: absolute; top: 0; box-sizing: border-box; padding: 0; margin: 0; font: inherit; -webkit-appearance: none; appearance: none; }
 .cc-k--w { width: calc(100% / var(--cc-w)); height: 100%; background: #fff; border: 1px solid #b9b2a2; border-radius: 0 0 6px 6px; z-index: 1; }
-.cc-k--b { width: calc(0.6 * 100% / var(--cc-w)); height: 60%; background: #23211c; border: 0; border-radius: 0 0 4px 4px; z-index: 2; }
+.cc-k--b { width: calc(var(--cc-bw, 0.6) * 100% / var(--cc-w)); height: 60%; background: #23211c; border: 0; border-radius: 0 0 4px 4px; z-index: 2; }
 .cc-k--w.is-on { background: #8fd8cd; border-color: #04756f; }
 .cc-k--b.is-on { background: #04756f; }
 .cc-k__n { position: absolute; left: 0; right: 0; bottom: 5px; text-align: center; font-size: 10px; font-weight: 700; color: #a39b88; pointer-events: none; }
@@ -180905,28 +180939,46 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-view { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; color: #5b564b; }
 .cc-vchip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid #d8d2c2; background: #fff; color: #3d3a33; font-size: 13px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
 .cc-vchip.is-on { background: #04756f; border-color: #04756f; color: #fff; }
-.cc-dgrow { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 8px 10px; }
+.cc-dgrow { display: flex; flex-wrap: wrap; gap: 10px; padding: 4px 8px 12px; }
 .cc-dgrow.is-this { background: #fbf3df; border-radius: 0 0 10px 10px; box-shadow: inset 3px 0 0 #b8862f; }
-.cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; width: 218px; padding: 13px 10px; border-radius: 14px; border: 1.5px solid #e3ddcf; background: #fff; color: inherit; cursor: pointer;
+.cc .cc-dg { display: inline-flex; flex-direction: column; align-items: center; gap: 8px; width: 313px; padding: 16px 12px; border-radius: 14px; border: 1.5px solid #e3ddcf; background: #fff; color: inherit; cursor: pointer;
   touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: background .12s, border-color .12s, transform .12s, box-shadow .12s; }
 .cc-dg:hover { border-color: #8fd8cd; }
 .cc-dg:focus-visible { outline: 2px solid #04756f; outline-offset: 2px; }
-.cc-dg__n { font: 700 26px/1 Georgia, 'Source Serif 4', serif; color: #04756f; }
+.cc-dg__n { font: 700 37px/1 Georgia, 'Source Serif 4', serif; color: #04756f; }
 .cc-dg.has-card .cc-dg__n { text-decoration: underline dotted #b8862f; text-underline-offset: 3px; }
 .cc-dg__pic { display: flex; justify-content: center; width: 100%; }
 .cc-dg .cc-kbwrap { display: block; width: 100%; overflow: hidden; pointer-events: none; }
-.cc-dg .cc-kbwrap--read .cc-kb { height: 77px; min-width: 0; }
-.cc-dg .cc-k__n { display: none; }
-.cc-dg .cc-gb { --cc-gw: 22px; --cc-gh: 22px; padding-left: 22px; pointer-events: none; }
-.cc-dg .cc-gb__top { height: 19px; }
-.cc-dg .cc-gb__nut { font-size: 13px; }
-.cc-dg .cc-gb__neck.is-nut::before { height: 5px; }
-.cc-dg .cc-gb__cell i { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
+.cc-dg .cc-kbwrap--read .cc-kb { height: 110px; min-width: 0; }
+/* The small pictures name only the keys played, in bold (2026-12-22). */
+.cc-dg .cc-k:not(.is-on) .cc-k__n { display: none; }
+.cc-dg .cc-k__n { bottom: 5px; font-size: 14px; font-weight: 800; letter-spacing: -.02em; }
+.cc-dg .cc-k--b .cc-k__n { top: calc(100% + 3px); bottom: auto; left: -9px; right: -9px; font-size: 13px; line-height: 16px; border-radius: 4px; background: rgba(255, 255, 255, .94); }
+.cc-dg .cc-gb { --cc-gw: 27px; --cc-gh: 27px; padding-left: 27px; pointer-events: none; }
+.cc-dg .cc-gb__top { height: 24px; }
+.cc-dg .cc-gb__nut { font-size: 16px; }
+.cc-dg .cc-gb__neck.is-nut::before { height: 6px; }
+.cc-dg .cc-gb__cell i { width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; }
 .cc-dg .cc-gb__cell.is-on i { box-shadow: 0 0 0 1px #fff; }
-.cc-dg .cc-gb__fr { left: -22px; font-size: 12px; top: calc(var(--cc-gh) / 2 - 7px); }
-.cc-dg__notes { font-size: 14px; color: #5b564b; letter-spacing: .02em; }
-.cc-dg__w { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: italic 16px/1.2 'Source Serif 4', Georgia, serif; color: #8a8270; }
-.cc-dg__none { display: block; padding: 12px 2px; font-size: 13px; color: #8a8270; }
+.cc-dg .cc-gb__fr { left: -27px; font-size: 15px; top: calc(var(--cc-gh) / 2 - 9px); }
+.cc-dg__notes { font-size: 20px; color: #3d3a33; letter-spacing: .02em; }
+.cc-dg__w { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: italic 23px/1.2 'Source Serif 4', Georgia, serif; color: #8a8270; }
+.cc-dg__none { display: block; padding: 15px 2px; font-size: 18px; color: #8a8270; }
+/* Which hand plays which note: the left blue, the right the card's teal. */
+.cc-k--w.is-on.is-lh { background: #bcd4ff; border-color: #2f5fb3; }
+.cc-k--b.is-on.is-lh { background: #2f5fb3; }
+.cc-k.is-on.is-lh .cc-k__n { color: #10306b; }
+.cc-k--b.is-on .cc-k__n, .cc-k--b.is-on.is-lh .cc-k__n { color: #fff; }
+/* A black key is too narrow for its name: it goes just under the key, in its hand's colour. */
+.cc-dg .cc-k--b.is-on .cc-k__n, .ccb .cc-k--b.is-on .cc-k__n { color: #04756f; }
+.cc-dg .cc-k--b.is-on.is-lh .cc-k__n, .ccb .cc-k--b.is-on.is-lh .cc-k__n { color: #1d4690; }
+.cc-hands { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.cc-hands__r { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 5px; }
+.cc-hands__r b { font-weight: 700; }
+.cc-hand { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .72em; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+.cc-hand--l { background: #dbe7ff; color: #1d4690; }
+.cc-hand--r { background: #d3efea; color: #04756f; }
+.cc-notes--hands { display: block; }
 .cc .cc-dg.is-now { border-color: #04756f; background: #e6f4f1; transform: translateY(-2px); box-shadow: 0 6px 16px rgba(4, 117, 111, .22); }
 .cc-dg.is-hit, .cc-sc.is-hit, .cc-chip.is-hit, .cc-step.is-hit { animation: ccHit .2s ease-out; }
 @keyframes ccHit { 0% { filter: brightness(1.25); box-shadow: 0 0 0 4px rgba(4, 117, 111, .28); } 100% { filter: none; } }
@@ -180945,13 +180997,16 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-rhyline i { color: #b8862f; margin-right: 6px; }
 /* A phone: three chords a row, each setting's name over its choices. */
 @media (max-width: 520px) {
-  .cc .cc-dg { width: calc((100% - 16px) / 3); padding: 8px 3px; }
-  .cc-dg .cc-kbwrap--read .cc-kb { height: 70px; }
-  .cc-dg .cc-gb { --cc-gw: 16px; --cc-gh: 20px; padding-left: 16px; }
-  .cc-dg .cc-gb__fr { left: -16px; }
-  .cc-dg__n { font-size: 24px; }
-  .cc-dg__notes { font-size: 12px; }
-  .cc-dg__w { font-size: 14px; }
+  /* Two a row (it was three): room for the names on the keys. */
+  .cc .cc-dg { width: calc((100% - 10px) / 2); padding: 10px 5px; }
+  .cc-dg .cc-kbwrap--read .cc-kb { height: 96px; }
+  .cc-dg .cc-gb { --cc-gw: 20px; --cc-gh: 25px; padding-left: 20px; }
+  .cc-dg .cc-gb__fr { left: -20px; }
+  .cc-dg__n { font-size: 32px; }
+  .cc-dg__notes { font-size: 16px; }
+  .cc-dg__w { font-size: 18px; }
+  .cc-dg .cc-k__n { font-size: 11.5px; }
+  .cc-dg .cc-k--b .cc-k__n { font-size: 10.5px; line-height: 13px; left: -7px; right: -7px; }
   .cc-pset__l { flex-basis: 100%; }
 }
 /* A chord large: nearly the whole screen, over the card. */
@@ -180990,8 +181045,9 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .ccb__pic { display: flex; justify-content: center; }
 .ccb .cc-kbwrap { width: 100%; overflow: hidden; }
 .ccb .cc-kbwrap--read .cc-kb { height: clamp(160px, 36vh, 340px); min-width: 0; }
-.ccb .cc-k__n { bottom: 10px; font-size: clamp(10px, 1.6vw, 17px); }
-.ccb .cc-k--b .cc-k__n { bottom: 8px; font-size: clamp(8px, 1.2vw, 13px); }
+.ccb .cc-kb { --cc-bw: .69; }
+.ccb .cc-k__n { bottom: 10px; font-size: clamp(11.5px, 1.84vw, 19.5px); }
+.ccb .cc-k--b .cc-k__n { top: calc(100% + 6px); bottom: auto; left: -16px; right: -16px; font-size: clamp(12px, 1.84vw, 19.5px); line-height: 1.3; border-radius: 6px; background: rgba(255, 255, 255, .95); }
 .ccb__gtr { display: inline-flex; flex-direction: column; align-items: flex-start; }
 .ccb .cc-gb { --cc-gw: var(--ccb-gw); --cc-gh: var(--ccb-gh); padding-left: 46px; }
 .ccb .cc-gb__top { height: 38px; }
@@ -181001,8 +181057,14 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .ccb .cc-gb__cell i { width: calc(var(--ccb-gw) * .56); height: calc(var(--ccb-gw) * .56); margin: calc(var(--ccb-gw) * -.28) 0 0 calc(var(--ccb-gw) * -.28); }
 .ccb .cc-gb__fr { left: -46px; font-size: 17px; top: calc(var(--cc-gh) / 2 - 10px); }
 .ccb__str { display: grid; grid-template-columns: repeat(6, var(--ccb-gw)); padding-left: 46px; margin-top: 8px; text-align: center; font-weight: 700; font-size: 16px; color: #5b564b; }
-.ccb__notes { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 10px; font-size: clamp(18px, 2.6vw, 26px); color: #1c1a16; }
+.ccb__notes { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 10px; font-size: clamp(21px, 3vw, 30px); color: #1c1a16; }
 .ccb__notes span { font-size: 14px; color: #8a8270; }
+.ccb__notes .cc-hands, .ccb__notes .cc-hands__r { font-size: inherit; color: inherit; }
+.ccb__notes .cc-hands { align-items: center; }
+.ccb__notes .cc-hands__r { justify-content: center; gap: 10px; }
+.ccb__notes .cc-hand { font-size: 17px; }
+.ccb__notes .cc-hand--l { color: #1d4690; }
+.ccb__notes .cc-hand--r { color: #04756f; }
 .ccb__notes i { font-style: normal; color: #b9b2a2; }
 .ccb__rhy, .ccb__memo, .ccb__plain, .ccb__none { margin: 0; text-align: center; font-size: 16px; color: #3d3a33; }
 .ccb__rhy i, .ccb__memo i { margin-right: 8px; color: #b8862f; }
