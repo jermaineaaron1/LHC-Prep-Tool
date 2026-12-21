@@ -406,7 +406,7 @@ check('the + adds last in its section: the cursor let go, the Insert menu (a pho
 check('a part\'s grip in the overview picks it up, before anything else does',
   /if \(_lbdOvP\) return;\r?\n\s*var opg = t\.closest\('\.lbw-ov \[data-grip="ovp"\]'\);\r?\n\s*if \(opg\) \{ _lbdOvpDown\(e, opg\); return; \}/.test(fn('_lbdOnPointerDown')));
 check('...nothing redraws under it; Escape lets it go; a part renamed waits',
-  /\|\| \(_lbdOvP && _lbdOvP\.on\) \|\| _lbdOvD\) return;/.test(fn('lbdRender')) &&
+  /\|\| \(_lbdOvP && _lbdOvP\.on\) \|\| _lbdOvD \|\| \(_lbdSD && _lbdSD\.on\)\) return;/.test(fn('lbdRender')) &&
   /if \(e\.key === 'Escape' && _lbdOvP && _lbdOvP\.on\) \{ e\.preventDefault\(\); _lbdOvpEnd\(false\); return; \}/.test(fn('_lbdOnDocKey')) &&
   /&& !_lbdOvP && !_ovHS\) ol\.innerHTML = _lbdOvRowsHtml\(\);/.test(fn('_lbdOvSoon')));
 check('the window counts as a dialog: the builder\'s Ctrl+Z and Escape leave it be', /\|\| _lbdSheetState \|\| _lbdMenu \|\| _lbf\);/.test(fn('_lbdModalOpen')) &&
