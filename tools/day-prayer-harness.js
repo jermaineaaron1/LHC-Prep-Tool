@@ -181,14 +181,23 @@ const STALE = ['L: The LORD be with you\n\nC: And also with you',
         autoSaveOrder: () => { st.saves++; },
         showToast: (m, k, o) => { st.toasts.push(m); st.undo = o; },
         _woUndoOpts: () => ({ action: 'Undo' }),
-        _woPrayerWhen: () => '15 Nov'
+        _woPrayerWhen: () => '15 Nov',
+        _woPrayerAsk: (o, row, iso, title, step) => { st.asked = (st.asked || []).concat([{ iso, title, step, prayer: row.prayer }]); }
       };
       const names = Object.keys(env);
       const body = [fn('_woPrayerNoted'), fn('_woNotePrayer'), intoData, 'return _woPrayerIntoData;'].join('\n');
-      st.run = new Function(...names, body)(...names.map(n => env[n]));
+      const f = new Function(...names, body)(...names.map(n => env[n]));
+      // Update pressed (allow); by itself it only asks (gotcha 204).
+      st.run = (o, row, iso) => f(o, row, iso, true);
+      st.ask = (o, row, iso) => f(o, row, iso);
       return st;
     };
     let st = mk(TEMPLATE);
+    st.ask(st.order, { prayer: PRAYER, sourceFile: 'Prayers 2026.pdf' }, '2026-11-15');
+    check('by itself the prayer is only ASKED about: nothing changes, one ask naming the part (gotcha 204)',
+      st.changes === 0 && (st.asked || []).length === 1 && st.asked[0].title === 'Prayer of the Day' && st.asked[0].step === 'liturgy' &&
+      st.order.allItems[0].slides.length === TEMPLATE.length && !(st.order.template.dayPrayer), JSON.stringify(st.asked));
+    st = mk(TEMPLATE);
     st.run(st.order, { prayer: PRAYER, sourceFile: 'Prayers 2026.pdf' }, '2026-11-15');
     const s = st.order.allItems[0].slides;
     check('the prayer goes into the order, one change, toast with Undo',

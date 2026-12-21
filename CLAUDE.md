@@ -12761,6 +12761,63 @@ the anon key -- verify as `postgres`, not as the app.
     size rule, the Builder's reader, the move and the delete against stand-ins),
     with 12 mutation cases.
 
+204. **Nothing in a service changes by itself: what used to come in on its own
+    waits as an update, and Keep as is stays kept.** From the operator
+    (2026-12-22): "ensure that the liturgy, as well as each of the sections and
+    subsections and songs, liturgy, slides, or anything else added to the
+    liturgy builder for any given week, will not be wiped out or rearranged
+    automatically". A read of the change logs of 20, 24, 25 and 27 Dec found no
+    save that wiped or moved anything since the 16-18 Dec fixes (gotchas
+    186-196): the changes were people. What still changed a service by itself
+    were the writers below, and asked, the operator chose "Ask first" for all
+    of them and a name asked once a device.
+    - **Updates for this service** (`_woAsks`, `_woAskSet(order, kind, list)`;
+      the pill `#woAskPill`, bottom right, and the window `#woAskSheet`): each
+      ask is `{ key, title, text, run, keep }` for one order and one kind --
+      `follow` (a reading the Roster changed or took out, `_woFollowAsk`, one a
+      reading), `fill` (the Roster's readings the order lacks, `_woAskFill`,
+      never one noted as taken out), `prayer` (`_woPrayerAsk`), `mend` (a
+      reading cut short, gotcha 80) and `song` (a song's words changed in the
+      library, `_woLibAsk`). A kind is set whole each time it is worked out, so
+      what no longer differs stops being asked. **Update** (`woAskUpdate`)
+      runs it -- the old writer with `allow` (`_woFollow(why, roles)`,
+      `_woPrayerIntoData/Lcd(..., true)`, `_woMendReadings(true)` ->
+      `_woMendApply`, `fillReadingsFromRoster({ auto: true })`, `_woLibTake`);
+      **Keep as is** (`woAskKeep`) notes the key in
+      `template.autoDeclined` (merged name by name, `SBQ._TPL_MERGE`), so no
+      device asks again until what it would put in changes -- the key carries
+      the reference, the prayer's or the words' hash (`_woAskHash`); the
+      prayer's Keep also notes it as given (`_woNotePrayer`). Shown wherever
+      the service is open (`_woAskHere`: `#worshipOrderView` on screen, or the
+      Songbook) -- that view has NO `active` class, and a test for one hid the
+      notice. The service page's "Update the order now" is a press, so it
+      still runs (`followRosterNow` -> `_woFollow('manual', true)`).
+    - **Still automatic, on purpose**: a song's TITLE and writer from the
+      library (labels), the Prayer of the Day noted when the words are already
+      there (plan 'note', one template key), and every merge rule of gotchas
+      186-196.
+    - **LCD Projection draws a part's own words.** A liturgy part stored with
+      its slides -- none, when somebody emptied it -- is never filled with the
+      library liturgy's words, at the first draw or in the late refill
+      (`Array.isArray(item.slides)`); only a part stored with no slides field
+      at all (none exist) falls back. Before, an emptied part showed the
+      library's words and the next save stored them.
+    - **Who's editing?** (`_woWhoMaybe`, from `_ologAfterSave`): asked once a
+      session on a device with no name (`_sbmMe`), after a change saved in the
+      Builder, the Liturgy Book or LCD Projection, never while a field is typed
+      in, over another question, in the Songbook (it asks its own way) or the
+      read-only preview. Kept as the Songbook's `lhc_sbm_me`, so the change log
+      and the clash warnings name the person ("Edits on an unnamed device"
+      named nobody on 20-27 Dec).
+    - **The change log files what the database stored** (`_ologStored`, in
+      `_ologWriteNow`): the order read back after the saves, this device's copy
+      only when the read fails. A stale tab's file used to be its whole old
+      copy while the database kept the right one (20 Dec, four times), and a
+      Restore from it would have put the old arrangement back.
+    `tools/no-auto-changes-harness.js` checks it (30 checks), and the six
+    harnesses that pinned the old automatic behaviour now check the asking;
+    18 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

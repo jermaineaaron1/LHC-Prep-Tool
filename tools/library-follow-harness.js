@@ -85,7 +85,7 @@ run('the rule', () => {
 // ------------------------------------------------------------ 2. the sync
 console.log('\n2. The sync, as an order opens and the library reloads');
 run('the sync', () => {
-  const names = ['_woLinkList', '_woSyncLibLinks', '_woLibFollowsWords', '_woLibFollow', '_woLibTake', '_svlOwnWords'];
+  const names = ['_woLinkList', '_woSyncLibLinks', '_woLibFollowsWords', '_woLibFollow', '_woLibTake', '_svlOwnWords', '_woLibAsk', '_woAskHash'];
   const missing = names.filter(n => !fn(n));
   if (missing.length) throw new Error('missing: ' + missing.join(', '));
   const env = new Function('ctx', `
@@ -95,6 +95,9 @@ run('the sync', () => {
     function _woWordsFollow(s, before) { ctx.follow.push([s.id, before, s.lyrics]); }
     function $(id) { return id === 'lcdCompactRail' && ctx.lcd ? {} : null; }
     function _lcdRecordSongbookEdit(id, a, b) { ctx.lcdLog.push([id, a, b]); }
+    // The words wait as an ask since 2026-12-22 (gotcha 204).
+    function _woAskSet(o, kind, list) { ctx.asks = list.map(function(a) { a.kind = kind; return a; }); }
+    function _lbdIsActive() { return false; } function _sbmBookOpen() { return false; } function showToast() {}
     ${names.map(fn).join('\n')}
     return { sync: _woSyncLibLinks, followed: function() { return _woLibFollowed; } };`);
   const lib = [{ id: 's1', title: 'O Come All Ye Faithful', lyrics: 'NEW words\n', youtube: [], attachments: [] }];
@@ -104,15 +107,19 @@ run('the sync', () => {
 
   let c = mkCopy(), ctx = mk({ songs: [c], order: { id: 'o1', upcoming: true }, lcd: true }), E = env(ctx);
   let n = E.sync();
-  check('a service to come: the title and the words taken, their old formatting let go',
+  check('a service to come: the title is put right at once; the words are only ASKED about (gotcha 204)',
+    n === 1 && c.title === 'O Come All Ye Faithful' && c.lyrics === 'OLD words\n' && c.richLyrics === '<b>OLD</b>' && !ctx.follow.length &&
+    (ctx.asks || []).length === 1 && ctx.asks[0].kind === 'song' && /^song\|c1\|/.test(ctx.asks[0].key) && /O Come All Ye Faithful/.test(ctx.asks[0].title) && ctx.saves === 1, JSON.stringify([c, ctx.asks]));
+  ctx.asks[0].run();
+  check('...and its Update takes the words, their old formatting let go',
     n === 1 && c.title === 'O Come All Ye Faithful' && c.masterLyrics === 'NEW words\n' && c.lyrics === 'NEW words\n' && c.customLyrics === '' &&
     c.hasCustomLyrics === false && c.richLyrics === null && c.customRichLyrics === '', JSON.stringify(c));
   check('...its slides follow the words, and LCD Projection marks what changed',
     JSON.stringify(ctx.follow) === JSON.stringify([['c1', 'OLD words\n', 'NEW words\n']]) &&
     JSON.stringify(ctx.lcdLog) === JSON.stringify([['c1', 'OLD words\n', 'NEW words\n']]), JSON.stringify([ctx.follow, ctx.lcdLog]));
-  check('...kept with the order (one save), and the builder and the book are told', ctx.saves === 1 && E.followed() === 1, ctx.saves + ' / ' + E.followed());
+  check('...kept with the order (the title saved, then the words), and the builder and the book are told', ctx.saves === 2 && E.followed() === 2, ctx.saves + ' / ' + E.followed());
   n = E.sync();
-  check('...run again it changes nothing and saves nothing', n === 0 && ctx.saves === 1);
+  check('...run again it changes nothing, saves nothing and asks nothing', n === 0 && ctx.saves === 2 && !ctx.asks.length);
 
   c = mkCopy(); ctx = mk({ songs: [c], order: { id: 'o2', upcoming: false } }); E = env(ctx);
   E.sync();
@@ -121,7 +128,7 @@ run('the sync', () => {
 
   c = mkCopy(); ctx = mk({ songs: [c], order: { id: 'standalone_sb1', upcoming: false }, standalone: 'sb1' }); E = env(ctx);
   E.sync();
-  check('a songbook follows the library, words and all', c.lyrics === 'NEW words\n' && ctx.saves === 1);
+  check('a songbook is asked too, and Update takes the words', c.lyrics === 'OLD words\n' && ctx.asks.length === 1 && (ctx.asks[0].run(), c.lyrics === 'NEW words\n') && ctx.saves === 2);
 
   c = mkCopy(); ctx = mk({ songs: [], order: { id: 'o3', upcoming: true } }); E = env(ctx);
   E.sync([c]);
