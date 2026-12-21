@@ -12562,9 +12562,14 @@ the anon key -- verify as `postgres`, not as the app.
       operator, 2026-12-22: "I want the note names on the keys (bold) ... it
       will help also to advise which note(s) should be left hand and which
       are right. The chords (up to 4 notes) on the higher octave should be
-      right hand while the bass note(s) much lower is the left"). The
-      pictures are 272px wide, the keyboard 96px, the name 32px, the notes
-      17px; a phone has two a row (it was three), or the names would not fit.
+      right hand while the bass note(s) much lower is the left"; then "widen
+      the keys please by 15% ... increase the font size by 15%"). The
+      pictures are 313px wide, the keyboard 110px, the name 37px, the notes
+      20px, a key's name 14px (13px under a black key); a phone has two a row
+      (it was three), or the names would not fit. The chord large keeps whole
+      octaves, so only its black keys widen (`--cc-bw`, a black key's share of
+      a white one, 0.6 elsewhere, .69 there; the key's place reads the same
+      share), and their names go under them, as on the small pictures.
       `lhcChords.hands(notes)` (pure) splits a voicing: the right hand the
       chord on top, at most four notes within an octave of the highest; the
       left what is under it; three notes or more all within that octave give
@@ -12576,8 +12581,8 @@ the anon key -- verify as `postgres`, not as the app.
       too narrow. Under a keyboard, `_ccHandsHtml`: "Left hand" and its notes,
       then "Right hand" and its, low to high -- in the pictures, the chord
       large, and the card's Keys and plain chord. A guitar keeps its list.
-    `tools/chord-cards-harness.js` sections 7b to 7d check it (258 checks
-    in all), with 103 mutation cases in all.
+    `tools/chord-cards-harness.js` sections 7b to 7d check it (260 checks
+    in all), with 107 mutation cases in all.
 
 199. **The Songbook's Refresh goes to what changed.** From the operator
     (2026-12-18), on the "This songbook changed on another device" banner:
