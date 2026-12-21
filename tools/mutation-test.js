@@ -6724,6 +6724,11 @@ const CASES = [
     s => s.replace("      case 'export-pdf': _lbdExportMenu(btn); break;", "      case 'export-pdf': lbdExport('pdf'); break;")],
   ["builder-word-bar-harness.js", "the export menu offers no Word document",
     s => s.replace("      { label: 'Word document (.docx)', icon: 'fa-regular fa-file-word', run: function() { lbdExport('docx'); } }\r\n    ]);\r\n  }\r\n  var _LBD_SPK", "    ]);\r\n  }\r\n  var _LBD_SPK")],
+  // A part saved with no slides must not stop the order opening (2026-12-21).
+  ["liturgy-builder-harness.js", "a liturgy part with no slides stops the Builder and LCD opening",
+    s => s.replace("            } else if (typeof item.content === 'string' && item.content) {\r\n              // A loaded part's content", "            } else if (item.content) {\r\n              // A loaded part's content")],
+  ["liturgy-builder-harness.js", "a reading with no slides stops the Builder and LCD opening",
+    s => s.replace("            } else if (typeof item.content === 'string' && item.content) {\r\n              var scrLines", "            } else if (item.content) {\r\n              var scrLines")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

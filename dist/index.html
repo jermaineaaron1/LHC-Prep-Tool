@@ -49211,7 +49211,11 @@ var WO = (function() {
             var slides = [];
             if (item.slides && item.slides.length > 0) {
               slides = item.slides;
-            } else if (item.content) {
+            } else if (typeof item.content === 'string' && item.content) {
+              // A loaded part's content is an object ({}), never its words: a
+              // liturgy saved with no slides (a part left with no words -- the
+              // save drops blank slides) used to throw here, and the Builder and
+              // LCD Projection would not open at all (25 Dec, 2026-12-21).
               var parts = item.content.split('═══════════════════════════════════')
                 .map(function(s) { return s.trim(); }).filter(Boolean);
               slides = parts.map(function(part, idx) {
@@ -49285,7 +49289,7 @@ var WO = (function() {
             var scrSlides = [];
             if (item.slides && item.slides.length > 0) {
               scrSlides = item.slides;
-            } else if (item.content) {
+            } else if (typeof item.content === 'string' && item.content) {
               var scrLines = item.content.split('\n').filter(Boolean);
               var SCR_PER_SLIDE = 2;
               for (var si = 0; si < scrLines.length; si += SCR_PER_SLIDE) {
