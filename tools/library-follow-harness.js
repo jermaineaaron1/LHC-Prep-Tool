@@ -160,9 +160,9 @@ run('the rows', () => {
 check('the bin removes the section as its own Remove does (asked first when it holds anything, one Undo)',
   /case 'ov-del': lbdRemoveSection\(btn\.getAttribute\('data-ov-sec'\)\); break;/.test(fn('_lbdOnClick')));
 check('the overview\'s grip is taken before a section\'s or a part\'s',
-  /var og = t\.closest\('\.lbw-ov \[data-grip="ov"\]'\);\r?\n\s*if \(og\) \{ _lbdOvDown\(e, og\); return; \}[\s\S]{0,400}?var eg = /.test(fn('_lbdOnPointerDown')) &&
-  /if \(_lbdPD \|\| _lbdED \|\| _lbdOvD\) return;/.test(fn('_lbdOnPointerDown')));
-check('...and the page is not drawn again under it', /\|\| _lbdOvD\) return;/.test(fn('lbdRender')));
+  /var og = t\.closest\('\.lbw-ov \[data-grip="ov"\]'\);\r?\n\s*if \(og\) \{ _lbdOvDown\(e, og\); return; \}[\s\S]{0,700}?var eg = /.test(fn('_lbdOnPointerDown')) &&
+  /if \(_lbdPD \|\| _lbdED \|\| _lbdOvD \|\| _lbdSD\) return;/.test(fn('_lbdOnPointerDown')));
+check('...and the page is not drawn again under it', /\|\| _lbdOvD \|\| \(_lbdSD && _lbdSD\.on\)\) return;/.test(fn('lbdRender')));
 check('the overview ends in the double rule', /'<div class="lbw-ov-end" aria-hidden="true"><\/div>' \+\r?\n\s*'<\/nav>'/.test(fn('_lbdOverviewHtml')));
 
 // ------------------------------------------------------------ 4. dragging a row
