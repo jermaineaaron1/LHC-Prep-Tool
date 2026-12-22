@@ -77,7 +77,7 @@ function fn(name) {
   return null;
 }
 function need(name) {
-  if (/^_SB_/.test(name)) { const g = LINES.find(l => new RegExp('^\\s*var ' + name + ' = ').test(l)); if (!g) { console.log('FAIL  ' + name + ' is missing'); process.exit(1); } return g; }
+  if (/^_SBM?_/.test(name)) { const g = LINES.find(l => new RegExp('^\\s*var ' + name + ' = ').test(l)); if (!g) { console.log('FAIL  ' + name + ' is missing'); process.exit(1); } return g; }
   const s = fn(name); if (!s) { console.log('FAIL  ' + name + ' is missing'); process.exit(1); } return s;
 }
 
@@ -96,7 +96,7 @@ Object.defineProperty(Box.prototype, 'innerHTML', {
     const re = /<(div|p)\b([^>]*)>([\s\S]*?)<\/\1>/g; let m;
     while ((m = re.exec(this._h))) {
       const cls = ((/class="([^"]*)"/.exec(m[2]) || [])[1] || '').split(/\s+/).filter(Boolean), inner = m[3];
-      this.children.push({ classList: { contains: c => cls.indexOf(c) > -1 }, innerHTML: inner, textContent: decode(inner), cloneNode() { return this; } });
+      this.children.push({ classList: { contains: c => cls.indexOf(c) > -1 }, innerHTML: inner, textContent: decode(inner), cloneNode() { return this; }, getAttribute() { return null; } });
     }
   }
 });
@@ -113,9 +113,12 @@ const PURE = ['_sbPrintViewOf', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtm
   '_SB_PAGE_H', '_sbWordChordRow', '_sbWordSplitPair', '_sbWordSplitChords', '_sbWordPrep', '_sbWordHeadH', '_sbWordUnits', '_sbWordStack', '_sbWordColsFill', '_sbWordColsHU', '_sbWordFlow', '_sbWordFit', '_sbWordListSize',
   '_sbIsPadFurniture', '_sbWordBlocksOf', '_sbWordTextBlocks', '_lbdX', '_lbdDocxRun', '_sbDocxXml', '_sbDocxStyles', '_sbWordName', 'formatLyricsWithHighlights',
   '_SB_TIMES', '_SB_TIMES_B', '_sbWordUnder', '_sbWordChordLay', '_sbWordCharW', '_sbWordLay', '_sbWordFace', '_sbWordLaid', '_sbWordToks', '_sbWordTokBox', '_sbWordTok', '_sbWordStand', '_sbWordBoxOf',
-  '_sbWordAt', '_sbWordPts', '_sbWordInk', '_sbWordInks', '_sbmKeyParts', '_sbmMarkFit', '_sbPrintLineAt', '_SB_FONT_DEFAULT', '_sbFontSettingsFrom'];
+  '_sbWordAt', '_sbWordPts', '_sbWordInk', '_sbWordInks', '_sbmKeyParts', '_sbmMarkFit', '_sbPrintLineAt', '_SB_FONT_DEFAULT', '_sbFontSettingsFrom',
+  '_SBM_IR_ICON', '_sbmIrPartName', '_sbPrintPart', '_sbPrintPartHtml'];
+// the instrument parts (gotcha 208), as this device would have them: the song's chords
+const PART_STUBS = "function _sbmIrPrefs() { return { part: 'song', capo: 0 }; }\nfunction _ccL() { return { INST_WORDS: { keys: 'Keys', guitar: 'Guitar', bass: 'Bass' } }; }\n";
 const lib = new Function('document', 'escapeHtml', 'isChordLineGlobal', 'sbExtractLyricsText',
-  PURE.map(need).join('\n') + '\nreturn {' + PURE.filter(n => n.charAt(1) !== 'S').map(n => n + ':' + n).join(',') + '};')(documentStub, escapeHtml, isChordLineGlobal, () => '');
+  PART_STUBS + PURE.map(need).join('\n') + '\nreturn {' + PURE.filter(n => n.charAt(1) !== 'S').map(n => n + ':' + n).join(',') + '};')(documentStub, escapeHtml, isChordLineGlobal, () => '');
 
 // ===== 1. the choice =====
 console.log('\n1. The choice, kept on the device');
@@ -165,13 +168,16 @@ check('the song\'s line in the window',
   [pl({ v: 'choir', ch: true }, true), pl({ v: 'choir', ch: false }, true), pl({ v: 'choir', ch: true }, false), pl({ v: 'cols', ch: false }, false), null].map(lib._sbPrintWhat),
   ['Choir parts, with chords', 'Choir parts', 'Chords + Lyrics (no choir parts)', 'Lyrics, two columns', 'Notes content']);
 const vh = lib._sbPrintViewHtml({ v: 'choir', ch: true }, 4, 7);
-check('the window: three views and two chord choices, one of each pressed',
-  [(vh.match(/aria-pressed="true"/g) || []).length, (vh.match(/<button/g) || []).length, /WO\.sbPrintSetView\('cols'\)/.test(vh), /WO\.sbPrintSetChords\(false\)/.test(vh)], [2, 5, true, true]);
+check('the window: three views, two chord choices and (chords shown) four parts, one of each pressed',
+  [(vh.match(/aria-pressed="true"/g) || []).length, (vh.match(/<button/g) || []).length, /WO\.sbPrintSetView\('cols'\)/.test(vh), /WO\.sbPrintSetChords\(false\)/.test(vh)], [3, 9, true, true]);
 check('...Choir says how many songs have parts', /4 of 7 songs have choir parts here; the rest print their words\./.test(vh));
 check('...and when none has, or all have; Words says each song can have its own',
   [/No song in this songbook has choir parts yet/.test(lib._sbPrintViewHtml({ v: 'choir', ch: true }, 0, 3)), /Every song prints its choir parts\./.test(lib._sbPrintViewHtml({ v: 'choir', ch: true }, 3, 3)),
     /Or choose each song's own views below, more than one if you like\./.test(lib._sbPrintViewHtml({ v: 'words', ch: true }, 3, 3))],
   [true, true, true]);
+check('whose chords print: a Part row with chords shown (Song, Keys, Guitar, Bass), none for Lyrics Only (gotcha 208)',
+  [/aria-label="Whose chords print"/.test(lib._sbPrintViewHtml({ v: 'words', ch: true }, 0, 3)), /WO\.sbPrintSetPart\('bass'\)/.test(lib._sbPrintViewHtml({ v: 'words', ch: true }, 0, 3)),
+    /Whose chords print/.test(lib._sbPrintViewHtml({ v: 'words', ch: false }, 0, 3))], [true, true, false]);
 const vm = lib._sbPrintViewHtml({ v: 'choir', ch: false }, 1, 3, true);
 check('songs with views of their own: no view pressed for all of them, said so, the chord choice still pressed',
   [(vm.match(/aria-pressed="true"/g) || []).length, /WO\.sbPrintSetChords\(false\)"><i class="fa-solid fa-file-lines"/.test(vm) && /aria-pressed="true" onclick="WO\.sbPrintSetChords\(false\)"/.test(vm),
@@ -437,7 +443,7 @@ const songs = [
 ];
 const modelEnv = (pv, choirLines, withMarks, pvSongs) => new Function('ctx', ['_sbPrintPlan', '_sbPrintViewOf', '_SB_PV_ORDER', '_sbPrintViewsOf', '_sbPrintSongViews', '_sbPrintPlans'].map(need).join('\n') + '\n' + need('_sbWordFold') + '\n' + need('_sbWordLines') + '\n' + need('_sbWordModel') +
   '\nvar currentOrderData = ctx.order, songOrderSections = ctx.songs, $ = ctx.$, _sbmSongs = ctx.list, _sbSongHasChoir = ctx.has,' +
-  ' _sbWordChoirLines = ctx.choir, _sbWordBlocksOf = ctx.blocks, _sbWordTextBlocks = ctx.text, _sbBkLyricsHtml = function(s) { return s.lyrics; },' +
+  ' _sbWordChoirLines = ctx.choir, _sbWordBlocksOf = ctx.blocks, _sbWordTextBlocks = ctx.text, _sbBkLyricsHtml = function(s) { return s.lyrics; }, _sbPrintPart = function() { return ""; },' +
   ' _sbSungKey = ctx.key, _sbmSectionLabel = ctx.sec, sbGetLiturgicalDay = ctx.day, _sbBaseSongId = function(s) { return s.id; }, _sbmMarksOf = ctx.marks;' +
   '\nreturn _sbWordModel(ctx.pv, ctx.withMarks, ctx.pvSongs);')({ withMarks, pvSongs,
   marks: id => [{ anchor: 'l:1/w:0', id: id + 'L' }, { anchor: 's:Verse 1|1/c:0', id: id + 'S' }, { anchor: 'l:2>l:3', id: id + 'K' }],
@@ -611,8 +617,8 @@ for (let i = 0; i < 4; i++) { els['sbp-what-' + i] = { textContent: '' }; els['s
 els.sbPrintView = { innerHTML: '' };
 const win = new Function('ctx', ['_SB_PRINT_VIEW_KEY_DECL', '_sbPrintViewOf', '_sbPrintView', '_sbPrintViewSave', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtml', '_sbPrintPaint', 'sbPrintSetView', 'sbPrintSetChords', '_sbPrintLinesReady',
   '_SB_PV_ORDER', '_sbPrintViewsOf', '_sbPrintSongViews', '_sbPrintPlans', '_sbPrintPlanViews', '_sbPrintViewToggle', '_sbPrintWhatOf', '_sbPrintSongViewsHtml', '_sbPrintSongsOf', '_sbPrintSongsPut',
-  '_SB_PRINT_SONGS_KEY', '_sbPrintSongsAll', '_sbPrintSongs', '_sbPrintSongsSave', 'sbPrintSongView']
-  .map(n => n === '_SB_PRINT_VIEW_KEY_DECL' ? "var _SB_PRINT_VIEW_KEY = 'lhc_sb_print_view'; var _sbPrintMem = null; var _sbPrintSongsMem = null;" : need(n)).join('\n') +
+  '_SB_PRINT_SONGS_KEY', '_sbPrintSongsAll', '_sbPrintSongs', '_sbPrintSongsSave', 'sbPrintSongView', '_SBM_IR_ICON', '_sbmIrPartName', '_sbPrintPart', '_sbPrintPartHtml']
+  .map(n => n === '_SB_PRINT_VIEW_KEY_DECL' ? "var _SB_PRINT_VIEW_KEY = 'lhc_sb_print_view'; var _sbPrintMem = null; var _sbPrintSongsMem = null;" : need(n)).join('\n') + '\n' + PART_STUBS +
   '\nvar localStorage = ctx.ls, $ = ctx.$, songOrderSections = ctx.songs, _sbSongHasChoir = ctx.has, _sbBaseSongId = function(s) { return s.id; }, _sbLinesReady = ctx.ready,' +
   ' _sbmBookNow = function() { return ctx.book.id; }, showToast = ctx.toast;' +
   '\nreturn { paint: _sbPrintPaint, view: sbPrintSetView, chords: sbPrintSetChords, ready: _sbPrintLinesReady, get: _sbPrintView, song: sbPrintSongView, songs: _sbPrintSongs };');
@@ -649,9 +655,9 @@ function part6b() {
   const own = () => JSON.parse(store.lhc_sb_print_songs || '{}');
   const pressed = i => (els['sbp-views-' + i].innerHTML.match(/aria-pressed="true"[^>]*>(?:<[^>]+>)*([\w ]+)</g) || []).map(x => /([\w ]+)<$/.exec(x)[1]);
   W.song(3, 'choir');
-  check('Choir pressed on one song: kept for this songbook, its line and buttons say so, nothing pressed for all of them',
+  check('Choir pressed on one song: kept for this songbook, its line and buttons say so, nothing pressed for all of them (the chords and the part are)',
     [own(), els['sbp-what-3'].textContent, pressed(3), (els.sbPrintView.innerHTML.match(/aria-pressed="true"/g) || []).length, /Each song prints as chosen below/.test(els.sbPrintView.innerHTML)],
-    [{ B1: { c: ['words', 'choir'] } }, '👥 Words + choir parts, with chords', ['Words', 'Choir'], 1, true]);
+    [{ B1: { c: ['words', 'choir'] } }, '👥 Words + choir parts, with chords', ['Words', 'Choir'], 2, true]);
   W.song(3, 'words');
   check('...Words let go: its choir parts alone', [own().B1.c, pressed(3)], [['choir'], ['Choir']]);
   W.song(3, 'choir');
@@ -755,7 +761,7 @@ function part9() {
   check('the words in two columns by the choice, the chords hidden for Lyrics Only',
     /'<div class="sp-lyrics-wrap' \+ \(_plan\.cols \? ' sp-lyrics-wrap--two-col' : ''\) \+ \(_plan\.chords \? '' : ' sp-lyrics-wrap--nochords'\)/.test(build));
   check('the song\'s own page breaks and old drawings only when laid out as its page is',
-    /var _asPage = _plan\.words && _plan\.chords && _plan\.cols === \(song\.sbLyricsColumns === 2\);/.test(build) &&
+    /var _asPage = !_part && _plan\.words && _plan\.chords && _plan\.cols === \(song\.sbLyricsColumns === 2\);/.test(build) &&
     /\(includeLyrics && _sbSrcTxt && _asPage\) \? _sbComputePageStarts\(/.test(build) && /if \(includeLyrics && _asPage\) \{\s*var liveSvg/.test(build));
   check('Choir: the score in place of the words, under the song\'s head, its chords hidden for Lyrics Only',
     /if \(!_plan\.choir\) songPages \+= _songDiv\.outerHTML;/.test(build) &&
@@ -766,7 +772,7 @@ function part9() {
     /'\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords \.wo-chord-token,\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords \.wo-leading-chunk,\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords \.wo-lyric-chunk,\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords \.wo-inline-lyric\{display:inline;/.test(measure) &&
     /'\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords \.wo-inline-chord,[^']*\{display:none;\}'/.test(measure) &&
     /'\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords,\.sp-lyrics-wrap\.sp-lyrics-wrap--nochords \.print-lyric-line\{white-space:normal;\}'/.test(measure));
-  check('a song with no page view drawn prints its words in the key sung', /: _sbPrintText\(song\);/.test(build) && !/: \(song\.lyrics \|\| ''\);/.test(build));
+  check('a song with no page view drawn prints its words in the key sung', /: _sbPrintText\(song, _part\);/.test(build) && !/: \(song\.lyrics \|\| ''\);/.test(build));
   check('Print reads the choir parts first and hands on the choice and each song\'s own',
     /var pv = _sbPrintView\(\), pvSongs = _sbPrintSongs\(\);/.test(gen) && /Promise\.all\(\[withMarks \? _sbMarksPrefetch\(bases\) : Promise\.resolve\(\), _sbPrintLinesReady\(pv, pvSongs\)\]\)/.test(gen) &&
     (gen.match(/_sbPrintBuildAndOpen\([^)]*view: pv, songs: pvSongs \}\)/g) || []).length === 2);
@@ -870,7 +876,7 @@ function part9() {
   check('...a chord the row has not, or no words under it, nothing', [pr.score(score(H('span', 'vl-words', ['Words'])).ct, 5), pr.score(score(null).ct, 0)], [null, null]);
   const build2 = need('_sbPrintBuildAndOpen'), inj = need('_sbMarksInjectLyrics'), injS = need('_sbMarksInjectScore'), scoreEl = need('_sbMarkPrintScoreEl');
   check('the print places every song\'s drawings by the song view\'s blocks, a formatted song\'s too',
-    /var _prMap = \(_prMarks && includeLyrics\) \? _sbPrintLineMap\(song, _sbSrcTxt\) : null;/.test(build2) &&
+    /var _prMap = \(_prMarks && includeLyrics\) \? _sbPrintLineMap\(song, _sbSrcTxt, _part\) : null;/.test(build2) &&
     /if \(_prMarks && includeLyrics && \(_prMap \|\| !song\.richLyrics\)\) _sbMarksInjectLyrics\(_songDiv, _sbBaseSongId\(song\), song\.versionId, _prMap\);/.test(build2) &&
     /var at = _sbPrintLineAt\(map, x\);/.test(inj));
   check('...and the score\'s, standing in for its chords when they are hidden',
