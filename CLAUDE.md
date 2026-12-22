@@ -47,7 +47,7 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards and sequences (gotcha 174) |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences and written-out passages (gotchas 174, 207) |
 | `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
@@ -337,8 +337,10 @@ than a bash heredoc, which quietly eats a level of backslashes.
      **Chord cards** (2026-12-15, gotcha 174): one tap on a chord opens how it
      is played -- its notes on a keyboard and frets on a guitar, heard, with
      recordings of it and its line's chords played in order -- for that spot,
-     or every F in the song; More > Chord cards lists them and the sequences
-     people build. The song's, in every service, moving with the key sung. On a desk or a tablet its
+     or every F in the song; More > Chord cards lists them, the sequences
+     people build, and **written-out passages**: the exact notes of an intro
+     or a run, written on a note grid, shown as music and played as written
+     (gotcha 207). The song's, in every service, moving with the key sung. On a desk or a tablet its
      song list folds into a rail of the songs' numbers (gotcha 106). It also
      has the order's **inbox**
      (links and files shared to the service from a phone's share sheet, the
@@ -12900,6 +12902,76 @@ the anon key -- verify as `postgres`, not as the app.
       `_ologApply` now forgets the ids the version brings back.
     `tools/safety-net-harness.js` checks it (23 checks: the SQL, the header,
     the list and Put back run against stand-ins), with 13 mutation cases.
+
+207. **A written-out passage: the exact notes, on a note grid, as music,
+    played as written.** From the operator (2026-12-22), with a piano and
+    voices score: "will it be possible to write the manuscript within the
+    chord area and the system help to play out exactly how it's written?" --
+    the chords and words staying the song's page. A chord card holds one
+    chord's notes; a passage holds a run of them.
+    - **Kept with the cards**: `display_style.chordBook.pass`, each `{ id,
+      name, at ('section#run' or ''), meter, bpm, bars, notes [{ m, s, d, h
+      }], marks [{ t, k: 'roll' | 'hold' }], step, by, when }`. A note is a
+      MIDI pitch, its start and length in SIXTEENTHS from the passage's
+      start, and its hand. `step` is the key it was written at, as a card's:
+      shown and played moved by (the key sung - step). `lhcChords.normPass`
+      is the only reader (a time not offered is 4/4; a note at a place
+      already taken is dropped; the bars grow to hold every note). **A book
+      with only passages is not empty**: every write tested `cards.length ||
+      seqs.length` and would have deleted it -- they ask `bookEmpty` now.
+    - **The timing** (`passClock`, `passEvents`): steady at the tempo, which
+      counts a dotted quarter in 6/8, 9/8 and 12/8 (`passBeat`); a held
+      moment lasts 1.75 times its longest note and everything after waits
+      for it; a rolled moment's notes go from the lowest up, 35ms apart.
+    - **The music** is ABC (`passAbc`, pure) drawn by abcjs, fetched from
+      jsDelivr the first time it is shown (`_ccAbcjs`, version pinned; a
+      failed load takes its tag out and is tried again; offline the page says
+      so and the grid and playing still work). The right hand on a treble
+      staff, the left on a bass, braced. Notes struck and let go together are
+      a chord; a note overlapping another of a different length goes to a
+      second voice on the same staff (`passLayers`, stems up and down). The
+      key is the key sung (`_sbSungKey`, else the first chord); a note is
+      spelt as the key has it, with a sign only where the bar needs one, a
+      bar line letting the signs go (`passAbcNote`). A note over a bar line
+      is tied; rests a beat at a time (`passRests`); **notes within a beat
+      are written with no space between them**, which is how ABC beams them.
+      `marks` says where each struck note is in the text, so the playing can
+      light the drawn note (`abselem.elemset`, found by `startChar`).
+    - **abcjs sizes the box it is given** (an inline `height` and `overflow:
+      hidden`), so it draws into an inner box (`.cc-ps-svg`): given the
+      padded frame, it cut the bass staff off. A phone's is laid out at 520
+      and scaled to the screen (`responsive: 'resize'`).
+    - **The grid** (`_ccPrHtml`): a row a pitch (C2 to C7, wider for a note
+      outside), a column a sixteenth, bars and beats ruled, the black keys'
+      rows grey; the pitches stick at the left, the bars at the top. A mouse
+      clicks a note in (dragged, as long as the drag), drags a note to move
+      it and its right edge to change its length. A finger TAPS a note in and
+      taps one to choose it; only a chosen note takes the finger's drag
+      (`touch-action: none` on `.is-sel` and its grip), so the grid still
+      scrolls. The arrows move the chosen note (Shift: an octave or a bar),
+      Delete takes it out, Ctrl+Z and Ctrl+Y undo and redo (`_ccPsKey`).
+      **The note length chosen is for the NEXT note**: a note just put in is
+      chosen, and a length that also changed the chosen note changed the
+      note just put in -- Shorter and Longer change a chosen note's.
+    - Every change is `lhcChords.passOp` (pure: add, chord, move, len, hand,
+      del, mark, bars), a step of the editor's own Undo; a drag is one step.
+      Add a chord puts a chord's notes at the line -- its card's notes where
+      the song has a card for it, else a plain voicing -- split between the
+      hands (`hands`).
+    - **Playing** (`_ccPsPlay`): every note scheduled at once through the
+      cards' own piano and output; each moment struck lights its notes on the
+      grid (`data-cc-step '<run>:<sixteenth>'`, through `_ccMarkNow`) and in
+      the music (`_ccPsLight`), and the grid follows. `_ccStop` takes the
+      lights off.
+    - **Ways in**: the song's chord cards (Written-out passages, with Play)
+      and a chord's card, which lists its section's passages and offers to
+      write one for it. Its page plays it (as written, 3/4 or half speed) and
+      shows the music or the grid; Change the notes opens the editor, the
+      passage moved to the key sung. Closing with notes not saved asks; Save
+      keeps the passage.
+    `tools/chord-passages-harness.js` checks it (80 checks: the stored
+    passage, the timing, the ABC, the changes, the sheet run against
+    stand-ins, the wiring), with 22 mutation cases.
 
 ## Quick Commands for Claude Code
 
