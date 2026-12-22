@@ -47,7 +47,7 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences and written-out passages (gotchas 174, 207) |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument rows (gotchas 174, 207, 208) |
 | `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
@@ -340,7 +340,10 @@ than a bash heredoc, which quietly eats a level of backslashes.
      or every F in the song; More > Chord cards lists them, the sequences
      people build, and **written-out passages**: the exact notes of an intro
      or a run, written on a note grid, shown as music and played as written
-     (gotcha 207). The song's, in every service, moving with the key sung. On a desk or a tablet its
+     (gotcha 207). **Instrument rows** (the controls card, under the chords
+     switch, and More): each player's own row of chords over the words --
+     keys, guitar (a capo shows the shapes), bass -- chosen on the device
+     (gotcha 208). The song's, in every service, moving with the key sung. On a desk or a tablet its
      song list folds into a rail of the songs' numbers (gotcha 106). It also
      has the order's **inbox**
      (links and files shared to the service from a phone's share sheet, the
@@ -12972,6 +12975,61 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/chord-passages-harness.js` checks it (80 checks: the stored
     passage, the timing, the ABC, the changes, the sheet run against
     stand-ins, the wiring), with 22 mutation cases.
+
+208. **Instrument rows: each player's own chords over the words, drawn on a
+    layer, never among them.** From the operator (2026-12-22): "what if the
+    guitar chords, piano chords and bass notes are all different, how we all
+    write our own chords? and what if one instrument has more chords or
+    notes in a beat more than the other instrument?" Of two ways offered
+    (instrument parts in written-out passages, or rows on the sheet), they
+    chose rows on the sheet.
+    - **Kept with the chord cards**: `display_style.chordBook.rows`, `{ inst
+      ('keys' | 'guitar' | 'bass'), at, text, by, when }`, one an instrument a
+      line (`normRows`). `at` names the line as `lhcChords.wordLines` does:
+      'section#run|words#n' (its section, which time the section comes, its
+      words, which time those words come in it) or 'section#run|~n' for a
+      line of chords alone -- so a row stays on its words when lines are
+      added elsewhere, and leaves them when they change. `text` is a chord
+      line by column over the words, in the WORDS' key, as the song's own
+      chord lines are; shown moved to the key sung. A book of rows alone is
+      not empty (`bookEmpty`).
+    - **What shows is the device's** (`lhc_sbm_irows`: `show`, `capo`), as a
+      part filter is (gotcha 26). `rowsFor`: the rows chosen, keys, guitar,
+      bass from the top; a guitar with a capo shows the shapes -- its row
+      where one is written, else the song's chords -- moved down by the capo
+      (italic when worked out). Lyrics Only and Choir show none.
+    - **Drawn on a layer of the words' card** (`.sbm-ir`, `_sbmIrPlace`),
+      never as lines among the words: the drawings' `l:<i>` anchors, the
+      editors, the notepad, the line picker, the slides and the chord cards
+      all count the card's lines and read their text (gotchas 31, 53), and a
+      row among them would move every one. The layer takes no taps, and the
+      card's watcher leaves it alone (it is redrawn by the fit, only when it
+      changes).
+    - **The room is a transparent border on the line a row goes over** (its
+      chord line, else its words; `_sbmIrRoom`), never a margin (the lines
+      keep their own spacing). **The song view's chord line has a fixed
+      height and `.sbm *` is border-box**, so the border ate the line until
+      it was set `content-box`. A chord line's height then takes the border
+      in, and that height is the room a long line broken in two leaves over
+      its second half (`_sbvWrap`'s band), so the rows of a broken line sit
+      over each half; a line of words with rows and no chords gives its own
+      room (`__sbmIrRoom`). The room is made BEFORE the lines are fitted and
+      the rows placed after (`_sbmFitChordPairs`), each chord over the letter
+      its column names, on the row that letter is on -- `_sbvPlace`'s rule,
+      including a chord over the spaces before a broken line's next row.
+    - **Writing a row** (`sbmInstRowEdit`): every line in the key sung, a box
+      over its chords and words in one fixed-width face, so a chord typed
+      over a word is over it; Copy the chords, or the bass of the chords
+      (`bassOf`: the slash bass, else the root, at the chord's column). Save
+      writes only the lines changed, into the rows as stored now (other
+      instruments' and other devices' left), in the words' key, read back,
+      and turns the row on for this device. A guitar row is written as it
+      sounds; the capo is applied when shown. Closing with a row not saved
+      asks.
+    - Not in print, Word, Book Mode or the Liturgy Book: the Songbook's song
+      view only.
+    `tools/instrument-rows-harness.js` checks it (51 checks), with 17
+    mutation cases.
 
 ## Quick Commands for Claude Code
 
