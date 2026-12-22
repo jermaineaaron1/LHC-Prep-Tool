@@ -12864,6 +12864,43 @@ the anon key -- verify as `postgres`, not as the app.
     harnesses that pinned the old automatic behaviour now check the asking;
     18 mutation cases.
 
+206. **Whatever is taken out of a service is kept for 60 days, and put back
+    from the change log.** The net under gotchas 186-205, from the same
+    request (2026-12-22). `migrations/2026-12-22_removed_parts_safety_net.sql`:
+    an AFTER DELETE trigger on `order_items` keeps every deleted row whole in
+    `order_items_removed` (`row_data`, its order, section, and who), and an
+    AFTER UPDATE OF template trigger on `orders` keeps every section that left
+    `sectionLayout` in `order_sections_removed` (its layout entry and
+    `before_ids`, the sections before it, nearest last). Both are security
+    definer (the tables' owner, so RLS does not stop them); the page may only
+    SELECT. Whatever deleted it -- a person, any copy of the app, a repair tool
+    -- the database kept it. **Who** is the `x-lhc-who` header the page's write
+    wrapper (`withSave`, beside `x-lhc-save`) sends with every write: the
+    device's name (`lhc_sbm_me`), URI-encoded since a header carries Latin-1
+    only; read back with `decodeURIComponent` (`_rmWho`). Supabase's CORS
+    reflects the requested headers (checked with a preflight). Until the
+    migration is run, "Recently removed" says which file to run.
+    - **Recently removed** (the change log's list, `data-olog="removed"`,
+      `_rmLoad` / `_rmHtml`) is `_rmModel` (pure): each thing once (its latest
+      removal), never what is in the service now (`_rmNow`), nor what only
+      changed its id -- a liturgy moved to another section (same source), a
+      part LCD Projection numbered again (same kind, title and words, gotcha
+      154), a song still in that section -- and a removed section's parts
+      under it. A part whose section is gone cannot go back alone, except a
+      song, which goes back waiting (gotcha 130).
+    - **Put back** (`_rmPut`, `_rmPutSection`) is one `_lbdChange` (one
+      Undo, the ten-second banner), only in the Builder with LCD Projection not
+      in the page (gotcha 35): a part into its section before the part whose
+      `sortOrder` came after it, its section no longer noted as emptied of it;
+      a section after the last of `before_ids` still there (else first), with
+      its parts. **Each id is forgotten as seen** (`_woForgetSeen`): the save
+      skips an id this device saw that is no longer stored, taking it for
+      another device's deletion (gotcha 188), so without that Put back lasted
+      until the next reload. **The change log's Restore had the same gap**:
+      `_ologApply` now forgets the ids the version brings back.
+    `tools/safety-net-harness.js` checks it (23 checks: the SQL, the header,
+    the list and Put back run against stand-ins), with 13 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

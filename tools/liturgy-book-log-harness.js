@@ -467,8 +467,11 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
     W.order = { id: 'o1', type: 'special', sectionLayout: [{ id: 'g' }], template: { serviceNotes: 'now', useBefore: { snap: 1 }, rosterReadings: { gospel: 'John 1:1-5' } },
       allItems: [{ id: 'T9', itemType: 'content', sectionId: 'g' }] };
     let songs = [curSong, gone];
+    // This device saw every part (a load notes them), and some went since.
+    W.SBQ = { _knownItems: { o1: { L1: true, R1: true, S1: true, S2: true, S3: true, T9: true } } };
     const env = {
       W: W,
+      SBQ: W.SBQ,
       _lbdChange: f => f() !== false,
       _absorbOrderItem: (it, sc) => sc.songs.push({ id: it.id, title: it.title, lyrics: (it.customizations || {}).customLyrics || '', serviceSections: (it.customizations || {}).serviceSections || [], sectionId: it.sectionId }),
       getSongs: () => songs, setSongs: v => { songs = v; }
@@ -477,7 +480,7 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
     const apply = new Function(names.join(','),
       'var currentOrderData = W.order, _woUserClearedTypes = W.cleared, _woSongsTakenOutOfSections = W.taken, currentOrderType = "special";' +
       'var _OLOG_TPL = ["sectionLayout", "clearedSections", "serviceNotes", "serviceNotesFrom", "medleys", "serviceLiturgy", "rosterReadings", "rosterReadingTitles"];' +
-      'var songOrderSections;' + READ + fn('_ologIsSong') +
+      'var songOrderSections;' + READ + fn('_ologIsSong') + fn('_woForgetSeen') +
       fn('_ologApply').replace('function _ologApply(data, rost) {', 'function _ologApply(data, rost) { songOrderSections = getSongs();').replace(/return _lbdChange\(function\(\) \{/, 'var _r = _lbdChange(function() {').replace(/\n  \}\r?$/, '\n    setSongs(songOrderSections); return _r;\n  }') +
       '\nreturn _ologApply;').apply(null, names.map(n => env[n]));
     const ver = { type: 'traditional', template: { sectionLayout: [{ id: 'g', title: 'Gathering' }, { id: 'r', title: 'Readings' }], serviceNotes: 'then',
@@ -500,6 +503,9 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
       W.order.template.useBefore && W.order.template.useBefore.snap === 1 &&
       W.order.template.rosterReadings.gospel === 'John 1:1-14' && W.order.template.rosterReadings.reading1 === 'Isaiah 9:2-7' &&
       W.order.template.rosterReadingTitles.gospel === 'John 1:1–14');
+    const seen = W.SBQ._knownItems.o1;
+    check('what the version brings back is forgotten as seen, or the save would take it for another device\'s deletion and skip it (gotcha 206)',
+      !seen.L1 && !seen.R1 && !seen.S2 && seen.S1 && seen.T9 && seen.S3, JSON.stringify(seen));
   } catch (e) { check('the restore could be run', false, e.stack); }
   const rs = fn('_ologRestore');
   check('a restore asks first, saves, keeps the liturgy as it is now in the log, and only then puts the version back',
