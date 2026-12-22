@@ -187,14 +187,14 @@ const STALE = ['L: The LORD be with you\n\nC: And also with you',
       const names = Object.keys(env);
       const body = [fn('_woPrayerNoted'), fn('_woNotePrayer'), intoData, 'return _woPrayerIntoData;'].join('\n');
       const f = new Function(...names, body)(...names.map(n => env[n]));
-      // Update pressed (allow); by itself it only asks (gotcha 204).
+      // Update pressed (allow); by itself it only asks (gotcha 205).
       st.run = (o, row, iso) => f(o, row, iso, true);
       st.ask = (o, row, iso) => f(o, row, iso);
       return st;
     };
     let st = mk(TEMPLATE);
     st.ask(st.order, { prayer: PRAYER, sourceFile: 'Prayers 2026.pdf' }, '2026-11-15');
-    check('by itself the prayer is only ASKED about: nothing changes, one ask naming the part (gotcha 204)',
+    check('by itself the prayer is only ASKED about: nothing changes, one ask naming the part (gotcha 205)',
       st.changes === 0 && (st.asked || []).length === 1 && st.asked[0].title === 'Prayer of the Day' && st.asked[0].step === 'liturgy' &&
       st.order.allItems[0].slides.length === TEMPLATE.length && !(st.order.template.dayPrayer), JSON.stringify(st.asked));
     st = mk(TEMPLATE);

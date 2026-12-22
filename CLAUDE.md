@@ -12761,7 +12761,53 @@ the anon key -- verify as `postgres`, not as the app.
     size rule, the Builder's reader, the move and the delete against stand-ins),
     with 12 mutation cases.
 
-204. **Nothing in a service changes by itself: what used to come in on its own
+204. **A chord copied keeps its tailored notes, by the card or in the words.**
+    From the operator (2026-12-22): "when copying and pasting a chord from an
+    earlier part with an already tailored (adjusted) chord, copying that
+    chord will retain its notes and when transposed, those notes will be
+    transposed as well". Asked, both ways to copy, and the notes moving with
+    the song's key -- which a card already does, by the key it was written at
+    (`step`, gotcha 174). A card is made for one place (its spot), so a chord
+    copied to another place came back plain.
+    - **The engine** (pure): `lhcChords.cardCopy(src, { at, chord, by, when,
+      id })` -- the notes, frets, `step`, style, rhythm and words, with its own
+      id, place, chord and maker (no place: every such chord; an old name,
+      `was`, does not travel). `pasteMatches(before, after, rows, items)`:
+      which chords a paste brought -- a place that had no such chord before --
+      and the copied card each takes: the same chord on the same row (a chord
+      row the copy came from, words key, no trailing spaces) and place, else on
+      the same row, else, when one chord was copied, that one. A row nothing
+      was copied from takes nothing unless one chord was, so a chord typed is
+      not a paste.
+    - **What was copied** is `_ccClip` (this page only, like a clipboard):
+      `{ from: 'card' | 'words', items: [{ chord, line, k, card, where }], text,
+      used }`.
+    - **On a card:** **Copy these notes** (a card with notes or frets) and,
+      on another chord of the same name (`_ccClipFor`: not the card it came
+      from), **Paste the notes copied from Em (Verse 1 · ...)**. The card made
+      for this very chord takes them in place, keeping its id, so its
+      recordings stay with it; else a new card for this place. Undo on the
+      toast. Another song's card pastes too: the key it was written at goes
+      with it, so it sounds the same.
+    - **In the words:** the Songbook's Lyrics & Chords editor (`__sb__` mode
+      only) tells the cards what a copy or a cut took (`_lyrClipTell` ->
+      `WO.ccClipTake`: the editor's words, where the copy started and ended,
+      the clipboard's text): each chord on a copied chord row, or over copied
+      words -- the editor copies the chords over words with them -- with a card
+      made for its own place, remembered in the words' key (the editor shows
+      the key sung). Every paste tells them what went in (`_lyrPasteInsert` ->
+      `WO.ccClipPasted`): what was copied, line endings and trailing spaces
+      aside, marks the copy pasted for that song. The Songbook's save
+      (`sbSaveLyricsFromModal`'s commit) reads the words before
+      (`_sbmLinesOf`), saves, then `_ccClipLand` gives each chord the paste
+      brought a copy of its card, unless its place has a card already, and
+      says so ("The pasted chord keeps its notes: Em").
+    - Not done: the song library's own editor (the cards are the Songbook's),
+      and a copy from the song view's words, which are not the editor's.
+    `tools/chord-card-copy-harness.js` checks it (40 checks), with 15
+    mutation cases.
+
+205. **Nothing in a service changes by itself: what used to come in on its own
     waits as an update, and Keep as is stays kept.** From the operator
     (2026-12-22): "ensure that the liturgy, as well as each of the sections and
     subsections and songs, liturgy, slides, or anything else added to the

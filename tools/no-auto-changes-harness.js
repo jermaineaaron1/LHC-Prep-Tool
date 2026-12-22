@@ -1,5 +1,5 @@
 'use strict';
-// Harness for "nothing in a service changes by itself" (gotcha 204). From the
+// Harness for "nothing in a service changes by itself" (gotcha 205). From the
 // operator, 2026-12-22: "can you ensure that the liturgy, as well as each of
 // the sections and subsections and songs, liturgy, slides, or anything else
 // added to the liturgy builder for any given week, will not be wiped out or
