@@ -324,7 +324,7 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
     const store = {};
     const env = {
       T: T,
-      // What the database holds after the save (gotcha 204): none by default,
+      // What the database holds after the save (gotcha 205): none by default,
       // so a read fails and the file is this device's copy, as before.
       SBQ: { _sb: () => fakeSb(T), loadOrder: id => T.stored ? Promise.resolve(T.stored) : Promise.reject(new Error('offline')) },
       localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
@@ -383,7 +383,7 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
       T.rows.length === 7 && T.rows[6].name === 'Restored “Edits by Ada”' && T.rows[6].kind === 'auto');
     const list = await LG.list('o1');
     check('the list is newest first, without the files\' words', list[0].name === 'Restored “Edits by Ada”' && list.length === 7);
-    // A stale copy's file (gotcha 204): what the DATABASE holds is filed, not
+    // A stale copy's file (gotcha 205): what the DATABASE holds is filed, not
     // this device's copy, which may be hours old.
     T.stored = { order: { id: 'o1', title: 'S', type: 'traditional', template: { sectionLayout: [{ id: 'a' }, { id: 'b' }] } },
                  items: [{ id: 'x', title: 'as stored' }, { id: 'y', title: 'added on another device' }] };
@@ -504,7 +504,7 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
       W.order.template.rosterReadings.gospel === 'John 1:1-14' && W.order.template.rosterReadings.reading1 === 'Isaiah 9:2-7' &&
       W.order.template.rosterReadingTitles.gospel === 'John 1:1–14');
     const seen = W.SBQ._knownItems.o1;
-    check('what the version brings back is forgotten as seen, or the save would take it for another device\'s deletion and skip it (gotcha 205)',
+    check('what the version brings back is forgotten as seen, or the save would take it for another device\'s deletion and skip it (gotcha 206)',
       !seen.L1 && !seen.R1 && !seen.S2 && seen.S1 && seen.T9 && seen.S3, JSON.stringify(seen));
   } catch (e) { check('the restore could be run', false, e.stack); }
   const rs = fn('_ologRestore');

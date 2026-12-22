@@ -1,4 +1,4 @@
--- What was taken out of a service, kept for 60 days (2026-12-22, gotcha 205).
+-- What was taken out of a service, kept for 60 days (2026-12-22, gotcha 206).
 --
 -- From the operator: "can you ensure that the liturgy ... will not be wiped
 -- out". The app's own rules (gotchas 186-204) keep a device from removing

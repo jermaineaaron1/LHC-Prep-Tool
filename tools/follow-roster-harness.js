@@ -140,7 +140,7 @@ check('the prayer, too, waits while its slide is on the wall',
 // ------------------------------------------------------------ 3. when
 console.log('\n3. When: on opening, every 30 seconds while held, at once after a save here');
 const fol = fn('_woFollow'), tick = fn('_woFollowTick');
-check('on every opening, what the Roster changed first, then what is missing -- each ASKED about, never put in (gotcha 204)',
+check('on every opening, what the Roster changed first, then what is missing -- each ASKED about, never put in (gotcha 205)',
   /var filled = _woFollow\('open'\)\.then\(function\(\) \{ return _woAskFill\(step\); \}\);/.test(fn('_woAutoReadings')) &&
   /if \(_woAutoReadingsDone\[key\]\) \{ _woFollowSoon\(\); return; \}/.test(fn('_woAutoReadings')));
 check('every 30 seconds while an upcoming order is held -- a hidden tab only while something is on the wall -- the follow, the missing readings, then the prayer, each asked',

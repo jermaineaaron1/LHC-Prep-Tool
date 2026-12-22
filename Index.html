@@ -278,7 +278,7 @@
         h = new Headers(o.headers || (input && typeof input !== 'string' && input.headers) || {});
         h.set('x-lhc-save', String(SAVE));
         // Who is writing, for the database's record of what was taken out
-        // (gotcha 205): this device's name, URI-encoded (a header carries
+        // (gotcha 206): this device's name, URI-encoded (a header carries
         // Latin-1 only). Nothing when the device has none.
         var who = '';
         try { who = String((JSON.parse(localStorage.getItem('lhc_sbm_me') || 'null') || {}).name || '').trim().slice(0, 40); } catch (e2) {}
@@ -6629,7 +6629,7 @@
 
   </style>
 <style id="wo-ask-css">
-/* Updates for this service (gotcha 204): what the Roster, the Readings page
+/* Updates for this service (gotcha 205): what the Roster, the Readings page
    or the song library would change waits here until somebody chooses
    Update. Bottom right, clear of "Back to <service>" at the bottom left;
    under every dialog and the presenter overlay. */
@@ -25963,6 +25963,7 @@ function _lyrPasteInsert(raw, sel) {
   var ed = document.getElementById('lyricsRichEditor');
   var ta = document.getElementById('lyricsEditorTextarea');
   if (!ed) return false;
+  if (window.WO && WO.ccClipPasted) { try { WO.ccClipPasted(raw); } catch (e) {} }
   var existing = ta ? (ta.value || '') : getPlainTextFromRichEditor();
   var at = sel || { start: existing.length, end: existing.length };
   var r = _lyrPastePlace(existing, at.start, at.end, raw);
@@ -27026,10 +27027,17 @@ function setupCopyPairHandler() {
     return { text: resultLines.join('\n'), hadExtra: hadExtra };
   }
 
+  // Chords copied here bring the notes written for them (2026-12-22).
+  function _lyrClipTell(clip) {
+    if (!(window.WO && WO.ccClipTake)) return;
+    var at = _lyrSelOffsets(richEditor); if (!at || at.start === at.end) return;
+    WO.ccClipTake({ text: _lyrReadText(richEditor, false), start: at.start, end: at.end, clip: clip });
+  }
   richEditor.addEventListener('copy', function(e) {
     if (!e.clipboardData) return;
     var sel = window.getSelection();
     var result = buildPairedText(sel);
+    _lyrClipTell(result ? result.text : String(sel || ''));
     if (!result || !result.hadExtra) return; // let browser handle normally
     e.clipboardData.setData('text/plain', result.text);
     e.preventDefault();
@@ -27039,6 +27047,7 @@ function setupCopyPairHandler() {
     if (!e.clipboardData) return;
     var sel = window.getSelection();
     var result = buildPairedText(sel);
+    _lyrClipTell(result ? result.text : String(sel || ''));
     if (!result) return;
 
     e.clipboardData.setData('text/plain', result.text);
@@ -29005,6 +29014,49 @@ window.lhcChords = (function() {
     return b;
   }
   function newId(kind) { return (kind === 'seqs' ? 'cs' : 'cc') + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); }
+  // A card copied to another chord (the operator, 2026-12-22: "copying that
+  // chord will retain its notes"): its notes, frets, style, rhythm and words,
+  // and the key it was written at (step), so it moves with the song's key as
+  // the first does; its own id, place, chord and who made it. o: { at, chord,
+  // by, when, id }; no place is every such chord.
+  function cardCopy(src, o) {
+    o = o || {};
+    var c = normCard(Object.assign({}, src || {}, {
+      id: o.id || newId('cards'), at: o.at || '', all: !o.at, chord: o.chord || (src && src.chord) || '',
+      by: o.by != null ? o.by : (src && src.by) || '', when: o.when || new Date().toISOString()
+    }));
+    delete c.was;
+    return c;
+  }
+  // Which chords a paste brought, and the card each brings (pure). before /
+  // after: spots() of the words before and after; rows: after's rows; items:
+  // what was copied, [{ chord, line (its chord row, words key, no trailing
+  // spaces), k (its place in that row), card }]. A chord is new where its
+  // place had no such chord before. It takes the copied card of the same
+  // chord on the same row and place, else on the same row, else -- one chord
+  // copied -- that one. A row nothing was copied from takes nothing unless
+  // one chord was: a chord typed elsewhere is not a paste.
+  function pasteMatches(before, after, rows, items) {
+    var had = {}, its = (items || []).filter(function(it) { return it && it.card && clean(it.chord); }), out = [];
+    if (!its.length) return out;
+    (before || []).forEach(function(l) { (l.tokens || []).forEach(function(tk) { had[tk.spot] = tk.chord; }); });
+    (after || []).forEach(function(l) {
+      var row = (rows && rows[l.row]) ? String(rows[l.row].text || '').replace(/\s+$/, '') : '';
+      (l.tokens || []).forEach(function(tk) {
+        if (had[tk.spot] != null && same(had[tk.spot], tk.chord)) return;
+        var exact = null, onRow = null, one = null;
+        its.forEach(function(it) {
+          if (!same(it.chord, tk.chord)) return;
+          if (it.line === row && it.k === tk.t && !exact) exact = it;
+          else if (it.line === row && !onRow) onRow = it;
+          else if (its.length === 1) one = it;
+        });
+        var pick = exact || onRow || one;
+        if (pick) out.push({ spot: tk.spot, chord: tk.chord, card: pick.card });
+      });
+    });
+    return out;
+  }
   // A take of a card or a sequence is a section take under a name of its
   // own (song_recordings.section, no migration), as the band's moments are.
   var TAKE_TAIL = ' (voicing)';
@@ -29152,7 +29204,7 @@ window.lhcChords = (function() {
     voicing: voicing, hands: hands, same: same, guitarShape: guitarShape, okFrets: okFrets, fretNotes: fretNotes,
     shiftFrets: shiftFrets, shiftNotes: shiftNotes, cardNotes: cardNotes, cardFrets: cardFrets,
     wordsKey: wordsKey, secKey: secKey, rowsOf: rowsOf, spots: spots, segments: segments, cardFor: cardFor,
-    book: book, put: put, drop: drop, newId: newId, takeKey: takeKey, takeOf: takeOf,
+    book: book, put: put, drop: drop, newId: newId, cardCopy: cardCopy, pasteMatches: pasteMatches, takeKey: takeKey, takeOf: takeOf,
     pattern: pattern, chordSecs: chordSecs, piano: piano, guitar: guitar,
     evenHits: evenHits, normRhy: normRhy, playDefault: playDefault, timeline: timeline, beatName: beatName,
     rhyWords: rhyWords, renameIn: renameIn
@@ -52389,7 +52441,7 @@ var WO = (function() {
               : '';
             // A part stored with no words is somebody's choice: it is drawn
             // empty, never filled with the library's words, which the next
-            // save would have stored (gotcha 204). Only a part stored with no
+            // save would have stored (gotcha 205). Only a part stored with no
             // slides at all -- none exist now -- falls back to the library.
             if (_litSaved.trim()) {
               _litContent = _litSaved;
@@ -52643,7 +52695,7 @@ var WO = (function() {
               if (!_litRec2) return; // liturgy record not in module — nothing to improve
               // A part stored with its slides -- none, when somebody emptied it
               // -- is the service's own and is never refilled from the library
-              // (gotcha 204).
+              // (gotcha 205).
               if (Array.isArray(item.slides)) return;
               // If banner exists but was created with empty content, remove it so we can
               // re-add with the now-available module content (correct slides).
@@ -53566,7 +53618,7 @@ var WO = (function() {
       if (!m) return;
       // Its title, and its words while they are the library's (gotcha 149).
       // The title and the writer are labels, put right at once; the WORDS
-      // wait under "Updates for this service" (gotcha 204).
+      // wait under "Updates for this service" (gotcha 205).
       var p = _woLibFollow(e, m, words), w = null;
       if (p && p.words != null) {
         w = String(p.words);
@@ -68883,6 +68935,10 @@ var WO = (function() {
   // every service), the pure work is window.lhcChords, and a card's take is a
   // practice take tagged "cc:<id> (voicing)" (gotcha 174).
   var _ccS = null;
+  // What was copied last, a chord card's notes or chords in the words
+  // (2026-12-22): { items: [{ chord, line, k, card, shown, where }], text,
+  // from: 'card' | 'words', used }. This page's only, like a clipboard.
+  var _ccClip = null;
   var _ccTapT = 0, _ccTapAt = 0, _ccHeldAt = 0, _ccTickT = 0, _ccTickSig = '', _ccChipAt = null;
   var _ccAC = null, _ccOut = null, _ccBufs = {}, _ccVoices = [], _ccTimers = [], _ccNow = '';
   var _CC_TEMPI = { slow: { bpm: 60, beats: 2, label: 'Slow' }, medium: { bpm: 80, beats: 2, label: 'Medium' }, fast: { bpm: 104, beats: 2, label: 'Fast' } };
@@ -69536,6 +69592,7 @@ var WO = (function() {
     }
     html += '<button type="button" class="cc-btn cc-btn--primary cc-btn--block" data-cc-act="edit"><i class="fa-solid fa-' + (card ? 'pen' : 'plus') + '"></i>' +
       (card ? 'Change how it is played' : 'Write how this ' + escapeHtml(shown) + ' is played') + '</button>';
+    html += _ccClipHtml(card, hasKeys || hasGt, shown, steps);
     html += _ccRecHtml('cards', card ? card.id : '', shown + ' chord');
     // In context: the line and its section, each chord over the words it is
     // played on; a tap on one hears it, a double tap writes how it is played.
@@ -70103,6 +70160,106 @@ var WO = (function() {
         return card.id;
       }, function(err) { showToast('Could not save the chord: ' + err.message, 'error'); return false; });
   }
+  // ---- copying a chord's notes (2026-12-22) ----
+  // The copied card that can go on the chord in front: the same chord, and
+  // not the card already there.
+  function _ccClipFor(chord, card) {
+    var L = _ccL();
+    return (_ccClip && _ccClip.items || []).filter(function(it) {
+      return it.card && L.same(it.chord, chord) && !(card && it.card.id === card.id);
+    })[0] || null;
+  }
+  // Copy these notes / Paste the notes copied from ...
+  function _ccClipHtml(card, has, shown, steps) {
+    var S = _ccS, pc = S && S.chord ? _ccClipFor(S.chord, card) : null, out = '';
+    if (card && has) out += '<button type="button" class="cc-btn" data-cc-act="cc-copy"><i class="fa-regular fa-copy"></i>Copy these notes</button>';
+    if (pc) out += '<button type="button" class="cc-btn cc-btn--paste" data-cc-act="cc-paste"><i class="fa-solid fa-paste"></i>Paste the notes copied from ' +
+      escapeHtml(_ccShown(pc.chord, steps)) + (pc.where ? ' (' + escapeHtml(pc.where) + ')' : '') + '</button>';
+    else if (_ccClip && _ccClip.items.length && _ccClip.from === 'card') out += '<p class="cc-hint cc-hint--clip"><i class="fa-regular fa-copy" aria-hidden="true"></i>Copied: the notes of ' +
+      escapeHtml(_ccShown(_ccClip.items[0].chord, steps)) + '. Paste them on another ' + escapeHtml(_ccShown(_ccClip.items[0].chord, steps)) + '.</p>';
+    return out ? '<div class="cc-clip">' + out + '</div>' : '';
+  }
+  function _ccCopyCard() {
+    var S = _ccS, now = _ccCardNow(), card = now.card; if (!card) return;
+    var song = _ccSongOf(S.sid), steps = _ccSteps(song), here = S.spot ? _ccFind(_ccSpotsOf(song), S.spot) : null;
+    _ccClip = { from: 'card', text: '', used: false,
+      items: [{ chord: card.chord, line: '', k: -1, card: JSON.parse(JSON.stringify(card)), where: here ? _ccWhere(here) : (card.all ? 'every ' + _ccShown(card.chord, steps) : '') }] };
+    _ccPaint();
+    showToast('Copied the notes of ' + _ccShown(card.chord, steps) + '. Open another ' + _ccShown(card.chord, steps) + ' and press Paste.', 'success');
+  }
+  // The copied notes on the chord in front: the card made for this very
+  // chord takes them (its recordings stay with it); else a new card for it.
+  function _ccPasteCard() {
+    var S = _ccS, L = _ccL(), now = _ccCardNow(), card = now.card, pc = _ccClipFor(S.chord, card); if (!pc) return;
+    var song = _ccSongOf(S.sid), steps = _ccSteps(song), when = new Date().toISOString();
+    var mine = card && card.at && card.at === S.spot ? card : null, prev = mine ? JSON.parse(JSON.stringify(mine)) : null;
+    var next = mine ? L.cardCopy(pc.card, { id: mine.id, at: mine.at, chord: mine.chord, by: _ccMe(), when: when })
+                    : L.cardCopy(pc.card, { at: S.spot || '', chord: S.chord, by: _ccMe(), when: when });
+    _ccWrite(S.base, function(b) { return L.put(b, 'cards', next); }, function(b) { return b.cards.some(function(c) { return c.id === next.id && c.when === next.when; }); })
+      .then(function() {
+        if (_ccS === S) { S.cardId = next.id; S.view = 'card'; _ccPaint(); }
+        showToast('This ' + _ccShown(S.chord, steps) + ' now has the copied notes', 'success', { action: 'Undo', duration: 10000, onAction: function() {
+          _ccWrite(S.base, function(b) { return prev ? L.put(b, 'cards', prev) : L.drop(b, 'cards', next.id); },
+                   function(b) { return prev ? b.cards.some(function(c) { return c.id === prev.id && c.when === prev.when; }) : !b.cards.some(function(c) { return c.id === next.id; }); })
+            .then(function() { if (_ccS === S) _ccPaint(); showToast('Put back', 'success'); }, function(err) { showToast('Could not put it back: ' + err.message, 'error'); });
+        } });
+      }, function(err) { showToast('Could not paste the notes: ' + err.message, 'error'); });
+  }
+  // Chords copied in the Songbook's Lyrics & Chords editor (2026-12-22):
+  // the editor's words, where the copy started and ended, and what went on
+  // the clipboard. Each copied chord with a card made for its own place is
+  // remembered, in the words' key, with that card.
+  function ccClipTake(o) {
+    try {
+      if (!o || !_sbEditingSid || (typeof currentLyricsMode !== 'undefined' && currentLyricsMode !== '__sb__')) return;
+      var song = (songOrderSections || []).find(function(x) { return x.id === _sbEditingSid; }); if (!song) return;
+      var L = _ccL(), steps = (_sbLyrOpened && _sbLyrOpened.sid === song.id) ? (_sbLyrOpened.steps || 0) : _ccSteps(song);
+      var lines = String(o.text || '').split('\n'), starts = [], at = 0;
+      lines.forEach(function(l) { starts.push(at); at += l.length + 1; });
+      var rows = L.rowsOf(lines), cards = _ccBook(_sbBaseSongId(song)).cards, items = [];
+      L.spots(rows).forEach(function(sp) {
+        var lyr = rows[sp.row + 1] && rows[sp.row + 1].kind === 'lyric' ? sp.row + 1 : -1;
+        sp.tokens.forEach(function(tk) {
+          var a = starts[sp.row] + tk.col, b = lyr > -1 ? starts[lyr] + tk.col : -1;
+          if (!((a >= o.start && a < o.end) || (b > -1 && b >= o.start && b < o.end))) return;
+          var ch = steps ? sbTransposeToken(tk.chord, -steps) : tk.chord;
+          var c = cards.filter(function(x) { return x.at === tk.spot && (L.same(x.chord, ch) || (x.was && L.same(x.was, ch))); })[0];
+          if (!c) return;
+          items.push({ chord: ch, line: String(steps ? sbTransposeChordLine(lines[sp.row], -steps) : lines[sp.row]).replace(/\s+$/, ''), k: tk.t,
+            card: JSON.parse(JSON.stringify(c)), where: _ccWhere({ line: sp, tok: tk }) });
+        });
+      });
+      if (items.length) _ccClip = { from: 'words', text: String(o.clip || ''), used: false, items: items };
+      else if (_ccClip && _ccClip.from === 'words') _ccClip = null;
+    } catch (e) { console.warn('[chords] copy', e); }
+  }
+  // A paste in that editor: the copied chords were pasted when what goes in
+  // is what was copied (line endings and trailing spaces aside).
+  function _ccClipNorm(s) { return String(s || '').replace(/\r/g, '').split('\n').map(function(l) { return l.replace(/\s+$/, ''); }).join('\n').replace(/^\n+|\n+$/g, ''); }
+  function ccClipPasted(raw) {
+    if (!_ccClip || _ccClip.from !== 'words' || !_sbEditingSid) return;
+    var a = _ccClipNorm(raw), b = _ccClipNorm(_ccClip.text);
+    if (a && b && (a === b || a.indexOf(b) > -1)) _ccClip.used = _sbEditingSid;
+  }
+  // The words saved: each chord the paste brought gets the copied card at
+  // its new place, unless a card was made for that place already.
+  function _ccClipLand(song, beforeLines) {
+    if (!_ccClip || _ccClip.from !== 'words' || _ccClip.used !== song.id) return;
+    var L = _ccL(), clip = _ccClip; clip.used = false;
+    var before = L.spots(L.rowsOf(beforeLines || [])), rows = _ccRows(song, null), after = L.spots(rows);
+    var base = _sbBaseSongId(song), cards = _ccBook(base).cards, when = new Date().toISOString(), by = _ccMe();
+    var adds = L.pasteMatches(before, after, rows, clip.items).filter(function(m) {
+      return !cards.some(function(c) { return c.at === m.spot && L.same(c.chord, m.chord); });
+    }).map(function(m) { return L.cardCopy(m.card, { at: m.spot, chord: m.chord, by: by, when: when }); });
+    if (!adds.length) return;
+    _ccWrite(base, function(b) { adds.forEach(function(c) { b = L.put(b, 'cards', c); }); return b; },
+             function(b) { return adds.every(function(c) { return b.cards.some(function(x) { return x.id === c.id; }); }); })
+      .then(function() {
+        var steps = _ccSteps(song), names = [];
+        adds.forEach(function(c) { var n = _ccShown(c.chord, steps); if (names.indexOf(n) < 0) names.push(n); });
+        showToast('The pasted ' + (adds.length === 1 ? 'chord keeps its notes' : 'chords keep their notes') + ': ' + names.join(', '), 'success');
+      }, function(err) { showToast('The words are saved, but the pasted chords\u2019 notes were not: ' + err.message, 'error'); });
+  }
   // A card made so a take has something to belong to.
   function _ccCardEnsure() {
     var S = _ccS, now = _ccCardNow();
@@ -70318,6 +70475,8 @@ var WO = (function() {
     else if (act === 'save') _ccSaveCard();
     else if (act === 'cancel') { S.draft = null; S.view = 'card'; _ccPaint(); }
     else if (act === 'del') _ccDeleteCard();
+    else if (act === 'cc-copy') _ccCopyCard();
+    else if (act === 'cc-paste') _ccPasteCard();
     else if (act === 'book') { if (_ccNow) _ccStop(); S.view = 'book'; S.from = { spot: S.spot, chord: S.chord, cardId: S.cardId }; _ccPaint(); }
     else if (act === 'back') { if (_ccNow) _ccStop(); S.draft = null; S.view = 'book'; _ccPaint(); }
     else if (act === 'open-card') {
@@ -88131,8 +88290,10 @@ var WO = (function() {
     }
     var commit = function() {
       _sbEditingSid = null; _sbLyrOpened = null;
+      var beforeLines = _sbmLinesOf(song) || String(song.lyrics || '').split('\n');
       _sbSetCopyWords(song, lyrics);
       showToast('Saved the words of \u201c' + (song.title || 'the song') + '\u201d', 'success');
+      _ccClipLand(song, beforeLines);
     };
     var mine = _edMyLocks[_sbEditKey(_sbBaseSongId(song))], sup = window._supabase;
     if (opened == null || !mine || !mine.lapsed || !sup) { commit(); return true; }
@@ -98311,7 +98472,7 @@ var WO = (function() {
     return null;
   }
   // allow: true or a list of roles -- Update pressed for them; anything else
-  // only ASKS (gotcha 204): what the Roster changed waits under "Updates for
+  // only ASKS (gotcha 205): what the Roster changed waits under "Updates for
   // this service" until somebody chooses Update.
   function _woFollow(why, allow) {
     var step = _woFollowHeld();
@@ -98372,7 +98533,7 @@ var WO = (function() {
   document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'visible') _woFollowSoon(); });
   setInterval(_woFollowTick, 30000);
 
-  // ── Updates that ask first (the operator, 2026-12-22, gotcha 204) ───────
+  // ── Updates that ask first (the operator, 2026-12-22, gotcha 205) ───────
   //
   // "Can you ensure that the liturgy ... will not be wiped out or rearranged
   // automatically." Asked, they chose that what reaches an upcoming service
@@ -98588,7 +98749,7 @@ var WO = (function() {
       // the Roster's.
       var filled = _woFollow('open').then(function() { return _woAskFill(step); });
       // ...and a reading saved cut short is fetched whole, after the fill --
-      // asked first too (gotcha 204).
+      // asked first too (gotcha 205).
       if (step === 'liturgy') Promise.resolve(filled).then(function() { return _woMendReadings(false); }, function() { return _woMendReadings(false); });
     })();
   }
@@ -109297,7 +109458,7 @@ var WO = (function() {
     _ologTimer[id] = setTimeout(function() { _ologWrite(id); }, _OLOG_WAIT);
     _woWhoMaybe();
   }
-  // "Who's editing?" (the operator, 2026-12-22, gotcha 204): changes made on a
+  // "Who's editing?" (the operator, 2026-12-22, gotcha 205): changes made on a
   // device with no name read "Edits on an unnamed device" in the change log,
   // so when something moved nobody could say who. Asked once a session on a
   // device with no name, after a change made in the Liturgy Builder, the
@@ -109340,7 +109501,7 @@ var WO = (function() {
     return _ologQ[id];
   }
   // What the database holds after this device's saves -- not this device's
-  // copy (gotcha 204). A stale copy's save writes only what it changed
+  // copy (gotcha 205). A stale copy's save writes only what it changed
   // (gotchas 194, 196), but its file used to be its whole copy: on 19-20 Dec a
   // phone's old tab filed the 20 Dec songs where they had been that morning
   // four times, while the database kept them where Margaret had put them, and
@@ -110359,7 +110520,7 @@ var WO = (function() {
     });
   }
 
-  // ── Recently removed (the operator, 2026-12-22, gotcha 205) ─────────────
+  // ── Recently removed (the operator, 2026-12-22, gotcha 206) ─────────────
   //
   // The database keeps every part and section taken out of an order for 60
   // days (migrations/2026-12-22_removed_parts_safety_net.sql: triggers into
@@ -129644,7 +129805,7 @@ var WO = (function() {
     sbmKeyPick: sbmKeyPick, sbmViewPick: sbmViewPick, sbmChords: sbmChords, sbmJam: sbmJam, sbvResAdd: sbvResAdd, sbvResMenu: sbvResMenu,
     sbVerPeek: sbVerPeek, sbvPeekClose: sbvPeekClose,
     sbmView: sbmView, sbmPart: sbmPart, sbmRecord: sbmRecord, sbmEdit: sbmEdit, sbmPageView: sbmPageView,
-    sbmReset: sbmReset, sbmContents: sbmContents, sbmMore: sbmMore, sbmChordBook: sbmChordBook, sbmResources: sbmResources, sbmVideos: sbmVideos,
+    sbmReset: sbmReset, sbmContents: sbmContents, sbmMore: sbmMore, sbmChordBook: sbmChordBook, ccClipTake: ccClipTake, ccClipPasted: ccClipPasted, sbmResources: sbmResources, sbmVideos: sbmVideos,
     sbmOpenResource: sbmOpenResource, sbmOpenExternal: sbmOpenExternal, sbmCloseSheet: sbmCloseSheet,
     sbmShowEveryone: sbmShowEveryone, sbmLinkOpenCur: sbmLinkOpenCur, sbmViewClose: sbmViewClose,
     sbmShareAttach: sbmShareAttach,
@@ -181768,6 +181929,10 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-dg .cc-k--b.is-on .cc-k__n, .ccb .cc-k--b.is-on .cc-k__n { color: #04756f; }
 .cc-dg .cc-k--b.is-on.is-lh .cc-k__n, .ccb .cc-k--b.is-on.is-lh .cc-k__n { color: #1d4690; }
 .cc-hands { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+/* Copy these notes / Paste them on another (2026-12-22). */
+.cc-clip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.cc-btn--paste { border-color: #04756f; color: #04756f; background: #e6f4f1; }
+.cc-hint--clip { margin: 0; }
 .cc-hands__r { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 5px; }
 .cc-hands__r b { font-weight: 700; }
 .cc-hand { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .72em; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }

@@ -95,7 +95,7 @@ run('the sync', () => {
     function _woWordsFollow(s, before) { ctx.follow.push([s.id, before, s.lyrics]); }
     function $(id) { return id === 'lcdCompactRail' && ctx.lcd ? {} : null; }
     function _lcdRecordSongbookEdit(id, a, b) { ctx.lcdLog.push([id, a, b]); }
-    // The words wait as an ask since 2026-12-22 (gotcha 204).
+    // The words wait as an ask since 2026-12-22 (gotcha 205).
     function _woAskSet(o, kind, list) { ctx.asks = list.map(function(a) { a.kind = kind; return a; }); }
     function _lbdIsActive() { return false; } function _sbmBookOpen() { return false; } function showToast() {}
     ${names.map(fn).join('\n')}
@@ -107,7 +107,7 @@ run('the sync', () => {
 
   let c = mkCopy(), ctx = mk({ songs: [c], order: { id: 'o1', upcoming: true }, lcd: true }), E = env(ctx);
   let n = E.sync();
-  check('a service to come: the title is put right at once; the words are only ASKED about (gotcha 204)',
+  check('a service to come: the title is put right at once; the words are only ASKED about (gotcha 205)',
     n === 1 && c.title === 'O Come All Ye Faithful' && c.lyrics === 'OLD words\n' && c.richLyrics === '<b>OLD</b>' && !ctx.follow.length &&
     (ctx.asks || []).length === 1 && ctx.asks[0].kind === 'song' && /^song\|c1\|/.test(ctx.asks[0].key) && /O Come All Ye Faithful/.test(ctx.asks[0].title) && ctx.saves === 1, JSON.stringify([c, ctx.asks]));
   ctx.asks[0].run();

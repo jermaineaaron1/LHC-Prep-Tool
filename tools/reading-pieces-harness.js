@@ -136,7 +136,7 @@ function check(label, ok, detail) {
       { id: 'l1', itemType: 'liturgy', title: 'Invocation', slides: [{ content: 'L: In the Name' }] }] },
     upcoming: true, lcd: false, changes: 0, toasts: [], asked: [], answer: r => ({ text: whole[r], reference: r })
   }, extra || {});
-  // Update pressed (allow): put in at once. By itself it only ASKS (gotcha 204).
+  // Update pressed (allow): put in at once. By itself it only ASKS (gotcha 205).
   const run = async (st2, allow) => { try { const m = mendScope(st2); await m.mend(allow === undefined ? true : allow); return m; } catch (e) { st2.err = e.message; return { mend: async () => {}, done: () => ({}) }; } };
   let st = mk(), detail = '';
   let M = await run(st); detail = st.err || '';
@@ -161,7 +161,7 @@ function check(label, ok, detail) {
   check('a fetch that is still short, or numbered some other way, replaces nothing', !st.err && st.changes === 0 &&
     /\[4\] They shall/.test(words(st.order.allItems[0])) && /\[8\] He was not the light/.test(words(st.order.allItems[1])), st.err);
 
-  // By itself it ASKS first (the operator, 2026-12-22, gotcha 204).
+  // By itself it ASKS first (the operator, 2026-12-22, gotcha 205).
   st = mk(); M = await run(st, false);
   check('by itself it only asks: nothing changes, one ask naming the readings', st.changes === 0 && (st.asks || []).length === 1 && st.asks[0].kind === 'mend' &&
     /Isaiah 61:1-4, 8-11 and John 1:6-8, 19-28 have only the first part/.test(st.asks[0].text) && /\[4\] They shall/.test(words(st.order.allItems[0])), JSON.stringify(st.asks));

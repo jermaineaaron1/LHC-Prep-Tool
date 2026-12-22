@@ -1,5 +1,5 @@
 'use strict';
-// Harness for the safety net under a service (gotcha 205). From the operator,
+// Harness for the safety net under a service (gotcha 206). From the operator,
 // 2026-12-22: "can you ensure that the liturgy ... will not be wiped out".
 // Whatever takes a part or a section out of an order, the database keeps it
 // for 60 days (migrations/2026-12-22_removed_parts_safety_net.sql), and the
