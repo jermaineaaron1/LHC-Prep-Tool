@@ -6173,9 +6173,9 @@ const CASES = [
     s => s.replace(".sbm-ir { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none;", ".sbm-ir { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible;")],
   // Gotcha 207: a written-out passage, on a note grid, as music, played as written.
   ["chord-passages-harness.js", "the book drops its passages",
-    s => s.replace("      pass: (Array.isArray(b.pass) ? b.pass : []).filter(function(x) { return x && typeof x === 'object' && x.id; }).map(normPass)\r\n", "      pass: []\r\n")],
+    s => s.replace("      pass: (Array.isArray(b.pass) ? b.pass : []).filter(function(x) { return x && typeof x === 'object' && x.id; }).map(normPass),\r\n", "      pass: [],\r\n")],
   ["chord-passages-harness.js", "a book with only passages counts as empty",
-    s => s.replace("  function bookEmpty(b) { return !b || (!(b.cards || []).length && !(b.seqs || []).length && !(b.pass || []).length); }", "  function bookEmpty(b) { return !b || (!(b.cards || []).length && !(b.seqs || []).length); }")],
+    s => s.replace("  function bookEmpty(b) { return !b || (!(b.cards || []).length && !(b.seqs || []).length && !(b.pass || []).length && !(b.rows || []).length); }", "  function bookEmpty(b) { return !b || (!(b.cards || []).length && !(b.seqs || []).length && !(b.rows || []).length); }")],
   ["chord-passages-harness.js", "a save throws a book of passages away",
     s => s.replace("      var b = change(ds.chordBook);\r\n      if (!_ccL().bookEmpty(b)) ds.chordBook = b; else delete ds.chordBook;", "      var b = change(ds.chordBook);\r\n      if (b.cards.length || b.seqs.length) ds.chordBook = b; else delete ds.chordBook;")],
   ["chord-passages-harness.js", "a note with no hand all goes to the right",
