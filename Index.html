@@ -29264,32 +29264,60 @@ window.lhcChords = (function() {
     return out;
   }
   // The bass of each chord in a line, where the chord is: its slash bass,
-  // else its root. "A    F#m/C#   D" -> "A    C#       D".
+  // else its root; a bass note alone ("/G", the bass moving under the chord
+  // before) is that note. "A    F#m/C#   D" -> "A    C#       D".
   function bassOf(text) {
     var t = String(text || ''), out = '', re = /\S+/g, m;
     while ((m = re.exec(t))) {
-      var p = parse(m[0]);
+      var p = parse(m[0]), lone = /^\/([A-G](?:#|b|\u266f|\u266d)?)$/.exec(m[0]);
+      if (!p && lone) p = { bass: lone[1].replace('\u266f', '#').replace('\u266d', 'b') };
       if (!p) continue;
       var at = Math.max(m.index, out.length ? out.length + 1 : 0);
       out += new Array(at - out.length + 1).join(' ') + (p.bass || p.root);
     }
     return out;
   }
-  // What a line shows for the instruments chosen (show), keys, then guitar,
-  // then bass: the row written for it; for a guitar with a capo, the shapes
-  // to play -- of its row, else of the line's own chords -- the capo noted
-  // for whoever moves them (capo, auto: worked out, not written).
-  function rowsFor(rows, ln, show, capo) {
+  // The row an instrument has for a line: the one written for it; else, for
+  // a line sung again -- a line repeated, a section sung a second time, the
+  // chorus after each verse -- the one written for the same words in the
+  // same section, else for the same words anywhere in the song (from:
+  // 'line' | 'section' | 'song'). The words are everyone's: a verse taken out
+  // takes its rows out of every part, a line added takes the row of its
+  // words. A line of chords alone takes one of the same place in a section
+  // of the same name.
+  function rowAt(at) {
+    var k = String(at || '').lastIndexOf('|'), l = k < 0 ? '' : String(at).slice(0, k), r = k < 0 ? String(at || '') : String(at).slice(k + 1);
+    return { sec: l.replace(/#\d+$/, ''), w: r.replace(/#\d+$/, ''), bare: r.charAt(0) === '~' };
+  }
+  function rowFor(rows, ln, inst) {
+    var mine = (rows || []).filter(function(r) { return r && r.inst === inst; });
+    if (!mine.length || !ln) return null;
+    var i;
+    for (i = 0; i < mine.length; i++) if (mine[i].at === ln.line) return { text: mine[i].text, from: 'line', at: mine[i].at };
+    var me = rowAt(ln.line);
+    for (i = 0; i < mine.length; i++) { var a = rowAt(mine[i].at); if (a.bare === me.bare && a.sec === me.sec && a.w === me.w) return { text: mine[i].text, from: 'section', at: mine[i].at }; }
+    if (me.bare) return null;
+    for (i = 0; i < mine.length; i++) { var b = rowAt(mine[i].at); if (!b.bare && b.w === me.w) return { text: mine[i].text, from: 'song', at: mine[i].at }; }
+    return null;
+  }
+  // The parts a device can show: the song's own chords, or one instrument's.
+  var PARTS = ['song', 'keys', 'guitar', 'bass'];
+  // What a part puts over each line, in the words' key (pure): the keys their
+  // row, else nothing (the song's chords are theirs); the guitar its row, and
+  // with a capo the shapes -- of its row, else of the song's chords -- to be
+  // moved down by the capo (capo); the bass its row, else the bass of the
+  // song's chords (auto). The line it goes over: its chord line (chordRow),
+  // else its words (row).
+  function partLines(rows, book, part, capo) {
     var out = [];
-    INSTS.forEach(function(inst) {
-      if ((show || []).indexOf(inst) < 0) return;
-      var r = null;
-      for (var i = 0; i < (rows || []).length; i++) if (rows[i].inst === inst && rows[i].at === ln.line) { r = rows[i]; break; }
-      var text = r ? r.text : '';
-      if (inst === 'guitar' && capo > 0) {
-        var src = text || ln.chords || '';
-        if (/\S/.test(src)) out.push({ inst: inst, text: src, capo: capo, auto: !text });
-      } else if (/\S/.test(text)) out.push({ inst: inst, text: text, capo: 0, auto: false });
+    if (INSTS.indexOf(part) < 0) return out;
+    capo = capo > 0 ? capo : 0;
+    wordLines(rows).forEach(function(ln) {
+      var r = rowFor(book, ln, part), t = r ? r.text : '', auto = false;
+      if (part === 'guitar' && !t && capo && /\S/.test(ln.chords)) { t = ln.chords; auto = true; }
+      else if (part === 'bass' && !t && /\S/.test(ln.chords)) { t = bassOf(ln.chords); auto = true; }
+      if (!/\S/.test(t)) return;
+      out.push({ line: ln.line, row: ln.row, chordRow: ln.chordRow, bare: ln.bare, text: t, capo: part === 'guitar' ? capo : 0, auto: auto, from: r ? r.from : '' });
     });
     return out;
   }
@@ -29602,7 +29630,8 @@ window.lhcChords = (function() {
     METERS: METERS, passMeter: passMeter, passBar: passBar, passBeat: passBeat, normPass: normPass, passClock: passClock,
     passEvents: passEvents, passSecs: passSecs, passKey: passKey, passSpell: passSpell, passChunks: passChunks, passRests: passRests,
     passLayers: passLayers, passAbc: passAbc, passOp: passOp,
-    INSTS: INSTS, INST_WORDS: INST_WORDS, normRow: normRow, normRows: normRows, wordLines: wordLines, bassOf: bassOf, rowsFor: rowsFor
+    INSTS: INSTS, INST_WORDS: INST_WORDS, normRow: normRow, normRows: normRows, wordLines: wordLines, bassOf: bassOf,
+    rowAt: rowAt, rowFor: rowFor, PARTS: PARTS, partLines: partLines
   };
 })();
 
@@ -66798,15 +66827,17 @@ var WO = (function() {
   // was printed with none of its drawings. Each block's lines are read as
   // the print reads them (sbExtractLyricsText), with how many words or
   // chords each holds; null when the print's text is not the song view's.
-  function _sbPrintLineMap(song, srcTxt) {
+  function _sbPrintLineMap(song, srcTxt, part) {
     var box = document.createElement('div'), map = [], lines = [];
-    box.innerHTML = _sbBkLyricsHtml(song);
-    Array.prototype.slice.call(box.children).forEach(function(el, i) {
-      if (_sbIsPadFurniture(el)) { map[i] = null; return; }
+    box.innerHTML = _sbBkLyricsHtml(song, part);
+    Array.prototype.slice.call(box.children).forEach(function(el, k) {
+      // the block's own place in the song view; a chord line a part put in has none
+      var da = el.getAttribute('data-anchor'), am = /^l:(\d+)$/.exec(da || ''), i = am ? +am[1] : (da === '' ? -1 : k);
+      if (_sbIsPadFurniture(el)) { if (i > -1) map[i] = null; return; }
       var one = document.createElement('div');
       one.appendChild(el.cloneNode(true));
       var ls = sbExtractLyricsText(one).replace(/\u00a0/g, ' ').split('\n');
-      map[i] = { start: lines.length, toks: ls.map(function(l) { return (l.match(/\S+/g) || []).length; }) };
+      if (i > -1) map[i] = { start: lines.length, toks: ls.map(function(l) { return (l.match(/\S+/g) || []).length; }) };
       lines = lines.concat(ls);
     });
     return lines.join('\n') === String(srcTxt == null ? '' : srcTxt) ? map : null;
@@ -69297,7 +69328,7 @@ var WO = (function() {
     var rows = [['fa-list-ol', 'Song List', 'WO.sbmContents()', '#2563eb']];
     if (song) rows.push(['fa-book-open', 'Book Mode — the songbook full screen', 'WO.sbmCloseSheet();WO.sbmBookMode()', '#0f766e']);
     if (song) rows.push(['fa-guitar', 'Chord cards — how each chord is played: hear it, record it', 'WO.sbmChordBook()', '#04756f']);
-    if (song) rows.push(['fa-sliders', 'Instrument rows — your own chords for keys, guitar or bass', 'WO.sbmInstRows()', '#b45309']);
+    if (song) rows.push(['fa-sliders', 'Instrument parts — the song as the keys, guitar or bass play it', 'WO.sbmInstRows()', '#b45309']);
     if (song && _sbmMarksOk !== false) rows.push(['fa-pen-nib', 'Drawings — whose show, and who sees yours', 'WO.sbmLayers()', '#7c3aed']);
     if (_sbmCanAdd()) rows.push(['fa-plus', 'Add a song', 'WO.sbmAddSong()', '#16a34a']);
     if (order && song) rows.push(['fa-right-left', 'Move to section\u2026 (Song of Preparation, Dismissal\u2026)', 'WO.sbmMoveToSection()', '#ea580c']);
@@ -69447,7 +69478,8 @@ var WO = (function() {
     var ly = _sbmXpCardLy(card);
     if (!ly || ly.classList.contains('sbm-lyrics--nochords')) return null;
     var block = _sbmXpBlockOf(ly, e.target);
-    if (!block || !block.classList.contains('wo-lyrics-chord-line')) return null;
+    // a chord line an instrument part covers shows that part's chords, not these
+    if (!block || !block.classList.contains('wo-lyrics-chord-line') || block.classList.contains('sbm-ir-hide')) return null;
     var text = String(block.textContent || ''), toks = [], re = /\S+/g, m;
     while ((m = re.exec(text))) if (isChordToken(m[0])) toks.push({ s: m.index, e: m.index + m[0].length, tok: m[0] });
     if (!toks.length) return null;
@@ -70335,68 +70367,75 @@ var WO = (function() {
     return true;
   }
 
-  // ---- instrument chord rows, over the words (2026-12-22) ----
-  // Each player's own row of chords over a line (lhcChords.wordLines,
-  // rowsFor). Drawn on a layer of the words' card (.sbm-ir), never in the
-  // words themselves: everything that reads the sheet -- the drawings'
-  // anchors, the editors, the slides, the chord cards -- counts its lines
-  // and reads its text, and a row put among them would move every one. The
-  // room a row needs is a transparent border on the line it goes over (its
-  // chord line, else its words): a border, not a margin, so the line keeps
-  // its own spacing, and a chord line's height takes it in -- which is the
-  // room a long line broken in two leaves over its second half too
-  // (_sbvWrap). Which rows show, and a guitar's capo, are this device's.
+  // ---- instrument parts, over the words (2026-12-22) ----
+  // Each player's own chords for a line (lhcChords.partLines). First built
+  // as rows stacked over the song's chords (#665); the operator, the same
+  // day: "adding so much instrument chords would confuse other
+  // instrumentalist ... allow for a separate view. The vocalist can look at
+  // the lyrics only if they choose." So a device shows ONE part: the song's
+  // chords, or the keys', the guitar's or the bass's in their place; a
+  // vocalist has Lyrics Only. The words stay everyone's: a verse taken out
+  // or a line sung again in the Edit window is in every part (rowFor).
+  //
+  // Drawn on a layer of the words' card (.sbm-ir), never in the words: the
+  // drawings' anchors, the editors, the slides and the chord cards count the
+  // sheet's lines and read their text. A line with a chord line has the
+  // part's chords drawn where the song's are, the song's hidden
+  // (.sbm-ir-hide, still laid out: a drawing on a chord keeps its place); a
+  // line of words with none gets room over it, a transparent border (not a
+  // margin, so the lines keep their spacing; content-box, for the song
+  // view's chord line has a fixed height).
   var _SBM_IR_KEY = 'lhc_sbm_irows', _sbmIrMem = null;
   function _sbmIrPrefs() {
     var o = _sbmIrMem;
     if (!o) { try { o = JSON.parse(localStorage.getItem(_SBM_IR_KEY) || 'null'); } catch (e) { o = null; } }
     o = o || {};
-    var L = _ccL(), capo = parseInt(o.capo, 10);
-    var show = (Array.isArray(o.show) ? o.show : []).filter(function(i, k, a) { return L.INSTS.indexOf(i) > -1 && a.indexOf(i) === k; });
-    return { show: show, capo: capo >= 0 && capo <= 9 ? capo : 0 };
+    var L = _ccL(), capo = parseInt(o.capo, 10), part = o.part;
+    // a device that chose rows before parts (#665): the first of them
+    if (L.PARTS.indexOf(part) < 0) part = (Array.isArray(o.show) ? L.INSTS.filter(function(i) { return o.show.indexOf(i) > -1; })[0] : '') || 'song';
+    return { part: part, capo: capo >= 0 && capo <= 9 ? capo : 0 };
   }
-  function _sbmIrPut(p) { _sbmIrMem = p; try { localStorage.setItem(_SBM_IR_KEY, JSON.stringify(p)); } catch (e) {} }
+  function _sbmIrPut(p) { _sbmIrMem = { part: p.part, capo: p.capo }; try { localStorage.setItem(_SBM_IR_KEY, JSON.stringify(_sbmIrMem)); } catch (e) {} }
   function _sbmIrH() { return 18; }
-  // A card's rows: for each line with any, the rows in the key sung (a
-  // guitar's moved down by its capo), the line the room goes on (host), its
-  // words (lyr) and its chord line (cl).
+  // A card's part: for each line it changes, its chords in the key sung (a
+  // guitar's moved down by its capo), the line they go over (host: the chord
+  // line, else the words), the words (lyr) and the chord line (cl).
   function _sbmIrPlanOf(ly) {
     var p = _sbmIrPrefs();
-    if (!p.show.length || ly.classList.contains('sbm-lyrics--nochords')) return null;
+    if (p.part === 'song' || ly.classList.contains('sbm-lyrics--nochords')) return null;
     var card = ly.closest('.sbm-card'), song = card ? _sbmCardSong(card) : null; if (!song) return null;
-    var L = _ccL(), book = _ccBook(_sbBaseSongId(song)), capo = p.show.indexOf('guitar') > -1 ? p.capo : 0;
-    if (!book.rows.length && !capo) return null;
+    var L = _ccL(), book = _ccBook(_sbBaseSongId(song));
     var blocks = _sbmXpBlocks(ly), rows = _ccRows(song, ly);
     if (rows.length !== blocks.length) return null;
     var steps = _ccSteps(song), out = [];
-    L.wordLines(rows).forEach(function(ln) {
-      var rs = L.rowsFor(book.rows, ln, p.show, capo); if (!rs.length) return;
-      var lyr = ln.bare ? null : blocks[ln.row], cl = ln.chordRow > -1 ? blocks[ln.chordRow] : null;
-      rs.forEach(function(r) { var n = steps - (r.capo || 0); r.shown = n ? sbTransposeChordLine(r.text, n) : r.text; });
-      out.push({ ln: ln, rows: rs, host: cl || lyr, lyr: lyr, cl: cl });
+    L.partLines(rows, book.rows, p.part, p.capo).forEach(function(P) {
+      var lyr = P.bare ? null : blocks[P.row], cl = P.chordRow > -1 ? blocks[P.chordRow] : null, n = steps - (P.capo || 0);
+      P.shown = n ? sbTransposeChordLine(P.text, n) : P.text;
+      P.inst = p.part; P.host = cl || lyr; P.lyr = lyr; P.cl = cl;
+      out.push(P);
     });
     return out;
   }
-  // Before the lines are fitted: the room over each line with rows, and
-  // none over the rest.
+  // Before the lines are fitted: the song's chords hidden where the part has
+  // its own, and room over a line of words with none; nothing on the rest.
   function _sbmIrRoom(ly) {
-    var plan = _sbmIrPlanOf(ly), H = _sbmIrH(), want = [];
+    var plan = _sbmIrPlanOf(ly), H = _sbmIrH();
     ly.__sbmIr = plan;
-    (plan || []).forEach(function(P) { want.push([P.host, P.rows.length * H]); });
+    var hide = [], room = [];
+    (plan || []).forEach(function(P) { if (P.cl) hide.push(P.cl); else if (P.host) room.push(P.host); });
     _sbmXpBlocks(ly).forEach(function(el) {
-      var n = 0;
-      for (var i = 0; i < want.length; i++) if (want[i][0] === el) { n = want[i][1]; break; }
+      var hid = hide.indexOf(el) > -1, n = room.indexOf(el) > -1 ? H : 0;
+      if (el.classList.contains('sbm-ir-hide') !== hid) el.classList.toggle('sbm-ir-hide', hid);
       el.__sbmIrRoom = (n && el.classList.contains('wo-lyrics-lyric-line')) ? n : 0;
       if ((el.__sbmIrB || 0) === n) return;
       el.__sbmIrB = n;
       el.style.borderTop = n ? n + 'px solid transparent' : '';
-      // the song view's chord line has a fixed height, counted border and
-      // all (.sbm * is border-box): the border has to add to it, not eat it
       el.style.boxSizing = n ? 'content-box' : '';
     });
   }
-  // After: each row's chords over the letters they are played on, on the
-  // row of words that letter is on, in the room over it.
+  // After: each of the part's chords over the letter it is played on, on the
+  // row of words that letter is on -- where the song's chords sit, or in the
+  // room over the words.
   function _sbmIrPlace(ly) {
     var card = ly.closest('.sbm-card'); if (!card) return;
     var layer = null;
@@ -70404,92 +70443,103 @@ var WO = (function() {
     var plan = ly.__sbmIr;
     if (!plan || !plan.length || !ly.clientWidth) { if (layer) layer.remove(); return; }
     if (!layer) { layer = document.createElement('div'); layer.className = 'sbm-ir'; layer.setAttribute('aria-hidden', 'true'); card.appendChild(layer); }
-    var cr = card.getBoundingClientRect(), ox = cr.left + card.clientLeft, oy = cr.top + card.clientTop, H = _sbmIrH();
+    var cr = card.getBoundingClientRect(), ox = cr.left + card.clientLeft, oy = cr.top + card.clientTop;
     var unitEl = ly.querySelector('.wo-lyrics-lyric-line') || ly, unit = _sbmTextPx(unitEl, 'abcdefghijklmnopqrstuvwxyz ', 1) / 27 || 9;
     var gap = Math.max(4, unit * 0.5), html = '';
     plan.forEach(function(P) {
+      if (!P.host) return;
       var hr = P.host.getBoundingClientRect(); if (!hr.width) return;
       var first = P.lyr ? _sbvCharBox(P.lyr, 0) : null, end = P.lyr ? _sbvTextEnd(P.lyr) : null;
       var off1 = first ? first.top - hr.top : 0, text = P.lyr ? String(P.lyr.textContent || '') : '', brk = (P.lyr && P.lyr.__sbvOffs) || [];
-      P.rows.forEach(function(R, j) {
-        var groups = {}, order = [], re = /\S+/g, m;
-        while ((m = re.exec(R.shown))) {
-          var col = m.index, at = col, x, y;
-          // a chord over the spaces before a broken line's next row is that row's word's
-          for (var k = 0; k < brk.length; k++) { if (col < brk[k] && !/\S/.test(text.slice(col, brk[k]))) { at = brk[k]; break; } }
-          if (P.lyr && end && at < end.len) { var b = _sbvCharBox(P.lyr, at); if (!b) continue; x = b.left; y = b.top - off1; }
-          else if (P.lyr && end) { x = end.right + (col - end.len) * unit; y = end.top - off1; }
-          else { x = hr.left + col * unit; y = hr.top; }
-          var key = Math.round(y);
-          if (!groups[key]) { groups[key] = []; order.push(key); }
-          groups[key].push({ t: m[0], x: x, y: y });
-        }
-        order.forEach(function(key) {
-          var prev = -1e9;
-          groups[key].forEach(function(g) {
-            var w = (_sbmTextPx(layer, g.t, 1) || g.t.length * unit) + 6, x = Math.max(g.x, prev + gap);
-            prev = x + w;
-            html += '<span class="sbm-ir__c sbm-ir--' + R.inst + (R.auto ? ' is-auto' : '') + '" style="left:' + Math.round(x - ox) + 'px;top:' + Math.round(g.y - oy + j * H) + 'px">' + escapeHtml(g.t) + '</span>';
-          });
+      var groups = {}, order = [], re = /\S+/g, m;
+      while ((m = re.exec(P.shown))) {
+        var col = m.index, at = col, x, y;
+        // a chord over the spaces before a broken line's next row is that row's word's
+        for (var k = 0; k < brk.length; k++) { if (col < brk[k] && !/\S/.test(text.slice(col, brk[k]))) { at = brk[k]; break; } }
+        if (P.lyr && end && at < end.len) { var b = _sbvCharBox(P.lyr, at); if (!b) continue; x = b.left; y = b.top - off1; }
+        else if (P.lyr && end) { x = end.right + (col - end.len) * unit; y = end.top - off1; }
+        else { x = hr.left + col * unit; y = hr.top; }
+        var key = Math.round(y);
+        if (!groups[key]) { groups[key] = []; order.push(key); }
+        groups[key].push({ t: m[0], x: x, y: y });
+      }
+      order.forEach(function(key) {
+        var prev = -1e9;
+        groups[key].forEach(function(g) {
+          var w = _sbmTextPx(layer, g.t, 1) || g.t.length * unit, x = Math.max(g.x, prev + gap);
+          prev = x + w;
+          html += '<span class="sbm-ir__c sbm-ir--' + P.inst + (P.auto ? ' is-auto' : '') + '" style="left:' + Math.round(x - ox) + 'px;top:' + Math.round(g.y - oy) + 'px">' + escapeHtml(g.t) + '</span>';
         });
       });
     });
     if (layer.__html !== html) { layer.innerHTML = html; layer.__html = html; }
   }
-  // The control card's way in, which says what shows.
-  function _sbmIrChipHtml() {
-    var p = _sbmIrPrefs(), W = _ccL().INST_WORDS;
-    var names = p.show.map(function(i) { return '<span class="sbv-ir__n sbv-ir__n--' + i + '">' + W[i] + (i === 'guitar' && p.capo ? ' · capo ' + p.capo : '') + '</span>'; }).join('');
-    return '<button type="button" class="sbv-ir" onclick="WO.sbmInstRows()" title="Your own row of chords over the words: keys, guitar or bass">' +
-      '<i class="fa-solid fa-sliders" aria-hidden="true"></i><span class="sbv-ir__l">Instrument rows</span>' +
-      (names || '<span class="sbv-ir__off">Off</span>') + '<i class="fa-solid fa-chevron-right sbv-ir__go" aria-hidden="true"></i></button>';
+  var _SBM_IR_ICON = { song: 'fa-music', keys: 'fa-keyboard', guitar: 'fa-guitar', bass: 'fa-wave-square' };
+  function _sbmIrPartName(part, capo) {
+    return part === 'song' ? 'Song chords' : _ccL().INST_WORDS[part] + (part === 'guitar' && capo ? ' · capo ' + capo : '');
   }
-  var _SBM_IR_ICON = { keys: 'fa-keyboard', guitar: 'fa-guitar', bass: 'fa-wave-square' };
-  // Which rows show on this device, the capo, and a way to write one.
+  // The control card's choice of part, under the chords switch.
+  function _sbmIrChipHtml() {
+    var p = _sbmIrPrefs();
+    return '<div class="sbv-ir" role="group" aria-label="Whose chords this device shows">' +
+      '<span class="sbv-ir__seg">' + _ccL().PARTS.map(function(k) {
+        var on = p.part === k;
+        return '<button type="button" class="sbv-ir__p sbv-ir__p--' + k + (on ? ' is-on' : '') + '" aria-pressed="' + on + '" onclick="WO.sbmIrPart(\'' + k + '\')"' +
+          ' title="' + (k === 'song' ? 'The song\u2019s own chords' : 'The ' + _ccL().INST_WORDS[k].toLowerCase() + '\u2019s chords in their place') + '">' +
+          '<i class="fa-solid ' + _SBM_IR_ICON[k] + '" aria-hidden="true"></i><span>' + escapeHtml(k === 'song' ? 'Song' : _sbmIrPartName(k, p.capo)) + '</span></button>';
+      }).join('') + '</span>' +
+      '<button type="button" class="sbv-ir__set" onclick="WO.sbmInstRows()" title="Write your part\u2019s chords, or set a capo" aria-label="Write a part\u2019s chords, or set a capo"><i class="fa-solid fa-pen" aria-hidden="true"></i></button></div>';
+  }
+  function sbmIrPart(k) {
+    if (_ccL().PARTS.indexOf(k) < 0) return;
+    var p = _sbmIrPrefs(); p.part = k; _sbmIrPut(p);
+    var el = document.getElementById('sbmIrRoot'), song = _sbmSong();
+    if (el && song) el.innerHTML = _sbmIrPickHtml(song);
+    _sbmRender();
+  }
+  // Which part this device shows, the capo, and a way to write one.
   function sbmInstRows() {
     var song = _sbmSong(); if (!song) return;
     _sbmIrEd = null;
-    _sbmSheet('Instrument rows', '<div class="ir" id="sbmIrRoot">' + _sbmIrPickHtml(song) + '</div>');
+    _sbmSheet('Instrument parts', '<div class="ir" id="sbmIrRoot">' + _sbmIrPickHtml(song) + '</div>');
   }
   function _sbmIrPickHtml(song) {
     var p = _sbmIrPrefs(), L = _ccL(), W = L.INST_WORDS, book = _ccBook(_sbBaseSongId(song));
     var n = function(inst) { return book.rows.filter(function(r) { return r.inst === inst; }).length; };
-    var html = '<p class="ir__lead">A row of chords over the words for your instrument — passing chords on the keys, a guitar’s capo shapes, the bass notes, more chords in a beat than the song has. The song’s own chords stay as they are, and each player chooses what their device shows.</p>';
-    html += '<div class="ir__h">Show the rows for</div><div class="ir__pick">' + L.INSTS.map(function(inst) {
-      var on = p.show.indexOf(inst) > -1, k = n(inst);
-      return '<button type="button" class="ir__opt ir__opt--' + inst + (on ? ' is-on' : '') + '" aria-pressed="' + on + '" onclick="WO.sbmIrToggle(\'' + inst + '\')">' +
-        '<i class="fa-solid ' + _SBM_IR_ICON[inst] + '" aria-hidden="true"></i><span class="ir__opt-t">' + W[inst] + '</span>' +
-        '<small>' + (k ? k + ' line' + (k === 1 ? '' : 's') + ' written' : 'none written yet') + '</small>' + (on ? '<i class="fa-solid fa-check ir__ok" aria-hidden="true"></i>' : '') + '</button>';
+    var say = { song: 'The song\u2019s own chords, as everyone sees them', keys: 'The keys\u2019 chords where written, else the song\u2019s',
+      guitar: 'The guitar\u2019s chords where written, else the song\u2019s; with a capo, the shapes', bass: 'The bass notes where written, else the bass of the song\u2019s chords' };
+    var html = '<p class="ir__lead">Each player\u2019s device shows one part: the song\u2019s chords, or their own instrument\u2019s in their place. Singers can choose Lyrics Only. The words are everyone\u2019s: a verse taken out, or a line sung twice, in Edit changes every part, and a line sung again takes the chords written for the same words.</p>';
+    html += '<div class="ir__h">This device shows</div><div class="ir__pick">' + L.PARTS.map(function(k) {
+      var on = p.part === k, cnt = k === 'song' ? -1 : n(k);
+      return '<button type="button" class="ir__opt ir__opt--' + k + (on ? ' is-on' : '') + '" aria-pressed="' + on + '" onclick="WO.sbmIrPart(\'' + k + '\')">' +
+        '<i class="fa-solid ' + _SBM_IR_ICON[k] + '" aria-hidden="true"></i><span class="ir__opt-t">' + escapeHtml(k === 'song' ? 'Song chords' : W[k]) + '</span>' +
+        '<small>' + say[k] + (cnt > -1 ? ' \u00b7 ' + (cnt ? cnt + ' line' + (cnt === 1 ? '' : 's') + ' written' : 'none written yet') : '') + '</small>' +
+        (on ? '<i class="fa-solid fa-check ir__ok" aria-hidden="true"></i>' : '') + '</button>';
     }).join('') + '</div>';
     html += '<label class="ir__capo"><span class="ir__capo-l"><i class="fa-solid fa-guitar" aria-hidden="true"></i>Guitar capo</span><select onchange="WO.sbmIrCapo(this.value)">' +
       [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(function(c) { return '<option value="' + c + '"' + (c === p.capo ? ' selected' : '') + '>' + (c ? 'Fret ' + c : 'None') + '</option>'; }).join('') +
-      '</select><small>With a capo, the guitar row shows the shapes to play — of the guitar row where one is written, else of the song’s chords.</small></label>';
-    html += '<div class="ir__h">Write a row</div><div class="ir__write">' + L.INSTS.map(function(inst) {
-      return '<button type="button" class="ir__w ir__w--' + inst + '" onclick="WO.sbmInstRowEdit(\'' + inst + '\')"><i class="fa-solid ' + _SBM_IR_ICON[inst] + '" aria-hidden="true"></i>Write the ' + W[inst] + ' row</button>';
+      '</select><small>With a capo, the Guitar part shows the shapes to play.</small></label>';
+    html += '<div class="ir__h">Write a part\u2019s chords</div><div class="ir__write">' + L.INSTS.map(function(inst) {
+      return '<button type="button" class="ir__w ir__w--' + inst + '" onclick="WO.sbmInstRowEdit(\'' + inst + '\')"><i class="fa-solid ' + _SBM_IR_ICON[inst] + '" aria-hidden="true"></i>' + W[inst] + '</button>';
     }).join('') + '</div>';
     return html;
-  }
-  function _sbmIrPickRedraw() {
-    var song = _sbmSong(), el = document.getElementById('sbmIrRoot');
-    if (el && song) el.innerHTML = _sbmIrPickHtml(song);
-    _sbmRender();
-  }
-  function sbmIrToggle(inst) {
-    var p = _sbmIrPrefs(), i = p.show.indexOf(inst);
-    if (i > -1) p.show.splice(i, 1); else p.show.push(inst);
-    _sbmIrPut(p); _sbmIrPickRedraw();
   }
   function sbmIrCapo(v) {
     var p = _sbmIrPrefs(), c = parseInt(v, 10);
     p.capo = c >= 0 && c <= 9 ? c : 0;
-    if (p.capo && p.show.indexOf('guitar') < 0) p.show.push('guitar');
-    _sbmIrPut(p); _sbmIrPickRedraw();
+    if (p.capo) p.part = 'guitar';
+    _sbmIrPut(p);
+    var el = document.getElementById('sbmIrRoot'), song = _sbmSong();
+    if (el && song) el.innerHTML = _sbmIrPickHtml(song);
+    _sbmRender();
   }
 
-  // ---- writing a row ----
+  // ---- writing a part's chords ----
   // Every line of the song, its chords and words in the key sung, a box for
   // the instrument's chords over them -- set in one fixed-width face, so a
-  // chord typed over a word is over it, as in the Lyrics & Chords editor.
+  // chord typed over a word is over it, as in the Lyrics & Chords editor. A
+  // line with nothing of its own shows, greyed, what it takes now: the
+  // chords written for the same words elsewhere, or the bass of the chords.
   var _sbmIrEd = null;
   function sbmInstRowEdit(inst) {
     var song = _sbmSong(), L = _ccL(); if (!song || L.INSTS.indexOf(inst) < 0) return;
@@ -70497,11 +70547,12 @@ var WO = (function() {
     var rows = _ccRows(song, ly), steps = _ccSteps(song), book = _ccBook(_sbBaseSongId(song));
     var tr = function(t) { return steps && t ? sbTransposeChordLine(t, steps) : (t || ''); };
     var lines = L.wordLines(rows).map(function(ln) {
-      var r = book.rows.filter(function(x) { return x.inst === inst && x.at === ln.line; })[0], t = r ? tr(r.text) : '';
-      return { line: ln.line, sec: ln.secName, run: ln.run, words: ln.words, chords: tr(ln.chords), bare: ln.bare, init: t, val: t };
+      var r = L.rowFor(book.rows, ln, inst), own = r && r.from === 'line' ? tr(r.text) : '', chords = tr(ln.chords);
+      var hint = r && r.from !== 'line' ? tr(r.text) : (inst === 'bass' && chords ? L.bassOf(chords) : '');
+      return { line: ln.line, sec: ln.secName, run: ln.run, words: ln.words, chords: chords, bare: ln.bare, init: own, val: own, hint: hint };
     });
     _sbmIrEd = { inst: inst, sid: song.id, base: _sbBaseSongId(song), steps: steps, lines: lines, key: _sbSungKey(song) };
-    _sbmSheet(L.INST_WORDS[inst] + ' row · ' + (song.title || 'this song'), '<div class="ir-ed ir-ed--' + inst + '" id="sbmIrEd">' + _sbmIrEdHtml() + '</div>');
+    _sbmSheet(L.INST_WORDS[inst] + ' chords \u00b7 ' + (song.title || 'this song'), '<div class="ir-ed ir-ed--' + inst + '" id="sbmIrEd">' + _sbmIrEdHtml() + '</div>');
     var bd = document.getElementById('sbmSheet'), ed = document.getElementById('sbmIrEd');
     if (!bd || !ed) return;
     bd.__ir = true;
@@ -70517,11 +70568,11 @@ var WO = (function() {
       var b = e.target.closest ? e.target.closest('[data-ir-fill]') : null;
       if (b) sbmIrFill(+b.getAttribute('data-ir-fill'));
     });
-    // a tap on the backdrop or the X with a row not saved asks first
+    // a tap on the backdrop or the X with chords not saved asks first
     var guard = function(e) {
       if (!_sbmIrDirty()) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      _sbmAskUnsaved({ title: 'Save this row?', msg: 'You have typed chords that are not saved yet.' }).then(function(a) {
+      _sbmAskUnsaved({ title: 'Save these chords?', msg: 'You have typed chords that are not saved yet.' }).then(function(a) {
         if (a === 'save') sbmIrSave(); else if (a === 'discard') { _sbmIrEd = null; _sbmCloseSheet(); }
       });
     };
@@ -70537,24 +70588,24 @@ var WO = (function() {
     var E = _sbmIrEd, L = _ccL(), W = L.INST_WORDS[E.inst], html = '', sec = null;
     html += '<p class="ir-ed__hint">Type the ' + (E.inst === 'bass' ? 'bass notes' : E.inst === 'keys' ? 'chords the keys play' : 'chords the guitar plays') +
       ' over the words where they are played' + (E.key ? ', in ' + escapeHtml(E.key) + ' as the song is sung' : '') + '. ' +
-      (E.inst === 'guitar' ? 'Write them as they sound: a capo set in Instrument rows shows the shapes. ' : '') +
-      'A line left empty has no ' + W + ' row.</p>';
+      (E.inst === 'guitar' ? 'Write them as they sound: a capo set on the device shows the shapes. ' : '') +
+      'Greyed: what a line shows now. A line sung again takes the chords written for the same words.</p>';
     if (!E.lines.length) html += '<p class="ir-ed__none">This song has no lines to write over.</p>';
     E.lines.forEach(function(l, i) {
       var head = (l.sec || 'Before the first section') + (l.run > 1 ? ' (' + _ccOrd(l.run) + ' time)' : '');
       if (head !== sec) { sec = head; html += '<div class="ir-ed__sec">' + escapeHtml(head) + '</div>'; }
-      var min = Math.max(l.words.length, l.chords.length);
+      var min = Math.max(l.words.length, l.chords.length, (l.hint || '').length);
       html += '<div class="ir-ed__ln">' +
         '<div class="ir-ed__sc">' +
           '<input class="ir-ed__in" type="text" data-ir-i="' + i + '" data-min="' + min + '" value="' + escapeHtml(l.val) + '" style="width:' + (Math.max(min, l.val.length) + 8) + 'ch"' +
-            ' spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="' + escapeHtml(W + ' row over: ' + (l.words || l.chords)) + '" placeholder="' + (i === 0 ? escapeHtml(W) : '') + '">' +
+            ' spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="' + escapeHtml(W + ' chords over: ' + (l.words || l.chords)) + '" placeholder="' + escapeHtml(l.hint || '') + '">' +
           (l.chords ? '<div class="ir-ed__mc">' + escapeHtml(l.chords) + '</div>' : '') +
           (l.words ? '<div class="ir-ed__w">' + escapeHtml(l.words) + '</div>' : '<div class="ir-ed__w ir-ed__w--bare">(chords only)</div>') +
         '</div>' +
-        (l.chords ? '<button type="button" class="ir-ed__fill" data-ir-fill="' + i + '" title="' + (E.inst === 'bass' ? 'The bass note of each of the song’s chords' : 'The song’s chords, to change') + '">' + (E.inst === 'bass' ? 'Bass of the chords' : 'Copy the chords') + '</button>' : '') +
+        (l.chords ? '<button type="button" class="ir-ed__fill" data-ir-fill="' + i + '" title="' + (E.inst === 'bass' ? 'The bass note of each of the song\u2019s chords' : 'The song\u2019s chords, to change') + '">' + (E.inst === 'bass' ? 'Bass of the chords' : 'Copy the chords') + '</button>' : '') +
         '</div>';
     });
-    html += '<div class="ir-ed__foot"><button type="button" class="sbm-btn" onclick="WO.sbmIrBack()"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Instrument rows</button>' +
+    html += '<div class="ir-ed__foot"><button type="button" class="sbm-btn" onclick="WO.sbmIrBack()"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Instrument parts</button>' +
       '<button type="button" class="sbm-btn sbm-btn--primary" onclick="WO.sbmIrSave()"><i class="fa-solid fa-check" aria-hidden="true"></i>Save</button></div>';
     return html;
   }
@@ -70568,13 +70619,13 @@ var WO = (function() {
   }
   function sbmIrBack() {
     if (!_sbmIrDirty()) { sbmInstRows(); return; }
-    _sbmAskUnsaved({ title: 'Save this row?', msg: 'You have typed chords that are not saved yet.' }).then(function(a) {
+    _sbmAskUnsaved({ title: 'Save these chords?', msg: 'You have typed chords that are not saved yet.' }).then(function(a) {
       if (a === 'save') sbmIrSave(true); else if (a === 'discard') sbmInstRows();
     });
   }
   // Saved: only the lines changed, into the song's rows as stored now (the
-  // other instruments' rows and other devices' left as they are), in the
-  // words' own key, read back. The row then shows on this device.
+  // other instruments' and other devices' left as they are), in the words'
+  // own key, read back. This device then shows that part.
   function sbmIrSave(back) {
     var E = _sbmIrEd, L = _ccL(); if (!E) return Promise.resolve(false);
     var changed = E.lines.filter(function(l) { return l.val !== l.init; });
@@ -70597,12 +70648,33 @@ var WO = (function() {
     }).then(function() {
       if (_sbmIrEd === E) E.lines.forEach(function(l) { l.init = l.val; });
       var p = _sbmIrPrefs();
-      if (p.show.indexOf(inst) < 0) { p.show.push(inst); _sbmIrPut(p); }
-      showToast('Saved — the ' + L.INST_WORDS[inst] + ' row shows for everyone who chooses it', 'success');
+      if (p.part !== inst) { p.part = inst; _sbmIrPut(p); }
+      showToast('Saved \u2014 everyone who shows the ' + L.INST_WORDS[inst] + ' part sees it', 'success');
       if (back) sbmInstRows(); else { _sbmIrEd = null; _sbmCloseSheet(); }
       _sbmRender();
       return true;
-    }, function(err) { showToast('Could not save the row: ' + err.message, 'error'); return false; });
+    }, function(err) { showToast('Could not save the chords: ' + err.message, 'error'); return false; });
+  }
+  // ---- a part on paper: print and Word ----
+  // The words as the song view draws them (_sbBkLyricsHtml), with the part's
+  // chords in place of the song's: a chord line's text replaced where the
+  // part has its own, a chord line put in over words that had none. A line
+  // put in has an empty anchor, and every line the song had keeps its own
+  // ("l:<i>"), so the drawings find their words. Not for words that are not
+  // a line a block (formatted text): the song's chords are printed.
+  function _sbPartInto(box, song, part, steps) {
+    var L = _ccL(); if (L.INSTS.indexOf(part) < 0) return;
+    var lines = _sbmLinesOf(song), blocks = Array.prototype.slice.call(box.children);
+    if (!lines || lines.length !== blocks.length) return;
+    var book = _ccBook(_sbBaseSongId(song)), capo = part === 'guitar' ? _sbmIrPrefs().capo : 0;
+    L.partLines(L.rowsOf(lines), book.rows, part, capo).forEach(function(P) {
+      var n = (steps || 0) - (P.capo || 0), t = n ? sbTransposeChordLine(P.text, n) : P.text;
+      if (P.chordRow > -1) { var cl = blocks[P.chordRow]; if (cl) { cl.textContent = t; cl.setAttribute('data-ir', part); } return; }
+      var at = blocks[P.row]; if (!at) return;
+      var nl = document.createElement('div');
+      nl.className = 'wo-lyrics-chord-line'; nl.setAttribute('data-anchor', ''); nl.setAttribute('data-ir', part); nl.textContent = t;
+      box.insertBefore(nl, at);
+    });
   }
 
   // ---- the sheet ----
@@ -93288,8 +93360,18 @@ var WO = (function() {
     var o = null;
     try { o = (typeof raw === 'string') ? JSON.parse(raw) : raw; } catch (e) { o = null; }
     var v = (o && (o.v === 'words' || o.v === 'choir' || o.v === 'cols')) ? o.v : 'words';
-    return { v: v, ch: !(o && o.ch === false) };
+    var out = { v: v, ch: !(o && o.ch === false) };
+    // whose chords print (instrument parts): kept once chosen
+    if (o && (o.part === 'song' || o.part === 'keys' || o.part === 'guitar' || o.part === 'bass')) out.part = o.part;
+    return out;
   }
+  // The part a print sets out: as chosen for print, else as this device shows
+  // the song; '' for the song's own chords.
+  function _sbPrintPart(pv) {
+    var k = pv && pv.part ? pv.part : _sbmIrPrefs().part;
+    return k === 'song' ? '' : k;
+  }
+  function sbPrintSetPart(k) { var pv = _sbPrintView(); _sbPrintViewSave({ v: pv.v, ch: pv.ch, part: k }); _sbPrintPaint(); }
   function _sbPrintView() {
     if (_sbPrintMem) return _sbPrintMem;
     var raw = null;
@@ -93423,7 +93505,16 @@ var WO = (function() {
       '<div class="sbpv__row"><span class="sbpv__lbl">Chords</span><span class="sbpv__seg" role="group" aria-label="Chords">' +
         b(pv.ch, 'WO.sbPrintSetChords(true)', 'fa-music', 'Chords + Lyrics') +
         b(!pv.ch, 'WO.sbPrintSetChords(false)', 'fa-file-lines', 'Lyrics Only') + '</span></div>' +
+      (pv.ch ? _sbPrintPartHtml(pv, b) : '') +
       (note ? '<p class="sbpv__note">' + note + '</p>' : '');
+  }
+  // Whose chords print: the song's, or one instrument's in their place.
+  function _sbPrintPartHtml(pv, b) {
+    var k = _sbPrintPart(pv) || 'song', capo = _sbmIrPrefs().capo;
+    return '<div class="sbpv__row"><span class="sbpv__lbl">Part</span><span class="sbpv__seg" role="group" aria-label="Whose chords print">' +
+      ['song', 'keys', 'guitar', 'bass'].map(function(p) {
+        return b(k === p, "WO.sbPrintSetPart('" + p + "')", _SBM_IR_ICON[p], p === 'song' ? 'Song' : _sbmIrPartName(p, capo));
+      }).join('') + '</span></div>';
   }
   // The choice drawn into the window, and each song's views and its line
   // saying what it prints as.
@@ -93439,7 +93530,8 @@ var WO = (function() {
       // they print only when the song is set out as its page is.
       var pageInk = !blank && ((Array.isArray(song.annotations) && song.annotations.length > 0) || (typeof sbPaths !== 'undefined' && !!sbPaths && (sbPaths[song.id] || []).length > 0));
       var asPage = !blank && plans.some(function(p) { return p.words && p.chords && p.cols === (song.sbLyricsColumns === 2); });
-      if (w) w.textContent = (plans.some(function(p) { return p && p.choir; }) ? '\uD83D\uDC65 ' : '\uD83D\uDCDD ') + _sbPrintWhatOf(plans) +
+      var _pp = plans.some(function(q) { return q && q.words && q.chords; }) ? _sbPrintPart(pv) : '';
+      if (w) w.textContent = (plans.some(function(p) { return p && p.choir; }) ? '\uD83D\uDC65 ' : '\uD83D\uDCDD ') + _sbPrintWhatOf(plans) + (_pp ? ' \u00b7 ' + _sbmIrPartName(_pp, _sbmIrPrefs().capo) + ' part' : '') +
         (pageInk && !asPage ? ' \u00b7 its Page view drawings print only as ' + (song.sbLyricsColumns === 2 ? '2 Col' : 'Words') + ' with chords' : '');
       if (vb && !blank) {
         vb.innerHTML = _sbPrintSongViewsHtml(idx, _sbPrintPlanViews(plans), has);
@@ -93450,7 +93542,7 @@ var WO = (function() {
     if (box) box.innerHTML = _sbPrintViewHtml(pv, nChoir, nSongs, mixed);
   }
   // A view for every song: each song's own choice let go.
-  function sbPrintSetView(v) { var pv = _sbPrintView(); _sbPrintViewSave({ v: v, ch: pv.ch }); _sbPrintSongsSave({}); _sbPrintPaint(); }
+  function sbPrintSetView(v) { var pv = _sbPrintView(); _sbPrintViewSave({ v: v, ch: pv.ch, part: pv.part }); _sbPrintSongsSave({}); _sbPrintPaint(); }
   // One song's view pressed or let go. An unticked song is ticked by it.
   function sbPrintSongView(idx, v) {
     var song = (songOrderSections || [])[idx];
@@ -93472,7 +93564,7 @@ var WO = (function() {
     _sbPrintPaint();
   }
   function sbPrintTick() { _sbPrintPaint(); }
-  function sbPrintSetChords(on) { var pv = _sbPrintView(); _sbPrintViewSave({ v: pv.v, ch: !!on }); _sbPrintPaint(); }
+  function sbPrintSetChords(on) { var pv = _sbPrintView(); _sbPrintViewSave({ v: pv.v, ch: !!on, part: pv.part }); _sbPrintPaint(); }
   // The choir parts of every ticked song that prints them, its own way or
   // as every song does, read first:
   // print and Word are drawn at once, from what is held.
@@ -93488,9 +93580,9 @@ var WO = (function() {
   }
   // A song's words in the key sung, a line each, as the song view has them
   // -- for a page view that is not drawn.
-  function _sbPrintText(song) {
+  function _sbPrintText(song, part) {
     var box = document.createElement('div');
-    box.innerHTML = _sbBkLyricsHtml(song);
+    box.innerHTML = _sbBkLyricsHtml(song, part);
     return sbExtractLyricsText(box).replace(/\u00a0/g, ' ');
   }
 
@@ -93506,7 +93598,8 @@ var WO = (function() {
     // which the drawings are kept against; t0: the tokens of its block
     // before it, for a block of several lines.
     Array.prototype.forEach.call(box.children, function(el, i) {
-      var c = el.classList, a = 'l:' + i;
+      // its own anchor where it has one (a chord line a part put in has none)
+      var da = el.getAttribute ? el.getAttribute('data-anchor') : null, c = el.classList, a = da != null ? (da || null) : 'l:' + i;
       if (!c || c.contains('wo-no-lyrics') || _sbIsPadFurniture(el)) return;
       if (c.contains('wo-lyrics-section-header')) { out.push({ k: 'sec', t: String(el.textContent || '').trim().replace(/^\[\s*|\s*\]$/g, ''), a: a }); return; }
       if (c.contains('wo-lyrics-chord-line')) { out.push({ k: 'chord', t: el.textContent || '', a: a, t0: 0 }); return; }
@@ -94146,7 +94239,7 @@ var WO = (function() {
           var lines = null, mode = 'words';
           if (plan.choir) { lines = _sbWordChoirLines(s, plan.chords); if (lines) mode = 'choir'; }
           if (!lines) {
-            lines = _sbWordLines(_sbWordBlocksOf(_sbBkLyricsHtml(s)), plan.chords);
+            lines = _sbWordLines(_sbWordBlocksOf(_sbBkLyricsHtml(s, plan.chords ? _sbPrintPart(pv) : '')), plan.chords);
           }
           var cols = mode === 'words' && plan.cols;
           // Choir with the parts not to hand is its words: once, not twice.
@@ -94893,12 +94986,14 @@ var WO = (function() {
         var includeLyrics = _take && _plan.words;
         // Laid out as the song's own A4 page is: its markers' page breaks and
         // its old page drawings fit it. Any other way, the pages flow.
-        var _asPage = _plan.words && _plan.chords && _plan.cols === (song.sbLyricsColumns === 2);
+        // an instrument's part: its chords in place of the song's (never the song's own page)
+        var _part = (_plan.words && _plan.chords) ? _sbPrintPart(_pv) : '';
+        var _asPage = !_part && _plan.words && _plan.chords && _plan.cols === (song.sbLyricsColumns === 2);
         // Lyrics HTML — pick up live songbook edits
-        var lyricsEl  = $('sbLyrics-' + song.id);
+        var lyricsEl  = _part ? null : $('sbLyrics-' + song.id);
         var lyricsHtml = '';
         if (includeLyrics) {
-          var _sbSrcTxt = (lyricsEl && typeof sbExtractLyricsText === 'function') ? sbExtractLyricsText(lyricsEl) : _sbPrintText(song);
+          var _sbSrcTxt = (lyricsEl && typeof sbExtractLyricsText === 'function') ? sbExtractLyricsText(lyricsEl) : _sbPrintText(song, _part);
           lyricsHtml = formatLyricsForPrintChords(_sbSrcTxt);
           // Manual breaks are now handled by the page-clip approach below;
           // no need to inject page-break-before divs.
@@ -94988,7 +95083,7 @@ var WO = (function() {
         // each of the song view's blocks to the lines it printed as. A song
         // shown as formatted words whose printed text is not the song view's
         // (a Page view of its own) has no lines to match, and prints none.
-        var _prMap = (_prMarks && includeLyrics) ? _sbPrintLineMap(song, _sbSrcTxt) : null;
+        var _prMap = (_prMarks && includeLyrics) ? _sbPrintLineMap(song, _sbSrcTxt, _part) : null;
         if (_prMarks && includeLyrics && (_prMap || !song.richLyrics)) _sbMarksInjectLyrics(_songDiv, _sbBaseSongId(song), song.versionId, _prMap);
         if (!_plan.choir) songPages += _songDiv.outerHTML;
 
@@ -95399,12 +95494,14 @@ var WO = (function() {
     return !!ov && ov.style.display !== 'none' && ov.style.display !== '';
   }
   // The words a book page is drawn from, each line given its anchor.
-  function _sbBkLyricsHtml(song) {
+  function _sbBkLyricsHtml(song, part) {
     var html = _sbmLyricsSource(song), steps = _sbmStepsOf(song);
     if (steps) html = _sbTransposeHtml(html, steps);
     var box = document.createElement('div');
     box.innerHTML = html;
     Array.prototype.forEach.call(box.children, function(el, i) { el.setAttribute('data-anchor', 'l:' + i); });
+    // an instrument's part (print and Word): its chords in place of the song's
+    if (part) _sbPartInto(box, song, part, steps);
     return box.innerHTML;
   }
   // From the song's tile: the book at this song.
@@ -131120,7 +131217,7 @@ var WO = (function() {
     sbmKeyPick: sbmKeyPick, sbmViewPick: sbmViewPick, sbmChords: sbmChords, sbmJam: sbmJam, sbvResAdd: sbvResAdd, sbvResMenu: sbvResMenu,
     sbVerPeek: sbVerPeek, sbvPeekClose: sbvPeekClose,
     sbmView: sbmView, sbmPart: sbmPart, sbmRecord: sbmRecord, sbmEdit: sbmEdit, sbmPageView: sbmPageView,
-    sbmReset: sbmReset, sbmContents: sbmContents, sbmMore: sbmMore, sbmChordBook: sbmChordBook, sbmInstRows: sbmInstRows, sbmIrToggle: sbmIrToggle, sbmIrCapo: sbmIrCapo, sbmInstRowEdit: sbmInstRowEdit, sbmIrFill: sbmIrFill, sbmIrBack: sbmIrBack, sbmIrSave: sbmIrSave, ccClipTake: ccClipTake, ccClipPasted: ccClipPasted, sbmResources: sbmResources, sbmVideos: sbmVideos,
+    sbmReset: sbmReset, sbmContents: sbmContents, sbmMore: sbmMore, sbmChordBook: sbmChordBook, sbmInstRows: sbmInstRows, sbmIrPart: sbmIrPart, sbmIrCapo: sbmIrCapo, sbmInstRowEdit: sbmInstRowEdit, sbmIrFill: sbmIrFill, sbmIrBack: sbmIrBack, sbmIrSave: sbmIrSave, ccClipTake: ccClipTake, ccClipPasted: ccClipPasted, sbmResources: sbmResources, sbmVideos: sbmVideos,
     sbmOpenResource: sbmOpenResource, sbmOpenExternal: sbmOpenExternal, sbmCloseSheet: sbmCloseSheet,
     sbmShowEveryone: sbmShowEveryone, sbmLinkOpenCur: sbmLinkOpenCur, sbmViewClose: sbmViewClose,
     sbmShareAttach: sbmShareAttach,
@@ -131372,7 +131469,7 @@ var WO = (function() {
     sbPrintSetView: sbPrintSetView,
     sbPrintSongView: sbPrintSongView,
     sbPrintTick: sbPrintTick,
-    sbPrintSetChords: sbPrintSetChords,
+    sbPrintSetChords: sbPrintSetChords, sbPrintSetPart: sbPrintSetPart,
     sbExportWord: sbExportWord,
     sbGeneratePrint: sbGeneratePrint,
     sbPaginateAll: sbPaginateAll,
@@ -183244,34 +183341,43 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-dg .cc-k--b.is-on .cc-k__n, .ccb .cc-k--b.is-on .cc-k__n { color: #04756f; }
 .cc-dg .cc-k--b.is-on.is-lh .cc-k__n, .ccb .cc-k--b.is-on.is-lh .cc-k__n { color: #1d4690; }
 .cc-hands { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px; }
-/* Instrument chord rows (2026-12-22): each player's row over the words. */
-.sbm-ir { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 3; font: 700 13px/16px 'Source Serif 4', Georgia, serif; }
-.sbm-ir__c { position: absolute; white-space: nowrap; padding: 0 3px; border-radius: 4px; }
-.sbm-ir--keys { color: #6d28d9; background: rgba(109, 40, 217, .08); }
-.sbm-ir--guitar { color: #b45309; background: rgba(180, 83, 9, .09); }
-.sbm-ir--guitar.is-auto { font-style: italic; }
-.sbm-ir--bass { color: #1d4ed8; background: rgba(29, 78, 216, .08); }
-#sbmRoot .sbv-ir { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; margin-top: 8px; padding: 5px 12px; border: 1px solid #e2d8c4; border-radius: 12px; background: #fffdf8; color: #3d3a33; font: 600 13px/1.2 var(--sbv-ui, inherit); text-align: left; cursor: pointer; }
-#sbmRoot .sbv-ir > .fa-sliders { color: #b45309; }
-#sbmRoot .sbv-ir__l { font-weight: 700; margin-right: 2px; }
-#sbmRoot .sbv-ir__n { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-#sbmRoot .sbv-ir__n--keys { background: #ede5fb; color: #6d28d9; }
-#sbmRoot .sbv-ir__n--guitar { background: #fbeee0; color: #b45309; }
-#sbmRoot .sbv-ir__n--bass { background: #e3ebfd; color: #1d4ed8; }
-#sbmRoot .sbv-ir__off { color: #8a8270; font-weight: 600; }
-#sbmRoot .sbv-ir__go { margin-left: auto; color: #8a8270; font-size: 11px; }
+/* Instrument parts (2026-12-22): one part's chords in place of the song's. */
+.sbm-ir { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 3; font: 700 calc(13px * var(--sbm-lyrics-scale, 1))/17px var(--sbv-ui, sans-serif); }
+#sbmRoot.sbm--wide .sbm-ir { font-size: calc(14.5px * var(--sbm-lyrics-scale, 1)); line-height: 19px; }
+.sbm-ir__c { position: absolute; white-space: nowrap; }
+.sbm-ir--keys { color: #6d28d9; }
+.sbm-ir--guitar { color: #b45309; }
+.sbm-ir--bass { color: #1d4ed8; }
+.sbm-ir__c.is-auto { font-style: italic; opacity: .85; }
+/* the song's chords where the part has its own: hidden, still laid out (a drawing on one keeps its place) */
+#sbmRoot .wo-lyrics-chord-line.sbm-ir-hide { color: transparent !important; }
+#sbmRoot .wo-lyrics-chord-line.sbm-ir-hide * { visibility: hidden !important; }
+#sbmRoot .sbv-ir { display: flex; align-items: stretch; gap: 6px; margin-top: 8px; }
+#sbmRoot .sbv-ir__seg { flex: 1 1 auto; display: flex; min-width: 0; border: 1px solid #e2d8c4; border-radius: 12px; overflow: hidden; background: #fffdf8; }
+#sbmRoot .sbv-ir__p { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 4px 6px; border: 0; border-right: 1px solid #ece3d1; background: transparent; color: #4c473c; font: 700 13px/1.15 var(--sbv-ui, inherit); cursor: pointer; }
+#sbmRoot .sbv-ir__p:last-child { border-right: 0; }
+#sbmRoot .sbv-ir__p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sbmRoot .sbv-ir__p.is-on { color: #fff; }
+#sbmRoot .sbv-ir__p--song.is-on { background: #1f4d3a; }
+#sbmRoot .sbv-ir__p--keys.is-on { background: #6d28d9; }
+#sbmRoot .sbv-ir__p--guitar.is-on { background: #b45309; }
+#sbmRoot .sbv-ir__p--bass.is-on { background: #1d4ed8; }
+#sbmRoot .sbv-ir__set { flex: 0 0 40px; border: 1px solid #e2d8c4; border-radius: 12px; background: #fffdf8; color: #6b6558; cursor: pointer; }
+@media (max-width: 420px) { #sbmRoot .sbv-ir__p i { display: none; } #sbmRoot .sbv-ir__p { font-size: 12.5px; padding: 4px 3px; } }
 .ir { padding: 2px 2px 10px; }
 .ir__lead { margin: 0 0 12px; font-size: 14px; line-height: 1.45; color: #4c473c; }
 .ir__h { margin: 14px 0 7px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #6b6558; }
-.ir__pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.ir__opt { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 74px; padding: 10px 12px; border: 2px solid #e2d8c4; border-radius: 12px; background: #fff; color: #3d3a33; text-align: left; cursor: pointer; }
+.ir__pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ir__opt { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 74px; padding: 10px 30px 10px 12px; border: 2px solid #e2d8c4; border-radius: 12px; background: #fff; color: #3d3a33; text-align: left; cursor: pointer; }
 .ir__opt > .fa-solid:first-child { font-size: 18px; }
 .ir__opt-t { font-weight: 800; font-size: 15px; }
-.ir__opt small { color: #6b6558; font-size: 12px; }
+.ir__opt small { color: #6b6558; font-size: 12px; line-height: 1.35; }
 .ir__ok { position: absolute; top: 9px; right: 10px; }
+.ir__opt--song > .fa-solid:first-child, .ir__opt--song.is-on .ir__ok { color: #1f4d3a; }
 .ir__opt--keys > .fa-solid:first-child, .ir__opt--keys.is-on .ir__ok { color: #6d28d9; }
 .ir__opt--guitar > .fa-solid:first-child, .ir__opt--guitar.is-on .ir__ok { color: #b45309; }
 .ir__opt--bass > .fa-solid:first-child, .ir__opt--bass.is-on .ir__ok { color: #1d4ed8; }
+.ir__opt--song.is-on { border-color: #1f4d3a; background: #eef6f1; }
 .ir__opt--keys.is-on { border-color: #6d28d9; background: #f6f1fe; }
 .ir__opt--guitar.is-on { border-color: #b45309; background: #fdf6ee; }
 .ir__opt--bass.is-on { border-color: #1d4ed8; background: #f1f5fe; }
@@ -183293,6 +183399,7 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .ir-ed__sc { flex: 1 1 auto; min-width: 0; overflow-x: auto; padding-bottom: 2px; font: 15px/1.5 'Roboto Mono', ui-monospace, Menlo, Consolas, monospace; }
 .ir-ed__in, .ir-ed__mc, .ir-ed__w { display: block; margin: 0; padding: 0 2px; white-space: pre; font: inherit; }
 .ir-ed__in { box-sizing: content-box; min-width: 12ch; height: 26px; border: 0; border-bottom: 2px solid #c9bfa9; border-radius: 0; background: #fbf8f1; outline: none; font-weight: 700; }
+.ir-ed__in::placeholder { color: #b7ad99; font-weight: 600; font-style: italic; opacity: 1; }
 .ir-ed--keys .ir-ed__in { color: #6d28d9; }
 .ir-ed--guitar .ir-ed__in { color: #b45309; }
 .ir-ed--bass .ir-ed__in { color: #1d4ed8; }
@@ -183302,7 +183409,7 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .ir-ed__w--bare { color: #8a8270; font-style: italic; }
 .ir-ed__fill { flex: 0 0 auto; min-height: 30px; padding: 3px 9px; border: 1px solid #d6cfbf; border-radius: 8px; background: #fff; color: #4c473c; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .ir-ed__foot { position: sticky; bottom: -1px; display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 10px 0 4px; background: linear-gradient(rgba(255, 255, 255, .7), #fff 30%); }
-@media (max-width: 560px) { .ir__pick { grid-template-columns: 1fr; } .ir__opt { min-height: 0; flex-direction: row; align-items: center; gap: 10px; } .ir-ed__ln { flex-direction: column; } .ir-ed__sc { width: 100%; } }
+@media (max-width: 560px) { .ir__pick { grid-template-columns: 1fr; } .ir__opt { min-height: 0; } .ir-ed__ln { flex-direction: column; } .ir-ed__sc { width: 100%; } }
 /* Written-out passages (2026-12-22): the music, the tools, the note grid. */
 .cc-li__name--ps { background: #efe6fb; color: #5b2fa0; }
 .cc-name--ps { font-size: 1.5rem; }
