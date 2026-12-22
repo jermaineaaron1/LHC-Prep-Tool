@@ -324,7 +324,9 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
     const store = {};
     const env = {
       T: T,
-      SBQ: { _sb: () => fakeSb(T) },
+      // What the database holds after the save (gotcha 205): none by default,
+      // so a read fails and the file is this device's copy, as before.
+      SBQ: { _sb: () => fakeSb(T), loadOrder: id => T.stored ? Promise.resolve(T.stored) : Promise.reject(new Error('offline')) },
       localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
       lhcJsonSame: (a, b) => JSON.stringify(a) === JSON.stringify(b),
       _sbmMe: () => (T.me ? { name: T.me } : null),
@@ -337,7 +339,7 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
       'var _ologOk = null, _ologBase = {}, _ologLast = {}, _ologTimer = {}, _ologNextName = {}, _ologQ = {}, _ologUI = null;' +
       'function _ologRedraw() {}' +
       ['_ologData', '_ologPlan', '_ologSits', '_ologSitSet', '_ologDev', '_ologWho', '_ologWhere', '_ologAutoName', '_ologSb', '_ologMissing', '_ologProbe',
-        '_ologNoteLoaded', '_ologWrite', '_ologWriteNow', '_ologInsert', '_ologNew', '_ologList'].map(fn).join('\n') +
+        '_ologNoteLoaded', '_ologStored', '_ologWrite', '_ologWriteNow', '_ologInsert', '_ologNew', '_ologList'].map(fn).join('\n') +
       '\nreturn { base: _ologNoteLoaded, last: function(id, d) { _ologLast[id] = d; }, write: _ologWrite, list: _ologList, next: function(id, n) { _ologNextName[id] = n; }, sitClear: function(id) { _ologSitSet(id, null); } };'
     ).apply(null, names.map(n => env[n]));
   }
@@ -381,6 +383,22 @@ const READ = "var _WO_READ_ROLES = ['reading1', 'psalm', 'reading2', 'gospel'];"
       T.rows.length === 7 && T.rows[6].name === 'Restored “Edits by Ada”' && T.rows[6].kind === 'auto');
     const list = await LG.list('o1');
     check('the list is newest first, without the files\' words', list[0].name === 'Restored “Edits by Ada”' && list.length === 7);
+    // A stale copy's file (gotcha 205): what the DATABASE holds is filed, not
+    // this device's copy, which may be hours old.
+    T.stored = { order: { id: 'o1', title: 'S', type: 'traditional', template: { sectionLayout: [{ id: 'a' }, { id: 'b' }] } },
+                 items: [{ id: 'x', title: 'as stored' }, { id: 'y', title: 'added on another device' }] };
+    T.now += 60000;
+    LG.last('o1', { v: 1, items: [{ id: 'x', title: 'my old copy' }] });
+    await LG.write('o1');
+    const filed = T.rows[T.rows.length - 1].data;
+    check('a file holds what the database stored after the save, not this device\'s copy',
+      filed.items.length === 2 && filed.items[0].title === 'as stored' && filed.items[1].title === 'added on another device' &&
+      filed.template.sectionLayout.length === 2, JSON.stringify(filed));
+    T.stored = null;
+    T.now += 60000;
+    LG.last('o1', { v: 1, items: [{ id: 'x', title: 'read failed' }] });
+    await LG.write('o1');
+    check('...and a read that fails files this device\'s copy, as before', T.rows[T.rows.length - 1].data.items[0].title === 'read failed');
     const T2 = { rows: [], calls: [], clock: 0, now: 1e9, missing: true };
     const L2 = logWorld(T2);
     L2.last('o2', { v: 1, items: [] });

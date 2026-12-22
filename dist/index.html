@@ -6622,6 +6622,39 @@
     .copy-icon.copied { background: linear-gradient(145deg,#10b981,#059669) !important; animation: copyPop 0.38s cubic-bezier(0.34,1.56,0.64,1); }
 
   </style>
+<style id="wo-ask-css">
+/* Updates for this service (gotcha 205): what the Roster, the Readings page
+   or the song library would change waits here until somebody chooses
+   Update. Bottom right, clear of "Back to <service>" at the bottom left;
+   under every dialog and the presenter overlay. */
+.wo-ask-pill { position: fixed; right: 16px; bottom: 20px; z-index: 1495; display: inline-flex; align-items: center; gap: 8px;
+  max-width: calc(100vw - 32px); padding: 10px 16px; border: 0; border-radius: 999px; background: #8a5a00; color: #fff;
+  font: 700 14px/1.2 'Lato', sans-serif; box-shadow: 0 8px 24px rgba(60, 40, 0, .35); cursor: pointer; }
+.wo-ask-pill:hover { background: #6f4800; }
+.wo-ask-pill i { color: #ffd86b; }
+@media (max-width: 768px) { .wo-ask-pill { bottom: 78px; right: 12px; font-size: 13px; padding: 9px 14px; } }
+.wo-ask-scrim { position: fixed; inset: 0; z-index: 10045; background: rgba(15, 20, 15, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.wo-ask-card { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: #fff; border-radius: 14px; padding: 18px 20px 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .3); color: #1f2933; font: 400 15px/1.45 'Lato', sans-serif; }
+.wo-ask-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wo-ask-head h3 { margin: 0; font: 700 18px/1.3 'Lato', sans-serif; color: #5a3b00; }
+.wo-ask-head h3 i { color: #c9a227; margin-right: 6px; }
+.wo-ask-x { width: 36px; height: 36px; border: 0; border-radius: 8px; background: #f3f1ea; color: #555; cursor: pointer; }
+.wo-ask-lead { margin: 8px 0 12px; color: #4b5563; font-size: 14px; }
+.wo-ask-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.wo-ask-item { display: flex; gap: 12px; padding: 12px; border: 1px solid #ece4cf; border-radius: 10px; background: #fffaf0; }
+.wo-ask-ico { color: #8a5a00; font-size: 18px; margin-top: 2px; width: 20px; text-align: center; }
+.wo-ask-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.wo-ask-body b { font-weight: 700; color: #1f2933; overflow-wrap: anywhere; }
+.wo-ask-body span { color: #4b5563; font-size: 14px; overflow-wrap: anywhere; }
+.wo-ask-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.wo-ask-keep, .wo-ask-go { min-height: 36px; padding: 0 14px; border-radius: 8px; font: 700 14px/1 'Lato', sans-serif; cursor: pointer; }
+.wo-ask-keep { border: 1px solid #d6d0c0; background: #fff; color: #374151; }
+.wo-ask-go { border: 0; background: #1b6b3a; color: #fff; }
+.wo-ask-go:hover { background: #155a30; }
+.wo-ask-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 600px) { .wo-ask-scrim { align-items: flex-end; padding: 0; } .wo-ask-card { border-radius: 14px 14px 0 0; max-height: 85vh; } }
+</style>
 </head>
 <!-- ======================= END PART 1/6 ======================= -->
 <!-- ======================= LHC Worship Prep — index.html (PART 2/6) ======================= -->
@@ -40216,7 +40249,7 @@ var SBQ = {
   //   map   an object keyed by name (a design, backgrounds, the Roster's readings)
   _TPL_MERGE: { sectionLayout: 'list', medleys: 'list', docFloats: 'list', docPics: 'list',
     clearedSections: 'set', docText: 'map', docDesign: 'map', sectionBackgrounds: 'map',
-    rosterReadings: 'map', rosterReadingTitles: 'map' },
+    rosterReadings: 'map', rosterReadingTitles: 'map', autoDeclined: 'map' },
   // (pure) -> the merged value, or null when the shapes do not allow it.
   _tplMergeValue: function(how, l, s, b, clashes, key) {
     if (how === 'list') return SBQ._tplListMerge(l, s, b, clashes, key);
@@ -52391,9 +52424,13 @@ var WO = (function() {
             var _litSaved = (item.slides && item.slides.length > 0)
               ? item.slides.map(function(s) { return s.content; }).join('\n═══════════════════════════════════\n')
               : '';
+            // A part stored with no words is somebody's choice: it is drawn
+            // empty, never filled with the library's words, which the next
+            // save would have stored (gotcha 205). Only a part stored with no
+            // slides at all -- none exist now -- falls back to the library.
             if (_litSaved.trim()) {
               _litContent = _litSaved;
-            } else if (_litRecord && _litRecord.content) {
+            } else if (!Array.isArray(item.slides) && _litRecord && _litRecord.content) {
               _litContent = _litRecord.content;
             }
 
@@ -52641,6 +52678,10 @@ var WO = (function() {
               var _allLit2 = LiturgyModule.getAllItems();
               var _litRec2 = _allLit2.find(function(li) { return li.id === item.sourceId; });
               if (!_litRec2) return; // liturgy record not in module — nothing to improve
+              // A part stored with its slides -- none, when somebody emptied it
+              // -- is the service's own and is never refilled from the library
+              // (gotcha 205).
+              if (Array.isArray(item.slides)) return;
               // If banner exists but was created with empty content, remove it so we can
               // re-add with the now-available module content (correct slides).
               if (_existingBanner) {
@@ -53555,14 +53596,22 @@ var WO = (function() {
   function _woSyncLibLinks(songs) {
     var lib = (window.LHC_STATE && Array.isArray(window.LHC_STATE.songs)) ? window.LHC_STATE.songs : [];
     if (!lib.length) return 0;
-    var byId = {}, changed = 0, took = 0, words = _woLibFollowsWords();
+    var byId = {}, changed = 0, took = 0, words = _woLibFollowsWords(), asks = [];
     lib.forEach(function(m) { if (m && m.id) byId[m.id] = m; });
     (songs || songOrderSections).forEach(function(e) {
       var m = (e && e.songId && e.itemType !== 'blank') ? byId[e.songId] : null;
       if (!m) return;
       // Its title, and its words while they are the library's (gotcha 149).
-      var p = _woLibFollow(e, m, words);
+      // The title and the writer are labels, put right at once; the WORDS
+      // wait under "Updates for this service" (gotcha 205).
+      var p = _woLibFollow(e, m, words), w = null;
+      if (p && p.words != null) {
+        w = String(p.words);
+        delete p.words;
+        if (p.title == null && p.artist == null) p = null;
+      }
       if (p) { _woLibTake(e, p); changed++; took++; }
+      if (w != null && !songs) asks.push(_woLibAsk(currentOrderData, e, w));
       var yt = _woLinkList(m.youtube), att = Array.isArray(m.attachments) ? m.attachments : [];
       var was = JSON.stringify([_woLinkList(e.youtube), Array.isArray(e.attachments) ? e.attachments : []]);
       if (was === JSON.stringify([yt, att])) return;
@@ -53576,7 +53625,28 @@ var WO = (function() {
       _woLibFollowed += took;
       if (words) autoSaveOrder();
     }
+    if (!songs && currentOrderData) _woAskSet(currentOrderData, 'song', asks);
     return changed;
+  }
+  // A song's words changed in the song library, as an ask: Update gives this
+  // service's copy the new words (its key stays), as the follow always did.
+  function _woLibAsk(o, e, words) {
+    return { key: 'song|' + e.id + '|' + _woAskHash(words), icon: 'fa-solid fa-music',
+      title: '“' + (e.title || 'A song') + '”: new words in the song library',
+      text: 'Its words or chords were changed in the song library. Update gives this service the new ones; its key stays as it is.',
+      run: function() {
+        if (currentOrderData !== o) return 0;
+        var cur = null;
+        songOrderSections.forEach(function(x) { if (x && x.id === e.id) cur = x; });
+        if (!cur) return 0;
+        _woLibTake(cur, { words: words });
+        _woLibFollowed++;
+        autoSaveOrder();
+        if (typeof _lbdIsActive === 'function' && _lbdIsActive()) lbdRender();
+        if (typeof _sbmBookOpen === 'function' && _sbmBookOpen() && typeof _sbmRender === 'function') _sbmRender();
+        showToast('“' + (cur.title || 'The song') + '” now has the song library’s words', 'success');
+        return 1;
+      } };
   }
 
   // A copy follows its library song in what the service never made its own
@@ -98386,7 +98456,10 @@ var WO = (function() {
     if (_lbdIsActive()) return 'liturgy';
     return null;
   }
-  function _woFollow(why) {
+  // allow: true or a list of roles -- Update pressed for them; anything else
+  // only ASKS (gotcha 205): what the Roster changed waits under "Updates for
+  // this service" until somebody chooses Update.
+  function _woFollow(why, allow) {
     var step = _woFollowHeld();
     if (!step || _woFollowBusy) return Promise.resolve(0);
     if (step === 'liturgy' && typeof _lbdTypingNow === 'function' && _lbdTypingNow()) return Promise.resolve(0);
@@ -98397,7 +98470,10 @@ var WO = (function() {
     var finish = function(n) { _woFollowBusy = false; return n; };
     return _woRosterRawFor(dateStr, year).then(function(raw) {
       if (currentOrderData !== o || _woFollowHeld() !== step) return 0;
-      var acts = _woFollowPlan(raw, _woFollowHave(step), _woReadingsNoted(o), _woReadingTitles(o));
+      var have = _woFollowHave(step);
+      var acts = _woFollowPlan(raw, have, _woReadingsNoted(o), _woReadingTitles(o));
+      if (!allow) { _woAskSet(o, 'follow', acts.map(function(a) { return _woFollowAsk(o, a, have); })); return 0; }
+      acts = acts.filter(function(a) { return allow === true || allow.indexOf(a.role) !== -1; });
       if (!acts.length) return 0;
       return _woFollowFetch(acts).then(function(got) {
         if (currentOrderData !== o || _woFollowHeld() !== step) return 0;
@@ -98433,14 +98509,208 @@ var WO = (function() {
     if (!step || _woFollowBusy) return;
     _woFollow('tick').then(function() {
       if (_woFollowHeld() !== step) return;
-      return Promise.resolve(fillReadingsFromRoster({ quiet: true, auto: true })).catch(function() {});
-    }).then(function() { return _woFollowPrayer(step); });
+      return _woAskFill(step);
+    }).then(function() { return _woFollowPrayer(step); }).then(_woAskPaint, _woAskPaint);
   }
   function _woFollowSoon() { clearTimeout(_woFollowT); _woFollowT = setTimeout(_woFollowTick, 800); }
   window.addEventListener('lhc:readings-changed', _woFollowSoon);
   window.addEventListener('lhc:prayers-changed', _woFollowSoon);
   document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'visible') _woFollowSoon(); });
   setInterval(_woFollowTick, 30000);
+
+  // ── Updates that ask first (the operator, 2026-12-22, gotcha 205) ───────
+  //
+  // "Can you ensure that the liturgy ... will not be wiped out or rearranged
+  // automatically." Asked, they chose that what reaches an upcoming service
+  // by itself -- the Roster's readings (changed, taken out, or missing), the
+  // Prayer of the Day from the Readings page, a reading cut short fetched
+  // whole, a song's words changed in the song library -- waits here instead,
+  // under "Updates for this service", until somebody chooses Update. Keep as
+  // is is kept on the service (template.autoDeclined, by what it would have
+  // put in), so no other device asks again until the source changes again.
+  var _woAsks = [];   // [{ key, kind, orderId, icon, title, text, run, keep }]
+  function _woAskHash(t) {
+    var h = 2166136261, str = String(t == null ? '' : t);
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul ? Math.imul(h, 16777619) : (h * 16777619) | 0; }
+    return (h >>> 0).toString(36);
+  }
+  function _woAskDeclined(o, key) {
+    var d = o && o.template && o.template.autoDeclined;
+    return !!(d && typeof d === 'object' && d[key]);
+  }
+  // This order's asks of one kind become list (a recount drops what is no
+  // longer to be asked), less what was kept as it is.
+  function _woAskSet(o, kind, list) {
+    if (!o || !o.id) return;
+    var before = _woAsks.length;
+    _woAsks = _woAsks.filter(function(a) { return !(a.orderId === o.id && a.kind === kind); });
+    (list || []).forEach(function(a) {
+      if (!a || !a.key || _woAskDeclined(o, a.key)) return;
+      a.kind = kind;
+      a.orderId = o.id;
+      _woAsks.push(a);
+    });
+    if (before || _woAsks.length) _woAskPaint();
+  }
+  function _woAskFor(o) { return o && o.id ? _woAsks.filter(function(a) { return a.orderId === o.id; }) : []; }
+  function _woAskTake(key) {
+    var o = currentOrderData, a = _woAskFor(o).filter(function(x) { return x.key === key; })[0];
+    if (!a) return null;
+    _woAsks = _woAsks.filter(function(x) { return x !== a; });
+    return a;
+  }
+  function woAskUpdate(key) {
+    var a = _woAskTake(key);
+    _woAskPaint();
+    if (!a) return Promise.resolve(0);
+    return Promise.resolve().then(function() { return a.run(); }).catch(function(e) {
+      console.warn('[Updates] not put in', e);
+      showToast('Could not put that in: ' + ((e && e.message) || 'try again'), 'error');
+      return 0;
+    });
+  }
+  function woAskKeep(key) {
+    var o = currentOrderData, a = _woAskTake(key);
+    _woAskPaint();
+    if (!a || !o) return;
+    if (!o.template) o.template = {};
+    var d = Object.assign({}, o.template.autoDeclined || {});
+    d[a.key] = new Date().toISOString();
+    o.template.autoDeclined = d;
+    if (typeof a.keep === 'function') { try { a.keep(); } catch (e) {} }
+    autoSaveOrder();
+    showToast('Kept as it is. Nobody will be asked about this again.', 'info');
+  }
+  function woAskAll() {
+    var keys = _woAskFor(currentOrderData).map(function(a) { return a.key; });
+    var run = function(i) { return i >= keys.length ? Promise.resolve() : woAskUpdate(keys[i]).then(function() { return run(i + 1); }); };
+    return run(0);
+  }
+  // Shown wherever the service is open: the Builder, the Liturgy Book, LCD
+  // Projection, the Songbook. Never over a projection: the presenter overlay
+  // sits above it.
+  function _woAskHere() {
+    var v = document.getElementById('worshipOrderView');
+    var shown = v && v.getClientRects().length && getComputedStyle(v).display !== 'none' && getComputedStyle(v).visibility !== 'hidden';
+    return !!(shown || (typeof _sbmBookOpen === 'function' && _sbmBookOpen()));
+  }
+  function _woAskPaint() {
+    var list = _woAskFor(currentOrderData), here = list.length && _woAskHere();
+    var pill = document.getElementById('woAskPill');
+    if (!here) {
+      if (pill) pill.remove();
+      var sh0 = document.getElementById('woAskSheet');
+      if (sh0 && !list.length) sh0.remove();
+      return;
+    }
+    if (!pill) {
+      pill = document.createElement('button');
+      pill.type = 'button';
+      pill.id = 'woAskPill';
+      pill.className = 'wo-ask-pill';
+      pill.addEventListener('click', woAskOpen);
+      document.body.appendChild(pill);
+    }
+    pill.innerHTML = '<i class="fa-solid fa-bell" aria-hidden="true"></i> ' + list.length + (list.length === 1 ? ' update waits' : ' updates wait') + ' for this service';
+    pill.title = 'Changes from the Roster, the Readings page or the song library: nothing changes in the liturgy until you choose Update';
+    if (document.getElementById('woAskSheet')) woAskOpen();
+  }
+  function woAskOpen() {
+    var list = _woAskFor(currentOrderData);
+    var sh = document.getElementById('woAskSheet');
+    if (!list.length) { if (sh) sh.remove(); return; }
+    if (!sh) {
+      sh = document.createElement('div');
+      sh.id = 'woAskSheet';
+      sh.className = 'wo-ask-scrim';
+      sh.addEventListener('click', function(e) {
+        if (e.target === sh) { woAskClose(); return; }
+        var b = e.target.closest && e.target.closest('[data-ask]');
+        if (!b) return;
+        var k = b.getAttribute('data-key');
+        if (b.getAttribute('data-ask') === 'update') woAskUpdate(k);
+        else if (b.getAttribute('data-ask') === 'keep') woAskKeep(k);
+        else if (b.getAttribute('data-ask') === 'all') woAskAll();
+        else woAskClose();
+      });
+      document.body.appendChild(sh);
+    }
+    var E = escapeHtml;
+    sh.innerHTML = '<div class="wo-ask-card" role="dialog" aria-modal="true" aria-labelledby="woAskTitle">' +
+      '<div class="wo-ask-head"><h3 id="woAskTitle"><i class="fa-solid fa-bell" aria-hidden="true"></i> Updates for this service</h3>' +
+        '<button type="button" class="wo-ask-x" data-ask="close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>' +
+      '<p class="wo-ask-lead">Nothing in the liturgy changes until you choose <b>Update</b>. <b>Keep as is</b> leaves it as it is, and nobody is asked about it again.</p>' +
+      '<ul class="wo-ask-list">' + list.map(function(a) {
+        return '<li class="wo-ask-item"><i class="' + E(a.icon || 'fa-solid fa-rotate') + ' wo-ask-ico" aria-hidden="true"></i>' +
+          '<div class="wo-ask-body"><b>' + E(a.title || 'An update') + '</b><span>' + E(a.text || '') + '</span>' +
+          '<div class="wo-ask-acts"><button type="button" class="wo-ask-keep" data-ask="keep" data-key="' + E(a.key) + '">Keep as is</button>' +
+          '<button type="button" class="wo-ask-go" data-ask="update" data-key="' + E(a.key) + '">Update</button></div></div></li>';
+      }).join('') + '</ul>' +
+      (list.length > 1 ? '<div class="wo-ask-foot"><button type="button" class="wo-ask-go" data-ask="all">Update all ' + list.length + '</button></div>' : '') +
+    '</div>';
+  }
+  function woAskClose() { var sh = document.getElementById('woAskSheet'); if (sh) sh.remove(); }
+  document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && document.getElementById('woAskSheet')) woAskClose(); });
+  setInterval(function() { if (_woAsks.length || document.getElementById('woAskPill')) _woAskPaint(); }, 1500);
+
+  var _WO_ROLE_NAMES = { reading1: '1st Reading', psalm: 'Psalm', reading2: '2nd Reading', gospel: 'Gospel' };
+  // A Roster change to one reading, as an ask (Update runs the follow for it).
+  function _woFollowAsk(o, a, have) {
+    var lab = _WO_ROLE_NAMES[a.role] || a.role, cur = ((have && have[a.role]) || [])[0];
+    var now = cur && cur.ref ? cur.ref : '';
+    var ask = { key: 'follow|' + a.role + '|' + (a.act === 'remove' ? 'none' : (a.ref || '')), icon: 'fa-solid fa-book-bible',
+      run: function() { return currentOrderData === o ? _woFollow('ask', [a.role]) : 0; } };
+    if (a.act === 'remove') {
+      ask.title = lab + ': none on the Roster';
+      ask.text = 'The Roster no longer has a ' + lab + ' for this service' + (now ? ' (this service has ' + now + ')' : '') + '. Update takes it out.';
+    } else {
+      ask.title = lab + ': ' + (a.ref || '') + ' on the Roster';
+      ask.text = (now ? 'This service has ' + now + '. ' : '') + 'Update puts the Roster\u2019s reading in its place.';
+    }
+    return ask;
+  }
+  // The Roster's readings this service does not have, as one ask -- never one
+  // somebody took out (noted on the service, as the fill always kept).
+  function _woAskFill(step) {
+    var o = currentOrderData;
+    if (!o || !step || _woFollowHeld() !== step) return Promise.resolve();
+    var dateStr = String(o.serviceDate || '').trim(), year = _yearForOrder(o);
+    if (!dateStr || _monthFromDateStr(dateStr) < 0) return Promise.resolve();
+    var norm = function(t) { return String(t || '').toLowerCase().replace(/[\u2013\u2014]/g, '-').trim().replace(/^psalms\b/, 'psalm').replace(/\s+/g, ''); };
+    return _woRosterRawFor(dateStr, year).then(function(raw) {
+      if (currentOrderData !== o || _woFollowHeld() !== step) return;
+      var have = _woFollowHave(step), noted = _woReadingsNoted(o), miss = [];
+      if (_lbdScriptureSection(false)) {
+        _WO_READ_ROLES.forEach(function(role) {
+          var ref = raw && raw[role];
+          if (!ref || ref === 'none' || (have[role] && have[role].length)) return;
+          if (noted[role] && norm(noted[role]) === norm(ref)) return;
+          miss.push({ role: role, ref: ref });
+        });
+      }
+      _woAskSet(o, 'fill', miss.length ? [{ key: 'fill|' + miss.map(function(m) { return m.role + ':' + m.ref; }).join(','), icon: 'fa-solid fa-book-bible',
+        title: miss.length > 1 ? 'Readings on the Roster' : 'A reading on the Roster',
+        text: 'The Roster has ' + miss.map(function(m) { return (_WO_ROLE_NAMES[m.role] || m.role) + ' ' + m.ref; }).join(', ') + ', which this service does not have. Update adds ' + (miss.length > 1 ? 'them' : 'it') + '.',
+        run: function() { return currentOrderData === o ? fillReadingsFromRoster({ auto: true }) : 0; } }] : []);
+    }).catch(function() {});
+  }
+  // The date's Prayer of the Day, as an ask; Keep as is notes it as given, so
+  // the service keeps its own words until the imported prayer changes.
+  function _woPrayerAsk(o, row, iso, partTitle, step) {
+    var words = String(row.prayer || '').replace(/\s+/g, ' ').trim();
+    _woAskSet(o, 'prayer', [{ key: 'prayer|' + iso + '|' + _woAskHash(row.prayer), icon: 'fa-solid fa-hands-praying',
+      title: 'Prayer of the Day',
+      text: 'The Readings page has this date\u2019s prayer: \u201c' + (words.length > 110 ? words.slice(0, 110) + '\u2026' : words) + '\u201d. Update puts it in ' + (partTitle ? '\u201c' + partTitle + '\u201d' : 'the service') + ' in place of the prayer there.',
+      run: function() {
+        if (currentOrderData !== o) return false;
+        var held = _woFollowHeld();
+        if (held === 'service') return _woPrayerIntoLcd(o, row, iso, true);
+        if (held === 'liturgy') return _woPrayerIntoData(o, row, iso, true);
+        showToast('Open the service in the Liturgy Builder or LCD Projection to put the prayer in.', 'info');
+        return false;
+      },
+      keep: function() { _woNotePrayer(o, iso, row.prayer); } }]);
+  }
 
   var _woAutoReadingsDone = {};
   // step: 'liturgy' (the builder, the order's data) or 'service' (the LCD's
@@ -98462,9 +98732,10 @@ var WO = (function() {
       // What the Roster has changed first (replaced, taken out), then what is
       // missing: the other way round, the fill would note the old reading as
       // the Roster's.
-      var filled = _woFollow('open').then(function() { return fillReadingsFromRoster({ quiet: true, auto: true }); });
-      // ...and a reading saved cut short is fetched whole, after the fill.
-      if (step === 'liturgy') Promise.resolve(filled).then(_woMendReadings, _woMendReadings);
+      var filled = _woFollow('open').then(function() { return _woAskFill(step); });
+      // ...and a reading saved cut short is fetched whole, after the fill --
+      // asked first too (gotcha 205).
+      if (step === 'liturgy') Promise.resolve(filled).then(function() { return _woMendReadings(false); }, function() { return _woMendReadings(false); });
     })();
   }
 
@@ -98676,7 +98947,7 @@ var WO = (function() {
   }
 
   // The builder: the order's data, one undoable change.
-  function _woPrayerIntoData(order, row, iso) {
+  function _woPrayerIntoData(order, row, iso, allow) {
     if (currentOrderData !== order || _woLcdInPage() || !_lbdIsActive()) return false;
     var D = window.lhcDayPrayer;
     var t = D.target(_woSectionList(), order.allItems || []);
@@ -98686,6 +98957,7 @@ var WO = (function() {
     var plan = D.plan(_woPrayerNoted(order, iso), old, row.prayer);
     if (plan === 'none' || plan === 'keep') return false;
     if (plan === 'note') { _woNotePrayer(order, iso, row.prayer); autoSaveOrder(); return false; }
+    if (!allow) { _woPrayerAsk(order, row, iso, t.item.title, 'liturgy'); return false; }
     var next = D.slides(old, row.prayer);
     var done = _lbdChange(function() {
       var cur = _lbdItem(id);
@@ -98735,7 +99007,7 @@ var WO = (function() {
     return { sections: sections, items: items };
   }
 
-  function _woPrayerIntoLcd(order, row, iso) {
+  function _woPrayerIntoLcd(order, row, iso, allow) {
     if (currentOrderData !== order || !_woLcdInPage()) return false;
     // Words held in the slide editor, or a slide being typed in, are the
     // operator's: the prayer waits for the next opening rather than go
@@ -98752,6 +99024,7 @@ var WO = (function() {
     var plan = D.plan(_woPrayerNoted(order, iso), old, row.prayer);
     if (plan === 'none' || plan === 'keep') return false;
     if (plan === 'note') { _woNotePrayer(order, iso, row.prayer); autoSaveOrder(); return false; }
+    if (!allow) { _woPrayerAsk(order, row, iso, t.item.title, 'service'); return false; }
     var next = D.slides(old, row.prayer);
     var boxes = t.item.boxes.slice(), sec = t.sectionId, lid = t.item.id;
     _lcdPushUndo();
@@ -98852,7 +99125,7 @@ var WO = (function() {
     return ((it && Array.isArray(it.slides)) ? it.slides : []).map(function(sl) { return (sl && sl.content) || ''; }).join('\n');
   }
   var _woMendDone = {};
-  function _woMendReadings() {
+  function _woMendReadings(allow) {
     var order = currentOrderData;
     if (!order || !order.id || _sbStandaloneId || String(order.id).indexOf('standalone_') === 0) return Promise.resolve(0);
     if (_woMendDone[order.id] || !_woOrderIsUpcoming(order)) return Promise.resolve(0);
@@ -98876,6 +99149,23 @@ var WO = (function() {
       if (currentOrderData !== order || _woLcdInPage()) return 0;
       _woMendDone[order.id] = true;
       if (!got.length) return 0;
+      if (!allow) {
+        var named = got.map(function(g) { var it = (order.allItems || []).filter(function(x) { return x && x.id === g.id; })[0]; return it ? (it.title || 'A reading') : ''; }).filter(Boolean);
+        _woAskSet(order, 'mend', [{ key: 'mend|' + got.map(function(g) { return g.id; }).join(','), icon: 'fa-solid fa-book-bible',
+          title: named.length > 1 ? 'Readings cut short' : 'A reading cut short',
+          text: named.join(' and ') + (named.length > 1 ? ' have' : ' has') + ' only the first part of the passage. Update puts in the whole passage.',
+          run: function() { return _woMendApply(order, got); } }]);
+        return 0;
+      }
+      return _woMendApply(order, got);
+    });
+  }
+  function _woMendApply(order, got) {
+    if (currentOrderData !== order || _woLcdInPage() || !_lbdIsActive()) {
+      showToast('Open the service in the Liturgy Builder to put in the whole reading.', 'info');
+      return 0;
+    }
+    {
       var names = [];
       _lbdChange(function() {
         got.forEach(function(g) {
@@ -98891,7 +99181,7 @@ var WO = (function() {
       });
       if (names.length) showToast('Put in the verses missing from ' + names.join(' and ') + ' (only the first part had been fetched)', 'success', _woUndoOpts());
       return names.length;
-    });
+    }
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────
@@ -109151,6 +109441,32 @@ var WO = (function() {
     _ologLast[id] = _ologData(payload, payload.items);
     clearTimeout(_ologTimer[id]);
     _ologTimer[id] = setTimeout(function() { _ologWrite(id); }, _OLOG_WAIT);
+    _woWhoMaybe();
+  }
+  // "Who's editing?" (the operator, 2026-12-22, gotcha 205): changes made on a
+  // device with no name read "Edits on an unnamed device" in the change log,
+  // so when something moved nobody could say who. Asked once a session on a
+  // device with no name, after a change made in the Liturgy Builder, the
+  // Liturgy Book or LCD Projection (the Songbook asks before drawing), and
+  // never while a field is being typed in: the next save asks instead. The
+  // name is the Songbook's (lhc_sbm_me), so a person has one name everywhere.
+  var _woWhoAsked = false;
+  function _woWhoMaybe() {
+    if (_woWhoAsked || _sbmMe() || window.__SBM_PREVIEW || typeof window.customPrompt !== 'function') return;
+    var where = _ologWhere();
+    if (!where || where === 'the Songbook') return;
+    var ae = document.activeElement;
+    if (ae && (ae.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || ''))) return;
+    if (window._customPromptResolve || document.getElementById('lhcAsk')) return;
+    _woWhoAsked = true;
+    var pic = null;
+    try { pic = JSON.parse(sessionStorage.getItem('lhc_pic_session') || 'null'); } catch (e) {}
+    window.customPrompt('Who\u2019s editing?', 'Your name, kept on this device (nobody signs in). The change log and other people\u2019s warnings then say who changed this service.', (pic && pic.name) || '').then(function(v) {
+      var name = String(v || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      if (!name) return;
+      try { localStorage.setItem('lhc_sbm_me', JSON.stringify({ name: name })); } catch (e) {}
+      showToast('Thank you, ' + name.split(' ')[0] + '. Your changes now carry your name.', 'success');
+    });
   }
   function _ologFlushAll() {
     Object.keys(_ologTimer).forEach(function(id) {
@@ -109169,12 +109485,26 @@ var WO = (function() {
     _ologQ[id] = (_ologQ[id] || Promise.resolve()).then(run, run);
     return _ologQ[id];
   }
+  // What the database holds after this device's saves -- not this device's
+  // copy (gotcha 205). A stale copy's save writes only what it changed
+  // (gotchas 194, 196), but its file used to be its whole copy: on 19-20 Dec a
+  // phone's old tab filed the 20 Dec songs where they had been that morning
+  // four times, while the database kept them where Margaret had put them, and
+  // Restore from such a file would have put the old places back. A read that
+  // fails keeps this device's copy, as before.
+  function _ologStored(id, mine) {
+    if (typeof SBQ === 'undefined' || !SBQ.loadOrder) return Promise.resolve(mine);
+    return Promise.resolve(SBQ.loadOrder(id)).then(function(res) {
+      return (res && res.order && Array.isArray(res.items)) ? _ologData(res.order, res.items) : mine;
+    }, function() { return mine; });
+  }
   function _ologWriteNow(id) {
     clearTimeout(_ologTimer[id]);
     _ologTimer[id] = null;
-    var data = _ologLast[id];
-    if (!data) return Promise.resolve(null);
-    return _ologProbe().then(function(ok) {
+    var mine = _ologLast[id];
+    if (!mine) return Promise.resolve(null);
+    var data = null;
+    return _ologStored(id, mine).then(function(d) { data = d; return _ologProbe(); }).then(function(ok) {
       var sb = ok ? _ologSb() : null;
       if (!sb) return null;
       return Promise.resolve(sb.from('order_logs').select('id').eq('order_id', id).neq('kind', 'manual')
@@ -128851,7 +129181,7 @@ var WO = (function() {
     redo: function() { return _lbdIsActive() ? lbdRedo() : woRedo(); },
     lbdRender: lbdRender,
     lbdFillReadings: lbdFillReadings,
-    followRosterNow: function() { return _woFollow('manual').then(function(n) { return Promise.resolve(fillReadingsFromRoster({ quiet: true, auto: true })).catch(function() {}).then(function() { return n; }); }); },
+    followRosterNow: function() { return _woFollow('manual', true).then(function(n) { return Promise.resolve(fillReadingsFromRoster({ quiet: true, auto: true })).catch(function() {}).then(function() { return n; }); }); },
     svlOutline: _svlOutline, svlCounts: _svlCounts, svlOutlineHtml: _svlOutlineHtml, svlItemToggle: _svlItemToggle, lbdSvlItem: lbdSvlItem,
     orderWhen: _woOrderWhen, orderForIso: _woOrderForIso, orderInfoForIso: _woOrderInfoForIso, createOrderForIso: _woCreateOrderForIso, svlUseFromLibrary: svlUseFromLibrary, exportDoc: _woExportDoc,
     libSongWords: _woLibSongWords, sbFontGrid: function() { return _sbmFontGrid(); },

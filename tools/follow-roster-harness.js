@@ -31,6 +31,7 @@ const EXPECT_BROKEN = args.includes('--expect-broken');
 const INDEX = args.find(a => !a.startsWith('--')) || path.join(__dirname, '..', 'Index.html');
 if (!fs.existsSync(INDEX)) { console.error('No such file: ' + INDEX); process.exit(1); }
 const SRC = fs.readFileSync(INDEX, 'utf8');
+const RUNS = [];   // checks that run promises, waited on before the totals
 const lines = SRC.split('\n');
 
 function extractFn(name) {
@@ -139,12 +140,42 @@ check('the prayer, too, waits while its slide is on the wall',
 // ------------------------------------------------------------ 3. when
 console.log('\n3. When: on opening, every 30 seconds while held, at once after a save here');
 const fol = fn('_woFollow'), tick = fn('_woFollowTick');
-check('on every opening, what the Roster changed first, then what is missing (the other way round the fill would note the old reading)',
-  /var filled = _woFollow\('open'\)\.then\(function\(\) \{ return fillReadingsFromRoster\(\{ quiet: true, auto: true \}\); \}\);/.test(fn('_woAutoReadings')) &&
+check('on every opening, what the Roster changed first, then what is missing -- each ASKED about, never put in (gotcha 205)',
+  /var filled = _woFollow\('open'\)\.then\(function\(\) \{ return _woAskFill\(step\); \}\);/.test(fn('_woAutoReadings')) &&
   /if \(_woAutoReadingsDone\[key\]\) \{ _woFollowSoon\(\); return; \}/.test(fn('_woAutoReadings')));
-check('every 30 seconds while an upcoming order is held -- a hidden tab only while something is on the wall -- the follow, the fill, then the prayer',
+check('every 30 seconds while an upcoming order is held -- a hidden tab only while something is on the wall -- the follow, the missing readings, then the prayer, each asked',
   has(/setInterval\(_woFollowTick, 30000\);/) && /document\.visibilityState !== 'visible' && !\(typeof _lcdOnAir === 'function' && _lcdOnAir\(\)\)/.test(tick) &&
-  /_woFollow\('tick'\)\.then\(function\(\) \{[\s\S]*?fillReadingsFromRoster\(\{ quiet: true, auto: true \}\)[\s\S]*?\}\)\.then\(function\(\) \{ return _woFollowPrayer\(step\); \}\);/.test(tick));
+  /_woFollow\('tick'\)\.then\(function\(\) \{[\s\S]*?return _woAskFill\(step\);[\s\S]*?\}\)\.then\(function\(\) \{ return _woFollowPrayer\(step\); \}\)/.test(tick) &&
+  !/fillReadingsFromRoster/.test(tick));
+// Run it: by itself it only asks; Update (allow) puts in that one reading.
+try {
+  const W = { asks: [], applied: [], fetched: [] };
+  const order = { id: 'o', serviceDate: 'Nov 29', template: {}, allItems: [] };
+  const F = new Function('W', 'order',
+    'var currentOrderData = order, _woFollowBusy = false, _woFollowSaid = {}, LiturgyModule = { fetchPassage: 1 };' +
+    'function _woFollowHeld() { return "liturgy"; } function _lbdTypingNow() { return false; } function _yearForOrder() { return 2026; } function _monthFromDateStr() { return 10; }' +
+    'function _woRosterRawFor() { return Promise.resolve({ reading1: "Isaiah 40:3-5", psalm: "none" }); }' +
+    'function _woFollowHave() { return { reading1: [{ id: "r1", ref: "Isaiah 64:1-9" }], psalm: [{ id: "p", ref: "Psalm 80" }] }; }' +
+    'function _woReadingsNoted() { return {}; } function _woReadingTitles() { return {}; }' +
+    'function _woFollowPlan(raw, have) { return [{ role: "reading1", act: "replace", ids: ["r1"], ref: "Isaiah 40:3-5" }, { role: "psalm", act: "remove", ids: ["p"], ref: "" }]; }' +
+    'function _woAskSet(o, kind, list) { W.asks = list.map(function(a) { a.kind = kind; return a; }); }' +
+    'function _woFollowAsk(o, a, have) { return { key: "follow|" + a.role + "|" + (a.act === "remove" ? "none" : a.ref), role: a.role }; }' +
+    'function _woFollowFetch(acts) { W.fetched.push(acts.map(function(a) { return a.role; }).join()); return Promise.resolve({ reading1: { title: "Isaiah 40:3–5", text: "x" } }); }' +
+    'function _woFollowIntoData(o, acts) { W.applied.push(acts.map(function(a) { return a.role; }).join()); return acts; } function _woFollowToast() {}' +
+    'function showToast() {} var console = { warn: function() {} };' +
+    fn('_woFollow') + '\nreturn _woFollow;')(W, order);
+  RUNS.push(F('tick').then(() => {
+    check('by itself: one ask a reading, nothing fetched and nothing changed',
+      W.asks.length === 2 && W.asks[0].kind === 'follow' && W.asks.map(a => a.key).join() === 'follow|reading1|Isaiah 40:3-5,follow|psalm|none' &&
+      !W.fetched.length && !W.applied.length, JSON.stringify(W));
+    return F('ask', ['psalm']);
+  }).then(() => {
+    check('Update on one reading puts in that one only', W.applied.join() === 'psalm' && W.fetched.join() === 'psalm', JSON.stringify(W));
+    return F('manual', true);
+  }).then(() => {
+    check('the service page\'s Update now (true) puts them all in', W.applied[1] === 'reading1,psalm', JSON.stringify(W));
+  }).catch(e => check('the follow runs', false, e.stack)));
+} catch (e) { check('the follow runs', false, e.stack); }
 check('held means LCD Projection in the page or the builder open, on an upcoming order that is not a songbook\'s; never under typing',
   /if \(_woLcdInPage\(\)\) return 'service';\s*if \(_lbdIsActive\(\)\) return 'liturgy';/.test(fn('_woFollowHeld')) && /!_woOrderIsUpcoming\(o\)/.test(fn('_woFollowHeld')) &&
   /standalone_/.test(fn('_woFollowHeld')) && /_lbdTypingNow\(\)/.test(fol));
@@ -155,8 +186,8 @@ check('a save of a reading or a prayer here says so, and an open order follows a
   (SRC.match(/new CustomEvent\('lhc:prayers-changed'/g) || []).length === 2);
 check('the Roster is read fresh, the four readings\' rows only; the prayer fresh too',
   /\.in\('role_id', _WO_READ_ROLES\)/.test(fn('_woRosterRawFor')) && /SBQ_PRAYERS\.get\(iso, \{ fresh: true \}\)/.test(fn('_woFollowPrayer')));
-check('the service page\'s Update now opens it in the Builder, which follows; the Builder\'s own way in too',
-  has(/followRosterNow: function\(\) \{ return _woFollow\('manual'\)/) && /_llOpenInBuilder\(d\.order\.id, function\(\) \{ WO\.followRosterNow\(\); \}\);/.test(fn('spoFollow')));
+check('the service page\'s Update now opens it in the Builder, which follows (that press is the Update); the Builder\'s own way in too',
+  has(/followRosterNow: function\(\) \{ return _woFollow\('manual', true\)/) && /_llOpenInBuilder\(d\.order\.id, function\(\) \{ WO\.followRosterNow\(\); \}\);/.test(fn('spoFollow')));
 
 // ------------------------------------------------------------ 4. the fill
 console.log('\n4. The fill notes a reading as the Roster\'s only when it is');
@@ -246,6 +277,7 @@ check('the card shows it under the comparison with the original, for a liturgy i
   /Readings from the Roster<\/b>/.test(fn('_spFollowHtml')) && /Update the order now/.test(fn('_spFollowHtml')) && /Prayer of the Day from the Readings page<\/b>/.test(fn('_spFollowHtml')) &&
   /SBQ_LECT_SOURCES\.getLatest\(\)/.test(fn('_spLoadDate')) && /SBQ_PRAYERS\.get\(next\.key, \{ fresh: true \}\)/.test(fn('_spLoadDate')));
 
+Promise.all(RUNS).then(() => {
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (EXPECT_BROKEN) {
   if (fail === 0) {
@@ -256,3 +288,4 @@ if (EXPECT_BROKEN) {
   process.exit(0);
 }
 process.exit(fail ? 1 : 0);
+});

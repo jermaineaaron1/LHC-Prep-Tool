@@ -114,10 +114,11 @@ function check(label, ok, detail) {
   // ------------------------------------------------------------ 3. the mend
   console.log('\n3. An upcoming order fetches a cut-short reading whole');
   function mendScope(st) {
-    const body = ['_woRefPieces', '_woReadingGaps', '_woReadingWhole', '_woReadingRef', '_woReadingText', '_woScriptureSlides', '_woScriptureSlideKind', '_woMendReadings'].map(extractFn).join('\n');
+    const body = ['_woRefPieces', '_woReadingGaps', '_woReadingWhole', '_woReadingRef', '_woReadingText', '_woScriptureSlides', '_woScriptureSlideKind', '_woMendReadings', '_woMendApply'].map(extractFn).join('\n');
     return new Function('S', 'setTimeout', varLine('_SCR_ALLELUIA') + '\n' + varLine('_SCR_GOSPEL_RESPONSE') + '\n' + varLine('_SCR_READING_RESPONSE') + '\n' +
       'var currentOrderData = S.order, _sbStandaloneId = null, LiturgyModule = { fetchPassage: function(r, t) { S.asked.push(r + "|" + t); return Promise.resolve(S.answer(r)); } };' +
-      'function _woOrderIsUpcoming() { return S.upcoming; } function _woLcdInPage() { return S.lcd; }' +
+      'function _woOrderIsUpcoming() { return S.upcoming; } function _woLcdInPage() { return S.lcd; } function _lbdIsActive() { return !S.lcd; }' +
+      'function _woAskSet(o, kind, list) { S.asks = (S.asks || []).concat(list.map(function(a) { a.kind = kind; return a; })); }' +
       'function _lbdChange(f) { S.changes++; return f() !== false; } function showToast(m, k, o) { S.toasts.push(m); S.undo = o; } function _woUndoOpts() { return { action: "Undo" }; }\n' +
       body + '\nvar _woMendDone = {};\nreturn { mend: _woMendReadings, done: function() { return _woMendDone; } };')(st, f => { f(); return 1; });
   }
@@ -135,7 +136,8 @@ function check(label, ok, detail) {
       { id: 'l1', itemType: 'liturgy', title: 'Invocation', slides: [{ content: 'L: In the Name' }] }] },
     upcoming: true, lcd: false, changes: 0, toasts: [], asked: [], answer: r => ({ text: whole[r], reference: r })
   }, extra || {});
-  const run = async st2 => { try { const m = mendScope(st2); await m.mend(); return m; } catch (e) { st2.err = e.message; return { mend: async () => {}, done: () => ({}) }; } };
+  // Update pressed (allow): put in at once. By itself it only ASKS (gotcha 205).
+  const run = async (st2, allow) => { try { const m = mendScope(st2); await m.mend(allow === undefined ? true : allow); return m; } catch (e) { st2.err = e.message; return { mend: async () => {}, done: () => ({}) }; } };
   let st = mk(), detail = '';
   let M = await run(st); detail = st.err || '';
   const it1 = st.order.allItems[0], it2 = st.order.allItems[1];
@@ -159,9 +161,15 @@ function check(label, ok, detail) {
   check('a fetch that is still short, or numbered some other way, replaces nothing', !st.err && st.changes === 0 &&
     /\[4\] They shall/.test(words(st.order.allItems[0])) && /\[8\] He was not the light/.test(words(st.order.allItems[1])), st.err);
 
+  // By itself it ASKS first (the operator, 2026-12-22, gotcha 205).
+  st = mk(); M = await run(st, false);
+  check('by itself it only asks: nothing changes, one ask naming the readings', st.changes === 0 && (st.asks || []).length === 1 && st.asks[0].kind === 'mend' &&
+    /Isaiah 61:1-4, 8-11 and John 1:6-8, 19-28 have only the first part/.test(st.asks[0].text) && /\[4\] They shall/.test(words(st.order.allItems[0])), JSON.stringify(st.asks));
+  if (st.asks && st.asks[0]) { st.asks[0].run(); }
+  check('...and its Update puts them in, in one step', st.changes === 1 && /\[11\] h/.test(words(st.order.allItems[0])) && /\[19\] d/.test(words(st.order.allItems[1])));
   const ar = fn('_woAutoReadings');
-  check('it runs after the roster\'s readings are filled in, when the builder opens an upcoming order',
-    /var filled = _woFollow\('open'\)\.then\(function\(\) \{ return fillReadingsFromRoster\(\{ quiet: true, auto: true \}\); \}\);\r?\n\s*\/\/[^\n]*\r?\n\s*if \(step === 'liturgy'\) Promise\.resolve\(filled\)\.then\(_woMendReadings, _woMendReadings\);/.test(ar));
+  check('it asks after the Roster\'s missing readings are asked for, when the builder opens an upcoming order',
+    /var filled = _woFollow\('open'\)\.then\(function\(\) \{ return _woAskFill\(step\); \}\);[\s\S]{0,200}?if \(step === 'liturgy'\) Promise\.resolve\(filled\)\.then\(function\(\) \{ return _woMendReadings\(false\); \}/.test(ar));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   if (EXPECT_BROKEN) {

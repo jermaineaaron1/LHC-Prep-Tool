@@ -92,7 +92,7 @@ const MISSING = WO_FNS.filter((n, i) => !WO_BODIES[i] && n !== '_woYearMade');
 const STUBS = ['Date', 'STATE', 'savedOrders', 'currentOrderData', 'LHC_Offline', 'setTimeout',
   '_loadingOrder', '_sbStandaloneId', '_woLcdInPage', '_lbdIsActive', 'fillReadingsFromRoster',
   'SBQ_PRAYERS', 'window', 'LiturgyModule', '_woReadingGaps', '_woReadingRef', '_woReadingText',
-  '_woPrayerIntoData', '_woPrayerIntoLcd'];
+  '_woPrayerIntoData', '_woPrayerIntoLcd', '_woAskFill'];
 const FACTORY = MISSING.length ? null : new Function(STUBS.join(','),
   WO_CONSTS + '\nvar _woAutoReadingsDone = {}, _woAutoPrayerDone = {}, _woMendDone = {}, _woAutoOfflineDone = false;\n' +
   // The follow (2026-11-21) runs before the fill; stood in for here, at once.
@@ -124,7 +124,10 @@ function wo(opts) {
     window: { lhcDayPrayer: {}, LHC_Offline: offline },
     LiturgyModule: { get fetchPassage() { log.mendLooked++; return null; } },
     _woReadingGaps: () => [], _woReadingRef: () => '', _woReadingText: () => '',
-    _woPrayerIntoData: () => false, _woPrayerIntoLcd: () => false
+    _woPrayerIntoData: () => false, _woPrayerIntoLcd: () => false,
+    // The Roster's missing readings are ASKED about since 2026-12-22 (gotcha
+    // 204); counted as the fill was: what matters here is which orders get it.
+    _woAskFill: () => { log.readings++; return Promise.resolve(); }
   };
   const api = FACTORY.apply(null, STUBS.map(k => stubs[k]));
   api.log = log;
