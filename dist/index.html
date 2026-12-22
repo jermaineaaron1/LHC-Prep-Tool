@@ -277,6 +277,12 @@
       try {
         h = new Headers(o.headers || (input && typeof input !== 'string' && input.headers) || {});
         h.set('x-lhc-save', String(SAVE));
+        // Who is writing, for the database's record of what was taken out
+        // (gotcha 205): this device's name, URI-encoded (a header carries
+        // Latin-1 only). Nothing when the device has none.
+        var who = '';
+        try { who = String((JSON.parse(localStorage.getItem('lhc_sbm_me') || 'null') || {}).name || '').trim().slice(0, 40); } catch (e2) {}
+        if (who) h.set('x-lhc-who', encodeURIComponent(who));
       } catch (e) { return init; }
       o.headers = h;
       return o;
@@ -11471,6 +11477,15 @@ tr.is-ovswipe > td:last-child { position: relative; }
 .olog-save { border: 2px solid #111; background: #111; color: #fff; }
 .olog-save:hover { background: #2a2f36; }
 .olog-list { display: flex; flex-direction: column; gap: 8px; }
+.olog-removed { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 12px; padding: 10px 12px; border: 2px dashed #8a6d1c; border-radius: 12px;
+  background: #fffaf0; color: #1f2933; text-align: left; cursor: pointer; font: 400 0.84rem 'Poppins', sans-serif; }
+.olog-removed:hover { background: #fdf3d6; }
+.olog-removed > i:first-child { color: #8a6d1c; font-size: 1.1rem; }
+.olog-removed span { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.olog-removed small { color: #6b5b3a; font-size: 0.76rem; }
+.olog-removed > i:last-child { color: #8a6d1c; }
+.olog-rmrow .olog-rt { display: flex; flex-direction: column; gap: 2px; }
+.olog-rmrow .olog-mini { flex: 0 0 auto; white-space: nowrap; }
 .olog-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border: 2px solid #2b2419; border-radius: 12px; background: #fff; }
 .olog-ri { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; }
 .olog-ri--auto { background: #e6f4ef; color: #0d6e5f; }
@@ -110299,8 +110314,13 @@ var WO = (function() {
     var titleOf = {};
     vItems.forEach(function(x) { if (x.itemType === 'scripture') { var r = _woRoleOf(x); if (r && !titleOf[r]) titleOf[r] = x.title || ''; } });
     return _lbdChange(function() {
-      var cur = {};
+      var cur = {}, had = {};
       songOrderSections.forEach(function(s) { if (s && s.id) cur[s.id] = s; });
+      (o.allItems || []).forEach(function(x) { if (x && x.id) had[x.id] = true; });
+      // A part the version brings back is one this device saw and saw go:
+      // the save would take it for another device's deletion and skip it
+      // (gotcha 188), and the restore would last until the next reload.
+      _woForgetSeen(items.map(function(x) { return x && x.id; }).filter(function(id) { return id && !cur[id] && !had[id]; }));
       o.sectionLayout = clone(tpl.sectionLayout || []);
       o.clearedSections = clone(tpl.clearedSections || []);
       o.allItems = clone(vItems);
@@ -110337,6 +110357,216 @@ var WO = (function() {
       o.template.rosterReadings = rn;
       o.template.rosterReadingTitles = rt;
     });
+  }
+
+  // ── Recently removed (the operator, 2026-12-22, gotcha 205) ─────────────
+  //
+  // The database keeps every part and section taken out of an order for 60
+  // days (migrations/2026-12-22_removed_parts_safety_net.sql: triggers into
+  // order_items_removed and order_sections_removed). The change log's
+  // "Recently removed" lists what is not in the service now, each with Put
+  // back -- one Builder change, one Undo.
+  function _woForgetSeen(ids) {
+    var oid = currentOrderData && currentOrderData.id;
+    var seen = oid && typeof SBQ !== 'undefined' && SBQ._knownItems && SBQ._knownItems[oid];
+    if (!seen) return;
+    (ids || []).forEach(function(id) { if (id) delete seen[id]; });
+  }
+  function _rmWords(rd) {
+    rd = rd || {};
+    var sl = Array.isArray(rd.slides) ? rd.slides : [];
+    var t = sl.map(function(x) { return String((x && x.content) || ''); }).join('\n');
+    if (!t.trim() && rd.content && typeof rd.content === 'object') t = String(rd.content.text || '');
+    return t.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  // What is listed (pure): items and sections as read, newest first, and the
+  // service as it is now -- { ids, secs: { id: title }, parts: [{ id, itemType,
+  // title, words, sourceId, sectionId }] }. Each removed thing once (its
+  // latest removal); not what is in the service now, nor what only changed
+  // its id (a liturgy moved to another section, a part LCD Projection
+  // numbered again: the same kind and words are still here). A part of a
+  // section that was removed goes under that section.
+  function _rmModel(items, sections, now) {
+    now = now || {};
+    var ids = now.ids || {}, secs = now.secs || {}, parts = now.parts || [];
+    var seenI = {}, seenS = {}, outS = [], bySec = {}, loose = [];
+    (sections || []).forEach(function(r) {
+      if (!r || !r.section_id || seenS[r.section_id] || secs[r.section_id]) return;
+      seenS[r.section_id] = true;
+      var e = { kind: 'section', id: r.section_id, row: r, title: String((r.section && r.section.title) || 'A section'), when: r.removed_at, who: r.removed_by || '', parts: [] };
+      bySec[r.section_id] = e;
+      outS.push(e);
+    });
+    (items || []).forEach(function(r) {
+      if (!r || !r.item_id || seenI[r.item_id]) return;
+      seenI[r.item_id] = true;
+      var rd = r.row_data || {}, type = r.item_type || rd.item_type || '';
+      if (ids[r.item_id] || type === 'blank') return;
+      var words = _rmWords(rd), src = rd.source_id || '';
+      var still = parts.some(function(p) {
+        if (p.itemType !== type) return false;
+        if (type === 'song') return !!src && p.sourceId === src && p.sectionId === (r.section_id || '');
+        if (type === 'liturgy' && src && p.sourceId === src) return true;
+        return !!words && p.words === words && String(p.title || '') === String(r.title || rd.title || '');
+      });
+      if (still) return;
+      var e = { kind: 'item', id: r.item_id, row: r, type: type, title: String(r.title || rd.title || '') || (words ? words.slice(0, 50) : 'A part'),
+        words: words, sectionId: r.section_id || '', when: r.removed_at, who: r.removed_by || '' };
+      if (bySec[e.sectionId]) { bySec[e.sectionId].parts.push(e); return; }
+      e.secTitle = secs[e.sectionId] || '';
+      e.orphan = !secs[e.sectionId];
+      loose.push(e);
+    });
+    return outS.concat(loose).sort(function(a, b) { return String(b.when || '').localeCompare(String(a.when || '')); }).slice(0, 60);
+  }
+  function _rmNow() {
+    var o = currentOrderData || {}, ids = {}, secs = {}, parts = [];
+    (o.allItems || []).forEach(function(x) {
+      if (!x || !x.id) return;
+      ids[x.id] = true;
+      parts.push({ id: x.id, itemType: x.itemType, title: x.title || '', sourceId: x.sourceId || '', sectionId: x.sectionId || '',
+        words: _rmWords({ slides: x.slides, content: x.content }) });
+    });
+    songOrderSections.forEach(function(x) {
+      if (!x || !x.id) return;
+      ids[x.id] = true;
+      (Array.isArray(x.serviceSections) && x.serviceSections.length ? x.serviceSections : [x.sectionId || '']).forEach(function(sec) {
+        parts.push({ id: x.id, itemType: x.itemType === 'blank' ? 'blank' : 'song', title: x.title || '', sourceId: x.songId || '', sectionId: sec || '' });
+      });
+    });
+    _woSectionList().forEach(function(sc) { secs[sc.id] = sc.title || 'A section'; });
+    return { ids: ids, secs: secs, parts: parts };
+  }
+  function _rmLoad(U) {
+    var sb = _ologSb();
+    U.rm = { rows: null, err: '', missing: false };
+    if (!sb) { U.rm.err = 'no connection'; return Promise.resolve(); }
+    var q = function(t, cols) { return sb.from(t).select(cols).eq('order_id', U.orderId).order('removed_at', { ascending: false }).limit(300); };
+    return Promise.all([
+      q('order_items_removed', 'id,item_id,item_type,section_id,title,row_data,removed_by,removed_at'),
+      q('order_sections_removed', 'id,section_id,section,before_ids,removed_by,removed_at')
+    ]).then(function(rs) {
+      if (_ologUI !== U) return;
+      var bad = rs[0].error || rs[1].error;
+      if (bad) {
+        if (_ologMissing(bad)) U.rm.missing = true; else U.rm.err = bad.message || 'not read';
+      } else {
+        U.rm.items = rs[0].data || [];
+        U.rm.sections = rs[1].data || [];
+        U.rm.rows = _rmModel(U.rm.items, U.rm.sections, _rmNow());
+      }
+      _ologDraw();
+    }, function(e) { if (_ologUI === U) { U.rm.err = (e && e.message) || 'not read'; _ologDraw(); } });
+  }
+  function _rmWho(w) {
+    if (!w) return '';
+    try { return decodeURIComponent(w); } catch (e) { return w; }
+  }
+  function _rmHtml(U) {
+    var top = '<button type="button" class="olog-back" data-olog="back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> All files</button>' +
+      '<div class="olog-fname">Recently removed</div>' +
+      '<div class="olog-fmeta">Parts and sections taken out of this service in the last 60 days, by anyone, on any device.</div>';
+    var R = U.rm || {};
+    if (R.missing) {
+      return top + '<div class="olog-empty"><i class="fa-solid fa-database" aria-hidden="true"></i><p>This needs one step in Supabase first: run ' +
+        '<b>migrations/2026-12-22_removed_parts_safety_net.sql</b> in the SQL editor. From then on, whatever is taken out is kept here.</p></div>';
+    }
+    if (R.err) return top + '<div class="olog-empty"><p>Could not read it (' + _lbdEsc(R.err) + ').</p><button type="button" class="olog-secondary" data-olog="removed">Try again</button></div>';
+    if (!R.rows) return top + '<div class="olog-wait">Reading…</div>';
+    if (!R.rows.length) return top + '<div class="olog-empty"><p>Nothing has been taken out of this service that is not in it now.</p></div>';
+    var icon = { section: 'fa-layer-group', song: 'fa-music', liturgy: 'fa-hands-praying', scripture: 'fa-bible', slides: 'fa-display', video: 'fa-video', content: 'fa-file-lines' };
+    var line = function(e) {
+      var who = _rmWho(e.who);
+      var where = e.kind === 'section'
+        ? (e.parts.length ? 'with ' + e.parts.length + (e.parts.length === 1 ? ' part' : ' parts') : 'empty')
+        : (e.orphan ? (e.type === 'song' ? 'its section is gone: it goes back waiting for a section' : 'its section is no longer in this service') : 'from ' + (e.secTitle || 'its section'));
+      return _lbdEsc(_ologWhen(e.when)) + (who ? ' · ' + _lbdEsc(who) : '') + ' · ' + _lbdEsc(where);
+    };
+    var list = R.rows.map(function(e) {
+      var can = e.kind === 'section' || !e.orphan || e.type === 'song';
+      var put = e.kind === 'section'
+        ? '<button type="button" class="olog-mini olog-mini--ok" data-olog="rm-sec" data-rid="' + _lbdEsc(e.id) + '">Put back' + (e.parts.length ? ' with its parts' : '') + '</button>'
+        : (can ? '<button type="button" class="olog-mini olog-mini--ok" data-olog="rm-put" data-rid="' + _lbdEsc(e.id) + '">Put back</button>' : '');
+      return '<div class="olog-row olog-rmrow"><span class="olog-ri olog-ri--' + (e.kind === 'section' ? 'manual' : 'auto') + '" aria-hidden="true"><i class="fa-solid ' + (icon[e.kind === 'section' ? 'section' : e.type] || 'fa-file-lines') + '"></i></span>' +
+        '<span class="olog-rt"><span class="olog-rn">' + _lbdEsc(e.title) + '</span><span class="olog-rm">' + line(e) + '</span>' +
+        (e.kind === 'section' && e.parts.length ? '<span class="olog-rm">' + _lbdEsc(e.parts.map(function(p) { return p.title; }).join(' · ')) + '</span>' : '') +
+        '</span>' + put + '</div>';
+    }).join('');
+    return top + '<div class="olog-list">' + list + '</div>' +
+      '<p class="olog-note">Put back is one change in the Liturgy Builder, with Undo. A part goes back into its section where it was; a section goes back after the section it followed.</p>';
+  }
+  function _rmFind(kind, id) {
+    var R = _ologUI && _ologUI.rm;
+    return R && R.rows ? R.rows.filter(function(e) { return e.kind === kind && e.id === id; })[0] : null;
+  }
+  // One part back, inside a _lbdChange: a song into songOrderSections (as a
+  // load reads it), any other part into allItems before the first part of
+  // its section that stood after it.
+  function _rmPutPart(e, scratchOk) {
+    var o = currentOrderData;
+    var it = SBQ._itemFromRow(JSON.parse(JSON.stringify(e.row.row_data || {})));
+    _woForgetSeen([it.id]);
+    if (it.itemType === 'song' || it.itemType === 'blank') {
+      var scratch = { songs: [], serviceSectionSongs: {}, serviceSectionItems: {} };
+      _absorbOrderItem(it, scratch);
+      var song = scratch.songs[0];
+      if (!song) return false;
+      if (e.orphan) { song.serviceSections = []; song.sectionId = ''; _woSongsTakenOutOfSections[song.id] = true; }
+      else delete _woSongsTakenOutOfSections[song.id];
+      songOrderSections.push(song);
+      return true;
+    }
+    var all = o.allItems || (o.allItems = []), at = -1, last = -1;
+    all.forEach(function(x, k) {
+      if (!x || x.sectionId !== it.sectionId) return;
+      last = k;
+      if (at < 0 && (x.sortOrder || 0) > (it.sortOrder || 0)) at = k;
+    });
+    all.splice(at >= 0 ? at : (last >= 0 ? last + 1 : all.length), 0, it);
+    if (it.itemType === 'liturgy' && Array.isArray(o.clearedSections)) {
+      o.clearedSections = o.clearedSections.filter(function(c) { return !(c.sectionId === it.sectionId && c.sourceId === it.sourceId); });
+    }
+    return true;
+  }
+  function _rmCanEdit() {
+    if (typeof _woLcdInPage === 'function' && _woLcdInPage()) { showToast('Close LCD Projection and put it back from the Liturgy Builder.', 'info'); return false; }
+    if (!_lbdIsActive()) { showToast('Open the service in the Liturgy Builder to put it back.', 'info'); return false; }
+    return true;
+  }
+  function _rmPut(id) {
+    var e = _rmFind('item', id);
+    if (!e || !_rmCanEdit()) return;
+    var done = _lbdChange(function() { return _rmPutPart(e) ? undefined : false; });
+    if (done) {
+      _lbdUndoBanner('\u201c' + e.title + '\u201d is back' + (e.orphan ? ', waiting for a section' : (e.secTitle ? ' in ' + e.secTitle : '')) + '.', 'success');
+      _rmRedraw();
+    }
+  }
+  function _rmPutSection(id) {
+    var e = _rmFind('section', id);
+    if (!e || !_rmCanEdit()) return;
+    var done = _lbdChange(function() {
+      var lay = _woEnsureLayout();
+      if (lay.some(function(s) { return s && s.id === e.id; })) return false;
+      var before = Array.isArray(e.row.before_ids) ? e.row.before_ids : [], at = 0;
+      for (var k = before.length - 1; k >= 0; k--) {
+        var idx = -1;
+        lay.forEach(function(s, j) { if (s && s.id === before[k]) idx = j; });
+        if (idx >= 0) { at = idx + 1; break; }
+      }
+      lay.splice(at, 0, JSON.parse(JSON.stringify(e.row.section || { id: e.id, title: e.title })));
+      e.parts.forEach(function(p) { p.orphan = false; _rmPutPart(p); });
+    });
+    if (done) {
+      _lbdUndoBanner('The section \u201c' + e.title + '\u201d is back' + (e.parts.length ? ' with ' + e.parts.length + (e.parts.length === 1 ? ' part' : ' parts') : '') + '.', 'success');
+      _rmRedraw();
+    }
+  }
+  function _rmRedraw() {
+    var U = _ologUI;
+    if (!U || !U.rm || !U.rm.items) return;
+    U.rm.rows = _rmModel(U.rm.items, U.rm.sections, _rmNow());
+    _ologDraw();
   }
 
   // ── The change log's window ─────────────────────────────────────────────
@@ -110405,7 +110635,7 @@ var WO = (function() {
       '<div class="olog-ttl"><div class="olog-t">Change log</div><div class="olog-sub">' + _lbdEsc(o.title || '') + '</div></div>' +
       '<button type="button" class="olog-x" data-olog="close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>';
     el.innerHTML = '<div class="olog" role="dialog" aria-modal="true" aria-label="Change log">' + head +
-      '<div class="olog-body">' + (U.view === 'file' ? _ologFileHtml(U) : _ologListHtml(U)) + '</div></div>';
+      '<div class="olog-body">' + (U.view === 'file' ? _ologFileHtml(U) : U.view === 'removed' ? _rmHtml(U) : _ologListHtml(U)) + '</div></div>';
     if (U.renaming) {
       var inp = el.querySelector('.olog-in');
       if (inp) { inp.focus(); inp.select(); }
@@ -110424,7 +110654,8 @@ var WO = (function() {
     var top = '<div class="olog-bar"><div class="olog-me"><i class="fa-solid fa-user" aria-hidden="true"></i><span>' +
       (who ? 'You are <b>' + _lbdEsc(who) + '</b>' : 'No name on this device') + '</span>' +
       '<button type="button" class="olog-link" data-olog="me">' + (who ? 'Change' : 'Give your name') + '</button></div>' +
-      '<button type="button" class="olog-save" data-olog="save-now"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><span>Save a copy now</span></button></div>';
+      '<button type="button" class="olog-save" data-olog="save-now"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><span>Save a copy now</span></button></div>' +
+      '<button type="button" class="olog-removed" data-olog="removed"><i class="fa-solid fa-trash-arrow-up" aria-hidden="true"></i><span><b>Recently removed</b><small>Parts and sections taken out, ready to put back</small></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>';
     if (!U.rows) return top + '<div class="olog-wait">Reading the log…</div>';
     if (!U.rows.length) return top + '<div class="olog-empty"><p>Nothing is logged yet. A file is kept by itself as soon as someone edits this liturgy.</p></div>';
     var mine = (_ologSits()[U.orderId] || {}).id;
@@ -110491,6 +110722,9 @@ var WO = (function() {
     else if (act === 'rn-save') { var inp = rowEl && rowEl.querySelector('.olog-in'); _ologRename(id, inp ? inp.value : ''); }
     else if (act === 'delete') _ologDelete(id);
     else if (act === 'back') { U.view = 'list'; U.open = null; U.data = null; U.err = ''; _ologDraw(); _ologRefresh(); }
+    else if (act === 'removed') { U.view = 'removed'; _ologDraw(); _rmLoad(U); }
+    else if (act === 'rm-put') _rmPut(b.getAttribute('data-rid'));
+    else if (act === 'rm-sec') _rmPutSection(b.getAttribute('data-rid'));
     else if (act === 'restore') _ologRestore();
     else if (act === 'over') _ologSaveOver();
   }
@@ -110505,7 +110739,7 @@ var WO = (function() {
       e.preventDefault();
       e.stopPropagation();
       if (U.renaming) { U.renaming = null; _ologDraw(); }
-      else if (U.view === 'file') { U.view = 'list'; U.open = null; U.data = null; _ologDraw(); _ologRefresh(); }
+      else if (U.view === 'file' || U.view === 'removed') { U.view = 'list'; U.open = null; U.data = null; _ologDraw(); _ologRefresh(); }
       else lbdLogClose();
     }
   }
