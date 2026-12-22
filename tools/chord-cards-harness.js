@@ -243,7 +243,7 @@ const B = L(() => C.book({ cards: [
 check('a card kept: its chord cleaned, notes sorted and deduped, bad ones dropped', B && [B.cards.length, B.cards[0].chord, B.cards[0].notes], [1, 'F', [41, 57, 65]]);
 check('...a shape that is not six strings dropped, an unknown style made plain, the step held', B && [B.cards[0].frets, B.cards[0].style, B.cards[0].step], [null, 'block', 24]);
 check('a sequence kept with its empty steps dropped and its speed held', B && [B.seqs.length, B.seqs[0].steps.length, B.seqs[0].bpm, B.seqs[0].beats], [1, 1, 240, 1]);
-check('nothing stored is an empty book', L(() => C.book(null)), { cards: [], seqs: [], pass: [] });
+check('nothing stored is an empty book', L(() => C.book(null)), { cards: [], seqs: [], pass: [], rows: [] });
 const other = { cards: [{ id: 'theirs', chord: 'C', when: '1' }], seqs: [] };
 check('a card put in over the book as stored leaves another device\'s card', L(() => C.put(other, 'cards', { id: 'mine', chord: 'F' }).cards.map(c => c.id)), ['theirs', 'mine']);
 check('a card put in again replaces it by its id', L(() => C.put(C.put(other, 'cards', { id: 'mine', chord: 'F', memo: 'a' }), 'cards', { id: 'mine', chord: 'F', memo: 'b' }).cards.map(c => c.memo)), ['', 'b']);
