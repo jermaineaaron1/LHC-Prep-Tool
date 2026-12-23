@@ -140,7 +140,7 @@ section('1. several at once');
 
 // ---- the editor, run with what it reads stood in ----
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsKey', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml', '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved',
-  '_ccStDown', '_ccStMove', '_ccStUp', '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStStep', '_ccStSign', '_ccStBarHtml', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsBarAt', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv',
+  '_ccStDown', '_ccStMove', '_ccStUp', '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStStep', '_ccStSign', '_ccStBarHtml', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsBarAt', '_ccPsAbc', '_ccPsKeyOf', '_ccPsKeysHtml', '_ccPsShown', '_ccStMarksHtml', '_ccStMarks', '_ccMkOver', '_ccMkDyns', '_ccMkOpen', '_ccMkType', '_ccMkNext', '_ccMkDo', '_ccMkHtml', '_ccStSep', '_ascBtn', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv',
   '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccStWords', '_ccStWordsHtml', '_ccStWordOf', '_ccStPaint',
   '_ccPsSecs', '_ccPsWhere', '_ccPsMine', '_ccPsSecName', '_ccPsCardHtml', '_ccPsOpen', '_ccPsLeave', '_ccPsSave', '_ccPsPlay', '_ccPsSound', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScPlay', '_ccScStripHtml', '_ccScBtnHtml'];
 const line = (re, or) => (SRC.match(re) || [or])[0];
@@ -157,6 +157,7 @@ function env() {
     localStorage: { getItem: () => null, setItem: () => {} }, navigator: {}, painted: 0, heard: [], toasts: [], timers: [], started: [], lit: [], on: {}, book: { cards: [], seqs: [], pass: [], rows: [] }, now: 10, cleared: 0,
   };
   e.window = { lhcChords: C, addEventListener: (t, f) => { e.on[t] = f; }, removeEventListener: (t) => { delete e.on[t]; } };
+  e._asc = null;
   vm.createContext(e);
   vm.runInContext(`
     var _ccS = null, _ccNow = '', _ccIns = null, _ccVoices = [], _ccTimers = [], _ccOut = {}, asked = 'discard';

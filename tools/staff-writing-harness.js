@@ -155,7 +155,7 @@ section('4. the changes');
 // ---- the editor, run with what it reads stood in ----
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsKey', '_ccPsEl', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml',
   '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved', '_ccStDown', '_ccStMove', '_ccStUp', '_ccStPick', '_ccStWrite', '_ccStDrop',
-  '_ccStStep', '_ccStSign', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName'];
+  '_ccStStep', '_ccStSign', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccPsAbc', '_ccPsKeyOf', '_ccPsKeysHtml', '_ccPsShown', '_ccStMarksHtml', '_ccStMarks', '_ccMkOver', '_ccMkDyns', '_ccMkOpen', '_ccMkType', '_ccMkNext', '_ccMkDo', '_ccMkHtml', '_ccStSep', '_ascBtn', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName'];
 const VARS = [(SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0], (SRC.match(/  var _CC_ST_KEY = [^\n]*/) || ['var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'])[0], 'var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; } function _ccPsOrnHtml() { return ""; } function _ccStSlidesHtml() { return ""; }'];
 function env() {
   const store = {};
@@ -306,7 +306,7 @@ section('7. read off the drawing');
   const A = T(() => C.passAbc({ meter: '4/4', bars: 2, notes: [{ m: 72, s: 16, d: 4, h: 'r' }] }, 0, 'C', { slot: 4, per: 4 }));
   const removed = [], sg = A.segs[0], attrs = {};
   const n = (c, x, type) => ({ el_type: type || 'note', startChar: c, abselem: { x: x, elemset: ['head'], notePositions: type ? null : [{ x: x + 4.9, y: 0 }] } });
-  E.A = A; A.k = 2;
+  E.A = A; A.k = 2; A.p = { meter: '4/4', bars: 2 };
   E.TUNE = { lines: [{ staff: [{ voices: [[n(sg.c - 1, 200)]] }, { voices: [[]] }, { voices: [A.slots.map((q, i) => n(i === 4 ? q.c - 1 : q.c, 40 + i * 40)).concat([n(A.slots[4].c - 2, 190, 'bar')])] }] }],
     engraver: { staffgroups: [{ startx: 10, w: 380, staffs: [{ absoluteY: 60 }, { absoluteY: 131 }, { absoluteY: 202 }] }] } };
   E.BOX = { querySelector: () => ({ getAttribute: (k) => (k === 'width' ? '400' : '260'), setAttribute: (k, v) => { attrs[k] = v; }, querySelectorAll: (q) => [{ remove: () => removed.push(q.slice(0, 12)) }] }), removeAttribute: () => {} };
