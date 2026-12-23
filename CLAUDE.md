@@ -47,7 +47,7 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-209) |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-210) |
 | `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
@@ -339,8 +339,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
      recordings of it and its line's chords played in order -- for that spot,
      or every F in the song; More > Chord cards lists them, the sequences
      people build, and **written-out passages**: the exact notes of an intro
-     or a run, written straight on the staff (or on a note grid) and played
-     as written (gotchas 207, 209). **Instrument parts** (the controls card, under the chords
+     or a run, written straight on the staff (or on a note grid), starting
+     from that section's chords and words, and played as written (gotchas
+     207, 209, 210). **Instrument parts** (the controls card, under the chords
      switch, and More): a device shows ONE part -- the song's chords, or the
      keys', the guitar's (a capo shows the shapes) or the bass's in their
      place -- and print and Word set out the part chosen (gotcha 208). The song's, in every service, moving with the key sung. On a desk or a tablet its
@@ -13100,6 +13101,55 @@ the anon key -- verify as `postgres`, not as the app.
     - Testing: the picture is redrawn in a promise, so wait a tick between two
       scripted presses.
     `tools/staff-writing-harness.js` checks it (82 checks), with 39 mutation
+    cases.
+
+210. **A passage starts as its section's chords, its words between the
+    staves.** From the operator (2026-12-23), on an empty staff: "Can the
+    chord notes already be pre-filled in the notation staff, and the user
+    will edit, ammend from there", with "Lyrics" drawn between the staves.
+    - **What goes in** (`_ccPsFilled`): `lhcChords.fillOf` reads a section's
+      chords off the sheet in order, each with the words sung on it;
+      `passFill` makes them notes: a card's own notes (else plain ones), its
+      own rhythm (else the playing section's beats, strikes and staccato),
+      split by `hands` -- what the pictures show and Play plays, at Play's
+      tempo and the song's time signature. A chord over the middle of a word
+      takes the word whole ("th-rone": a sheet's columns are not that exact);
+      words before a line's first chord go with the chord before; a line with
+      no chords strikes the last again; **"/A" by itself is the chord before
+      over A** (`over`; the sheet's spots do not count it, so Play passes it
+      by).
+    - **A chord's words are spread over it**: on its beats while there are
+      enough, else its 8ths, else a few together. Nobody has said when each
+      is sung; it is a place to start from, and each word is moved.
+    - **The words are the passage's**: `words: [{ t, w }]`, one a moment, in
+      sixteenths, left off a passage with none. Changing the song's lyrics
+      later does not change them.
+    - **Room for them comes from abcjs**: the voice nobody sees (gotcha 209)
+      has a real note where a word comes, the word its `w:` lyric, so the
+      music is spaced by the words; `passPer` puts fewer bars on a line. The
+      lyric is taken out with that staff and the word drawn on the layer,
+      midway between the hands' notes (`_ccStReach`). Notes low in the right
+      hand or high in the left: the music is drawn once more with the staves
+      further apart (`passSepTo`; the number padded, so the text keeps its
+      length and every place found in it). abcjs's `%%sysstaffsep` is points,
+      over a staff's own height.
+    - **The lines are closed up** over the room that staff left: each line of
+      music is one `.abcjs-staff-wrapper.abcjs-l<n>`, moved whole, and its
+      staves in `geo` with it.
+    - **Filled in again** (Fill in chords 1-4, Empty staff; under Change on a
+      saved passage): which filling a passage still is goes by its content
+      (`_ccPsSig` in `D.fills`), so Undo shows the right button and a changed
+      note shows none. One's own notes replaced are said, with Undo; another
+      section or time fills in again only while nobody has changed anything.
+      A passage only filled in is not "unsaved".
+    - **A word** is pressed on its row and typed in the bar's field; Enter or
+      Next goes on to the next; it is dragged, or moved by the arrows; an
+      empty place begins one, as Add a word does at the line. Typing redraws
+      the row alone, the sheet a moment after the field is left (a redraw on
+      blur swallows the press on Save).
+    - The reading page draws a passage with words the same way (`A.read`) and
+      lights them as it plays.
+    `tools/staff-prefill-harness.js` checks it (84 checks), with 47 mutation
     cases.
 
 ## Quick Commands for Claude Code
