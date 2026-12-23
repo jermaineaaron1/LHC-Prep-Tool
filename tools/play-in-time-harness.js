@@ -233,7 +233,7 @@ section('5. grace notes and slides, kept and drawn');
 }
 
 // ---- the recording ----
-const FNS = ['_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccPsLen', '_ccPsDo', '_ccPsBack', '_ccPsSig', '_ccPsShown', '_ccPsOrn', '_ccPsOrnHtml', '_ccStSlidesHtml', '_ccInsStop', '_ccInsPaint', '_ccInsTall', '_ccInsNames', '_ccInsHtml', '_ccInsPhraseHtml', '_ccInsClock', '_ccInsClick', '_ccInsRec', '_ccInsTapReady', '_ccInsTap', '_ccInsPlayed',
+const FNS = ['_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName', '_ccPsLen', '_ccPsDo', '_ccPsBack', '_ccPsSig', '_ccPsShown', '_ccPsOrn', '_ccPsOrnHtml', '_ccStSlidesHtml', '_ccInsStop', '_ccInsPaint', '_ccInsTall', '_ccInsNames', '_ccInsHtml', '_ccInsPhraseHtml', '_ccInsClock', '_ccInsClick', '_ccInsRec', '_ccInsTapReady', '_ccInsTap', '_ccInsPlayed',
   '_ccInsHalt', '_ccInsEnd', '_ccInsListen', '_ccInsLay', '_ccInsPhrase', '_ccInsKey', '_ccInsMidi', '_ccInsMic', '_ccInsKnown', '_ccInsPut', '_ccInsTake', '_ccInsAct', '_ccInsOpen'];
 const VARS = [/^  var _ccIns = null[^\n]*/m, /^  var _CC_TAP = [^\n]*/m].map(re => (SRC.match(re) || ['var _ccIns = null, _ccInsAuto = false;'])[0]);
 const E = { Math, JSON, String, Number, Object, Array, Float32Array, isFinite, parseInt, parseFloat, Promise, RegExp, console, Error, escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'),
@@ -345,7 +345,7 @@ const R = (code) => T(() => vm.runInContext(code, E));
   check('in another key its grace note goes too', T(() => J(vm.runInContext(`_ccPsShown({ step: 0, notes: [{ m: 60, s: 0, d: 4, g: [59] }] }, 2).notes[0]`, E))), { m: 62, s: 0, d: 4, g: [61] });
   const has = (f, re) => re.test(fnSrc(f) || '');
   check('drawn where it is read and where it is written', [has('_ccStReadPaint', /_ccStSlidesHtml\(geo, A\.p\)/), has('_ccStPaint', /_ccStSlidesHtml\(geo, D\.p\)/)], [true, true]);
-  check('a slide is heard as one', has('_ccPsPlay', /playbackRate\.exponentialRampToValueAtTime\(1,/), true);
+  check('a slide is heard as one', has('_ccPsSound', /playbackRate\.exponentialRampToValueAtTime\(1,/), true);
   check('its buttons, the tempo\'s choice, and the row that listens reach it', [/_ccInsAct\(act, b\.getAttribute\('data-v'\)\)/.test(SRC), /k === 'ins-cnt'\) \{ _ccInsCnt = t\.value === '1'; return; \}/.test(SRC), has('_ccPsAct', /act === 'ps-grace' \|\| act === 'ps-slide' \|\| act === 'ps-gmv'/), has('_ccInsMidi', /_ccInsKey\(I, e, key\)/)], [true, true, true, true]);
   check('nothing plays over a recording', has('_ccPsPlay', /_ccIns && _ccIns\.rec/), true);
   check('the listener runs by itself, away from the page', T(() => { const X = { Math, Float32Array, Float64Array, Object, Number, Array }; vm.createContext(X); return typeof vm.runInContext(H.src(), X).listen; }), 'function');

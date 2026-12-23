@@ -650,13 +650,13 @@ const writeEnv = async (stored, change, kept, readBack) => {
 
   // The wiring.
   const paint = fnSrc('_ccPaint') || '', card2 = fnSrc('_ccCardHtml') || '', edit2 = fnSrc('_ccEditHtml') || '', book2 = fnSrc('_ccBookHtml') || '', seq2 = fnSrc('_ccSeqHtml') || '', click2 = fnSrc('_ccOnClick') || '';
-  check('the sheet is wide in the editor, on a card (its keyboard C2 to C6), and with the chords drawn', /if \(bd\) bd\.classList\.toggle\('cc-wide', _ccS\.view === 'edit' \|\| _ccS\.view === 'card' \|\| _ccS\.view === 'pass' \|\| _ccS\.view === 'pedit' \|\| _ccView\(\) !== 'chips'\);/.test(paint));
+  check('the sheet is wide in the editor, on a card (its keyboard C2 to C6), and with the chords drawn', /if \(bd\) bd\.classList\.toggle\('cc-wide', _ccS\.view === 'edit' \|\| _ccS\.view === 'card' \|\| _ccS\.view === 'pass' \|\| _ccS\.view === 'pedit' \|\| _ccS\.view === 'score' \|\| _ccView\(\) !== 'chips'\);/.test(paint));
   const css2 = (SRC.match(/<style id="cc-css">[^]*?<\/style>/) || [''])[0];
   check('...its width on a desk, past the songbook sheet\'s own 460px, every octave of the keyboard in it',
     /@media \(min-width: 821px\) \{\s*\.cc-sheet\.cc-wide \.sbm-sheet \{ width: min\(1100px, calc\(100vw - 32px\)\); max-width: none; \}\s*\.cc-sheet\.cc-wide \.cc-kb\.is-edit \{ min-width: calc\(var\(--cc-w\) \* 26px\); \}/.test(css2) &&
     SRC.indexOf('width: min(460px, 92vw)') > -1 && SRC.indexOf('width: min(460px, 92vw)') < SRC.indexOf('<style id="cc-css">'));
   check('...the hint to scroll the keyboard only where it does not fit', /\.cc-sheet\.cc-wide \.cc-hint__narrow \{ display: none; \}/.test(css2) && /<span class="cc-hint__narrow"> Scroll sideways/.test(edit2));
-  check('the card and the editor each have the rename, its panel under their head', /_ccRenBtn\(\) \+ '<div class="cc-where">'[^]*?_ccRenHtml\(\);/.test(card2) && /_ccRenBtn\(\) \+ '<div class="cc-where">'[^]*?_ccRenHtml\(\) \+/.test(edit2));
+  check('the card and the editor each have the rename, its panel under their head', /_ccRenBtn\(\) \+ '<div class="cc-where">'[^]*?_ccRenHtml\(\) \+ _ccScStripHtml\(/.test(card2) && /_ccRenBtn\(\) \+ '<div class="cc-where">'[^]*?_ccRenHtml\(\) \+/.test(edit2));
   check('In context and the song\'s chords offer the pictures and the playing settings', /_ccViewHtml\(\) \+/.test(card2) && /_ccPlayHtml\(\) \+ '<\/div>';/.test(card2) && /_ccViewHtml\(\);/.test(book2) && /html \+= _ccPlayHtml\(\) \+ '<\/div>';/.test(book2));
   check('...a sequence too', /html \+= _ccViewHtml\(\);/.test(seq2) && /'data-cc-act="big" data-seq="' \+ i \+ '"'/.test(seq2));
   check('a line or a section is played at the tempo and rhythm chosen, heard as drawn', /_ccRun\(toks\.map\(function\(t\) \{ return _ccItemFor\(cards, t, steps, pv\); \}\), _ccPlayOpt\(\), b\.getAttribute\('data-cc-run'\)\);/.test(click2));

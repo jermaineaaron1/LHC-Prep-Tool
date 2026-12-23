@@ -178,7 +178,7 @@ section('4. the changes made on the grid');
 
 // ---- the sheet, run with what it reads stood in ----
 const SHEET_FNS = ['_ccPsSecs', '_ccPsWhere', '_ccPsKeyName', '_ccPsLenName', '_ccPsLen', '_ccPsShown', '_ccPrGeo', '_ccPrRange', '_ccPrNotesHtml', '_ccPrHtml',
-  '_ccPsDo', '_ccPsUndo', '_ccPsSave', '_ccPsAct', '_ccPsPlay', '_ccPsBookHtml', '_ccPsCardHtml', '_ccPsEditHtml', '_ccPsFootHtml', '_ccPsViewHtml', '_ccPsSpeedHtml', '_ccPsSegHtml', '_ccBlack', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt'];
+  '_ccPsDo', '_ccPsUndo', '_ccPsSave', '_ccPsAct', '_ccPsPlay', '_ccPsBookHtml', '_ccPsCardHtml', '_ccPsEditHtml', '_ccPsFootHtml', '_ccPsViewHtml', '_ccPsSpeedHtml', '_ccPsSegHtml', '_ccBlack', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName'];
 const LENS = (SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0] + ' var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; } function _ccPsOrnHtml() { return ""; } function _ccStSlidesHtml() { return ""; }';
 const PRVARS = (SRC.match(/  var CC_PR_LO = [^\n]*/) || ['var CC_PR_LO = 36, CC_PR_HI = 96;'])[0];
 const SHEET = [LENS, PRVARS].concat(SHEET_FNS.map(n => fnOrStub(n))).join('\n');
@@ -262,8 +262,9 @@ section('5. the sheet');
     check('the song\'s chord cards list it, with Play, and offer a new one', [/data-cc-act="pass-open" data-id="cpX"/.test(bk), /data-cc-run="pass-cpX" data-cc-act="pass-play"/.test(bk), /data-cc-act="pass-new"/.test(bk)], [true, true, true]);
     run(`stored.pass[0].at = 'intro#1';`);
     const cd = run('_ccPsCardHtml(_ccBook(), { line: { section: "intro", run: 1, secName: "Intro" } })') || '';
-    check('a chord\'s card in the intro lists the intro\'s passage and offers to write one for it', [/data-cc-act="pass-open" data-id="cpX"/.test(cd), /data-cc-act="pass-new" data-at="intro#1"/.test(cd), /Write out the notes for Intro/.test(cd)], [true, true, true]);
-    check('...a card in another section does not list it', /pass-open/.test(run('_ccPsCardHtml(_ccBook(), { line: { section: "verse 1", run: 1, secName: "Verse 1" } })') || ''), false);
+    check('a chord\'s card in the intro lists the intro\'s passage, and another is begun as another', [/data-cc-act="pass-open" data-id="cpX"/.test(cd), /data-cc-act="pass-new" data-at="intro#1"/.test(cd), /Start another for Intro, from its chords/.test(cd)], [true, true, true]);
+    const cv = run('_ccPsCardHtml(_ccBook(), { line: { section: "verse 1", run: 1, secName: "Verse 1" } })') || '';
+    check('...a card in another section does not list it, and offers to write its own', [/pass-open/.test(cv), /Write out the notes for Verse 1/.test(cv)], [false, true]);
     check('a passage moved to the key sung: two steps up, step noted', run('(function() { var q = _ccPsShown({ step: 0, notes: [{ m: 60 }] }, 2); return [q.notes[0].m, q.step]; })()'), [62, 2]);
     wiring();
   });

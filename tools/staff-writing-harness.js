@@ -155,7 +155,7 @@ section('4. the changes');
 // ---- the editor, run with what it reads stood in ----
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsKey', '_ccPsEl', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml',
   '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved', '_ccStDown', '_ccStMove', '_ccStUp', '_ccStPick', '_ccStWrite', '_ccStDrop',
-  '_ccStStep', '_ccStSign', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt'];
+  '_ccStStep', '_ccStSign', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName'];
 const VARS = [(SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0], (SRC.match(/  var _CC_ST_KEY = [^\n]*/) || ['var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'])[0], 'var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; } function _ccPsOrnHtml() { return ""; } function _ccStSlidesHtml() { return ""; }'];
 function env() {
   const store = {};
@@ -180,6 +180,7 @@ function env() {
     function showToast() {}
     function setTimeout(f, ms) { timers.push({ f: f, ms: ms }); return timers.length; }
     function clearTimeout(i) { if (timers[i - 1]) timers[i - 1].f = null; }
+  var ticks = 0; function setInterval() { return ++ticks; } function clearInterval() {}
     var document = { querySelector: function() { return null; } };
     var GH = { innerHTML: '' };
     // the music on the screen: a picture as large as its units, at the corner
@@ -266,7 +267,7 @@ section('6. the gestures');
   check('a note dragged: shown and named where it would land', [/Bb4 · 8th/.test(gh), /<ellipse/.test(gh), notes()], [true, true, ['74@0x2r']]);
   ev('pointerup', 'r', B4, 4); heads();
   check('...let go, moved there in one step', [notes(), R('_ccS.pd.hist.length')], [['70@4x2r'], 1]);
-  check('...heard as it went from line to line', E.heard.slice(0, 2), ['72', '70']);
+  check('...heard as it went; a line off, going to another beat, it keeps its own', E.heard.slice(0, 2), ['74', '70']);
   start([{ m: 78, s: 0, d: 2, h: 'r', r: 1 }]);
   ev('pointerdown', 'r', F5, 0); ev('pointermove', 'r', F5, 4); ev('pointerup', 'r', F5, 4);
   check('dragged along its own line it keeps its sign', notes(), ['78@4x2rr1']);
@@ -318,7 +319,7 @@ section('7. read off the drawing');
 
   section('8. the wiring');
   const mount = fnSrc('_ccPsMusicMount') || '', draw = fnSrc('_ccPsDraw') || '', edit = fnSrc('_ccPsEditHtml') || '', bind = fnSrc('_ccStBind') || '';
-  check('the staff is what is written on unless the grid is chosen', [/on: _ccStPref\(\), K: K, pick: false/.test(fnSrc('_ccPsEdit') || ''), /if \(st\) return html \+ _ccStEditHtml\(D, touch\);/.test(edit)], [true, true]);
+  check('the staff is what is written on unless the grid is chosen', [/on: _ccStPref\(\), tool: was && p\.notes\.length \? 'select' : 'write', many: null, K: K, pick: false/.test(fnSrc('_ccPsEdit') || ''), /if \(st\) return html \+ _ccStEditHtml\(D, touch\);/.test(edit)], [true, true]);
   check('a press on the sheet goes to the staff first', /if \(_ccStDown\(e\)\) return;/.test(fnSrc('_ccPrDown') || ''), true);
   check('a note written is drawn at once', /if \(st && ph\.__abc && window\.ABCJS\) \{ _ccPsDraw\(ph, A\); return; \}/.test(mount), true);
   check('...the same music only has its marks drawn again', /ph\.__A = A; if \(st\) _ccStPaint\(ph\); else _ccStReadPaint\(ph\); return;/.test(mount), true);

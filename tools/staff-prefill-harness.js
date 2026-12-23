@@ -174,7 +174,7 @@ section('4. the music with a row of words');
 // ---- the editor, run with what it reads stood in ----
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsInput', '_ccPsKey', '_ccPsEl', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml', '_ccPsSecs', '_ccPsWhere', '_ccPsShown',
   '_ccPsEdit', '_ccPsFilled', '_ccPsSig', '_ccPsFillNow', '_ccPsFill', '_ccPsFillHtml', '_ccPsEditHtml', '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved', '_ccStDown', '_ccStMove', '_ccStUp',
-  '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccStReach', '_ccStSep', '_ccStWordsHtml', '_ccStWords', '_ccStWordOf', '_ccStWord', '_ccStWordTo', '_ccStWordType', '_ccStWordNext', '_ccPsLight', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt'];
+  '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccStReach', '_ccStSep', '_ccStWordsHtml', '_ccStWords', '_ccStWordOf', '_ccStWord', '_ccStWordTo', '_ccStWordType', '_ccStWordNext', '_ccPsLight', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName'];
 const VARS = [(SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0], (SRC.match(/  var _CC_ST_KEY = [^\n]*/) || ['var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'])[0], 'var _ccPsLit = [];', 'var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; } function _ccPsOrnHtml() { return ""; } function _ccStSlidesHtml() { return ""; }'];
 const E = {
   Math, JSON, String, Number, Object, Array, isFinite, parseInt, parseFloat, Date, Promise, RegExp, console,
@@ -208,6 +208,7 @@ vm.runInContext(`
   function showToast(m, t, o) { toasts.push({ m: m, undo: o && o.onAction }); }
   function setTimeout(f, ms) { timers.push({ f: f, ms: ms }); return timers.length; }
   function clearTimeout(i) { if (timers[i - 1]) timers[i - 1].f = null; }
+  var ticks = 0; function setInterval() { return ++ticks; } function clearInterval() {}
   var ACTIVE = null, GH = { innerHTML: '' }, WS = { innerHTML: '', texts: [], box: '', querySelectorAll: function() { return this.texts; }, insertAdjacentHTML: function(w, h) { this.box = h; } };
   var PH = { __geo: null, focus: function() {}, closest: function(q) { return q === '[data-ps-music]' ? PH : null; },
     querySelector: function(q) { return q === '.cc-st-gh' ? GH : q === '.cc-st-ws' ? WS : q === '.cc-st-ov' ? { getBoundingClientRect: function() { return { left: 0, top: 0, width: 400, height: 300 }; } } : null; } };
