@@ -29354,6 +29354,7 @@ window.lhcChords = (function() {
   // h }] (MIDI; start and length in sixteenths from the passage's start;
   // the hand, 'l' or 'r'), marks [{ t, k }] (a moment rolled, 'roll', or
   // held, 'hold'), step (the key it was written at, as a card's), by, when }.
+  // A note may have grace notes before it (g: [MIDI]) and be slid into (sl).
   var METERS = ['2/4', '3/4', '4/4', '6/8', '9/8', '12/8'];
   function passMeter(m) { var s = Array.isArray(m) ? m.join('/') : String(m || '').replace(/\s+/g, ''); return METERS.indexOf(s) > -1 ? s : '4/4'; }
   // Sixteenths in a bar, and in the beat the tempo counts: a dotted quarter
@@ -29376,6 +29377,10 @@ window.lhcChords = (function() {
       // written on the staff out of the key: how far its sign takes it from
       // the key's own note on that line (an F sharp in F is +1, not a G flat)
       if (r && r >= -2 && r <= 2) one.r = r;
+      // the grace notes before it, in order (g: MIDI), and slid into (sl)
+      var gr = (Array.isArray(n.g) ? n.g : []).map(function(q) { return Math.round(Number(q)); }).filter(function(q) { return q >= 21 && q <= 108; }).slice(0, 4);
+      if (gr.length) one.g = gr;
+      if (n.sl) one.sl = 1;
       notes.push(one);
       if (s + d > end) end = s + d;
     });
@@ -29509,15 +29514,31 @@ window.lhcChords = (function() {
   // The passage as it sounds, in the key shown (steps): [{ m, at, len, s,
   // h }] in seconds from 'from' (a sixteenth), a rolled moment's notes
   // from the lowest up, 35ms apart. o: { speed, from }.
+  // What a note is slid from: the note of its hand just before it, nearest to
+  // it, that lasts until it comes ({ i, m }); with none, two half steps under
+  // it (i: -1), as a guitarist slides in from nowhere.
+  function passSlide(p, i) {
+    var n = p.notes[i], best = -1;
+    p.notes.forEach(function(q, j) {
+      if (q.h !== n.h || q.s >= n.s || q.s + q.d < n.s || q.m === n.m || Math.abs(q.m - n.m) > 12) return;
+      var b = p.notes[best];
+      if (!b || q.s > b.s || (q.s === b.s && Math.abs(q.m - n.m) < Math.abs(b.m - n.m))) best = j;
+    });
+    return { i: best, m: best > -1 ? p.notes[best].m : n.m - 2 };
+  }
+  var GRACE = 0.075;   // a grace note's length, in seconds, before the beat
   function passEvents(p, steps, o) {
     o = o || {};
     var clock = passClock(p, o.speed), from = Math.max(0, o.from || 0), t0 = clock(from), shift = (steps || 0) - (p.step || 0), rolls = {};
     p.marks.forEach(function(k) { if (k.k === 'roll') rolls[k.t] = true; });
     var out = [], at = {};
-    p.notes.forEach(function(n) {
+    var key = function(m) { return Math.max(21, Math.min(108, m + shift)); };
+    p.notes.forEach(function(n, i) {
       if (n.s < from) return;
-      var m = Math.max(21, Math.min(108, n.m + shift));
-      var e = { m: m, at: clock(n.s) - t0, len: clock(n.s + n.d) - clock(n.s), s: n.s, h: n.h };
+      var e = { m: key(n.m), at: clock(n.s) - t0, len: clock(n.s + n.d) - clock(n.s), s: n.s, h: n.h };
+      // slid into: from that pitch up or down to its own
+      if (n.sl) e.from = key(passSlide(p, i).m);
+      (n.g || []).forEach(function(g, j) { out.push({ m: key(g), at: e.at - GRACE * (n.g.length - j), len: GRACE, s: n.s, h: n.h, gr: true }); });
       out.push(e);
       (at[n.s] = at[n.s] || []).push(e);
     });
@@ -29525,6 +29546,9 @@ window.lhcChords = (function() {
       if (!rolls[s]) return;
       at[s].sort(function(a, b) { return a.m - b.m; }).forEach(function(e, i) { e.at += i * 0.035; e.len = Math.max(0.05, e.len - i * 0.035); });
     });
+    // grace notes before the first beat: it all starts that much later
+    var first = out.reduce(function(a, e) { return Math.min(a, e.at); }, 0);
+    if (first < 0) out.forEach(function(e) { e.at -= first; });
     return out.sort(function(a, b) { return a.at - b.at || a.m - b.m; });
   }
   // How long the passage plays from 'from', in seconds.
@@ -29654,7 +29678,12 @@ window.lhcChords = (function() {
       if (e.s < pos) return;
       gap(e.s);
       line();
-      var deco = (rolls[e.s] && e.ms.length > 1 ? '!arpeggio!' : '') + (hold && holds[e.s] ? hold : '');
+      var gr = o.grace ? o.grace(e.idx) : [];
+      // a grace note's own sign is always given, and so is the next note's on
+      // that line
+      var deco = (gr.length ? '{' + (gr.length === 1 ? '/' : '') + gr.map(function(m) {
+        var sp = passSpell(m, K, 0), k = sp.L + (Math.floor((m - sp.alt) / 12) - 1), t = passAbcNote(m, K, state, 0); state[k] = NaN; return t + '2';
+      }).join('') + '}' : '') + (rolls[e.s] && e.ms.length > 1 ? '!arpeggio!' : '') + (hold && holds[e.s] ? hold : '');
       marks.push({ c: out.length + deco.length, c0: out.length, t: e.s, idx: e.idx });
       var ms = e.ms.map(function(m, j) { return { m: m, r: e.rs ? e.rs[j] : 0, i: e.idx[j] }; }).sort(function(a, b) { return a.m - b.m; });
       put(e.d, function() {
@@ -29709,7 +29738,7 @@ window.lhcChords = (function() {
       layers.forEach(function(L, j) {
         var id = (h === 'r' ? 'R' : 'L') + (j + 1);
         ids.push(id);
-        var v = passVoice(L, P, K, { rest: j ? 'x' : 'z', first: j === 0, bass: h === 'l', per: o && o.per });
+        var v = passVoice(L, P, K, { rest: j ? 'x' : 'z', first: j === 0, bass: h === 'l', per: o && o.per, grace: function(idx) { return [].concat.apply([], idx.map(function(j) { return (P.notes[j].g || []).map(function(m) { return Math.max(21, Math.min(108, m + shift)); }); })); } });
         voices.push({ id: id, h: h, clef: h === 'r' ? 'treble' : 'bass', stem: layers.length > 1 ? (j % 2 ? 'down' : 'up') : '', v: v });
       });
       score.push(ids.length > 1 ? '(' + ids.join(' ') + ')' : ids[0]);
@@ -29871,10 +29900,11 @@ window.lhcChords = (function() {
       if (op.r) sel.r = op.r;
     } else if (op.k === 'put' && at()) {
       // moved on the staff: to a pitch as it is spelt there, a moment, a hand
-      var q = at(), s1 = Math.max(0, op.s != null ? op.s : q.s);
+      var q = at(), s1 = Math.max(0, op.s != null ? op.s : q.s), was0 = q.m;
       notes = notes.filter(function(n) { return n === q || !(n.m === op.m && n.s === s1); });
       q.m = op.m; q.s = s1; if (op.h) q.h = op.h === 'l' ? 'l' : 'r';
       if (op.r) q.r = op.r; else delete q.r;
+      if (q.g && op.m !== was0) q.g = q.g.map(function(m) { return m + op.m - was0; });
       sel = q;
     } else if (op.k === 'chord') {
       (op.ms || []).forEach(function(m, j) {
@@ -29891,10 +29921,26 @@ window.lhcChords = (function() {
       notes = notes.filter(function(n) { return !(hand[n.h] && n.s >= op.s && n.s < till); });
       notes.forEach(function(n) { if (hand[n.h] && n.s < op.s && n.s + n.d > op.s) n.d = op.s - n.s; });
       op.ms.forEach(function(m, j) { var n = { m: m, s: op.s, d: Math.max(1, op.d), h: (op.hs && op.hs[j]) || (m < 60 ? 'l' : 'r') }; if (op.rs && op.rs[j]) n.r = op.rs[j]; notes.push(n); });
+    } else if (op.k === 'take') {
+      // a phrase played in time: in place of what the hands it is for had
+      // there, with its rolls, at its own tempo
+      var mine = {}, got = (op.notes || []).filter(function(n) { return n.s >= 0 && n.s < bar * PASS_MAX_BARS; });
+      got.forEach(function(n) { mine[n.h] = true; });
+      notes = notes.filter(function(n) { return !(mine[n.h] && n.s >= op.s && n.s < op.end); });
+      notes.forEach(function(n) { if (mine[n.h] && n.s < op.s && n.s + n.d > op.s) n.d = op.s - n.s; });
+      notes = notes.concat(got.map(function(n) { return Object.assign({}, n); }));
+      if (mine.l && mine.r) P.marks = P.marks.filter(function(k) { return k.t < op.s || k.t >= op.end; });
+      P.marks = P.marks.concat((op.rolls || []).map(function(t) { return { t: t, k: 'roll' }; }));
+      if (op.bpm) P.bpm = op.bpm;
+    } else if (op.k === 'grace' && at()) {
+      if (op.g && op.g.length) at().g = op.g.slice(); else delete at().g;
+      sel = at();
+    } else if (op.k === 'slide' && at()) { if (at().sl) delete at().sl; else at().sl = 1; sel = at();
     } else if (op.k === 'move' && at()) {
       var n0 = at(), m2 = Math.max(21, Math.min(108, n0.m + (op.dm || 0))), s2 = Math.max(0, n0.s + (op.ds || 0));
       notes = notes.filter(function(n) { return n === n0 || !(n.m === m2 && n.s === s2); });
       if ((m2 - n0.m) % 12) delete n0.r;
+      if (n0.g) n0.g = n0.g.map(function(m) { return m + m2 - n0.m; });
       n0.m = m2; n0.s = s2; sel = n0;
     } else if (op.k === 'len' && at()) { at().d = Math.max(1, op.d); sel = at(); }
     else if (op.k === 'hand' && at()) { at().h = op.h === 'l' ? 'l' : 'r'; sel = at(); }
@@ -29936,7 +29982,7 @@ window.lhcChords = (function() {
     METERS: METERS, passMeter: passMeter, passBar: passBar, passBeat: passBeat, normPass: normPass, passClock: passClock,
     passEvents: passEvents, passSecs: passSecs, passKey: passKey, passSpell: passSpell, passChunks: passChunks, passRests: passRests,
     passLayers: passLayers, passAbc: passAbc, passOp: passOp,
-    passStep: passStep, passAltAt: passAltAt, passOnStaff: passOnStaff, passName: passName, passBase: passBase,
+    passStep: passStep, passAltAt: passAltAt, passOnStaff: passOnStaff, passName: passName, passBase: passBase, passSlide: passSlide,
     passJoin: passJoin, passCount: passCount, passPer: passPer, staffAt: staffAt, staffHit: staffHit,
     nameOf: nameOf, chordSigns: chordSigns, playedHands: playedHands, passGrain: passGrain,
     fillOf: fillOf, passFill: passFill, passSepTo: passSepTo, wordHit: wordHit,
@@ -29957,8 +30003,8 @@ window.lhcChords = (function() {
 // heard notes nobody played. The names of a chord's notes come out right far
 // more often than its octaves: two notes an octave apart are one set of
 // overtones. Pure; tools/instrument-in-harness.js scores it.
-window.lhcHear = (function() {
-  var LO = 36, HI = 88, TWO = Math.PI * 2, DECAY = [0.45, 0.7, 0.92], dict = {};
+window.lhcHear = (function make() {
+  var LO = 36, HI = 88, TWO = Math.PI * 2, DECAY = [0.45, 0.7, 0.92], dict = {}, turns = {};
   function fft(re, im) {
     var n = re.length, i, j = 0, k, len, a;
     for (i = 1; i < n; i++) {
@@ -29966,10 +30012,11 @@ window.lhcHear = (function() {
       j ^= k;
       if (i < j) { a = re[i]; re[i] = re[j]; re[j] = a; a = im[i]; im[i] = im[j]; im[j] = a; }
     }
+    var W = turns[n]; if (!W) { W = turns[n] = { c: new Float64Array(n >> 1), s: new Float64Array(n >> 1) }; for (k = 0; k < n >> 1; k++) { W.c[k] = Math.cos(-TWO * k / n); W.s[k] = Math.sin(-TWO * k / n); } }
     for (len = 2; len <= n; len <<= 1) {
-      var ang = -TWO / len, h = len >> 1;
+      var h = len >> 1, each = n / len;
       for (k = 0; k < h; k++) {
-        var cr = Math.cos(ang * k), ci = Math.sin(ang * k);
+        var cr = W.c[k * each], ci = W.s[k * each];
         for (i = k; i < n; i += len) {
           var q = i + h, xr = re[q] * cr - im[q] * ci, xi = re[q] * ci + im[q] * cr;
           re[q] = re[i] - xr; im[q] = im[i] - xi; re[i] += xr; im[i] += xi;
@@ -30090,7 +30137,7 @@ window.lhcHear = (function() {
   // empty when nothing in it is clear enough to be written down.
   var SURE = 0.87;
   function hear(x, sr, o) {
-    var by = weigh(x, sr), top = 0, m;
+    var by = weigh(x, sr), top = 0, m, all = by;
     for (m in by) if (by[m] > top) top = by[m];
     var ns = Object.keys(by).map(Number).sort(function(a, b) { return a - b; }).filter(function(k) {
       // a note's neighbours are its own skirts, unless they are as loud
@@ -30098,15 +30145,15 @@ window.lhcHear = (function() {
     }).map(function(k) { return { m: k, s: by[k] / top }; });
     // one string and its overtones: one note
     if (ns.length > 1 && ns[0].s > 0.3 && ns.every(function(q, i) { return !i || [12, 19, 24, 28, 31, 34, 36].indexOf(q.m - ns[0].m) > -1; })) ns = ns.slice(0, 1);
-    if (ns.length === 1) return { notes: [ns[0].m], root: null, kind: null, sure: 1 };
+    if (ns.length === 1) return { notes: [ns[0].m], root: null, kind: null, sure: 1, by: all };
     var pcs = {}; ns.forEach(function(q) { pcs[q.m % 12] = true; });
     var b = Object.keys(pcs).length > 2 ? chordOf(ns, o && o.known) : null;
-    if (!b || b.v < SURE) return { notes: [], root: null, kind: null, sure: b ? b.v : 0 };
+    if (!b || b.v < SURE) return { notes: [], root: null, kind: null, sure: b ? b.v : 0, by: all };
     ns = ns.filter(function(q) { return b.iv.indexOf((q.m - b.root + 12) % 12) > -1; });
     // a faint one high over the rest is an overtone of a note under it
     while (ns.length > 3 && ns[ns.length - 1].m - ns[ns.length - 2].m > 7 && ns[ns.length - 1].s < 0.5 &&
       ns.some(function(q) { return [12, 19, 24, 28, 31, 34, 36].indexOf(ns[ns.length - 1].m - q.m) > -1; })) ns = ns.slice(0, -1);
-    return { notes: ns.map(function(q) { return q.m; }), root: b.root, kind: b.kind, sure: b.v };
+    return { notes: ns.map(function(q) { return q.m; }), root: b.root, kind: b.kind, sure: b.v, by: all };
   }
   // When to listen: something struck -- louder all at once than it was -- and
   // then long enough for its sound to fill what is weighed (wait, ms). Fed how
@@ -30136,7 +30183,374 @@ window.lhcHear = (function() {
       } else if (off) { delete down[m]; if (!list(got).some(function(k) { return down[k]; })) end(); }
     };
   }
-  return { hear: hear, weigh: weigh, ear: ear, loud: loud, gather: gather, SURE: SURE, SIZE: 16384 };
+  // ---- a whole phrase, in time (2026-12-24) ----
+  // The operator: "I want the app to detect the notes and the rhythm and
+  // tempo, even grace notes and slides". listen: a recording as what was
+  // played, [{ ms, on, off, sl, soft }] (seconds; sl: slid into; soft:
+  // hammered or pulled, not struck). keys: the same from a digital piano.
+  // timing: where each falls in the bar, and how fast. written: all of it as
+  // a passage's notes. Pure; tools/play-in-time-harness.js scores them.
+  var HOP = 0.01, OVER = [12, 19, 24, 28, 31, 34, 36];
+  function hzOf(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+  function median(a) { a = a.slice().sort(function(p, q) { return p - q; }); return a.length ? a[a.length >> 1] : 0; }
+  // Every hundredth of a second, how much brighter the sound got all at once
+  // (F) and how loud it is (E); on: where something was struck.
+  function strikes(x, sr) {
+    var n = 2048, hop = Math.round(sr * HOP), top = Math.ceil(6000 * n / sr), win = new Float64Array(n), F = [], E = [], i, j, a, max = 1e-9, p1 = null, p2 = null, v;
+    for (i = 0; i < n; i++) win[i] = 0.5 - 0.5 * Math.cos(TWO * i / (n - 1));
+    for (i = 0; i < x.length; i++) { v = Math.abs(x[i]); if (v > max) max = v; }
+    for (a = -n / 2; a + n / 2 < x.length; a += hop) {
+      var re = new Float64Array(n), im = new Float64Array(n), e = 0, m = new Float64Array(top), f = 0;
+      for (i = 0; i < n; i++) re[i] = (x[a + i] || 0) / max * win[i];
+      for (i = n / 2; i < n / 2 + hop; i++) { v = (x[a + i] || 0) / max; e += v * v; }
+      fft(re, im);
+      for (i = 2; i < top; i++) m[i] = Math.log(1 + 20 * Math.sqrt(re[i] * re[i] + im[i] * im[i]));
+      if (p2) for (i = 3; i < top - 1; i++) { v = m[i] - Math.max(p2[i - 1], p2[i], p2[i + 1]); if (v > 0) f += v; }
+      F.push(f / top); E.push(Math.sqrt(e / hop)); p2 = p1; p1 = m;
+    }
+    var hi = F.slice().sort(function(p, q) { return p - q; })[Math.floor(F.length * 0.98)] || 0, on = [];
+    for (i = 1; i < F.length - 1; i++) {
+      var sum = 0, c = 0, pk = true;
+      for (j = Math.max(0, i - 12); j <= Math.min(F.length - 1, i + 6); j++) { sum += F[j]; c++; if (Math.abs(j - i) < 4 && F[j] > F[i]) pk = false; }
+      if (pk && F[i] > 1.45 * sum / c + 0.06 * hi && F[i] > 0.12 * hi && (!on.length || i - on[on.length - 1] > 4)) on.push(i);
+    }
+    return { on: on.map(function(q) { return q * HOP; }), E: E, F: F };
+  }
+  // One line's pitch every hundredth of a second, { p, c } or null (YIN).
+  function track(x, sr) {
+    var by = Math.max(1, Math.round(sr / 16000)), r = sr / by, y = new Float32Array(Math.floor(x.length / by)), i, j, top = 0, W = Math.round(r * 0.028), lo = Math.floor(r / 1250), hi = Math.ceil(r / 72), hop = Math.round(r * HOP), out = [];
+    for (i = 0; i < y.length; i++) { for (j = 0; j < by; j++) y[i] += x[by * i + j] / by; if (y[i] > top) top = y[i]; }
+    for (var c = 0; c < y.length; c += hop) {
+      var a = Math.round(c - W / 2), e = 0;
+      if (a < 0 || a + W + hi + 1 >= y.length) { out.push(null); continue; }
+      for (i = 0; i < W; i++) e += y[a + i] * y[a + i];
+      if (e / W < Math.max(1e-7, 1e-5 * top * top)) { out.push(null); continue; }
+      var d = new Float64Array(hi + 2), sum = 0, found = -1, bv = 9, bi = 0;
+      for (var l = 1; l <= hi + 1; l++) {
+        var s = 0, q; for (i = 0; i < W; i++) { q = y[a + i] - y[a + i + l]; s += q * q; }
+        sum += s; d[l] = sum ? s * l / sum : 1;
+        if (l >= lo && d[l] < bv) { bv = d[l]; bi = l; }
+        if (found < 0 && l > lo + 1 && d[l - 1] < 0.12 && d[l - 1] <= d[l] && d[l - 1] < d[l - 2]) found = l - 1;
+        if (found > 0 && l > found + 1) break;
+      }
+      l = found > 0 ? found : bi;
+      if (!(l > 1) || d[l] > 0.25) { out.push(null); continue; }
+      var sh = (d[l - 1] - d[l + 1]) / (2 * (d[l - 1] - 2 * d[l] + d[l + 1]) || 1);
+      out.push({ p: 69 + 12 * Math.log(r / (l + (Math.abs(sh) < 1 ? sh : 0)) / 440) / Math.LN2, c: 1 - d[l] });
+    }
+    return out;
+  }
+  // The sound for len seconds before a moment, and after it.
+  function around(x, sr, t, len, skip) {
+    var n = 4096, w = Math.min(n, Math.round(len * sr));
+    var of = function(a) {
+      var re = new Float64Array(n), im = new Float64Array(n), m = new Float64Array(n / 2), i;
+      for (i = 0; i < w; i++) re[i] = (x[a + i] || 0) * (0.5 - 0.5 * Math.cos(TWO * i / (w - 1)));
+      fft(re, im); for (i = 0; i < n / 2; i++) m[i] = Math.sqrt(re[i] * re[i] + im[i] * im[i]);
+      return m;
+    };
+    return { was: of(Math.max(0, Math.round((t - 0.009) * sr) - w)), now: of(Math.round((t + skip) * sr)), k: n / sr };
+  }
+  function stiff(h) { return h * Math.sqrt(1 + 0.0001 * h * h); }
+  // The one note new in the sound at a moment, by what was not there just
+  // before: { m, v, by }. Among only, or near a note.
+  function fresh(x, sr, t, len, near, wide, only) {
+    var A = around(x, sr, t, Math.min(len, 0.085), 0.004), D = A.now.map(function(v, i) { return Math.sqrt(Math.max(0, v - 0.9 * A.was[i])); }), best = null, by = {};
+    var at = function(f) { var q = f * A.k, i = Math.floor(q); return D[i] + (D[i + 1] - D[i]) * (q - i); };
+    for (var m = near - wide; m <= near + wide; m++) {
+      if (only && only.indexOf(m) < 0) continue;
+      var f = hzOf(m), v = 0, wt = 0;
+      for (var h = 1; h <= 12 && f * h < 4500; h++) { var g = 1 / Math.sqrt(h), fh = f * stiff(h); v += g * (at(fh) - 0.5 * (at(fh - f / 2) + at(fh + f / 2))); wt += g; }
+      v = v / wt * (1 - (wide > 12 ? 0.002 : 0.012) * Math.abs(m - near)); by[m] = v;
+      if (!best || v > best.v) best = { m: m, v: v };
+    }
+    if (best) best.by = by;
+    return best;
+  }
+  // How much each note sounding has grown at a moment, by the overtones it
+  // shares with none of the others (halvings and doublings; null: it shares
+  // them all). Measured: a string struck again is up 0.5 and more, one still
+  // ringing is down.
+  function rise(A, pk, f) {
+    var at = function(M) { var i = Math.floor(f * A.k), m = 0; for (var z = i - 1; z <= i + 2; z++) if (M[z] > m) m = M[z]; return m; };
+    var a = at(A.was), b = at(A.now);
+    return Math.max(a, b) > 0.004 * pk ? Math.log((b + 0.001 * pk) / (a + 0.001 * pk)) / Math.LN2 : null;
+  }
+  function grown(x, sr, t, ms, len) {
+    var A = around(x, sr, t, Math.max(0.04, len), 0.02), pk = Math.max.apply(null, A.now);
+    return ms.map(function(m) {
+      var f = hzOf(m), L = [];
+      for (var h = 2; h <= 14 && f * h < 6000; h++) {
+        var fh = f * stiff(h), v;
+        if (ms.some(function(q) { if (q === m) return false; var k = Math.round(fh / hzOf(q)); return k > 0 && Math.abs(fh - k * hzOf(q)) < 18; })) continue;
+        if ((v = rise(A, pk, fh)) != null) L.push(v);
+      }
+      return { m: m, g: L.length ? median(L) : null };
+    });
+  }
+  // A low string still ringing hides one struck on its own overtone (a C over
+  // an F two octaves down): only every third overtone has grown, so the note
+  // is that much higher.
+  function above(x, sr, t, m, len) {
+    var A = around(x, sr, t, Math.max(0.04, len), 0.02), pk = Math.max.apply(null, A.now), f = hzOf(m), best = m, bv = 0.6;
+    [2, 3, 4, 5].forEach(function(k) {
+      var up = [], still = [];
+      for (var h = 1; h <= 15 && f * h < 6000; h++) { var v = rise(A, pk, f * stiff(h)); if (v != null) (h % k ? still : up).push(v); }
+      if (still.length < 2 || up.length < 2) return;
+      up.sort(function(p, q) { return p - q; });
+      var d = up[Math.floor(up.length * 0.3)] - median(still);
+      if (median(still) < 0.12 && d > bv) { bv = d + 0.2; best = m + OVER[k - 2]; }
+    });
+    return best;
+  }
+  function listen(x, sr, o) {
+    var S = strikes(x, sr), T = track(x, sr), E = S.E, end = x.length / sr, out = [], st = [], polys = [];
+    var fr = function(t) { return Math.max(0, Math.min(T.length - 1, Math.round(t / HOP))); };
+    // one clear pitch most of the way from a to b?
+    var line = function(a, b) { var P = []; for (var i = fr(a); i <= fr(b); i++) if (T[i] && T[i].c > 0.88) P.push(T[i].p); return { share: P.length / Math.max(1, fr(b) - fr(a) + 1), p: median(P) }; };
+    var room = E.slice().sort(function(p, q) { return p - q; })[Math.floor(E.length * 0.05)] || 0;
+    var on = S.on.filter(function(t) { var m = 0; for (var i = fr(t); i <= fr(t + 0.08) && i < E.length; i++) m = Math.max(m, E[i]); return m > Math.max(0.03, room * 3); });
+    var level = function(a, b) { var v = 0, i; for (i = fr(a); i <= Math.min(E.length - 1, fr(b)); i++) v = Math.max(v, E[i]); return v; };
+    // Struck: as bright and as loud as the player's other strikes, the two
+    // together. Measured: a gentle pick or a strum over a ringing chord 1.07
+    // and up; voices, and a chord swelling as it rings, on a real guitar in a
+    // room with people talking, 0.83 and under.
+    var how = on.map(function(t) { return { t: t, f: Math.max(S.F[Math.round(t / HOP)] || 0, 1e-9), up: level(t - 0.01, t + 0.05) / (level(t - 0.06, t - 0.02) + 1e-4), v: level(t - 0.01, t + 0.06) }; });
+    var most = how.reduce(function(m, q) { return Math.max(m, q.v); }, 0), firm = how.filter(function(q) { return q.up > 1.5 && q.v > 0.2 * most; });
+    if (!firm.length) firm = how;
+    var sharp = median(firm.map(function(q) { return q.f; })), usual = median(firm.map(function(q) { return q.v; }));
+    on = how.filter(function(q) { return q.v > 0.27 * usual && Math.min(1, q.f / sharp) + Math.min(1, q.v / usual) > 0.92; }).map(function(q) { return q.t; });
+    // Two strikes that close: a chord strummed slowly is one; before a single
+    // note, another pitch is a grace note.
+    on.forEach(function(t, i) {
+      var p = st[st.length - 1];
+      if (p && !p.g && t - p.t < 0.115) {
+        var nx = on[i + 1] == null ? end : on[i + 1], b = line(t + 0.03, Math.min(nx - 0.02, t + 0.25)); if (b.share < 0.6) return;
+        // the first only the edge of the second, coming out of silence
+        if (level(p.t, t - 0.025) < 0.15 * level(t, t + 0.06)) { p.t = t; return; }
+        var g = fresh(x, sr, p.t, t - p.t - 0.004, Math.round(b.p), 12); if (g.m === Math.round(b.p)) return;
+        p.g = g.m;
+      }
+      st.push({ t: t });
+    });
+    st.forEach(function(q, i) {
+      var t = q.t, nx = st[i + 1] ? st[i + 1].t : end, pk = 0, off = nx, k;
+      if (q.g) { out.push({ ms: [q.g], on: t, off: nx }); return; }
+      for (k = fr(t); k < Math.min(E.length, fr(t + 0.12)); k++) pk = Math.max(pk, E[k]);
+      for (k = fr(t + 0.06); k < Math.min(E.length, fr(nx)); k++) if (E[k] < Math.max(0.09 * pk, room * 2.2)) { off = k * HOP; break; }
+      var L = line(t + 0.03, Math.min(off, nx) - 0.02), a = Math.round((t + 0.035) * sr), b = Math.min(x.length, Math.round(Math.min(nx - 0.005, t + 0.22) * sr)), h = { notes: [], by: {} }, n = 1;
+      while (n * 2 <= b - a) n *= 2;
+      if (n >= 2048) h = hear(x.subarray(a, a + n), sr, o);
+      if (!(L.share > 0.75 && (h.notes.length < 2 || (L.share > 0.93 && h.notes.length < 3)))) polys.push(chord(q, h, i, t, off, nx, L));
+      else one(t, off, i, nx);
+    });
+    // Whole chords or single strings: a strike that could be either is as the
+    // rest of the phrase is played.
+    var past = null, sure = polys.filter(function(p) { return p.sure; }), all = sure.filter(function(p) { return p.whole; }).length;
+    polys.forEach(function(p) {
+      var whole = p.sure || sure.length < 3 ? p.whole : all > 0.7 * sure.length && p.down <= 0.34 ? true : all < 0.4 * sure.length && p.mean < 1.2 ? false : p.whole, ms = whole ? p.chord : p.one;
+      if (!ms.length) ms = p.chord.length ? p.chord : p.one;
+      // struck as hard as the rest, its notes lost in the room: the chord before
+      if (!ms.length && past && level(p.t, p.t + 0.06) > 0.4 * usual) { ms = p.chord = past.chord; p.root = past.root; p.kind = past.kind; }
+      if (ms.length > 2) past = p;
+      if (ms.length) out.push({ ms: ms.slice(), on: p.t, off: p.off, root: ms === p.chord ? p.root : null, kind: p.kind });
+    });
+    out.sort(function(p, q) { return p.on - q.on; });
+    // One chord struck over and over: the notes most of them have. (A major
+    // seventh is also its third's own overtone: with the plain chord on
+    // either side, it is that chord.)
+    var alike = function(a, b) { var k = function(q) { return q.kind === 'maj7' ? '' : q.kind; }; return a.root != null && b.root === a.root && k(a) === k(b); };
+    for (var i0 = 0, i1; i0 < out.length; i0 = i1) {
+      for (i1 = i0 + 1; i1 < out.length && alike(out[i0], out[i1]); i1++);
+      if (i1 - i0 < 2) continue;
+      var c = {}, run = out.slice(i0, i1); run.forEach(function(q) { q.ms.forEach(function(m) { c[m] = (c[m] || 0) + 1; }); });
+      var keep = Object.keys(c).map(Number).filter(function(m) { return c[m] * 2 > run.length; }).sort(function(p, q) { return p - q; });
+      if (keep.length > 2) run.forEach(function(q) { q.ms = keep.slice(); });
+    }
+    // and how hard each was struck
+    return out.map(function(q) { delete q.root; delete q.kind; q.v = level(q.on, q.on + 0.08); return q; });
+
+    // Several strings: what was struck, not what still rings.
+    function chord(q, h, i, t, off, nx, L) {
+      var ms = h.notes.slice(), by = h.by, top = 0, m, len = Math.min(0.085, nx - t - 0.02), far = function(v) { return ms.every(function(k) { return v !== k && OVER.indexOf(v - k) < 0; }); };
+      for (m in by) top = Math.max(top, by[m]);
+      var cand = Object.keys(by).map(Number).filter(function(v) { return by[v] > 0.1 * top && by[v] >= 0.5 * (by[v - 1] || 0) && by[v] >= 0.5 * (by[v + 1] || 0); });
+      ms.forEach(function(v) { if (cand.indexOf(v) < 0) cand.push(v); });
+      var P = { t: t, off: off, chord: ms, one: [], root: h.root, kind: h.kind, whole: ms.length > 1, sure: !i };
+      if (!cand.length) { if (L.share > 0.5) P.one = [Math.round(L.p)]; return P; }
+      var g = i ? grown(x, sr, t, ms.length ? ms.concat(cand.filter(far)) : cand, len) : [];
+      var v = g.filter(function(k) { return k.g != null && (!ms.length || ms.indexOf(k.m) > -1); });
+      if (v.length) {
+        var down = v.filter(function(k) { return k.g < -0.05; }).length / v.length, mean = v.reduce(function(s, k) { return s + Math.max(-1, Math.min(1.5, k.g)); }, 0) / v.length;
+        P.whole = ms.length > 1 && mean >= 0.7 && down <= 0.34;
+        P.sure = !ms.length || (mean >= 0.95 && !down) || (mean < 0.45 && down > 0.34); P.down = down; P.mean = mean;
+      }
+      var live = g.filter(function(k) { return k.g == null || k.g > 0.12; }).map(function(k) { return k.m; }), f = fresh(x, sr, t, Math.min(0.085, nx - t), 62, 24, live.length ? live : cand);
+      if (f && f.v > 0) {
+        P.one = [i ? above(x, sr, t, f.m, len) : f.m];
+        g.forEach(function(k) { if (k.m !== f.m && k.g > 0.8 && f.by[k.m] > 0.8 * f.v && OVER.indexOf(k.m - f.m) < 0) P.one.push(k.m); });
+        P.one.sort(function(p, k) { return p - k; });
+      }
+      return P;
+    }
+    // One string: the pitches it rests on, and how it goes from each to the next.
+    function one(t, off, i, nx) {
+      var G = [], runs = [], r = null, k, M = [], keep = [], shut = function() { if (r && r.ps.length > 2) runs.push({ m: Math.round(median(r.ps)), a: r.a, b: r.b }); r = null; };
+      for (k = fr(t + 0.015); k <= fr(off - 0.02); k++) if (T[k] && T[k].c > 0.8) G.push({ t: k * HOP, p: T[k].p });
+      G.forEach(function(q, j) {
+        if (r && Math.abs(q.p - r.at) < 0.38 && q.t - G[j - 1].t < 0.06) { r.ps.push(q.p); r.b = q.t; r.at += (q.p - r.at) * 0.15; }
+        else { shut(); r = { a: q.t, b: q.t, ps: [q.p], at: q.p }; }
+      });
+      shut();
+      // a pitch on the move leaves runs of a few frames: what stays is a note
+      runs.forEach(function(q, j) { var len = q.b - q.a; if (len >= 0.055 || (!keep.length && (j === runs.length - 1 || len >= 0.03))) keep.push(q); });
+      keep.forEach(function(q) { var l = M[M.length - 1]; if (l && l.m === q.m) l.b = q.b; else M.push({ m: q.m, a: q.a, b: q.b }); });
+      if (!M.length) { if (G.length) out.push({ ms: [Math.round(median(G.map(function(q) { return q.p; })))], on: t, off: off }); return; }
+      if (i && M.length === 1) M[0].m = above(x, sr, t, M[0].m, Math.min(0.085, nx - t - 0.02));
+      M.forEach(function(q, j) {
+        var z = M[j + 1], w = M[j - 1], e = { ms: [q.m], on: j ? q.a : t, off: z ? z.a : off };
+        if (w) {
+          e.soft = true;
+          var mid = G.filter(function(g) { var u = (g.p - w.m) / (q.m - w.m); return g.t > w.b && g.t < q.a && u > 0.12 && u < 0.88; }).length;
+          if (q.a - w.b >= 0.045 && mid > 2) { e.sl = true; e.on = (w.b + q.a) / 2; }
+        } else { var lead = G.filter(function(g) { return g.t < q.a; }); if (lead.length > 2 && Math.abs(lead[0].p - q.m) > 0.8 && q.a - t > 0.045) e.sl = true; }
+        out.push(e);
+      });
+    }
+  }
+  // A digital piano's own news, [{ t, d }] (seconds, MIDI bytes), as what was
+  // played. With the pedal down a key let go still sounds.
+  function keys(ev) {
+    var down = {}, ped = false, held = [], ns = [], last = 0;
+    ev.forEach(function(e) {
+      var c = e.d[0] & 0xf0, m = e.d[1]; last = Math.max(last, e.t);
+      if (c === 0xb0 && m === 64) { ped = e.d[2] >= 64; if (!ped) { held.forEach(function(n) { n.off = e.t; }); held = []; } return; }
+      if (c !== 0x90 && c !== 0x80) return;
+      var was = down[m];
+      if (was) { delete down[m]; if (ped && !(c === 0x90 && e.d[2])) { was.key = e.t; held.push(was); } else was.off = e.t; }
+      held = held.filter(function(n) { if (n.m !== m || c === 0x80 || !e.d[2]) return true; n.off = e.t; return false; });
+      if (c === 0x90 && e.d[2]) { var n = { m: m, on: e.t, off: null, v: e.d[2] }; down[m] = n; ns.push(n); }
+    });
+    ns.forEach(function(n) { if (n.off == null) n.off = Math.max(last, n.on + 0.1); });
+    ns.sort(function(a, b) { return a.on - b.on || a.m - b.m; });
+    var out = [];
+    ns.forEach(function(n) {
+      var g = out[out.length - 1], len = (n.key || n.off) - n.on;
+      // struck together, or rolled: each on the last, and all still down
+      if (g && n.on - g.end < 0.045 && n.on - g.on < 0.25 && g.ns.every(function(q) { return (q.key || q.off) > n.on + Math.min(0.04, len / 2); })) { g.ns.push(n); g.end = n.on; return; }
+      out.push({ on: n.on, end: n.on, ns: [n] });
+    });
+    return out.map(function(g) { return { ms: g.ns.map(function(n) { return n.m; }), on: g.on, off: Math.max.apply(null, g.ns.map(function(n) { return n.off; })), offs: g.ns.map(function(n) { return n.off; }), up: Math.max.apply(null, g.ns.map(function(n) { return n.key || n.off; })), roll: g.ns.length > 2 && g.end - g.on > 0.06, v: g.ns.reduce(function(a, n) { return a + n.v; }, 0) / 127 }; });
+  }
+  // What a place in the bar costs a note: the beat nothing, a sixteenth off it
+  // the most.
+  function place(at, unit, bar) {
+    at = ((at % bar) + bar) % bar;
+    var q = at % unit;
+    if (unit === 6) return !q ? (at % bar ? 0.35 : 0) : q % 2 ? 3.4 : 1.1;
+    if (!q) return !(at % bar) ? 0 : at % (unit * 2) ? 0.4 : 0.25;
+    return q === unit / 2 ? 1 : 2.6;
+  }
+  // Each strike's place in sixteenths, and the tempo, found together: many
+  // readings carried along, each following the player as they speed up and
+  // slow down, and the cheapest kept. ts: seconds. o: { unit: sixteenths in a
+  // beat (4, or 6: a dotted quarter), bar, s0: where it starts, bpm: counted
+  // in at, at0: beat one's own time, w: how much each one matters (a loud one
+  // off the beat is less likely than a quiet one) }. { at, bpm } or null.
+  function timing(ts, o) {
+    var unit = o.unit || 4, bar = o.bar || 16, s0 = o.s0 || 0, n = ts.length, beam = [], P, i, c0 = o.bpm ? 60 / o.bpm : unit === 6 ? 0.95 : 0.66, w0 = o.bpm ? 0.05 : 0.55;
+    if (!n) return null;
+    var w = function(j) { return o.w ? o.w[j] : 1; };
+    // (quicker than 146, it is as often written half as fast: 2x speed is there)
+    var lo = o.bpm ? c0 / 1.12 : unit === 6 ? 0.6 : 0.41, hi = o.bpm ? c0 * 1.12 : unit === 6 ? 1.6 : 1.25;
+    for (P = lo; P <= hi; P *= 1.02) {
+      var pc = Math.pow(Math.log(P / c0) / w0, 2) / 2;
+      // its first note on the beat, or a pickup less than a beat before it
+      if (o.at0 == null) for (i = 0; i < unit; i++) beam.push({ p: P, p0: P, c: pc + (i ? 1.2 + w(0) * place(s0 - i, unit, bar) : 0), s: [s0 - i], e: 0 });
+      // counted in: how late the first one is may be the device's own delay
+      else for (i = -4; i <= 4; i++) { var k0 = Math.round((ts[0] - o.at0) / P * unit) + i; if (k0 >= 0) beam.push({ p: P, p0: P, c: pc + w(0) * place(s0 + k0, unit, bar) + Math.pow((ts[0] - o.at0 - k0 * P / unit) / 0.09, 2) / 2, s: [s0 + k0], e: 0 }); }
+    }
+    for (i = 1; i < n; i++) {
+      var dt = ts[i] - ts[i - 1], next = {};
+      beam.forEach(function(b) {
+        var step = b.p / unit, gap = dt + b.e * 0.5, k0 = gap / step, sig = 0.024 + 0.03 * Math.min(dt, 1.2);
+        for (var k = Math.max(1, Math.floor(k0) - 1); k <= Math.ceil(k0) + 1; k++) {
+          var err = gap - k * step, z = err / sig; if (Math.abs(z) > 4.5) continue;
+          var at = b.s[i - 1] + k, c = b.c + z * z / 2 + w(i) * place(at, unit, bar) + 0.52 * k / unit;
+          var p = Math.max(b.p0 * 0.75, Math.min(b.p0 * 1.35, b.p + Math.min(0.45, 0.07 * k) * err / k * unit)), key = Math.round(Math.log(p) * 60) + ':' + ((at % bar) + bar) % bar + ':' + k;
+          if (!next[key] || c < next[key].c) next[key] = { p: p, p0: b.p0, c: c, s: b.s.concat(at), e: err };
+        }
+      });
+      beam = Object.keys(next).map(function(k) { return next[k]; }).sort(function(a, b) { return a.c - b.c; }).slice(0, 160);
+      if (!beam.length) return null;
+    }
+    var out = beam.sort(function(a, b) { return a.c - b.c; })[0], sx = 0, sy = 0, sxx = 0, sxy = 0;
+    // how fast: the line through all of them
+    out.s.forEach(function(q, j) { sx += q; sy += ts[j]; sxx += q * q; sxy += q * ts[j]; });
+    var sl = n > 2 ? (n * sxy - sx * sy) / (n * sxx - sx * sx) : out.p / unit;
+    return { at: out.s, bpm: 60 / (sl * unit) };
+  }
+  // What was played as a passage's notes: { notes: [{ m, s, d, h, g, sl }],
+  // rolls: [s], bpm, end, grace, slides } or null. o: as timing's, and beat:
+  // so many beats later (its first note not on the first).
+  function written(raw, o) {
+    var list = raw.filter(function(q) { return q && q.ms && q.ms.length; }).slice().sort(function(a, b) { return a.on - b.on; }), main = [], i = 0, n = list.length;
+    var gap = function(j) { return j + 1 < n ? list[j + 1].on - list[j].on : 9; };
+    // A grace note: up to three single notes a moment before one that lasts,
+    // let go as it comes, and not the end of a run.
+    while (i < n) {
+      var g = [], j = i;
+      while (j < n - 1 && g.length < 3 && list[j].ms.length === 1 && gap(j) < 0.105 && (list[j].up || list[j].off) < list[j + 1].on + 0.09) g.push(list[j++].ms[0]);
+      var q = list[j], ok = g.length && gap(j) > 2.1 * gap(j - 1) && (!i || list[i].on - list[i - 1].on > 1.6 * gap(i)) &&
+        g.every(function(m) { return q.ms.some(function(z) { return Math.abs(z - m) < 13; }) && q.ms.indexOf(m) < 0; });
+      if (ok) { main.push({ q: q, g: g }); i = j + 1; } else { main.push({ q: list[i], g: null }); i++; }
+    }
+    var hard = median(main.map(function(e) { return e.q.v || 0; }));
+    var T = timing(main.map(function(e) { return e.q.on; }), Object.assign({}, o, { w: main.map(function(e) { return hard && e.q.v ? Math.max(0.3, Math.min(1.8, e.q.v / hard)) : 1; }) })); if (!T) return null;
+    var unit = (o && o.unit) || 4, times = (o && o.times) || 1, step = 60 / T.bpm / unit, base = (o && o.s0) || 0, add = ((o && o.beat) || 0) * unit;
+    var at = T.at.map(function(s) { return Math.round(base + (s - base) * times) + add; });
+    step /= times;
+    // two that land on one place (half as fast): the later one goes
+    main = main.filter(function(e, k) { return !k || at[k] > at[k - 1]; }); at = at.filter(function(s, k) { return !k || s > at[k - 1]; });
+    var hs = sides(main.map(function(e) { return e.q.ms; })), notes = [], rolls = [], end = 0, nG = 0, nS = 0;
+    main.forEach(function(e, k) {
+      var top = null, H = hs[k];
+      e.q.ms.forEach(function(m, z) {
+        // as long as it was held; a short breath before the hand's next note
+        // is only how it was played
+        var nx = -1; for (var y = k + 1; y < main.length && nx < 0; y++) if (hs[y].indexOf(H[z]) > -1) nx = at[y];
+        var held = ((e.q.offs ? e.q.offs[z] : e.q.off) - e.q.on) / step, room = nx < 0 ? 1e9 : nx - at[k], d;
+        if (held >= room * 0.55 || (room < 1e9 && room - held < unit / 2)) d = room;
+        else d = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32].reduce(function(a, b) { return Math.abs(b - held) < Math.abs(a - held) ? b : a; });
+        if (nx < 0) d = Math.max(d, Math.min(unit, 2));
+        d = Math.min(d, room);
+        var one = { m: m, s: at[k], d: Math.max(1, d), h: H[z] };
+        if (e.q.sl) { one.sl = 1; }
+        notes.push(one); end = Math.max(end, one.s + one.d);
+        if (!top || Math.abs(m - (e.g ? e.g[e.g.length - 1] : 0)) < Math.abs(top.m - (e.g ? e.g[e.g.length - 1] : 0))) top = one;
+      });
+      if (e.q.sl) nS++;
+      if (e.g) { top.g = e.g; nG++; }
+      if (e.q.roll) rolls.push(at[k]);
+    });
+    return { notes: notes, rolls: rolls, bpm: T.bpm * times, end: end, grace: nG, slides: nS };
+  }
+  // Which hand each note is written for: a line keeps to one staff, chords
+  // are shared out as a pianist's hands.
+  function sides(list) {
+    var all = [].concat.apply([], list), lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), r = 67, l = 48;
+    if (list.every(function(ms) { return ms.length === 1; }) && hi - lo <= 24) { var h = median(all) < 57 ? 'l' : 'r'; return list.map(function() { return [h]; }); }
+    return list.map(function(ms) {
+      var s = ms.slice().sort(function(a, b) { return a - b; }), cut;
+      if (s.length === 1) cut = Math.abs(s[0] - r) <= Math.abs(s[0] - l) ? -1 : 200;
+      else { var best = 0; cut = 60; s.forEach(function(m, i) { if (!i) return; var g = m - s[i - 1] - Math.abs((m + s[i - 1]) / 2 - 59) / 3; if (m > 50 && s[i - 1] < 65 && g > best) { best = g; cut = m; } }); if (s.length > 1 && s[s.length - 1] - s[0] < 13) cut = (s[0] + s[s.length - 1]) / 2 < 55 ? 200 : -1; }
+      var up = s.filter(function(m) { return m >= cut; }), dn = s.filter(function(m) { return m < cut; });
+      if (up.length) r = r * 0.6 + 0.4 * median(up); if (dn.length) l = l * 0.6 + 0.4 * median(dn);
+      return ms.map(function(m) { return m >= cut ? 'r' : 'l'; });
+    });
+  }
+  return { hear: hear, weigh: weigh, ear: ear, loud: loud, gather: gather, SURE: SURE, SIZE: 16384, listen: listen, keys: keys, timing: timing, written: written,
+    src: function() { return '(' + make.toString() + ')()'; } };
 })();
 
 function isChordToken(tok) {
@@ -70309,7 +70723,7 @@ var WO = (function() {
     var sh = (steps || 0) - (p.step || 0);
     if (!sh) return p;
     var q = JSON.parse(JSON.stringify(p));
-    q.notes.forEach(function(n) { n.m = Math.max(21, Math.min(108, n.m + sh)); });
+    q.notes.forEach(function(n) { n.m = Math.max(21, Math.min(108, n.m + sh)); if (n.g) n.g = n.g.map(function(m) { return Math.max(21, Math.min(108, m + sh)); }); });
     q.step = steps || 0;
     return q;
   }
@@ -70332,7 +70746,8 @@ var WO = (function() {
       var w = Math.max(5, n.d * g.cw - 2), sel = !!(D && D.sel === i);
       html += '<div class="cc-pn is-' + (n.h === 'l' ? 'lh' : 'rh') + (sel ? ' is-sel' : '') + '" data-pn="' + i + '" data-cc-step="' + escapeHtml(run) + ':' + n.s + '"' +
         ' style="left:' + (n.s * g.cw + 1) + 'px;top:' + ((hi - n.m) * g.rh + 1) + 'px;width:' + w + 'px;height:' + (g.rh - 2) + 'px"' +
-        ' title="' + escapeHtml(L.noteName(n.m, flats) + ' · ' + _ccPsLenName(n.d) + ' · ' + (n.h === 'l' ? 'left' : 'right') + ' hand') + '">' +
+        ' title="' + escapeHtml(L.noteName(n.m, flats) + ' · ' + _ccPsLenName(n.d) + ' · ' + (n.h === 'l' ? 'left' : 'right') + ' hand' + (n.g ? ' · grace note before it' : '') + (n.sl ? ' · slid into' : '')) + '">' +
+        (n.g || n.sl ? '<span class="cc-pn__o" aria-hidden="true">' + (n.g ? '\u266a' : '') + (n.sl ? '\u2197' : '') + '</span>' : '') +
         (w >= 30 ? '<span class="cc-pn__n">' + escapeHtml(L.noteName(n.m, flats)) + '</span>' : '') +
         (sel ? '<span class="cc-pn__grip" data-pn-grip="' + i + '" aria-hidden="true"></span>' : '') + '</div>';
     });
@@ -70483,6 +70898,7 @@ var WO = (function() {
   // Every note as written, scheduled at once; the moment struck lights on
   // the grid (data-cc-step '<run>:<sixteenth>') and in the music.
   function _ccPsPlay(p, steps, o, run) {
+    if (_ccIns && _ccIns.rec) { showToast('Stop the recording first', ''); return; }
     var ctx = _ccCtx(); if (!ctx) return;
     _ccStop();
     o = o || {};
@@ -70491,7 +70907,9 @@ var WO = (function() {
     ev.forEach(function(x) {
       var s = ctx.createBufferSource(), g = ctx.createGain(), at = t0 + x.at, end = at + Math.max(0.06, x.len);
       s.buffer = _ccBuf('piano', x.m); s.connect(g); g.connect(_ccOut);
-      g.gain.setValueAtTime(0.42, at); g.gain.setValueAtTime(0.42, end); g.gain.linearRampToValueAtTime(0.0001, end + 0.12);
+      // slid into: from the pitch before it to its own, in a tenth of a second
+      if (x.from && x.from !== x.m) { s.playbackRate.setValueAtTime(Math.pow(2, (x.from - x.m) / 12), at); s.playbackRate.exponentialRampToValueAtTime(1, at + Math.min(0.13, Math.max(0.05, x.len / 2))); }
+      g.gain.setValueAtTime(x.gr ? 0.3 : 0.42, at); g.gain.setValueAtTime(x.gr ? 0.3 : 0.42, end); g.gain.linearRampToValueAtTime(0.0001, end + 0.12);
       s.start(at); s.stop(end + 0.2);
       _ccVoices.push(s);
       if (x.at + x.len > last) last = x.at + x.len;
@@ -70652,11 +71070,26 @@ var WO = (function() {
     });
     return html;
   }
+  // The notes slid into: a line from the note before to the note, or a short
+  // one up into it from nowhere.
+  function _ccStSlidesHtml(geo, p) {
+    var L = _ccL(), html = '';
+    geo.heads.forEach(function(k) {
+      var n = p.notes[k.i]; if (!n || !n.sl || n.s !== k.t) return;
+      var from = L.passSlide(p, k.i).i, a = null;
+      if (from > -1) geo.heads.forEach(function(q) { if (q.i === from && q.sys === k.sys && q.x < k.x && (!a || q.x > a.x)) a = q; });
+      var x1 = k.x - 7 - (k.pre || 0), y1 = k.y, x0 = a ? a.x + 8 : x1 - 12, y0 = a ? a.y : k.y + 9, d = y1 - y0;
+      if (a) { y0 += d * 0.14; y1 -= d * 0.14; }
+      if (x1 - x0 < 5) x0 = x1 - 8;
+      html += '<path class="cc-st-sl" d="M' + x0 + ' ' + y0 + 'L' + x1 + ' ' + y1 + '"/>';
+    });
+    return html;
+  }
   // The layer over music only to be read: its words, and the names asked for.
   function _ccStReadPaint(ph) {
     var S = _ccS, A = ph.__A, geo = ph.__map; if (!S || !A || !geo) return;
     var all = _ccNames(), one = S.named || {};
-    _ccStOv(ph, geo).innerHTML = _ccStWordsHtml(geo, A.words, null) + _ccStNamesHtml(geo, A.p, A.key, A.key.flats, function(t) { return all !== !!one[t]; });
+    _ccStOv(ph, geo).innerHTML = _ccStSlidesHtml(geo, A.p) + _ccStWordsHtml(geo, A.words, null) + _ccStNamesHtml(geo, A.p, A.key, A.key.flats, function(t) { return all !== !!one[t]; });
   }
   // The moment of the music at a point, or null: the note there, else the
   // nearest struck across from it.
@@ -70760,7 +71193,7 @@ var WO = (function() {
       var E = _ccPsEl(el, sg); if (!E) return;
       var S = geo.sys[E.j], pos = E.a.notePositions || [];
       sg.ns.forEach(function(n, q) {
-        geo.heads.push({ i: n.i, t: sg.t, sys: E.j, h: sg.h, x: pos.length === sg.ns.length ? pos[q].x : E.a.x + half, y: (sg.h === 'r' ? S.r : S.l) - (n.step - (sg.h === 'r' ? 28 : 16)) * u });
+        geo.heads.push({ i: n.i, t: sg.t, sys: E.j, h: sg.h, x: pos.length === sg.ns.length ? pos[q].x : E.a.x + half, y: (sg.h === 'r' ? S.r : S.l) - (n.step - (sg.h === 'r' ? 28 : 16)) * u, pre: Math.max(0, -(E.a.extraw || 0)) });
       });
       if (!sg.cont) (geo.byTick[sg.t] = geo.byTick[sg.t] || []).push.apply(geo.byTick[sg.t], E.a.elemset || []);
     });
@@ -70795,7 +71228,7 @@ var WO = (function() {
     });
     if (D.sel > -1) geo.heads.forEach(function(k) { if (k.i === D.sel) html += '<ellipse class="cc-st-sel" cx="' + k.x + '" cy="' + k.y + '" rx="9.5" ry="7.6"/>'; });
     var pick = D.sel > -1 && D.pick && D.p.notes[D.sel] ? D.p.notes[D.sel].s : -1, all = _ccNames();
-    html += _ccStNamesHtml(geo, D.p, D.K, D.flats, function(t) { return all || t === pick; });
+    html += _ccStSlidesHtml(geo, D.p) + _ccStNamesHtml(geo, D.p, D.K, D.flats, function(t) { return all || t === pick; });
     _ccStOv(ph, geo).innerHTML = html + '<g class="cc-st-ws"></g><g class="cc-st-gh"></g>';
     _ccStWords(ph);
   }
@@ -71009,7 +71442,7 @@ var WO = (function() {
       }).join('') + '</div><button type="button" class="cc-tg__b cc-tg__b--one' + (B.dot ? ' is-on' : '') + '" data-cc-act="ps-dot" aria-pressed="' + !!B.dot + '" title="Dotted: half as long again">Dotted</button>' +
       '<span class="cc-ps-sp"></span><button type="button" class="cc-mini" data-cc-act="ps-undo" aria-label="Undo"' + (D.hist.length ? '' : ' disabled') + '><i class="fa-solid fa-rotate-left"></i></button>' +
       '<button type="button" class="cc-mini" data-cc-act="ps-redo" aria-label="Redo"' + (D.fut.length ? '' : ' disabled') + '><i class="fa-solid fa-rotate-right"></i></button></div>';
-    html += '<div class="cc-ps-sel"' + (_ccIns && !n && D.wsel == null ? ' data-cc-ins' : '') + '>';
+    html += '<div class="cc-ps-sel' + (_ccIns && !n && D.wsel == null ? (_ccInsTall() ? ' is-tall' : '') + '" data-cc-ins' : '"') + '>';
     if (D.wsel != null) {
       var wm = function(d, label, icon) { return '<button type="button" class="cc-mini cc-st-wmv" data-cc-act="ps-wmv" data-d="' + d + '" aria-label="' + label + '" title="' + label + '"' + (_ccStWordOf(D, D.wsel) ? '' : ' disabled') + '><i class="fa-solid ' + icon + '"></i></button>'; };
       html += '<b class="cc-st-wl">Word</b><input class="cc-in cc-st-win" data-cc-in="ps-word" maxlength="60" autocomplete="off" autocapitalize="off" enterkeyhint="next" value="' + escapeHtml(_ccStWordOf(D, D.wsel)) + '" placeholder="Type the word sung here" aria-label="The word sung here">' +
@@ -71251,10 +71684,10 @@ var WO = (function() {
       '<span class="cc-ps-l">Hand</span>' + _ccPsSegHtml('ps-hand', [['auto', 'By pitch'], ['r', 'Right'], ['l', 'Left']], D.hand, 'Hand') + '</div>' +
       '<div class="cc-ps-tools__r"><button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-chord"><i class="fa-solid fa-layer-group"></i>Add a chord</button>' +
       '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-mark" data-v="roll" title="Its notes struck from the lowest up"><i class="fa-solid fa-water"></i>Roll</button>' +
-      '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-mark" data-v="hold" title="A pause: the moment held longer"><i class="fa-solid fa-pause"></i>Hold</button>' +
+      '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-mark" data-v="hold" title="A pause: the moment held longer"><i class="fa-solid fa-pause"></i>Hold</button>' + _ccPsOrnHtml(D) +
       '<small class="cc-ps-at">at the line, bar ' + (Math.floor(D.cur / L.passBar(p.meter)) + 1) + '</small></div>';
     var n = D.sel > -1 ? p.notes[D.sel] : null;
-    html += '<div class="cc-ps-sel"' + (_ccIns && !n ? ' data-cc-ins' : '') + '>' + (n ? '<b>' + escapeHtml(L.noteName(n.m, D.flats)) + '</b><span>' + escapeHtml(_ccPsLenName(n.d) + ' · ' + (n.h === 'l' ? 'left' : 'right') + ' hand') + '</span>' +
+    html += '<div class="cc-ps-sel' + (_ccIns && !n ? (_ccInsTall() ? ' is-tall' : '') + '" data-cc-ins' : '"') + '>' + (n ? '<b>' + escapeHtml(L.noteName(n.m, D.flats)) + '</b><span>' + escapeHtml(_ccPsLenName(n.d) + ' · ' + (n.h === 'l' ? 'left' : 'right') + ' hand') + '</span>' +
       '<button type="button" class="cc-mini" data-cc-act="ps-mv" data-ds="-1" aria-label="Earlier"><i class="fa-solid fa-arrow-left"></i></button>' +
       '<button type="button" class="cc-mini" data-cc-act="ps-mv" data-ds="1" aria-label="Later"><i class="fa-solid fa-arrow-right"></i></button>' +
       '<button type="button" class="cc-mini" data-cc-act="ps-mv" data-dm="1" aria-label="Higher"><i class="fa-solid fa-arrow-up"></i></button>' +
@@ -71279,10 +71712,30 @@ var WO = (function() {
       '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-chord"><i class="fa-solid fa-layer-group"></i>Add a chord</button>' +
       '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-word"><i class="fa-solid fa-font"></i>Add a word</button>' +
       '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-mark" data-v="roll" title="Its notes struck from the lowest up"><i class="fa-solid fa-water"></i>Roll</button>' +
-      '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-mark" data-v="hold" title="A pause: the moment held longer"><i class="fa-solid fa-pause"></i>Hold</button>' +
+      '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-mark" data-v="hold" title="A pause: the moment held longer"><i class="fa-solid fa-pause"></i>Hold</button>' + _ccPsOrnHtml(D) +
       '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-from"><i class="fa-solid fa-forward-step"></i>Play from the line</button>' +
       _ccPsSpeedHtml(D.speed, 'ps-espeed') + '</div>' +
       '<small class="cc-ps-at">The line is at bar ' + (Math.floor(D.cur / bar) + 1) + ', on ' + L.passCount(p.meter, D.cur) + ': a chord, a word, a roll and a hold go there. ' + (touch ? 'Tap' : 'Click') + ' the count under the staff to move it. Rests fill in by themselves.</small></div>' + _ccPsFootHtml(D);
+  }
+
+  // A grace note before the note chosen, and a slide into it: on and off.
+  function _ccPsOrnHtml(D) {
+    var L = _ccL(), n = D.sel > -1 ? D.p.notes[D.sel] : null, g = n && n.g;
+    var b = function(act, on, label, icon, title) { return '<button type="button" class="cc-btn cc-btn--sm' + (on ? ' is-on' : '') + '" data-cc-act="' + act + '" aria-pressed="' + !!on + '" title="' + title + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + label + '</button>'; };
+    var mv = function(d, label, icon) { return '<button type="button" class="cc-mini" data-cc-act="ps-gmv" data-d="' + d + '" aria-label="' + label + '" title="' + label + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i></button>'; };
+    return '<span class="cc-ps-orn">' + b('ps-grace', g, 'Grace note' + (g ? ' ' + escapeHtml(g.map(function(m) { return L.passName(m, D.K, 0).replace(/-?\d+$/, ''); }).join(' ')) : ''), 'fa-feather', 'A quick note just before the note chosen') +
+      (g && g.length === 1 ? mv(1, 'Grace note up', 'fa-arrow-up') + mv(-1, 'Grace note down', 'fa-arrow-down') : '') +
+      b('ps-slide', n && n.sl, 'Slide', 'fa-arrow-trend-up', 'Slide into the note chosen') + '</span>';
+  }
+  function _ccPsOrn(act, d) {
+    var D = _ccS && _ccS.pd, L = _ccL(), n = D && D.sel > -1 ? D.p.notes[D.sel] : null; if (!D) return;
+    if (!n) { showToast(act === 'ps-slide' ? 'Choose the note to slide into first' : 'Choose the note it comes before first', ''); return; }
+    if (act === 'ps-slide') { _ccPsDo({ k: 'slide', i: D.sel }); return; }
+    if (act === 'ps-grace' && n.g) { _ccPsDo({ k: 'grace', i: D.sel, g: null }); return; }
+    // a step under the note, or one up or down from where it is
+    var q = L.passOnStaff(D.p, D.K, n.h, (n.g ? L.passStep(n.g[0], D.K, 0) : L.passStep(n.m, D.K, n.r)) + (act === 'ps-gmv' ? d : -1), n.s, null, D.sel);
+    if (!q || q.m === n.m) return;
+    _ccPsDo({ k: 'grace', i: D.sel, g: [q.m] }); _ccPsHear([q.m]);
   }
 
   function _ccNamesBtn() { var on = _ccNames(); return '<button type="button" class="cc-tg__b cc-tg__b--one' + (on ? ' is-on' : '') + '" data-cc-act="ps-names" aria-pressed="' + on + '" title="Every note\u2019s name beside it"><i class="fa-solid fa-font" aria-hidden="true"></i> Note names</button>'; }
@@ -71298,17 +71751,27 @@ var WO = (function() {
   // sent. Each chord goes in at the line, in place of what the hands that
   // played had there and as long, and the line goes on to the next.
   // { view, k: 'pick' | 'midi' | 'mic', st: 'ask' | 'on' | 'none' | 'no' | 'bad', name, live, last, stop }
-  var _ccIns = null, _ccInsAuto = false;
+  //
+  // A whole phrase (the operator, the same day: "I want the app to detect the
+  // notes and the rhythm and tempo, even grace notes and slides"): played in
+  // time, its tempo found from the playing, or counted in at the passage's
+  // own; it stops by itself when the player does. What comes out is written
+  // at the line at once -- the staff says best what was heard -- and can be
+  // written again half or twice as fast, or a beat earlier or later, or taken
+  // out. rec: { at, cnt, ev | x, ... } while it runs; take: what was played,
+  // until the next one.
+  var _ccIns = null, _ccInsAuto = false, _ccInsWhole = false, _ccInsCnt = false, _CC_INS_MAX = 60, _CC_INS_REST = 3;
   function _ccInsStop(quiet) {
     var I = _ccIns; if (!I) return;
     _ccIns = null;
-    try { if (I.stop) I.stop(); } catch (e) {}
+    try { _ccInsHalt(I); if (I.stop) I.stop(); } catch (e) {}
     if (!quiet) _ccPaint();
   }
   // Its row alone, as it listens: the sheet is not drawn again.
   function _ccInsPaint() {
-    var el = document.querySelector('#ccRoot [data-cc-ins]'); if (el && _ccIns) el.innerHTML = _ccInsHtml();
+    var el = document.querySelector('#ccRoot [data-cc-ins]'); if (el && _ccIns) { el.classList.toggle('is-tall', _ccInsTall()); el.innerHTML = _ccInsHtml(); }
   }
+  function _ccInsTall() { return !!(_ccIns && _ccIns.view === 'pedit' && _ccIns.st === 'on'); }
   function _ccInsNames(ms) {
     var S = _ccS, D = S && S.pd, L = _ccL(), flats = D ? D.flats : L.flatsFor(_ccShown(S.chord || '', _ccSteps(_ccSongOf(S.sid)))), nm = ms.length > 2 ? L.nameOf(ms, flats) : '';
     if (nm) flats = L.flatsFor(nm);   // A C# E, whatever key the song is in
@@ -71320,19 +71783,177 @@ var WO = (function() {
     var btn = function(act, label, icon, cls) { return '<button type="button" class="cc-btn cc-btn--sm' + (cls || '') + '" data-cc-act="' + act + '">' + (icon ? '<i class="fa-solid ' + icon + '" aria-hidden="true"></i>' : '') + label + '</button>'; };
     var say = function(t) { return '<span class="cc-ps-tip" role="status">' + t + '</span>'; }, x = '<button type="button" class="cc-mini cc-in-x" data-cc-act="ins-stop" aria-label="Stop" title="Stop"><i class="fa-solid fa-xmark"></i></button>';
     if (I.k === 'pick') return '<span class="cc-ps-l">Play on</span>' + btn('ins-midi', 'Digital piano', 'fa-plug') + btn('ins-mic', 'Microphone', 'fa-microphone') + x;
-    var dot = '<i class="cc-in-dot" aria-hidden="true"></i>', heard = I.last ? _ccInsNames(I.last) : '';
+    var dot = '<i class="cc-in-dot" aria-hidden="true"></i>', heard = I.last ? _ccInsNames(I.last) : '', phrase = I.view === 'pedit', whole = phrase && _ccInsWhole;
+    var how = phrase ? '<div class="cc-tg cc-in-how" role="group" aria-label="What to play">' + [[0, 'One at a time'], [1, 'A whole phrase']].map(function(o) { return '<button type="button" class="cc-tg__b' + (!!o[0] === whole ? ' is-on' : '') + '" data-cc-act="ins-how" data-v="' + o[0] + '" aria-pressed="' + (!!o[0] === whole) + '">' + o[1] + '</button>'; }).join('') + '</div>' : '';
     if (I.k === 'midi') {
       if (I.st === 'no') return say('This browser cannot connect to a piano. Chrome or Edge on a computer or an Android phone can.') + btn('ins-mic', 'Use the microphone', 'fa-microphone') + x;
       if (I.st === 'bad') return say('The browser was not allowed to use the piano. Allow MIDI devices for this site, then try again.') + btn('ins-midi', 'Try again') + x;
       if (I.st === 'ask') return say('Asking the browser for your piano\u2026') + x;
       if (I.st === 'none') return say('No piano found yet. Connect it with its USB cable and switch it on.') + x;
-      return dot + say(I.live && I.live.length ? _ccInsNames(I.live) : heard ? 'In: ' + heard : escapeHtml(I.name || 'Piano') + ' is connected. Play a chord and let go.') + x;
+      if (whole) return _ccInsPhraseHtml(I, dot, how, btn, say) + x;
+      return dot + how + say(I.live && I.live.length ? _ccInsNames(I.live) : heard ? 'In: ' + heard : escapeHtml(I.name || 'Piano') + ' is connected. Play a chord and let go.') + x;
     }
     if (I.st === 'bad') return say(escapeHtml(I.why || 'The microphone could not be opened.')) + btn('ins-mic', 'Try again') + x;
     if (I.st === 'ask') return say('Opening the microphone\u2026') + x;
-    return dot + say(I.last ? (I.put ? 'In: ' : 'Heard ') + heard : I.huh ? 'Not clear. Play it once more, on its own.' : 'Listening. Play one note or chord and let it ring.') +
+    if (whole) return _ccInsPhraseHtml(I, dot, how, btn, say) + x;
+    return dot + how + say(I.last ? (I.put ? 'In: ' : 'Heard ') + heard : I.huh ? 'Not clear. Play it once more, on its own.' : 'Listening. Play one note or chord and let it ring.') +
       (I.last && !I.put ? btn('ins-put', 'Put it in', 'fa-check', ' cc-btn--primary') : '') +
       '<label class="cc-in-auto"><input type="checkbox" data-cc-in="ins-auto"' + (_ccInsAuto ? ' checked' : '') + '> <span class="cc-in-long">Put each in as I play</span><span class="cc-in-short" aria-hidden="true">Auto</span></label>' + x;
+  }
+  // The row while a phrase is played in: ready, counting, listening, working
+  // it out, and what it heard.
+  function _ccInsPhraseHtml(I, dot, how, btn, say) {
+    var D = _ccS.pd, R = I.rec, T = I.take, L = _ccL(); if (!D) return '';
+    if (I.busy) return say('Working out the rhythm\u2026');
+    if (R) return dot + '<b class="cc-in-beat" data-cc-beat>' + escapeHtml(_ccInsClock(I)) + '</b>' + say(R.cnt && R.left > 0 ? 'Get ready\u2026' : 'Play. It stops by itself when you do.') + btn('ins-end', 'Stop', 'fa-stop', ' cc-btn--stop');
+    var o = [[0, 'Find my tempo'], [1, 'Count me in at ' + D.p.bpm]];
+    var ready = '<select class="cc-in cc-in-cnt" data-cc-in="ins-cnt" aria-label="The tempo">' + o.map(function(q) { return '<option value="' + q[0] + '"' + (!!q[0] === _ccInsCnt ? ' selected' : '') + '>' + escapeHtml(q[1]) + '</option>'; }).join('') + '</select>' + btn('ins-rec', T || I.none ? 'Again' : 'Record', 'fa-circle', ' cc-btn--rec');
+    if (I.none) return how + ready + say('No notes came through. Play a little louder, close to the ' + (I.k === 'mic' ? 'microphone.' : 'middle of the keys.'));
+    if (!T) return how + ready + '<span class="cc-ps-tip cc-in-long" role="status">Play it in time. The notes, rhythm and tempo are worked out for you.</span>';
+    var W = T.w, many = function(n, one) { return n ? ' \u00b7 ' + n + ' ' + one + (n === 1 ? '' : 's') : ''; }, fixed = !!T.sig && _ccPsSig(D.p) !== T.sig;
+    var mini = function(act, v, label, text) { return '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="' + act + '" data-v="' + v + '" title="' + label + '" aria-label="' + label + '">' + text + '</button>'; };
+    return '<span class="cc-ps-tip cc-in-got" role="status"><b>' + (T.o.bpm ? '' : (L.passBeat(D.p.meter) === 6 ? '\u2669.' : '\u2669') + ' = ' + Math.round(W.bpm) + '</b> \u00b7 <b>') + W.n + (W.chords ? ' chord' : ' note') + (W.n === 1 ? '' : 's') + '</b>' + many(W.grace, 'grace note') + many(W.slides, 'slide') + '</span>' +
+      (fixed ? '' : (T.o.bpm ? '' : mini('ins-x', 0.5, 'Written half as fast', '\u00bd speed') + mini('ins-x', 2, 'Written twice as fast', '2\u00d7 speed')) +
+        mini('ins-beat', -1, 'A beat earlier', '<i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Beat') + mini('ins-beat', 1, 'A beat later', 'Beat<i class="fa-solid fa-arrow-right" aria-hidden="true"></i>') +
+        btn('ins-play', 'Hear it', 'fa-play', ' cc-in-desk') + btn('ins-out', 'Take it out', 'fa-rotate-left', ' cc-in-desk')) + ready;
+  }
+  function _ccInsClock(I) {
+    var R = I.rec, t = R.now || 0; if (!R) return '';
+    if (R.cnt && R.left > 0) return String(Math.max(1, R.cnt - Math.ceil(R.left / R.beat - 0.02) + 1));
+    if (R.cnt) return String(Math.floor(-R.left / R.beat + 0.02) % R.cnt + 1);
+    return Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2);
+  }
+  // A click of the count: the first of the bar higher.
+  function _ccInsClick(t, high) {
+    var ctx = _ccCtx(); if (!ctx) return;
+    var v = ctx.createOscillator(), g = ctx.createGain();
+    v.frequency.value = high ? 1600 : 1100; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    v.connect(g); g.connect(_ccOut || ctx.destination); v.start(t); v.stop(t + 0.06);
+  }
+  function _ccInsRec() {
+    var I = _ccIns, S = _ccS, D = S && S.pd, ctx = _ccCtx(); if (!I || I.st !== 'on' || I.rec || I.busy || !D || !ctx) return;
+    _ccStop();
+    var L = _ccL(), n = L.passBar(D.p.meter) / L.passBeat(D.p.meter), beat = 60 / D.p.bpm, R = { at: D.cur, cnt: _ccInsCnt ? (n < 2 ? 2 : n) : 0, beat: beat, ev: [], x: [], from: performance.now() / 1000, last: 0, now: 0 };
+    I.take = null; I.none = false; I.rec = R;
+    if (R.cnt) {
+      var t0 = ctx.currentTime + 0.2; R.one = t0 + R.cnt * beat;
+      for (var i = 0; i < R.cnt; i++) _ccInsClick(t0 + i * beat, !i);
+      R.next = R.one; R.left = R.cnt * beat;
+      R.p0 = performance.now() / 1000 + (R.one - ctx.currentTime);
+    }
+    if (I.k === 'mic') {
+      // every sample as it comes
+      R.tap = _ccInsTap(ctx, I, function(a, t) {
+        if (I.rec !== R) return;
+        if (R.t0 == null) R.t0 = t;
+        R.x.push(a);
+        var v = window.lhcHear.loud(a, a.length);
+        R.top = Math.max(R.top || 0, v); if (v > Math.max(0.004, 0.07 * R.top)) R.last = performance.now() / 1000;
+      });
+    }
+    R.t = setInterval(function() {
+      if (I.rec !== R) { clearInterval(R.t); return; }
+      var t = performance.now() / 1000; R.now = t - R.from;
+      if (R.cnt) {
+        R.left = R.one - ctx.currentTime;
+        // a piano hears nothing: its count goes on
+        while (I.k === 'midi' && R.next < ctx.currentTime + 0.25) { _ccInsClick(Math.max(R.next, ctx.currentTime), Math.round((R.next - R.one) / beat) % R.cnt === 0); R.next += beat; }
+      }
+      var c = document.querySelector('#ccRoot [data-cc-beat]'), w = _ccInsClock(I); if (c && c.textContent !== w) { c.textContent = w; c.classList.remove('is-hit'); void c.offsetWidth; c.classList.add('is-hit'); }
+      if (R.cnt && R.left <= 0 && !R.going) { R.going = true; _ccInsPaint(); }
+      if (R.now > _CC_INS_MAX || (_ccInsPlayed(I) && !R.down && t - R.last > _CC_INS_REST && (!R.cnt || R.left < -_CC_INS_REST))) _ccInsEnd();
+    }, 50);
+    _ccInsPaint();
+  }
+  // Fed the microphone's samples, a piece at a time, and when each began. On
+  // the sound's own thread where the browser has it, so a busy page loses
+  // none (a lost piece is a click, and a click is a note). Neither plays
+  // anything; connected on only to be kept running.
+  var _CC_TAP = "registerProcessor('lhc-tap',class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0;}process(i){var a=i[0][0];if(a){if(!this.n)this.t=currentTime;this.b.set(a,this.n);this.n+=a.length;if(this.n>=2048){this.port.postMessage({t:this.t,a:this.b});this.b=new Float32Array(2048);this.n=0;}}return true;}});";
+  function _ccInsTapReady(ctx) {
+    if (!ctx.audioWorklet || ctx.__lhcTap) return Promise.resolve();
+    var url = URL.createObjectURL(new Blob([_CC_TAP], { type: 'text/javascript' }));
+    return ctx.audioWorklet.addModule(url).then(function() { ctx.__lhcTap = true; }, function() {}).then(function() { URL.revokeObjectURL(url); });
+  }
+  function _ccInsTap(ctx, I, got) {
+    var tap;
+    if (ctx.__lhcTap) { tap = new AudioWorkletNode(ctx, 'lhc-tap', { channelCount: 1, channelCountMode: 'explicit' }); tap.port.onmessage = function(e) { got(e.data.a, e.data.t); }; }
+    else { tap = ctx.createScriptProcessor(4096, 1, 1); tap.onaudioprocess = function(e) { var a = new Float32Array(e.inputBuffer.getChannelData(0)); got(a, ctx.currentTime - a.length / ctx.sampleRate); }; }
+    I.src.connect(tap); tap.connect(ctx.destination);
+    return tap;
+  }
+  function _ccInsPlayed(I) { return I.k === 'midi' ? I.rec.ev.length > 0 : (I.rec.top || 0) > 0.012; }
+  // The recorder let go, whatever it had.
+  function _ccInsHalt(I) {
+    var R = I.rec; if (!R) return null;
+    I.rec = null; clearInterval(R.t);
+    if (R.tap) { try { if (R.tap.port) R.tap.port.onmessage = null; else R.tap.onaudioprocess = null; I.src.disconnect(R.tap); R.tap.disconnect(); } catch (e) {} }
+    return R;
+  }
+  function _ccInsEnd() {
+    var I = _ccIns, R = I && _ccInsHalt(I), D = _ccS && _ccS.pd; if (!R || !D) return Promise.resolve();
+    var L = _ccL(), H = window.lhcHear, bar = L.passBar(D.p.meter), o = { unit: L.passBeat(D.p.meter), bar: bar, s0: R.at % bar }, S = _ccS;
+    var got = function(raw, zero) {
+      if (_ccIns !== I || _ccS !== S || S.pd !== D) return;
+      I.busy = false;
+      if (R.cnt) { o.bpm = D.p.bpm; o.at0 = zero; }
+      I.take = { raw: raw, o: o, at: R.at, times: 1, beat: 0, sig: null };
+      if (!_ccInsLay()) { I.take = null; I.none = true; _ccPaint(); }
+    };
+    if (I.k === 'midi') { got(H.keys(R.ev), R.p0); return Promise.resolve(); }
+    var ctx = _ccCtx(), sr = ctx.sampleRate, n = R.x.reduce(function(a, b) { return a + b.length; }, 0), x = new Float32Array(n), at = 0;
+    R.x.forEach(function(b) { x.set(b, at); at += b.length; }); R.x = null;
+    // counted in: the count itself is not the music
+    var cut = R.cnt ? Math.max(0, Math.round((R.one - R.t0 - 0.2) * sr)) : 0; if (cut) x = x.subarray(cut);
+    I.busy = true; _ccInsPaint();
+    return _ccInsListen(x, sr, { known: _ccInsKnown() }).then(function(raw) { got(raw, R.cnt ? R.one - R.t0 - cut / sr : 0); });
+  }
+  // Heard off the page's own thread, so it stays awake; on it where a browser
+  // will not have that.
+  function _ccInsListen(x, sr, o) {
+    var here = function() { return new Promise(function(done) { setTimeout(function() { done(window.lhcHear.listen(x, sr, o)); }, 60); }); };
+    try {
+      var url = URL.createObjectURL(new Blob(['var H=' + window.lhcHear.src() + ';onmessage=function(e){postMessage(H.listen(e.data.x,e.data.sr,e.data.o));};'], { type: 'text/javascript' })), w = new Worker(url);
+      return new Promise(function(done, no) { w.onmessage = function(e) { done(e.data); }; w.onerror = function(e) { no(e); }; w.postMessage({ x: x, sr: sr, o: o }); })
+        .then(function(r) { w.terminate(); URL.revokeObjectURL(url); return r; }, function() { w.terminate(); URL.revokeObjectURL(url); return here(); });
+    } catch (e) { return here(); }
+  }
+  // What was played, written at the line: one step to undo, however often it
+  // is written again another way.
+  function _ccInsLay() {
+    var I = _ccIns, T = I && I.take, S = _ccS, D = S && S.pd, L = _ccL(); if (!T || !D) return false;
+    var W = window.lhcHear.written(T.raw, Object.assign({}, T.o, { times: T.times, beat: T.beat })); if (!W || !W.notes.length) return false;
+    var by = T.at - (T.o.s0 || 0), end = W.end + by, most = L.passBar(D.p.meter) * 64, first = W.notes.reduce(function(a, n) { return Math.min(a, n.s); }, 1e9) + by;
+    if (T.sig && _ccPsSig(D.p) === T.sig) _ccPsBack(D);
+    // a pickup into the passage's first bar: a bar before it to stand in
+    if (first < 0) { by += L.passBar(D.p.meter); end += L.passBar(D.p.meter); first += L.passBar(D.p.meter); }
+    var ns = W.notes.map(function(n) { return Object.assign({}, n, { s: n.s + by }); }), at = {};
+    // each chord spelt as itself
+    ns.forEach(function(n) { (at[n.s] = at[n.s] || []).push(n); });
+    Object.keys(at).forEach(function(s) { var ms = at[s].map(function(n) { return n.m; }).sort(function(a, b) { return a - b; }), sign = L.chordSigns(ms.length > 2 ? L.nameOf(ms, D.flats) : '', D.K); at[s].forEach(function(n) { var r = sign(n.m); if (r) n.r = r; }); });
+    if (end > most) showToast('The passage is as long as it can be: the end was left off', '');
+    D.sel = -1; D.pick = false; D.wsel = null; D.cur = Math.min(most - T.o.unit, Math.ceil(end / T.o.unit) * T.o.unit);   // on from the next beat
+    T.sig = null; T.w = { bpm: W.bpm, n: Object.keys(at).length, chords: ns.length > 2.5 * Object.keys(at).length, grace: W.grace, slides: W.slides };
+    _ccPsDo({ k: 'take', s: Math.max(0, Math.min(T.at, first)), end: end, notes: ns, rolls: W.rolls.map(function(s) { return s + by; }), bpm: T.o.bpm ? 0 : Math.max(30, Math.min(240, Math.round(W.bpm))) });
+    T.sig = _ccPsSig(D.p);
+    return true;
+  }
+  function _ccPsBack(D) { if (D.hist.length) { D.p = JSON.parse(D.hist.pop()); D.fut = []; } }
+  function _ccInsPhrase(act, v) {
+    var I = _ccIns, T = I && I.take, D = _ccS && _ccS.pd; if (!I || !D) return;
+    if (act === 'ins-how') { _ccInsHalt(I); _ccInsWhole = v === '1'; I.last = null; I.huh = false; _ccInsPaint(); }
+    else if (act === 'ins-rec') _ccInsRec();
+    else if (act === 'ins-end') _ccInsEnd();
+    else if (!T) return;
+    else if (act === 'ins-play') _ccPsPlay(D.p, D.p.step, { speed: D.speed, from: Math.max(0, T.at + Math.min(0, T.beat) * T.o.unit) }, 'pedit');
+    else if (act === 'ins-out') { if (_ccPsSig(D.p) === T.sig) { _ccPsBack(D); D.cur = T.at; } I.take = null; _ccPsRedraw(); }
+    else if (act === 'ins-x' || act === 'ins-beat') {
+      var was = { t: T.times, b: T.beat };
+      if (act === 'ins-x') T.times = Math.max(0.25, Math.min(4, T.times * +v)); else T.beat += +v;
+      // no earlier than the passage's own start
+      if (T.at + T.beat * T.o.unit < 0) { T.beat = was.b; showToast('It starts at the beginning already', ''); return; }
+      _ccInsLay();
+    }
   }
   function _ccInsOpen() { _ccInsStop(true); _ccIns = { view: _ccS.view, k: 'pick' }; if (_ccS.pd) { _ccS.pd.sel = -1; _ccS.pd.pick = false; _ccS.pd.wsel = null; } _ccPaint(); }
   function _ccInsMidi() {
@@ -71347,7 +71968,7 @@ var WO = (function() {
       var look = function() {
         if (!on()) return;
         var names = [];
-        each(function(p) { if (p.state === 'disconnected') return; p.onmidimessage = function(e) { key(e.data); }; if (!/through/i.test(p.name || '')) names.push(p.name || 'Piano'); });
+        each(function(p) { if (p.state === 'disconnected') return; p.onmidimessage = function(e) { _ccInsKey(I, e, key); }; if (!/through/i.test(p.name || '')) names.push(p.name || 'Piano'); });
         I.st = names.length ? 'on' : 'none'; I.name = names[0] || '';
         _ccInsPaint();
       };
@@ -71356,6 +71977,15 @@ var WO = (function() {
       look();
     }, function() { if (on()) { I.st = 'bad'; _ccInsPaint(); } });
   }
+  // A piano's news: a chord at a time, or kept, with when, while a phrase runs.
+  function _ccInsKey(I, e, key) {
+    if (!(I.view === 'pedit' && _ccInsWhole)) { key(e.data); return; }
+    var R = I.rec, d = e.data; if (!R || !d) return;
+    var t = (e.timeStamp || performance.now()) / 1000, c = d[0] & 0xf0, on = c === 0x90 && d[2] > 0;
+    if (c !== 0x90 && c !== 0x80 && c !== 0xb0) return;
+    if (c !== 0xb0) { R.keys = R.keys || {}; if (on) R.keys[d[1]] = true; else delete R.keys[d[1]]; R.down = Object.keys(R.keys).length; R.last = t; }
+    if (on || R.ev.length) R.ev.push({ t: t, d: [d[0], d[1], d[2] || 0] });
+  }
   function _ccInsMic() {
     _ccInsStop(true);
     var I = _ccIns = { view: _ccS.view, k: 'mic', st: 'ask' }, on = function() { return _ccIns === I; }, R = window.lhcVoiceRec, H = window.lhcHear;
@@ -71363,15 +71993,15 @@ var WO = (function() {
     if (R && R._rec && R._rec.state !== 'inactive') { I.st = 'bad'; I.why = 'A recording is running. Stop it first.'; _ccInsPaint(); return Promise.resolve(); }
     _ccStop();
     var ctx = _ccCtx(); if (!ctx) { I.st = 'bad'; _ccInsPaint(); return Promise.resolve(); }
-    return window.lhcRecAudio.open().then(function(stream) {
-      var end = function() { stream.getTracks().forEach(function(t) { t.stop(); }); };
+    return Promise.all([window.lhcRecAudio.open(), _ccInsTapReady(ctx)]).then(function(both) {
+      var stream = both[0], end = function() { stream.getTracks().forEach(function(t) { t.stop(); }); };
       if (!on()) { end(); return; }
       var src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), known = _ccInsKnown();
-      an.fftSize = H.SIZE; src.connect(an);
+      an.fftSize = H.SIZE; src.connect(an); I.src = src;
       var buf = new Float32Array(an.fftSize), listen = H.ear(Math.round(H.SIZE / ctx.sampleRate * 1000) + 40), muted = 0;
       I.stop = function() { clearInterval(I.t); try { src.disconnect(); } catch (e) {} end(); };
       I.t = setInterval(function() {
-        if (!on()) return;
+        if (!on() || (I.view === 'pedit' && _ccInsWhole)) return;
         an.getFloatTimeDomainData(buf);
         var now = Date.now();
         // the app's own playing is not the player's
@@ -71413,12 +72043,13 @@ var WO = (function() {
       if (y1 > b.bottom || y0 < top) sh.scrollTop += y0 - top - 8;
     }, 60);
   }
-  function _ccInsAct(act) {
+  function _ccInsAct(act, v) {
     if (act === 'ins') { if (_ccIns) _ccInsStop(); else _ccInsOpen(); }
     else if (act === 'ins-midi') _ccInsMidi();
     else if (act === 'ins-mic') _ccInsMic();
     else if (act === 'ins-put') _ccInsPut();
     else if (act === 'ins-stop') _ccInsStop();
+    else _ccInsPhrase(act, v);
   }
   function _ccInsBtn() { return '<button type="button" class="cc-btn cc-btn--sm cc-in-btn' + (_ccIns ? ' is-on' : '') + '" data-cc-act="ins" aria-pressed="' + !!_ccIns + '" title="Play a digital piano, a guitar or anything else, and its notes go in"><i class="fa-solid fa-guitar" aria-hidden="true"></i>Play it in</button>'; }
 
@@ -71472,6 +72103,7 @@ var WO = (function() {
     else if (act === 'ps-dur' && D.sel > -1) { var n0 = D.p.notes[D.sel]; _ccPsDo({ k: 'len', i: D.sel, d: Math.max(1, n0.d + (+b.getAttribute('data-d')) * D.grid) }); }
     else if (act === 'ps-shand' && D.sel > -1) _ccPsDo({ k: 'hand', i: D.sel, h: D.p.notes[D.sel].h === 'l' ? 'r' : 'l' });
     else if (act === 'ps-del' && D.sel > -1) _ccPsDo({ k: 'del', i: D.sel });
+    else if (act === 'ps-grace' || act === 'ps-slide' || act === 'ps-gmv') _ccPsOrn(act, +b.getAttribute('data-d') || 0);
     else if (act === 'ps-undo') _ccPsUndo(true);
     else if (act === 'ps-redo') _ccPsUndo(false);
     else if (act === 'ps-bars') _ccPsDo({ k: 'bars', n: D.p.bars + (+b.getAttribute('data-d')) });
@@ -73018,7 +73650,7 @@ var WO = (function() {
     var song = _ccSongOf(S.sid), steps = _ccSteps(song), R = window.lhcVoiceRec;
     var dirty = function() { if (S.draft) S.draft.dirty = true; };
     if (act.indexOf('pass-') === 0 || act.indexOf('ps-') === 0) { _ccPsAct(act, b); return; }
-    if (act.indexOf('ins') === 0) { _ccInsAct(act); return; }
+    if (act.indexOf('ins') === 0) { _ccInsAct(act, b.getAttribute('data-v')); return; }
     if (act === 'play' || act === 'arp') {
       var card = _ccCardNow().card, shown = _ccShown(S.chord, steps); if (!card) return;
       var which = act === 'arp' ? (card.inst === 'guitar' && L.okFrets(card.frets) ? 'guitar' : 'keys') : b.getAttribute('data-which');
@@ -73168,6 +73800,7 @@ var WO = (function() {
     var t = e.target, k = t && t.getAttribute && t.getAttribute('data-cc-in');
     if (!k || !_ccS) return;
     if (k.indexOf('ps-') === 0) { _ccPsInput(k, t, e); return; }
+    if (k === 'ins-cnt') { _ccInsCnt = t.value === '1'; return; }
     if (k === 'ins-auto') { _ccInsAuto = !!t.checked; if (_ccInsAuto) _ccInsPut(); return; }
     if (k === 'memo' && _ccS.draft) { _ccS.draft.memo = t.value; _ccS.draft.dirty = true; }
     else if (k === 'ren' && _ccS.ren) { _ccS.ren.v = t.value; }
@@ -184647,6 +185280,7 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-st-nm.is-lh rect { fill: #e3ebfb; stroke: #2f5fc4; }
 .cc-st-nm.is-lh text { fill: #1d3f8a; }
 .cc-st-nc { font: 700 11.5px/1 Georgia, serif; fill: #8a5a00; }
+.cc-st-sl { fill: none; stroke: #111; stroke-width: 1.5; stroke-linecap: round; }
 .cc-ps-music--read { cursor: pointer; }
 /* Played in on an instrument. */
 .cc-in-btn.is-on { background: #1f4d3a; border-color: #1f4d3a; color: #fff; }
@@ -184658,8 +185292,21 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-in-x { margin-left: auto; }
 .cc-in-auto { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .cc-in-short { display: none; }
+.cc-ps-sel.is-tall, .cc-st-bar .cc-ps-sel.is-tall { height: auto; min-height: 48px; flex-wrap: wrap; row-gap: 6px; }
+.cc-in-how { flex: none; }
+.cc-in-cnt { width: auto; min-height: 36px; padding: 4px 8px; font-size: 14px; }
+.cc-in-got { font-size: 14.5px; }
+.cc-in-beat { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; font-size: 18px; }
+.cc-in-beat.is-hit { animation: ccInBeat .28s ease-out; }
+@keyframes ccInBeat { from { transform: scale(1.35); color: #c0392b; } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .cc-in-beat.is-hit { animation: none; } }
+.cc-btn--rec i { color: #c0392b; }
+.cc-btn--stop { background: #c0392b; border-color: #c0392b; color: #fff; }
 @media (max-width: 640px) {
-  .cc-in-long { display: none; }
+  .cc-in-long, .cc-in-desk { display: none; }
+  .cc-in-how { flex: 1 0 100%; }
+  .cc-in-how .cc-tg__b { flex: 1 1 auto; }
+  .cc-in-got { flex: 1 0 100%; }
   .cc-in-short { display: inline; }
   .cc-ps-sel .cc-btn { white-space: nowrap; }
   /* the buttons alone on one row, under the choices */
@@ -184722,6 +185369,9 @@ small.cc-ps-at { font-size: 13px; line-height: 1.45; }
 .cc-tg__b:last-child { border-right: 0; }
 .cc-tg__b.is-on { background: #1f4d3a; color: #fff; }
 .cc-tg__b--one { border: 1px solid #d6cfbf; border-radius: 10px; }
+.cc-pn__o { flex: none; margin-left: 2px; font: 700 11px/1 system-ui, sans-serif; color: #1f2937; pointer-events: none; }
+.cc-ps-orn { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cc-ps-orn .cc-btn.is-on { background: #1f4d3a; border-color: #1f4d3a; color: #fff; }
 .cc-in.cc-ps-speed { width: auto; }
 .cc-ps-set { margin: 0 0 8px; border: 1px solid #e4ded0; border-radius: 12px; background: #fbf8f1; }
 .cc-ps-set > summary { padding: 9px 12px; font-weight: 700; cursor: pointer; }

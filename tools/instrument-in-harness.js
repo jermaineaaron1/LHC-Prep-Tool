@@ -58,7 +58,7 @@ function sliceFrom(startRe) {
 }
 const fnSrc = (name, indent) => sliceFrom(new RegExp('^' + (indent == null ? '  ' : indent) + 'function ' + name + '\\s*\\('));
 const fnOrStub = (name) => fnSrc(name) || ('function ' + name + '() { throw new Error("' + name + ' is missing"); }');
-const iife = (name) => { const i = SRC.indexOf('window.' + name + ' = (function() {'); const j = SRC.indexOf('\n})();', i); return i < 0 || j < 0 ? '' : SRC.slice(i, j + 6); };
+const iife = (name) => { const at = new RegExp('window\\.' + name + ' = \\(function[^\\n]*\\{').exec(SRC), i = at ? at.index : -1; const j = SRC.indexOf('\n})();', i); return i < 0 || j < 0 ? '' : SRC.slice(i, j + 6); };
 
 if (EXPECT_BROKEN) {
   section('negative control: nothing can be played in');
@@ -180,7 +180,7 @@ section('4. what is played goes in');
 
 // ---- the editor and the page, run with what they read stood in ----
 const FNS = ['_ccPsLen', '_ccPsDo', '_ccPsKey', '_ccStPick', '_ccStNamesHtml', '_ccStWordsHtml', '_ccStReadPaint', '_ccStMoment', '_ccStTap', '_ccNames', '_ccNamesPut', '_ccNamesBtn', '_ccPsAct', '_ccStOv',
-  '_ccInsStop', '_ccInsPaint', '_ccInsNames', '_ccInsHtml', '_ccInsOpen', '_ccInsMidi', '_ccInsMic', '_ccInsKnown', '_ccInsPut', '_ccInsTake', '_ccInsAct', '_ccInsBtn'];
+  '_ccInsStop', '_ccInsPaint', '_ccInsNames', '_ccInsHtml', '_ccInsOpen', '_ccInsMidi', '_ccInsMic', '_ccInsKnown', '_ccInsPut', '_ccInsTake', '_ccInsAct', '_ccInsBtn', '_ccStSlidesHtml', '_ccInsTall', '_ccInsHalt', '_ccInsKey', '_ccInsPhrase', '_ccInsPhraseHtml', '_ccInsTapReady'];
 const VARS = [(SRC.match(/  var _CC_NM_KEY = [^\n]*/) || ['var _CC_NM_KEY = "", _ccNmMem = null;'])[0], (SRC.match(/  var _ccIns = null[^\n]*/) || ['var _ccIns = null, _ccInsAuto = false;'])[0]];
 const store = {}, E = {
   Math, JSON, String, Number, Object, Array, Map, Set, Float32Array, isFinite, parseInt, parseFloat, Date: { now: () => E.NOW }, Promise, RegExp, console, NOW: 1000,
@@ -207,7 +207,7 @@ vm.runInContext(`
   function clearTimeout() {}
   function setInterval(f) { every.push(f); return every.length; }
   function clearInterval(i) { every[i - 1] = null; }
-  var ROW = { innerHTML: '' }, OV = { innerHTML: '', setAttribute: function() {}, getBoundingClientRect: function() { return { left: 0, top: 0, width: 400, height: 300 }; } };
+  var ROW = { innerHTML: '', classList: { toggle: function() {} } }, OV = { innerHTML: '', setAttribute: function() {}, getBoundingClientRect: function() { return { left: 0, top: 0, width: 400, height: 300 }; } };
   var PH = { __A: null, __map: null, querySelector: function(q) { return q === '.cc-st-ov' ? OV : { getAttribute: function() { return '400'; } }; } };
   var document = { querySelector: function(q) { return /data-cc-ins/.test(q) ? ROW : null; } };
 ` + VARS.join('\n') + '\n' + FNS.map(fnOrStub).join('\n'), E);
@@ -256,7 +256,7 @@ section('5. the names on the music');
   const tick = () => new Promise(r => setImmediate(r));
   const start = () => { E.P0 = J(C.normPass({ meter: '4/4', bars: 2, notes: [{ m: 41, s: 0, d: 8, h: 'l' }, { m: 65, s: 0, d: 8, h: 'r' }] })); R(`_ccIns = null; _ccInsAuto = false; every.length = 0; ROW.innerHTML = ''; _ccS = { sid: 's1', view: 'pedit', draft: { dirty: false }, pd: { p: P0, sel: 0, pick: true, wsel: null, cur: 0, len: 4, dot: false, grid: 2, hist: [], fut: [], flats: true, K: _ccL().passKey('F') } };`); };
   const notes = () => R('_ccS.pd.p.notes.map(function(n) { return n.m + "@" + n.s + "x" + n.d + n.h + (n.r ? "r" + n.r : ""); })');
-  const row = () => String(R('ROW.innerHTML') || '').replace(/<[^>]+>/g, '');
+  const row = () => String(R('ROW.innerHTML') || '').replace(/<[^>]+>/g, '').replace(/One at a time|A whole phrase/g, '');
   start();
   R(`_ccInsAct('ins')`);
   check('Play it in: which, the note chosen let go', [R('[_ccIns.k, _ccS.pd.sel]'), /Digital piano/.test(R('_ccInsHtml()')), /Microphone/.test(R('_ccInsHtml()'))], [['pick', -1], true, true]);
