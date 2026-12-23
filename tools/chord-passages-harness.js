@@ -179,7 +179,7 @@ section('4. the changes made on the grid');
 // ---- the sheet, run with what it reads stood in ----
 const SHEET_FNS = ['_ccPsSecs', '_ccPsWhere', '_ccPsKeyName', '_ccPsLenName', '_ccPsLen', '_ccPsShown', '_ccPrGeo', '_ccPrRange', '_ccPrNotesHtml', '_ccPrHtml',
   '_ccPsDo', '_ccPsUndo', '_ccPsSave', '_ccPsAct', '_ccPsPlay', '_ccPsBookHtml', '_ccPsCardHtml', '_ccPsEditHtml', '_ccPsFootHtml', '_ccPsViewHtml', '_ccPsSpeedHtml', '_ccPsSegHtml', '_ccBlack'];
-const LENS = (SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0];
+const LENS = (SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0] + ' var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; }';
 const PRVARS = (SRC.match(/  var CC_PR_LO = [^\n]*/) || ['var CC_PR_LO = 36, CC_PR_HI = 96;'])[0];
 const SHEET = [LENS, PRVARS].concat(SHEET_FNS.map(n => fnOrStub(n))).join('\n');
 function sheetEnv() {
@@ -281,9 +281,9 @@ function wiring() {
   check('a passage\'s buttons, fields and keys go to their own', [/if \(act\.indexOf\('pass-'\) === 0 \|\| act\.indexOf\('ps-'\) === 0\) \{ _ccPsAct\(act, b\); return; \}/.test(click), /if \(k\.indexOf\('ps-'\) === 0\) \{ _ccPsInput\(k, t, e\); return; \}/.test(input), /if \(_ccPsKey\(e\)\) return;/.test(key)], [true, true, true]);
   check('the sheet closed with notes not saved asks, and Save keeps the passage', /if \(a === 'save'\) \{ if \(_ccS\.view === 'pedit'\) _ccPsSave\(\);/.test(open), true);
   check('the song\'s chord cards and a chord\'s card show passages', [/html \+= _ccPsBookHtml\(book, song, steps\);/.test(fnSrc('_ccBookHtml') || ''), /html \+= _ccPsCardHtml\(now\.book, here\);/.test(fnSrc('_ccCardHtml') || '')], [true, true]);
-  const loader = fnSrc('_ccAbcjs') || '', draw = fnSrc('_ccPsDraw') || '';
+  const loader = fnSrc('_ccAbcjs') || '', draw = fnSrc('_ccPsDraw') || '', st = fnSrc('_ccStDraw') || '';
   check('the music drawer is a pinned version, and a failed load is tried again', [/abcjs@\d+\.\d+\.\d+\/dist\/abcjs-basic-min\.js/.test(SRC), /_ccAbcP = null;/.test(loader), /\.remove\(\)/.test(loader)], [true, true, true]);
-  check('...drawn in a box of its own (abcjs sizes the box it is given), the struck notes found by their place', [/ph\.innerHTML = '<div class="cc-ps-svg"><\/div>';/.test(draw), /AB\.renderAbc\(ph\.firstChild, A\.abc/.test(draw), /var es = _ccPsEl\(map, mk\);/.test(draw)], [true, true, true]);
+  check('...drawn in a box of its own (abcjs sizes the box it is given), the struck notes found by their place', [/<div class="cc-st"><div class="cc-ps-svg"><\/div>/.test(st), /AB\.renderAbc\(box, abc,/.test(st), /var E = _ccPsEl\(el, sg\);/.test(fnSrc('_ccStGeo') || '')], [true, true, true]);
   check('...and said, not left blank, when it cannot be fetched', /The music needs a connection the first time/.test(draw), true);
   check('the toggles are their own class, not In context\'s .cc-seg', [/\.cc-tg \{ display: inline-flex; flex-wrap: wrap;/.test(SRC), (SRC.match(/^\.cc-seg \{/gm) || []).length], [true, 1]);
   const eng = ENGINE.slice(ENGINE.indexOf('// ---- a written-out passage'));

@@ -175,7 +175,7 @@ section('4. the music with a row of words');
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsInput', '_ccPsKey', '_ccPsEl', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml', '_ccPsSecs', '_ccPsWhere', '_ccPsShown',
   '_ccPsEdit', '_ccPsFilled', '_ccPsSig', '_ccPsFillNow', '_ccPsFill', '_ccPsFillHtml', '_ccPsEditHtml', '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved', '_ccStDown', '_ccStMove', '_ccStUp',
   '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccStReach', '_ccStSep', '_ccStWordsHtml', '_ccStWords', '_ccStWordOf', '_ccStWord', '_ccStWordTo', '_ccStWordType', '_ccStWordNext', '_ccPsLight'];
-const VARS = [(SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0], (SRC.match(/  var _CC_ST_KEY = [^\n]*/) || ['var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'])[0], 'var _ccPsLit = [];'];
+const VARS = [(SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0], (SRC.match(/  var _CC_ST_KEY = [^\n]*/) || ['var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'])[0], 'var _ccPsLit = [];', 'var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; }'];
 const E = {
   Math, JSON, String, Number, Object, Array, isFinite, parseInt, parseFloat, Date, Promise, RegExp, console,
   escapeHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
@@ -338,9 +338,9 @@ section('7. read off the drawing');
 
   section('8. the wiring');
   const mount = fnSrc('_ccPsMusicMount') || '', draw = fnSrc('_ccStDraw') || '', html = SRC;
-  check('a passage with words is drawn with its row wherever it is shown', [/st \|\| p\.words \?/.test(mount), /A\.read = !st/.test(mount), /ph\.__geo = A\.read \? null : geo;/.test(draw)], [true, true, true]);
+  check('a passage with words is drawn with its row wherever it is shown', [/per: L\.passPer\([^;]*p\.words\), words: !!\(st && D\.words\)/.test(mount), /A\.read = !st/.test(mount), /ph\.__geo = A\.read \? null : geo;/.test(draw)], [true, true, true]);
   check('...drawn again further apart only when the notes need it', /if \(sep > A\.sep\) tune = draw\(_ccL\(\)\.passSepTo\(A\.abc, sep\)\);/.test(draw), true);
-  check('...a note tapped is still heard on the reading page', /clickListener: A\.read \? function\(el\) \{ _ccPsMusicTap\(ph, el\); \}/.test(draw), true);
+  check('...a note tapped is still heard on the reading page', /addEventListener\('click', function\(e\) \{ _ccStTap\(ph, e\); \}\)/.test(fnSrc('_ccStBind') || ''), true);
   check('the field is focused once the sheet is drawn', /if \(S\.wfocus\) \{ S\.wfocus = false; var wi = root\.querySelector\('\.cc-st-win'\)/.test(fnSrc('_ccPsMount') || ''), true);
   check('16px on a phone at the least: no zoom when it is typed in', /\.cc-in \{[^}]*font-size: 16px/.test(html) || /\.cc-in[^{]*\{[^}]*font[^}]*16px/.test(html), true);
   check('no regex lookbehind (Safari before 16.4)', /\(\?<[=!]/.test(FNS.map(f => fnSrc(f) || '').join('') + (fnSrc('fillOf') || '') + (fnSrc('passFill') || '')), false);
