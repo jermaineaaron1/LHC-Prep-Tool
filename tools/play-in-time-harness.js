@@ -233,7 +233,7 @@ section('5. grace notes and slides, kept and drawn');
 }
 
 // ---- the recording ----
-const FNS = ['_ccPsLen', '_ccPsDo', '_ccPsBack', '_ccPsSig', '_ccPsShown', '_ccPsOrn', '_ccPsOrnHtml', '_ccStSlidesHtml', '_ccInsStop', '_ccInsPaint', '_ccInsTall', '_ccInsNames', '_ccInsHtml', '_ccInsPhraseHtml', '_ccInsClock', '_ccInsClick', '_ccInsRec', '_ccInsTapReady', '_ccInsTap', '_ccInsPlayed',
+const FNS = ['_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccPsLen', '_ccPsDo', '_ccPsBack', '_ccPsSig', '_ccPsShown', '_ccPsOrn', '_ccPsOrnHtml', '_ccStSlidesHtml', '_ccInsStop', '_ccInsPaint', '_ccInsTall', '_ccInsNames', '_ccInsHtml', '_ccInsPhraseHtml', '_ccInsClock', '_ccInsClick', '_ccInsRec', '_ccInsTapReady', '_ccInsTap', '_ccInsPlayed',
   '_ccInsHalt', '_ccInsEnd', '_ccInsListen', '_ccInsLay', '_ccInsPhrase', '_ccInsKey', '_ccInsMidi', '_ccInsMic', '_ccInsKnown', '_ccInsPut', '_ccInsTake', '_ccInsAct', '_ccInsOpen'];
 const VARS = [/^  var _ccIns = null[^\n]*/m, /^  var _CC_TAP = [^\n]*/m].map(re => (SRC.match(re) || ['var _ccIns = null, _ccInsAuto = false;'])[0]);
 const E = { Math, JSON, String, Number, Object, Array, Float32Array, isFinite, parseInt, parseFloat, Promise, RegExp, console, Error, escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'),

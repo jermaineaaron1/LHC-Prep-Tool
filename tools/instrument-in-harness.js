@@ -179,7 +179,7 @@ section('4. what is played goes in');
 }
 
 // ---- the editor and the page, run with what they read stood in ----
-const FNS = ['_ccPsLen', '_ccPsDo', '_ccPsKey', '_ccStPick', '_ccStNamesHtml', '_ccStWordsHtml', '_ccStReadPaint', '_ccStMoment', '_ccStTap', '_ccNames', '_ccNamesPut', '_ccNamesBtn', '_ccPsAct', '_ccStOv',
+const FNS = ['_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccPsLen', '_ccPsDo', '_ccPsKey', '_ccStPick', '_ccStNamesHtml', '_ccStWordsHtml', '_ccStReadPaint', '_ccStMoment', '_ccStTap', '_ccNames', '_ccNamesPut', '_ccNamesBtn', '_ccPsAct', '_ccStOv',
   '_ccInsStop', '_ccInsPaint', '_ccInsNames', '_ccInsHtml', '_ccInsOpen', '_ccInsMidi', '_ccInsMic', '_ccInsKnown', '_ccInsPut', '_ccInsTake', '_ccInsAct', '_ccInsBtn', '_ccStSlidesHtml', '_ccInsTall', '_ccInsHalt', '_ccInsKey', '_ccInsPhrase', '_ccInsPhraseHtml', '_ccInsTapReady'];
 const VARS = [(SRC.match(/  var _CC_NM_KEY = [^\n]*/) || ['var _CC_NM_KEY = "", _ccNmMem = null;'])[0], (SRC.match(/  var _ccIns = null[^\n]*/) || ['var _ccIns = null, _ccInsAuto = false;'])[0]];
 const store = {}, E = {

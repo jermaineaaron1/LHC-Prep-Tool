@@ -174,7 +174,7 @@ section('4. the music with a row of words');
 // ---- the editor, run with what it reads stood in ----
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsInput', '_ccPsKey', '_ccPsEl', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml', '_ccPsSecs', '_ccPsWhere', '_ccPsShown',
   '_ccPsEdit', '_ccPsFilled', '_ccPsSig', '_ccPsFillNow', '_ccPsFill', '_ccPsFillHtml', '_ccPsEditHtml', '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved', '_ccStDown', '_ccStMove', '_ccStUp',
-  '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccStReach', '_ccStSep', '_ccStWordsHtml', '_ccStWords', '_ccStWordOf', '_ccStWord', '_ccStWordTo', '_ccStWordType', '_ccStWordNext', '_ccPsLight'];
+  '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccStReach', '_ccStSep', '_ccStWordsHtml', '_ccStWords', '_ccStWordOf', '_ccStWord', '_ccStWordTo', '_ccStWordType', '_ccStWordNext', '_ccPsLight', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt'];
 const VARS = [(SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0], (SRC.match(/  var _CC_ST_KEY = [^\n]*/) || ['var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'])[0], 'var _ccPsLit = [];', 'var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; } function _ccPsOrnHtml() { return ""; } function _ccStSlidesHtml() { return ""; }'];
 const E = {
   Math, JSON, String, Number, Object, Array, isFinite, parseInt, parseFloat, Date, Promise, RegExp, console,

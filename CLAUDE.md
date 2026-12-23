@@ -47,7 +47,7 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-212) |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-213) |
 | `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
@@ -13242,8 +13242,9 @@ the anon key -- verify as `postgres`, not as the app.
       strummed guitar chord are still the weak part (gotcha 211). On the real
       take, 79.6 a minute and every strum on its beat.
     - **It cannot write** triplets in 4/4 or anything shorter than a
-      sixteenth: a passage is counted in sixteenths. Two hands on a piano are
-      far better by its cable than by the microphone.
+      sixteenth: playing is read onto sixteenths (a triplet is written by
+      hand, gotcha 213). Two hands on a piano are far better by its cable than
+      by the microphone.
     - Recorded by an AudioWorklet where there is one (`_ccInsTap`): on the
       page's own thread a busy moment dropped samples, and a dropped piece is
       a click, which is a note. Counted in, a microphone hears no clicks after
@@ -13252,6 +13253,57 @@ the anon key -- verify as `postgres`, not as the app.
       through `lhcRecAudio.open` answering a MediaStreamDestination's stream.
     `tools/play-in-time-harness.js` checks it (81 checks), with 46 mutation
     cases.
+
+213. **Triplets, a pickup, and a sign that is the staff's.** From the operator
+    (2026-12-24), with a piano songsheet of their own to copy: "How do I add
+    more notes in case there are solo melody lines and not just chords, also
+    how do I write grace notes and triplets in the sheet".
+    - **A time is a whole sixteenth or a triplet's place, nothing else**
+      (`passT`): thirds of two sixteenths, 0, 4/3, 8/3 of a beat for 8ths. The
+      same place is always the same number, so `n.s === t`, `n.m + ':' + n.s`
+      and the stored JSON compare as before. **A sum is not**: `s + d` goes
+      through `passEnd` before it is compared, or twelve triplets are a hair
+      over a bar and add a bar. New code counts in `passK` (thirds, whole
+      numbers). Anything that adds to a time puts it back with `passT`.
+    - **Written** (`passWriter`, one voice's text; `passTrips` says where its
+      triplets are): three quarters over two beats, three 8ths in one, three
+      16ths in half of one; in 6/8 and its like only the last. ABC `(3:2:n`,
+      AFTER a grace note and a decoration and before the note. abcjs 6.4.4
+      throws on a triplet of rests nobody sees (`x`): in one they are `z`. An
+      odd sixteenth in a triplet's half beat goes to a voice of its own
+      (`passLayers`).
+    - **Triplet and Beats: Triplets are one switch** (`_ccPsTri`, `D.tri`): the
+      length without the places, or the places without the length, puts a note
+      where it cannot be written. A half or a whole turns it off. On a note
+      pressed it makes that note one of a triplet and moves it to the nearest
+      place (`passOp` len `snap`). Earlier and Later move a triplet's note by
+      its own places (`_ccPsStep`). Counted 1 la li.
+    - **A pickup** is `pick`, sixteenths: the end of a bar whose start is not
+      there (`passLead`). Its notes stand where they would in a whole bar, so
+      every bar line is still a multiple of a bar and nothing else had to
+      change; it is drawn, played and numbered from there. `normPass` drops it
+      once anything stands before it. Change > Starts (`passOp` pick puts a bar
+      before the passage, and takes it out again when it is empty).
+    - **A sign lasts to the bar line for BOTH voices of a staff** (`passSigns`).
+      Each voice used to keep its own: an F sharp after an F natural in the
+      other voice was drawn with no sharp, and a pianist reads F natural.
+      Found by copying a real songsheet and holding it beside the drawing.
+    - A chord keeps the bracket it opened (`clean`): D2(#4) was shown D2(#4.
+    - **Copying a printed part**: a PDF from a notation program holds every
+      notehead as its own small picture, all of one kind the same bytes, so
+      its height on the staff's lines is its pitch exactly. The rhythm was
+      read by eye and checked by each voice filling its bar. **Write JSON read
+      from a file with `encoding='utf-8'`**: Windows' default garbled every
+      apostrophe in the words on the way to the database, and the read-back,
+      compared with the same garbled copy, said it was right.
+    - **A copy of the app from before this rounds triplets off and drops the
+      pickup of every passage of a song when it saves anything in that song's
+      chord book** (`book` normalises them all). It is over once each device
+      has refreshed.
+    - Not written: dynamics, rit. and a tempo, a change of clef (a high left
+      hand has ledger lines), repeats and endings (each time is a passage).
+    `tools/triplets-harness.js` checks it (73 checks: 400 passages read back
+    from the music as a musician reads it), with 33 mutation cases.
 
 ## Quick Commands for Claude Code
 
