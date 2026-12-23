@@ -47,7 +47,7 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-213) |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-214) |
 | `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
@@ -344,7 +344,10 @@ than a bash heredoc, which quietly eats a level of backslashes.
      207, 209, 210); a tap names a chord's notes, and a digital piano or,
      by microphone, a guitar plays its notes in (gotcha 211) -- or a
      whole phrase, its rhythm, tempo, grace notes and slides worked out
-     (gotcha 212). **Instrument parts** (the controls card, under the chords
+     (gotcha 212). **Written-out notes** on the song (and in More) is the whole
+     song's as one score, played through; on the staff notes are chosen, one
+     or several, moved, copied and given another length (gotcha 214).
+     **Instrument parts** (the controls card, under the chords
      switch, and More): a device shows ONE part -- the song's chords, or the
      keys', the guitar's (a capo shows the shapes) or the bass's in their
      place -- and print and Word set out the part chosen (gotcha 208). The song's, in every service, moving with the key sung. On a desk or a tablet its
@@ -13304,6 +13307,57 @@ the anon key -- verify as `postgres`, not as the app.
       hand has ledger lines), repeats and endings (each time is a passage).
     `tools/triplets-harness.js` checks it (73 checks: 400 passages read back
     from the music as a musician reads it), with 34 mutation cases.
+
+214. **Notes chosen, several at once; and the whole song on one page.** From
+    the operator (2026-12-24), "how to move / select notes" written over the
+    staff: "Need to be able to select an existing note in the staff and allow
+    to move / relocate it to another bar (able to select multiple notes) and
+    also change the beat (minim, semiquaver, crotchet, etc.)". And, the piano
+    part of the song having been copied in section by section the day before:
+    "The notes in the app doesn't match the PDF notation ... I want the entire
+    song to be written out".
+    - **The second was a button.** Under the Intro's written notes stood
+      "Write out the notes for Intro", which begins a NEW passage from the
+      plain chords; that is what they were looking at. A chord's card now says
+      first "Intro is written out in full" with See the notes
+      (`_ccScStripHtml`), the button says Start another for Intro, and a new
+      passage beside written ones says so over itself (`pass-have`).
+    - **Written-out notes** (`sbmScore`, view 'score'): a button on the song's
+      controls card when it has any, a row in More, a button on the cards.
+      Every passage in the order the song is SUNG (`_ccScParts`: by
+      `_ccPsSecs`, a section with none a gap with Write it, one of no section
+      last), one page, played through (`_ccScPlay`: each part on the clock two
+      seconds ahead, `passSecs` apart), Change going back to the page at that
+      part (`S.scBack`). `_ccPsSound` is one passage from a moment of the
+      clock; `_ccPsPlay` is it and an end. Names tapped are kept by passage
+      (`ph.__pid`).
+    - **Write | Select** (`D.tool`; a passage already written opens on Select).
+      Select: click one, Shift or Ctrl adds, a box drawn round several,
+      double-click its chord, the count what is struck there; a finger's taps
+      add, held on the paper it draws the box. Writing, Shift+click chooses
+      too. A note under the mouse is ringed and says what a press does.
+    - **Several are `D.many = { p, is }`, valid only while `D.p` is that very
+      passage** (`_ccStMany`): places in a list mean nothing once it is sorted
+      again, and every change makes a new one. A change to several answers
+      `sels`, and `_ccPsDo` chooses those.
+    - Engine: `passMoved` (where each would go: the ghost and the change ask
+      the same), `passOp` moves / lens / hands / dels / paste, `staffBox`,
+      `staffX`, `passGrow`. A roll goes with its chord only when all of it
+      goes. Triplets move by whole beats. Made triplets, moments are taken in
+      threes from the beat each three begins in.
+    - **Dragged to another beat a note keeps its line unless taken two lines
+      off it** (`_ccStDv`): a line is five points high. One note too.
+    - Held at the sheet's top or foot a drag scrolls it (`_ccStEdge`).
+    - **After a redraw the staff has the keys** (`_ccPaint`): the button
+      pressed is gone, and Delete went nowhere.
+    - Found on a phone: words jumped to the first line of music after any
+      press (`_ccStWords`): the line was looked for by a height written out
+      and read back, off by a hair on some. Nearest, now.
+    - Lengths say both names (Quarter, crotchet: `_CC_LENS`).
+    - The read-only preview takes no presses on the song view itself
+      (`#sbmRoot *`): call `WO.sbmScore()` there.
+    `tools/staff-select-harness.js` checks it (99 checks: notes of hundreds of
+    passages moved on and back), with 47 mutation cases.
 
 ## Quick Commands for Claude Code
 
