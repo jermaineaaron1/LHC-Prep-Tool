@@ -156,7 +156,7 @@ section('4. the changes');
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsKey', '_ccPsEl', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml',
   '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved', '_ccStDown', '_ccStMove', '_ccStUp', '_ccStPick', '_ccStWrite', '_ccStDrop',
   '_ccStStep', '_ccStSign', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo'];
-const VARS = [(SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0], (SRC.match(/  var _CC_ST_KEY = [^\n]*/) || ['var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'])[0]];
+const VARS = [(SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0], (SRC.match(/  var _CC_ST_KEY = [^\n]*/) || ['var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'])[0], 'var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; } function _ccPsOrnHtml() { return ""; } function _ccStSlidesHtml() { return ""; }'];
 function env() {
   const store = {};
   const e = {
@@ -321,7 +321,7 @@ section('7. read off the drawing');
   check('the staff is what is written on unless the grid is chosen', [/on: _ccStPref\(\), K: K, pick: false/.test(fnSrc('_ccPsEdit') || ''), /if \(st\) return html \+ _ccStEditHtml\(D, touch\);/.test(edit)], [true, true]);
   check('a press on the sheet goes to the staff first', /if \(_ccStDown\(e\)\) return;/.test(fnSrc('_ccPrDown') || ''), true);
   check('a note written is drawn at once', /if \(st && ph\.__abc && window\.ABCJS\) \{ _ccPsDraw\(ph, A\); return; \}/.test(mount), true);
-  check('...the same music only has its marks drawn again', /ph\.__marks = A\.marks; if \(st\) _ccStPaint\(ph\); return;/.test(mount), true);
+  check('...the same music only has its marks drawn again', /ph\.__A = A; if \(st\) _ccStPaint\(ph\); else _ccStReadPaint\(ph\); return;/.test(mount), true);
   check('no connection the first time: the grid offered', /data-cc-act="ps-on" data-v="grid">Write on the note grid/.test(draw), true);
   check('a finger aiming does not scroll the sheet: listened for before the touch', /addEventListener\('touchmove'[^\n]*_ccStD\.held[^\n]*passive: false/.test(bind), true);
   check('the tools stay over the staff, and one height, so it never moves between two clicks', [/\.cc-st-bar \{ position: sticky;/.test(SRC), /\.cc-st-bar \.cc-ps-sel \{ box-sizing: border-box; height: 48px;/.test(SRC)], [true, true]);

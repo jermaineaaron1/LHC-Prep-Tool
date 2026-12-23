@@ -47,7 +47,7 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-209) |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-212) |
 | `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
@@ -339,8 +339,12 @@ than a bash heredoc, which quietly eats a level of backslashes.
      recordings of it and its line's chords played in order -- for that spot,
      or every F in the song; More > Chord cards lists them, the sequences
      people build, and **written-out passages**: the exact notes of an intro
-     or a run, written straight on the staff (or on a note grid) and played
-     as written (gotchas 207, 209). **Instrument parts** (the controls card, under the chords
+     or a run, written straight on the staff (or on a note grid), starting
+     from that section's chords and words, and played as written (gotchas
+     207, 209, 210); a tap names a chord's notes, and a digital piano or,
+     by microphone, a guitar plays its notes in (gotcha 211) -- or a
+     whole phrase, its rhythm, tempo, grace notes and slides worked out
+     (gotcha 212). **Instrument parts** (the controls card, under the chords
      switch, and More): a device shows ONE part -- the song's chords, or the
      keys', the guitar's (a capo shows the shapes) or the bass's in their
      place -- and print and Word set out the part chosen (gotcha 208). The song's, in every service, moving with the key sung. On a desk or a tablet its
@@ -13100,6 +13104,153 @@ the anon key -- verify as `postgres`, not as the app.
     - Testing: the picture is redrawn in a promise, so wait a tick between two
       scripted presses.
     `tools/staff-writing-harness.js` checks it (82 checks), with 39 mutation
+    cases.
+
+210. **A passage starts as its section's chords, its words between the
+    staves.** From the operator (2026-12-23), on an empty staff: "Can the
+    chord notes already be pre-filled in the notation staff, and the user
+    will edit, ammend from there", with "Lyrics" drawn between the staves.
+    - **What goes in** (`_ccPsFilled`): `lhcChords.fillOf` reads a section's
+      chords off the sheet in order, each with the words sung on it;
+      `passFill` makes them notes: a card's own notes (else plain ones), its
+      own rhythm (else the playing section's beats, strikes and staccato),
+      split by `hands` -- what the pictures show and Play plays, at Play's
+      tempo and the song's time signature. A chord over the middle of a word
+      takes the word whole ("th-rone": a sheet's columns are not that exact);
+      words before a line's first chord go with the chord before; a line with
+      no chords strikes the last again; **"/A" by itself is the chord before
+      over A** (`over`; the sheet's spots do not count it, so Play passes it
+      by).
+    - **A chord's words are spread over it**: on its beats while there are
+      enough, else its 8ths, else a few together. Nobody has said when each
+      is sung; it is a place to start from, and each word is moved.
+    - **The words are the passage's**: `words: [{ t, w }]`, one a moment, in
+      sixteenths, left off a passage with none. Changing the song's lyrics
+      later does not change them.
+    - **Room for them comes from abcjs**: the voice nobody sees (gotcha 209)
+      has a real note where a word comes, the word its `w:` lyric, so the
+      music is spaced by the words; `passPer` puts fewer bars on a line. The
+      lyric is taken out with that staff and the word drawn on the layer,
+      midway between the hands' notes (`_ccStReach`). Notes low in the right
+      hand or high in the left: the music is drawn once more with the staves
+      further apart (`passSepTo`; the number padded, so the text keeps its
+      length and every place found in it). abcjs's `%%sysstaffsep` is points,
+      over a staff's own height.
+    - **The lines are closed up** over the room that staff left: each line of
+      music is one `.abcjs-staff-wrapper.abcjs-l<n>`, moved whole, and its
+      staves in `geo` with it.
+    - **Filled in again** (Fill in chords 1-4, Empty staff; under Change on a
+      saved passage): which filling a passage still is goes by its content
+      (`_ccPsSig` in `D.fills`), so Undo shows the right button and a changed
+      note shows none. One's own notes replaced are said, with Undo; another
+      section or time fills in again only while nobody has changed anything.
+      A passage only filled in is not "unsaved".
+    - **A word** is pressed on its row and typed in the bar's field; Enter or
+      Next goes on to the next; it is dragged, or moved by the arrows; an
+      empty place begins one, as Add a word does at the line. Typing redraws
+      the row alone, the sheet a moment after the field is left (a redraw on
+      blur swallows the press on Save).
+    - The reading page draws a passage with words the same way (`A.read`) and
+      lights them as it plays.
+    `tools/staff-prefill-harness.js` checks it (84 checks), with 47 mutation
+    cases.
+
+211. **An instrument is played into a passage or a card: a digital piano by
+    its cable, anything else by the microphone; and a tap names the notes.**
+    From the operator (2026-12-24): "Tapping on a note/chord in the sheet
+    will reveal the name of the notes, and tapping again will make the labels
+    disappear until tapped again", and "I wonder if there's a way for an
+    instrument to be connected to the device and the app can detect the
+    notes/chords from the guitar or digital piano".
+    - **The names** (`_ccStNamesHtml`, on the layer): each hand's notes beside
+      their heads, the chord's name over them (`lhcChords.nameOf`). On the
+      reading page a moment tapped keeps its names until tapped again
+      (`S.named`); Note names shows all (`lhc_cc_names`, this device's), and a
+      tap then hides one. On the staff they are the pressed note's, and
+      pressing it again lets it go. A tap finds its chord by the drawing's own
+      geometry (`_ccStMoment`), so **all music is drawn by `_ccStDraw` now**;
+      the older drawing with abcjs's own line wrapping is gone.
+    - **A digital piano** is Web MIDI (`_ccInsMidi`): exact. Chrome and Edge on
+      a computer or Android, and Firefox on a computer; **no browser on an
+      iPhone or iPad**. A chord goes in when its keys are let go, or when the
+      next is struck after one was (`lhcHear.gather`).
+    - **The microphone** (`_ccInsMic`, opened by `lhcRecAudio.open`, so with no
+      voice filters) is weighed a strike at a time by `lhcHear.hear`: the
+      spectrum as so much of each note WITH its overtones (multiplicative
+      updates). Picking peaks one by one was tried first and heard notes
+      nobody played on a guitar. Measured on strings made through a phone's
+      microphone: chord names 96 to 100% right, single notes 45 of 45, but a
+      guitar's every OCTAVE right only about three times in ten -- two notes
+      an octave apart share their overtones. On the one real guitar take in
+      `song_recordings` every clear strum was right. A tone must stand 80
+      times over the rest (`CLEAR`): noise is under 20, talk under 77, a strum
+      in a room 143 and up.
+    - **What it hears is asked about before it is written** (Put it in, or
+      Enter), unless Put each in as I play is ticked; the app's own playing is
+      not listened to. Nothing heard is kept or sent. The microphone and the
+      piano are let go on leaving the page, closing the sheet, or if the
+      browser opens them after that (`_ccPaint`, `_ccClosed`, `on()`).
+    - **Played goes in place** (`passOp` 'played') of what the hands that
+      played had there, as long as it was, and the line goes on to the next.
+    - **A chord is spelt as itself, not as the key leans** (`chordSigns`: an A
+      in F has a C sharp), for what is played, added and filled in.
+    - Testing: a stand-in for `navigator.requestMIDIAccess`, or
+      `lhcRecAudio.open` answering a MediaStreamDestination's stream with a
+      recording played into it. Neither has been tried with a real piano or
+      guitar.
+    `tools/instrument-in-harness.js` checks it (69 checks), with 41 mutation
+    cases.
+
+212. **A whole phrase is played in, in time: its notes, rhythm, tempo, grace
+    notes and slides.** From the operator (2026-12-24): "I want the app to
+    detect the notes and the rhythm and tempo, even grace notes and slides".
+    Play it in > A whole phrase > Record; it stops by itself three seconds
+    after the last note and is written at the line in ONE step (`passOp`
+    'take': in place of what the hands that played had there), then can be
+    written again half or twice as fast or a beat over (`_ccInsLay` takes the
+    last one back first), or taken out.
+    - **A note has `g`** (the grace notes before it, MIDI, four at most) **and
+      `sl`** (slid into: from the note of its hand just before it,
+      `passSlide`, else from two half steps under). Anything that moves a
+      note's pitch moves its `g` too. Grace notes are ABC's own
+      (`{/E2}F4`); a slide's line is drawn on the layer (`_ccStSlidesHtml`),
+      and heard as one. By hand: Grace note and Slide, under the staff.
+    - **`lhcHear.listen(samples)`** gives what was struck, **`keys(events)`**
+      the same from a digital piano, **`written(raw, o)`** the notes. All
+      pure. It runs in a Worker made from its own source (`src()`), so
+      `lhcHear` may use nothing outside itself.
+    - **What separates things was measured, not guessed**, and each rule's
+      comment has its numbers. A strike: as bright and as loud as the
+      player's others, the two together. A chord struck again or one string
+      picked over it: the overtones a note shares with no other rise when it is
+      struck and fall while it rings (`grown`); a strike that could be either
+      goes by the rest of the phrase. A grace note: by what is new in the
+      sound (`fresh`). One line's pitch: YIN (`track`), whose glides are slides
+      and whose jumps are hammered notes. (Two more rules for slides were
+      written and taken out again once measured: they changed nothing.)
+    - **The tempo** (`timing`) carries many readings along and keeps the
+      cheapest: a place off the beat costs more, a LOUD one off it most. That
+      last rule came from the one real guitar among the practice takes, whose
+      quiet strokes a sixteenth before each beat were otherwise read as half as
+      fast again in five of seven cuts of it. It follows the player: one who
+      slows by a fifth is read right 56 times in 60, and 11 without that. A
+      phrase may begin on a pickup.
+    - **Measured on made-up strings through a phone's microphone**: the tempo
+      right in every phrase; every note of a line in its place and as long;
+      grace notes nearly all, slides nine in ten; strummed chords nine in ten;
+      picking over ringing strings 95 in 100 by letter. Octaves inside a
+      strummed guitar chord are still the weak part (gotcha 211). On the real
+      take, 79.6 a minute and every strum on its beat.
+    - **It cannot write** triplets in 4/4 or anything shorter than a
+      sixteenth: a passage is counted in sixteenths. Two hands on a piano are
+      far better by its cable than by the microphone.
+    - Recorded by an AudioWorklet where there is one (`_ccInsTap`): on the
+      page's own thread a busy moment dropped samples, and a dropped piece is
+      a click, which is a note. Counted in, a microphone hears no clicks after
+      the count; a piano keeps them.
+    - Testing: a player is in the harness (`played`); feed the app
+      through `lhcRecAudio.open` answering a MediaStreamDestination's stream.
+    `tools/play-in-time-harness.js` checks it (81 checks), with 46 mutation
     cases.
 
 ## Quick Commands for Claude Code
