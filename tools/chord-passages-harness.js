@@ -61,7 +61,7 @@ const fnOrStub = (name, indent) => fnSrc(name, indent) || ('function ' + name + 
 
 if (EXPECT_BROKEN) {
   section('negative control: there are no written-out passages');
-  check('ABSENT: the passage engine', /function passAbc\(p, steps, key\)/.test(SRC), false);
+  check('ABSENT: the passage engine', /function passAbc\(p, steps, key, o\)/.test(SRC), false);
   console.log('\n' + passes + ' passed, ' + failures + ' failed');
   process.exit(failures ? 1 : 0);
 }
@@ -178,7 +178,7 @@ section('4. the changes made on the grid');
 
 // ---- the sheet, run with what it reads stood in ----
 const SHEET_FNS = ['_ccPsSecs', '_ccPsWhere', '_ccPsKeyName', '_ccPsLenName', '_ccPsLen', '_ccPsShown', '_ccPrGeo', '_ccPrRange', '_ccPrNotesHtml', '_ccPrHtml',
-  '_ccPsDo', '_ccPsUndo', '_ccPsSave', '_ccPsAct', '_ccPsPlay', '_ccPsBookHtml', '_ccPsCardHtml', '_ccPsEditHtml', '_ccPsViewHtml', '_ccPsSpeedHtml', '_ccPsSegHtml', '_ccBlack'];
+  '_ccPsDo', '_ccPsUndo', '_ccPsSave', '_ccPsAct', '_ccPsPlay', '_ccPsBookHtml', '_ccPsCardHtml', '_ccPsEditHtml', '_ccPsFootHtml', '_ccPsViewHtml', '_ccPsSpeedHtml', '_ccPsSegHtml', '_ccBlack'];
 const LENS = (SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0];
 const PRVARS = (SRC.match(/  var CC_PR_LO = [^\n]*/) || ['var CC_PR_LO = 36, CC_PR_HI = 96;'])[0];
 const SHEET = [LENS, PRVARS].concat(SHEET_FNS.map(n => fnOrStub(n))).join('\n');
@@ -224,7 +224,7 @@ section('5. the sheet');
 {
   const env = sheetEnv();
   const run = (code) => T(() => vm.runInContext(code, env));
-  run(`_ccS = { base: 'lib1', sid: 's1', view: 'pedit', draft: { dirty: false }, pd: { p: _ccL().normPass({ id: 'cpX', meter: '4/4', bars: 2, step: 2, notes: [] }), isNew: true, sel: -1, cur: 0, len: 2, dot: false, grid: 2, hand: 'auto', hist: [], fut: [], music: true, speed: 1, flats: false } };`);
+  run(`_ccS = { base: 'lib1', sid: 's1', view: 'pedit', draft: { dirty: false }, pd: { p: _ccL().normPass({ id: 'cpX', meter: '4/4', bars: 2, step: 2, notes: [] }), isNew: true, sel: -1, cur: 0, len: 2, dot: false, grid: 2, hand: 'auto', hist: [], fut: [], music: true, speed: 1, flats: false, on: 'grid' } };`);
   run(`_ccPsDo({ k: 'add', m: 72, s: 0, d: 2, h: '' });`);
   check('a note put in on the grid: chosen, the line on it, not saved yet', run('[_ccS.pd.sel, _ccS.pd.cur, _ccS.draft.dirty, _ccS.pd.hist.length]'), [0, 0, true, 1]);
   run(`_ccPsAct('ps-len', { getAttribute: function(k) { return k === 'data-v' ? '8' : null; } });`);
@@ -283,7 +283,7 @@ function wiring() {
   check('the song\'s chord cards and a chord\'s card show passages', [/html \+= _ccPsBookHtml\(book, song, steps\);/.test(fnSrc('_ccBookHtml') || ''), /html \+= _ccPsCardHtml\(now\.book, here\);/.test(fnSrc('_ccCardHtml') || '')], [true, true]);
   const loader = fnSrc('_ccAbcjs') || '', draw = fnSrc('_ccPsDraw') || '';
   check('the music drawer is a pinned version, and a failed load is tried again', [/abcjs@\d+\.\d+\.\d+\/dist\/abcjs-basic-min\.js/.test(SRC), /_ccAbcP = null;/.test(loader), /\.remove\(\)/.test(loader)], [true, true, true]);
-  check('...drawn in a box of its own (abcjs sizes the box it is given), the struck notes found by their place', [/ph\.innerHTML = '<div class="cc-ps-svg"><\/div>';/.test(draw), /AB\.renderAbc\(ph\.firstChild, A\.abc/.test(draw), /map\[mk\.c\] \|\| map\[mk\.c0\]/.test(draw)], [true, true, true]);
+  check('...drawn in a box of its own (abcjs sizes the box it is given), the struck notes found by their place', [/ph\.innerHTML = '<div class="cc-ps-svg"><\/div>';/.test(draw), /AB\.renderAbc\(ph\.firstChild, A\.abc/.test(draw), /var es = _ccPsEl\(map, mk\);/.test(draw)], [true, true, true]);
   check('...and said, not left blank, when it cannot be fetched', /The music needs a connection the first time/.test(draw), true);
   check('the toggles are their own class, not In context\'s .cc-seg', [/\.cc-tg \{ display: inline-flex; flex-wrap: wrap;/.test(SRC), (SRC.match(/^\.cc-seg \{/gm) || []).length], [true, 1]);
   const eng = ENGINE.slice(ENGINE.indexOf('// ---- a written-out passage'));

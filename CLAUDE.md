@@ -47,7 +47,7 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207, 208) |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-209) |
 | `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
@@ -339,8 +339,8 @@ than a bash heredoc, which quietly eats a level of backslashes.
      recordings of it and its line's chords played in order -- for that spot,
      or every F in the song; More > Chord cards lists them, the sequences
      people build, and **written-out passages**: the exact notes of an intro
-     or a run, written on a note grid, shown as music and played as written
-     (gotcha 207). **Instrument parts** (the controls card, under the chords
+     or a run, written straight on the staff (or on a note grid) and played
+     as written (gotchas 207, 209). **Instrument parts** (the controls card, under the chords
      switch, and More): a device shows ONE part -- the song's chords, or the
      keys', the guitar's (a capo shows the shapes) or the bass's in their
      place -- and print and Word set out the part chosen (gotcha 208). The song's, in every service, moving with the key sung. On a desk or a tablet its
@@ -13052,6 +13052,55 @@ the anon key -- verify as `postgres`, not as the app.
       Liturgy Book.
     `tools/instrument-rows-harness.js` checks it (81 checks), with 34
     mutation cases.
+
+209. **A passage is written straight on the staff; where a click is comes
+    from the drawing.** From the operator (2026-12-23), an arrow to the
+    staves over the note grid: "would be good if I can write out the notes
+    directly on the staff instead of putting it in the grid". The staff is
+    where a passage is written now; the grid is the other choice (Write on,
+    this device's `lhc_cc_write`), and all there is until abcjs has been
+    fetched once.
+    - **A place for every beat, from a voice nobody sees.** abcjs spaces
+      music by what is in it, so an empty bar has no places in it. `passAbc`
+      with `o` (`{ slot, per }`) adds a third voice of invisible rests, one
+      each slot (16ths, 8ths or quarters: Beats), on a staff of ITS OWN --
+      sharing a staff would send the notes' stems one way -- and abcjs lines
+      every voice up, so each rest's `abselem.x` is where a note there would
+      stand. `_ccStGeo` reads those, each staff's `absoluteY` (a step is
+      3.875 units) and every notehead (`segs`), then takes the voice's staff
+      out of the picture (`.abcjs-v<voices>`) and writes the count (1 & 2 &)
+      in its room. **abcjs starts the first thing after a bar line at the
+      SPACE before it**, so `_ccPsEl` looks a character or two back; the
+      reading page's lit and tapped notes missed those notes until then.
+    - **A line or space is a number** (`passStep`: middle C 28). What is
+      written there (`passOnStaff`) is the key's own note, or as the last
+      sign on that line in that bar has it, for that hand (`passAltAt`), as a
+      reader takes it. A sign out of the key is kept with the note (`r`: how
+      far from the key's own note), or an F sharp written in F came back as
+      G flat; it moves with the key. A semitone moved on the grid drops it.
+    - **Nothing already written changes under a new note**: over one struck
+      then it joins the chord at its length (`passJoin`), else it is as long
+      as the length chosen, two notes overlapping being two voices.
+    - **The gestures** (`_ccStDown` / `_ccStMove` / `_ccStUp`, asked first by
+      `_ccPrDown`): a mouse shows the note it would write (name and length)
+      and writes on the click; a note clicked is chosen, dragged it goes to
+      another line, beat or staff in one Undo step. A finger's tap writes or
+      chooses; held 260ms it aims, the note named and heard as it slides,
+      written where it is let go; a swipe scrolls. The count clicked moves the
+      line. The arrows move a line or space; the signs are on the note's row.
+    - **Whose length the buttons are** is said (Next note / This note): the
+      next one's, or, for a note PRESSED (`pick`), its own -- never the note
+      just written, which is chosen but not pressed (gotcha 207's rule).
+    - **The staff never moves between two clicks**: the note's row is one
+      height with a note or none, the picture starts a fixed way over the
+      first staff (`y0`: a high note grew it and the next click landed a line
+      out), and no tempo mark stands there. What is chosen and the note about
+      to be written are on a layer of their own (`.cc-st-ov`), so nothing is
+      drawn again until a note is written.
+    - Testing: the picture is redrawn in a promise, so wait a tick between two
+      scripted presses.
+    `tools/staff-writing-harness.js` checks it (82 checks), with 39 mutation
+    cases.
 
 ## Quick Commands for Claude Code
 
