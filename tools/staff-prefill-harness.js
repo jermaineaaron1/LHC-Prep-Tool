@@ -174,7 +174,7 @@ section('4. the music with a row of words');
 // ---- the editor, run with what it reads stood in ----
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsInput', '_ccPsKey', '_ccPsEl', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml', '_ccPsSecs', '_ccPsWhere', '_ccPsShown',
   '_ccPsEdit', '_ccPsFilled', '_ccPsSig', '_ccPsFillNow', '_ccPsFill', '_ccPsFillHtml', '_ccPsEditHtml', '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved', '_ccStDown', '_ccStMove', '_ccStUp',
-  '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccStReach', '_ccStSep', '_ccStWordsHtml', '_ccStWords', '_ccStWordOf', '_ccStWord', '_ccStWordTo', '_ccStWordType', '_ccStWordNext', '_ccPsLight', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName'];
+  '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStBarHtml', '_ccStEditHtml', '_ccStGeo', '_ccStReach', '_ccStSep', '_ccStWordsHtml', '_ccStWords', '_ccStWordOf', '_ccStWord', '_ccStWordTo', '_ccStWordType', '_ccStWordNext', '_ccPsLight', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccPsAbc', '_ccPsKeyOf', '_ccPsKeysHtml', '_ccStMarksHtml', '_ccStMarks', '_ccMkOver', '_ccMkDyns', '_ccMkOpen', '_ccMkType', '_ccMkNext', '_ccMkDo', '_ccMkHtml', '_ascBtn', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName'];
 const VARS = [(SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0], (SRC.match(/  var _CC_ST_KEY = [^\n]*/) || ['var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'])[0], 'var _ccPsLit = [];', 'var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; } function _ccPsOrnHtml() { return ""; } function _ccStSlidesHtml() { return ""; }'];
 const E = {
   Math, JSON, String, Number, Object, Array, isFinite, parseInt, parseFloat, Date, Promise, RegExp, console,
@@ -317,7 +317,7 @@ section('7. read off the drawing');
   const A = T(() => C.passAbc(P, 0, 'C', { slot: 4, per: 1 })); A.k = 2;
   const n = (c, x, top, bottom) => ({ el_type: 'note', startChar: c, abselem: { x: x, top: top, bottom: bottom, elemset: ['e' + c], notePositions: [{ x: x + 4.9, y: 0 }] } });
   const third = (from) => A.slots.slice(from, from + 4).map((q, i) => n(q.c, 40 + i * 40, 9, 0));
-  E.A = A; E.A.read = false;
+  E.A = A; E.A.read = false; A.p = P;
   E.TUNE = { lines: [{ staff: [{ voices: [[n(A.segs[0].c, 40, 8, -5)]] }, { voices: [[]] }, { voices: [third(0)] }] }, { staff: [{ voices: [[]] }, { voices: [[n(A.segs[1].c, 40, 18, 4)]] }, { voices: [third(4)] }] }],
     engraver: { staffgroups: [0, 300].map(y => ({ startx: 10, w: 380, staffs: [{ absoluteY: 80 + y }, { absoluteY: 180 + y }, { absoluteY: 260 + y }] })) } };
   const moved = [];
@@ -339,7 +339,7 @@ section('7. read off the drawing');
 
   section('8. the wiring');
   const mount = fnSrc('_ccPsMusicMount') || '', draw = fnSrc('_ccStDraw') || '', html = SRC;
-  check('a passage with words is drawn with its row wherever it is shown', [/per: L\.passPer\([^;]*p\.words\), words: !!\(st && D\.words\)/.test(mount), /A\.read = !st/.test(mount), /ph\.__geo = A\.read \? null : geo;/.test(draw)], [true, true, true]);
+  check('a passage with words is drawn with its row wherever it is shown', [/per: L\.passPer\([^;]*p\.words, p\.over\), words: !!\(st && D\.words\)/.test(mount), /A\.read = !st/.test(mount), /ph\.__geo = A\.read \? null : geo;/.test(draw)], [true, true, true]);
   check('...drawn again further apart only when the notes need it', /if \(sep > A\.sep\) tune = draw\(_ccL\(\)\.passSepTo\(A\.abc, sep\)\);/.test(draw), true);
   check('...a note tapped is still heard on the reading page', /addEventListener\('click', function\(e\) \{ _ccStTap\(ph, e\); \}\)/.test(fnSrc('_ccStBind') || ''), true);
   check('the field is focused once the sheet is drawn', /if \(S\.wfocus\) \{ S\.wfocus = false; var wi = root\.querySelector\('\.cc-st-win'\)/.test(fnSrc('_ccPsMount') || ''), true);

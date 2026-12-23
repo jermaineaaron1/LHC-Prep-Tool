@@ -321,8 +321,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
      N, the title in serif, ⋯ for More), a cream controls card (Transpose
      with one-tap ♭ and ♯, Key, View, Font, and a Lyrics Only / Chords +
      Lyrics switch), the song on WHITE with each chord placed over its letter
-     in Source Serif, seven tiles pinned to the foot of the screen (Jam
-     Record, Playback, YouTube, Files / Links, Draw, Edit, Save Versions),
+     in Source Serif, eight tiles pinned to the foot of the screen (Jam
+     Record, Playback, YouTube, Files / Links, Auto Scroll, Draw, Edit, Save
+     Versions),
      then Attached Resources (each opened where the words are, gotcha 183)
      and Liturgist Notes.
      **Print, PDF or Word** (More, and the top bar's PDF / Word, where Page
@@ -13303,7 +13304,7 @@ the anon key -- verify as `postgres`, not as the app.
       pickup of every passage of a song when it saves anything in that song's
       chord book** (`book` normalises them all). It is over once each device
       has refreshed.
-    - Not written: dynamics, rit. and a tempo, a change of clef (a high left
+    - Not written (dynamics, rit. and chord names are since gotcha 215): a change of clef (a high left
       hand has ledger lines), repeats and endings (each time is a passage).
     `tools/triplets-harness.js` checks it (73 checks: 400 passages read back
     from the music as a musician reads it), with 34 mutation cases.
@@ -13358,6 +13359,65 @@ the anon key -- verify as `postgres`, not as the app.
       (`#sbmRoot *`): call `WO.sbmScore()` there.
     `tools/staff-select-harness.js` checks it (99 checks: notes of hundreds of
     passages moved on and back), with 47 mutation cases.
+
+215. **A part can carry its chord names, how it is played, and a key of its
+    own.** From the operator (2026-12-24), the app's staff beside their
+    songsheet: "Add the chord names and dynamics from the PDF too"; and a
+    second songsheet that goes up a tone for its Amen and a semitone more for
+    its last chorus.
+    - **Kept on the passage** (`display_style.chordBook.pass[]`, no
+      migration): `over: [{ t, w }]`, one name a moment, in the key it was
+      written in; `dyn: [{ t, w, e?, u? }]` -- p to ff, `<` or `>` until `e`,
+      or words as they stand ("a tempo"), `u` over the staff rather than
+      between the staves; `key`, a key signature of its own. Absent from a
+      passage with none. `t` is a sixteenth, as a note's `s`.
+      **A copy of the app from before this drops all three when it saves the
+      song's chord book** (`normPass` keeps only what it knows), so a device
+      that has not refreshed can lose them.
+    - **A name moves as a chord does, not as two notes**
+      (`passChordMove`): the root spelt by the key, the bass by the letter it
+      is from the root -- E/G# up a tone is F#/A#, never F#/Bb. The part's own
+      key moves with the song (`_ccPsKeyOf`, `passKeyMove`). `r` on a note
+      counts from the key's own spelling, so another key lets go of them all.
+    - **The names are given room as sung words are** (the third, unseen staff
+      of `passAbc`, its places `B` with a `w:` line). Counting them in
+      `passPer` was not enough: abcjs lets a line run past the paper rather
+      than squeeze, so `_ccStDraw` measures the longest line and takes fewer
+      bars (past 1.24) or a smaller scale (past 1.03).
+    - **The layer draws them, abcjs does not** (`passMarks` ->
+      `_ccStMarksHtml`): rows over each line above its highest note
+      (`S.o` names, `S.e` the tempo and words) and between the staves (`S.d`,
+      over the sung words' `S.w`). The tempo is then the layer's too, or
+      abcjs's sits in the names. Every row must be in the list of heights
+      moved when the lines close up. A sign over the end of a line goes on at
+      the next, as open as it had come to be, and gives way to letters.
+    - Buttons: **Chord name** and **Loud and soft** under the staff, `D.mk`;
+      their actions start `ps-`, or the editor never hears them. Play stays at
+      one loudness and one speed, and says nothing of either.
+    `tools/score-marks-harness.js` checks it (49 checks), with 33 mutation
+    cases.
+
+216. **Auto Scroll: the words, or the written-out notes, move up by
+    themselves.** The same day, "Auto Scroll" drawn between Files / Links and
+    Draw and over the notes: "an auto scroll function that can adjust speed
+    for the songbook view mode and also inside the notes section".
+    - One engine, `sbmScroll('song' | 'notes')`, state `_asc`: ten speeds in
+      pixels a SECOND (`_ASC_PX`), so a slow phone goes as far as a fast one;
+      this device's, the words' and the notes' apart
+      (`lhc_sbm_scroll_song`, `_notes`). The place is kept in `A.pos` with its
+      fraction -- some browsers round `scrollTop`, and adding to what was read
+      back stands still at the slow speeds.
+    - **A hand on the page wins**: a finger down holds it, a wheel or any
+      place it did not set itself makes it wait, and it goes on from there.
+      It waits under a sheet, an attachment or the pen, and in the notes while
+      they play (that scrolls the page itself).
+    - It stops with the song, the book or the page (`_ascSame`), and ends when
+      the LAST words clear the tiles: a medley is one page.
+    - The screen is kept on while it runs (`navigator.wakeLock`); a lock that
+      arrives after it stopped is given back.
+    - Eight tiles: 7.8px labels at 360px (`.sbv-tiles--8`).
+    `tools/auto-scroll-harness.js` checks it (33 checks), with 20 mutation
+    cases.
 
 ## Quick Commands for Claude Code
 

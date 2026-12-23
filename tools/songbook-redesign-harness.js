@@ -96,7 +96,7 @@ check('the order is controls, words, follow, tiles, resources, notes',
 check('the ids the app reads are kept', (render.match(/id="sbmWordsCard"/g) || []).length === 3 && /id="sbmLyrics"/.test(render));
 const tiles = fn('_sbvTilesHtml');
 const order = (tiles.match(/data-tile="([a-z]+)"/g) || []).map(s => s.slice(11, -1));
-check('seven tiles in the mockup\'s order', JSON.stringify(order) === JSON.stringify(['jam', 'play', 'yt', 'yt', 'files', 'draw', 'edit', 'ver']), JSON.stringify(order));
+check('the mockup\'s seven tiles in its order, Auto Scroll before Draw', JSON.stringify(order) === JSON.stringify(['jam', 'play', 'yt', 'yt', 'files', 'scroll', 'draw', 'edit', 'ver']), JSON.stringify(order));
 check('Playback is Practice Tracks, its count where the app writes it', /onclick="WO\.sbmPractice\(\)"/.test(tiles) && /id="sbmPracN"/.test(tiles));
 check('Edit keeps its lock hook', /data-sbm-edit="' \+ escapeHtml\(base\) \+ '"/.test(tiles));
 check('Save Versions carries the past versions\' badge', /\(_sbmOrderBook\(\) \? _sbEvBadge\(song\) : ''\)/.test(tiles));

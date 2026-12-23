@@ -404,8 +404,8 @@ function fakeSup(tables, log) {
     check('a Save Versions tile after Edit, wherever More offers Versions',
       /ver = !!\(_sbmOrderBook\(\) \|\| _sbVerOk === true\);/.test(tl) &&
       /\(ver \? '<button type="button" class="sbv-tile" data-tile="ver" onclick="WO\.sbmVersions\(\)"/.test(tl) &&
-      tl.indexOf('WO.sbmEdit()') < tl.indexOf('WO.sbmVersions()') && /sbv-tiles--' \+ \(ver \? '7' : '6'\) \+ '"/.test(tl));
-    check('...seven to a row, or six', has(/#sbmRoot \.sbv-tiles--7 \{ grid-template-columns: repeat\(7, minmax\(0, 1fr\)\); \}/) && has(/#sbmRoot \.sbv-tiles--6 \{ grid-template-columns: repeat\(6, minmax\(0, 1fr\)\); \}/));
+      tl.indexOf('WO.sbmEdit()') < tl.indexOf('WO.sbmVersions()') && /sbv-tiles--' \+ \(ver \? '8' : '7'\) \+ '"/.test(tl));
+    check('...eight to a row, or seven', has(/#sbmRoot \.sbv-tiles--8 \{ grid-template-columns: repeat\(8, minmax\(0, 1fr\)\); \}/) && has(/#sbmRoot \.sbv-tiles--7 \{ grid-template-columns: repeat\(7, minmax\(0, 1fr\)\); \}/));
     check('the read-only preview is 10px wider than a sheet (470 against 460)',
       has(/@media \(min-width: 821px\) \{ #sbmSheet\[data-sheet="earlier-open"\] \.sbm-sheet \{ width: min\(470px, 92vw\); \} \}/) && has(/width: min\(460px, 92vw\);/));
 

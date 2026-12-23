@@ -242,7 +242,7 @@ section('6. changes');
 
 section('7. the buttons');
 {
-  const FNS = ['_ccPsLen', '_ccPsTri', '_ccPsStep', '_ccPsLenName', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsKey', '_ccPrSnap', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName', '_ccPsInput'];
+  const FNS = ['_ccPsLen', '_ccPsTri', '_ccPsStep', '_ccPsLenName', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsKey', '_ccPrSnap', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccPsAbc', '_ccPsKeyOf', '_ccPsKeysHtml', '_ccPsShown', '_ccStMarksHtml', '_ccStMarks', '_ccMkOver', '_ccMkDyns', '_ccMkOpen', '_ccMkType', '_ccMkNext', '_ccMkDo', '_ccMkHtml', '_ccStSep', '_ascBtn', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName', '_ccPsInput'];
   const E = { Math, JSON, String, Number, Object, Array, isFinite, parseInt, parseFloat, RegExp, console, C, toasts: [], painted: 0 };
   vm.createContext(E);
   vm.runInContext(`var window = { lhcChords: C }, _ccIns = null, document = { querySelector: function() { return null; } };
