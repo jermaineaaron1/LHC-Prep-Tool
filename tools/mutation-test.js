@@ -6256,7 +6256,7 @@ const CASES = [
     s => s.replace("if (first < 0) out.forEach(function(e) { e.at -= first; });", "")],
   ["play-in-time-harness.js", "a slide starts from any note there is",
     s => s.replace("q.h !== n.h || q.s >= n.s || passEnd(q) < n.s ||", () => "q.s >= n.s ||")],
-  ["play-in-time-harness.js", "a grace note's sign is not said again after it",
+  ["triplets-harness.js", "a grace note's sign is not said again after it",
     s => s.replace("var at = x.k * 2 - (x.g ? 1 : 0);", () => "if (x.g) return; var at = x.k * 2;")],
   ["play-in-time-harness.js", "a grace note is not written",
     s => s.replace("deco = (gr.length ? '{'", "deco = (false ? '{'")],

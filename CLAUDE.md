@@ -13251,7 +13251,7 @@ the anon key -- verify as `postgres`, not as the app.
       the count; a piano keeps them.
     - Testing: a player is in the harness (`played`); feed the app
       through `lhcRecAudio.open` answering a MediaStreamDestination's stream.
-    `tools/play-in-time-harness.js` checks it (81 checks), with 46 mutation
+    `tools/play-in-time-harness.js` checks it (81 checks), with 45 mutation
     cases.
 
 213. **Triplets, a pickup, and a sign that is the staff's.** From the operator
@@ -13303,7 +13303,7 @@ the anon key -- verify as `postgres`, not as the app.
     - Not written: dynamics, rit. and a tempo, a change of clef (a high left
       hand has ledger lines), repeats and endings (each time is a passage).
     `tools/triplets-harness.js` checks it (73 checks: 400 passages read back
-    from the music as a musician reads it), with 33 mutation cases.
+    from the music as a musician reads it), with 34 mutation cases.
 
 ## Quick Commands for Claude Code
 
