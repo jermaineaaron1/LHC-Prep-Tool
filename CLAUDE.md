@@ -13516,16 +13516,15 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/sheet-music-view-harness.js` runs the matching on an invented song,
     the parts, what is kept, the page and full screen, with 55 mutation cases.
 
-219. **Notes are chosen on the sheet music with a line drawn round them, and
+219. **Notes are chosen on the sheet music with a box dragged over them, and
     a bar put in between two takes everything after it along.** From the
     operator (2026-12-24), a loop drawn round the last run of a song's page:
     "I want to be able to select a range of notes (lasso over) once selected I
     want to be able to delete them or edit them or copy and paste them to
     another bar or in between bars".
     - **Select** (by Play, `ls-on`) turns the page's presses to it (`S.ls`,
-      `_ccLs*`; `_ccLsOn()` is the one test). A line drawn is a loop, or --
-      pulled straight, or along a run -- the box between its ends
-      (`lhcChords.lassoShape` / `lassoIn`, by the note HEADS); a tap adds a
+      `_ccLs*`; `_ccLsOn()` is the one test). A press dragged is a box (a
+      loop until gotcha 220) and chooses the note HEADS in it; a tap adds a
       note or lets it go; Shift adds. One part at a time. A finger draws at
       once and TWO fingers move the page: the music is `touch-action: none`
       while Select is on, so the page does not scroll under a finger by
@@ -13579,8 +13578,72 @@ the anon key -- verify as `postgres`, not as the app.
       sheet, which throws the scroll back; `_ccScMount` draws the changed part
       alone. `renderAbc` is given `selectTypes: false`: abcjs turned a note
       pressed on red, and left it so.
-    `tools/sheet-music-lasso-harness.js` checks it (158 checks), with 74
-    mutation cases.
+    `tools/sheet-music-lasso-harness.js` checks it, and gotcha 220 (263
+    checks), with 152 mutation cases.
+
+220. **What is typed over the sheet music is typed in the songbook; bars put
+    in, taken out or copied never are.** From the operator (2026-12-24), six
+    marked-up screenshots of the page: "a standard box lasso", "Drag up or
+    down the stave & transpose ... transpose the chord symbols as well",
+    "Keep as an alternative ... Allow multiple alternatives", and the chord
+    names and words of a line ringed: "Allow to edit ... make sure the changes
+    reflect in the songbook in all views and liturgy builder and other
+    relevant places".
+    - **The box** (`_ccLsBox`) runs from where it was begun -- a place in the
+      MUSIC, so it stays there when the page scrolls -- to the pointer: it
+      grows and shrinks with it. It is a fixed `div` on `<body>`, drawn once a
+      frame however often the pointer is heard from, and the notes in it are
+      marked again only when they are others (300 moves in 33 ms; the loop
+      measured itself against every point drawn at every move). Let go is
+      worked out from where that was, not from the last frame. Choosing
+      redraws `[data-ls-lay]` alone, never the notes' names (`_ccLsLays`). A
+      box over chord names or words alone opens the first of them.
+    - **Transposed** (Transpose - / + on the foot, Alt with the arrows, or
+      pulled by a chosen note or the handle beside them, `_ccLsHaul`: a line
+      or space of the staff is 12/7 half steps): `passOp`'s `moves` with `dm`
+      and `names`. A chord name goes where EVERYTHING struck under it goes, so
+      the tune moved alone leaves the names; notes that cannot go leave them
+      too. "/E" alone keeps its letter's distance: /F#, never /Gb.
+    - **Typed** (a tap on a name or a word, or Chord name / Word on notes
+      chosen; Enter keeps, Tab goes on, Escape leaves): `op.k` `over` /
+      `word`. The names and words over notes COME from the songbook (passTie),
+      so a second of the part is kept beside the draft (`X.q`, the editor's
+      `D.q`; `lhcChords.passTag`) which everything is done to but what is
+      typed (`_ccSayShadow`), its names tagged with the songbook's chord they
+      are ('S3'). What differs at Save (`passSaid`) is what was typed -- bars
+      copied, put in, emptied or taken out are in both, and never touch the
+      songbook. A transposed name is a typed one.
+    - **`passBack`** puts it in the songbook's lines: a chord by its spot
+      (`renameIn`, spelt as the songbook spells that root), a new one over the
+      letter sung there, a word by the letters it is sung to (`sayMap`,
+      `sayToks`: "glo- o- ry" is "glory", and no change), chords kept over
+      their words when one grows or shrinks (`wordIn`), the punctuation round
+      it left. What has no place there -- a line the notes sing once more, a
+      second voice's words, a name that is no chord -- stays the notes' own,
+      and the toast says so ("Only in the notes"). A line that would no
+      longer read as chords or as words is refused whole.
+    - **Save writes the songbook FIRST** (`_ccSayPlan` / `_ccSayPut`, through
+      `_sbSetCopyWords`: the copy in front, its slides, the Builder, the
+      Liturgy Book, print), then the parts, so `_ccLiveKeep` finds the names
+      following it and keeps none of their own; the parts refused, the words
+      go back (`_ccSayBack`). The toast's Undo puts the songbook back, and
+      the notes follow. Only the copy IN FRONT: a song sung twice in a
+      service has words of its own in each (gotcha 55), though its notes are
+      shared. The master copy looked at as such changes no songbook.
+    - **Alternatives** (`lhcChords.altsOf` / `altKeep` / `altUse` / `altMain`,
+      the button by a part's name, `_ccAlt*`): a songbook's, any number to
+      twelve a part, in `display_style.bookPass[<songbook>]['~alts']` = {
+      <part>: { now, list: [{ id, name, by, when, p }] } }. That key has no
+      `id`, so a copy of the app from before it reads past it (`passOwn`) and
+      writes it back untouched. Use swaps: the one in use steps into the
+      list where the other was, taken from what is STORED. Looked at in its
+      place (`_ccLive(song, { id, p })`) with the songbook's chords.
+    - A part named with its bars shows the bars it has now (`_ccScName`).
+    - Written straight to the database that day, at the operator's word: Jesus
+      What a Wonderful Child's Ending in the 25 Dec songbook is bars 51-53 up
+      a tone three times, with a held last "ry", "trem." and a closing G; the
+      songsheet's bars 83-96 are its alternative "Songsheet ending".
+    There is still no tremolo sign, only the word.
 
 ## Quick Commands for Claude Code
 

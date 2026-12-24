@@ -194,7 +194,7 @@ function env() {
     function _ccStOv() { return OV; }
     var PH = { __geo: null, focus: function() {}, closest: function(q) { return q === '[data-ps-music]' ? PH : q === '.sbm-sheet' ? SHEET : null; },
       querySelector: function(q) { return q === '.cc-st-gh' ? GH : q === '.cc-st-ov' ? OV : null; } };
-  ` + VARS + '\n' + FNS.map(n => fnOrStub(n)).join('\n'), e);
+  ` + VARS + '\n' + FNS.concat([...new Set((SRC.match(/^  function _cc(?:Say|Alt)\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))].concat(['_ccScName', '_ccScBars'])).map(n => fnOrStub(n)).join('\n'), e);
   return e;
 }
 const E = env();

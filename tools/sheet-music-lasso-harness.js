@@ -1,6 +1,7 @@
 'use strict';
-// Regression harness: notes chosen on the sheet music with a line drawn round
-// them, then taken out, changed, or copied somewhere else (2026-12-24).
+// Regression harness: notes chosen on the sheet music with a box, then taken
+// out, changed, transposed, or copied somewhere else; a chord name or a word
+// typed on the page, and in the songbook; a part's alternatives (2026-12-24).
 //
 // WHY THIS EXISTS
 // The operator, a loop drawn round a run on the page of a song written out in
@@ -11,8 +12,16 @@
 // where others are; done wrongly it quietly ruins a page somebody will play
 // from, and it is saved for everyone who sings the song.
 //
+// The same day: "I want a standard box lasso ... if the user drags back
+// smaller, the box will become smaller too", "transpose up and down the stave
+// the selected notes, transpose the chord symbols as well", "edit the chord
+// symbols and lyrics and make sure the changes reflect in the songbook in all
+// views", and "keep an alternative line for each of the sections". What is
+// typed goes into the words a congregation reads off the wall: a wrong line of
+// this puts somebody else's word there.
+//
 // So this checks, by running the shipped code on an invented song:
-//   1. which notes a line drawn on the music holds;
+//   1. which notes, names and words a box on the music holds;
 //   2. where a tap on it falls: a beat, or between two bars;
 //   3. notes put in at a beat, in place of what was there or with it;
 //   4. bars put in and taken out, and all that goes with them -- and with
@@ -20,7 +29,11 @@
 //   5. the page: choosing, copying, Undo, another key, the keys;
 //   6. a mouse, a finger, two fingers;
 //   7. what is saved, where, and what is never written over;
-//   8. leaving it with notes not saved, and the rest of the wiring.
+//   8. transposed: by the button, by pulling them, the names with them;
+//   9. typed on the notes, written in the songbook's lines;
+//  10. typed on the page: the field, the songbook, Undo, a save refused;
+//  11. a part's alternatives;
+//  12. leaving it with notes not saved, and the rest of the wiring.
 //
 // USAGE
 //   node tools/sheet-music-lasso-harness.js [path/to/file.html] [--expect-broken]
@@ -60,7 +73,9 @@ const fnOrStub = (name) => fnSrc(name) || ('function ' + name + '() { throw new 
 
 if (EXPECT_BROKEN) {
   section('negative control: the sheet music is only read');
-  check('ABSENT: the notes in a line drawn round them', /function lassoIn\(/.test(SRC), false);
+  check('ABSENT: the names and words in a box', /function saysIn\(/.test(SRC), false);
+  check('ABSENT: what is typed written in the songbook', /function passBack\(/.test(SRC), false);
+  check('ABSENT: a part\'s alternatives', /function altUse\(/.test(SRC), false);
   check('ABSENT: bars put in between two', /op\.k === 'insbars'/.test(SRC), false);
   check('ABSENT: choosing on the page', /function _ccLsDown\(/.test(SRC), false);
   console.log('\n' + passes + ' passed, ' + failures + ' failed');
@@ -103,23 +118,32 @@ const geoOf = (p, per) => {
     p.notes.forEach((k, i) => { if (k.s < b0 * bar || k.s >= b1 * bar) return; ts[k.s] = x(k.s); heads.push({ i, t: k.s, sys: j, h: k.h, x: x(k.s), y: k.h === 'r' ? r - (k.m - 60) * 1.5 : l - (k.m - 40) }); });
     at.push(Object.keys(ts).map(Number).sort((a, b) => a - b).map(t => ({ t, x: ts[t] })));
   }
-  return { u: U, W: 500, y0: 0, H: 240 * sys.length, sys, heads, at };
+  // the names over them, and the words between the staves
+  const where = (t) => { const j = sys.findIndex((S, q) => t < S.t1); return { sys: j, x: 60 + (t - j * n * bar) * 5 + Math.floor((t - j * n * bar) / bar) * 20 }; };
+  sys.forEach((S, j) => { S.o = S.top + 10; S.w = S.r + 40; S.slots = []; });
+  const marks = { over: (p.over || []).filter(k => k.w).map(k => { const a = where(k.t); return { t: k.t, sys: a.sys, x: a.x - 4, x1: a.x - 4 + 7 * k.w.length, w: k.w }; }) };
+  return { u: U, W: 500, y0: 0, H: 240 * sys.length, sys, heads, at, marks, words: (p.words || []).map(k => Object.assign({ t: k.t, w: 0 }, where(k.t))) };
 };
-const circle = (cx, cy, rx, ry, n) => Array.from({ length: n || 24 }, (_, i) => ({ x: cx + rx * Math.cos(i / (n || 24) * 2 * Math.PI), y: cy + ry * Math.sin(i / (n || 24) * 2 * Math.PI) }));
 const names = (p, is) => is.map(i => p.notes[i].h + p.notes[i].m + '@' + p.notes[i].s).join(' ');
 
-section('1. which notes a line drawn on the music holds');
+section('1. which notes, names and words a box on the music holds');
 {
-  const p = P(), g = geoOf(p), x = (t) => 60 + t * 5 + (t >= 16 ? 20 : 0);
-  check('a loop round two notes', names(p, T(() => L.lassoIn(g, circle(x(6), 88, 24, 22)))), 'r62@4 r64@8');
-  check('...drawn the other way round, or not quite closed', [names(p, T(() => L.lassoIn(g, circle(x(6), 88, 24, 22).reverse()))), names(p, T(() => L.lassoIn(g, circle(x(6), 88, 24, 22).slice(0, 22))))], ['r62@4 r64@8', 'r62@4 r64@8']);
-  check('...its corners are not in it', names(p, T(() => L.lassoIn(g, circle(x(2), 80, 14, 9)))), '');
-  check('pulled from corner to corner: the box between', names(p, T(() => L.lassoIn(g, [{ x: x(3), y: 60 }, { x: x(8), y: 80 }, { x: x(13), y: 100 }]))), 'r62@4 r64@8 r65@12');
-  check('...along a line of notes: those it runs over', names(p, T(() => L.lassoIn(g, [{ x: x(0) - 5, y: 85 }, { x: x(6), y: 86 }, { x: x(8) + 5, y: 85 }]))), 'r60@0 r62@4 r64@8');
-  check('both hands, over a bar line, down to the next line of music', names(p, T(() => L.lassoIn(g, [{ x: x(28) - 10, y: 50 }, { x: x(28) + 20, y: 50 }, { x: x(28) + 20, y: 400 }, { x: 20, y: 400 }, { x: 20, y: 200 }, { x: x(28) - 10, y: 200 }]))), 'r62@28 ' + names(p, p.notes.map((n, i) => i).filter(i => p.notes[i].s >= 32)));
-  check('nothing in it, nothing chosen', T(() => L.lassoIn(g, circle(300, 20, 10, 9))), []);
-  const tied = geoOf(p); tied.heads.push(Object.assign({}, tied.heads[1], { x: tied.heads[1].x + 3 }));
-  check('a note drawn twice (tied over a bar line) is one', T(() => L.lassoIn(tied, circle(x(4), 87, 12, 12))), [p.notes.findIndex(n => n.m === 62 && n.s === 4)]);
+  const p = P(), g = geoOf(p), x = (t) => 60 + t * 5 + (t >= 16 ? 20 : 0), box = (a, b, c, d, by) => names(p, T(() => L.staffBox(g, a, b, c, d, by)));
+  check('from corner to corner, whichever corner it is begun at', [box(x(3), 60, x(9), 100), box(x(9), 100, x(3), 60), box(x(3), 100, x(9), 60)], ['r62@4 r64@8', 'r62@4 r64@8', 'r62@4 r64@8']);
+  check('smaller again, fewer', [box(x(3), 60, x(13), 100), box(x(3), 60, x(5), 100)], ['r62@4 r64@8 r65@12', 'r62@4']);
+  check('a head its edge just misses is in it', [box(x(4) + 2, 60, x(9), 100, 3), box(x(4) + 5, 60, x(9), 100, 3), box(x(4) + 2, 60, x(9), 100)], ['r62@4 r64@8', 'r64@8', 'r64@8']);
+  check('both hands, over a bar line', box(x(14), 40, x(21), 175), 'l36@16 r67@16 r65@20');
+  check('nothing in it, nothing chosen', T(() => L.staffBox(g, 300, 5, 320, 20, 3)), []);
+  const tied = geoOf(p); tied.heads.push(Object.assign({}, tied.heads.find(h => h.t === 4), { x: x(4) + 3 }));
+  check('a note drawn twice (tied over a bar line) is one', names(p, T(() => L.staffBox(tied, x(4) - 5, 60, x(4) + 6, 100))), 'r62@4');
+  const says = (l) => (l || []).map(s => s.k + '@' + s.t).join(' '), at = (a, b, near) => { const s = T(() => L.sayAt(g, p, a, b, near)); return s && s.k + '@' + s.t; };
+  check('a chord name, a word, under the pointer', [at(x(16), 46), at(x(8), 130), at(x(8), 90)], ['over@16', 'word@8', null]);
+  check('...as wide as it is written; a finger need not be so near', [at(x(0) + 14, 130), at(x(0) + 24, 130), at(x(4) - 1, 130, true)], ['word@0', null, 'word@0']);
+  check('those in a box, in order', [says(T(() => L.saysIn(g, p, x(40), 60, x(0) - 9, 36))), says(T(() => L.saysIn(g, p, x(6), 120, x(26), 140)))], ['over@0 over@16', 'word@8 word@16 word@24']);
+  check('...whichever corner it began at', says(T(() => L.saysIn(g, p, x(20), 140, x(0) - 9, 36))), 'over@0 word@0 word@8 over@16 word@16');
+  check('...names and words together too', says(T(() => L.saysIn(g, p, x(0) - 9, 36, x(20), 140))), 'over@0 word@0 word@8 over@16 word@16');
+  check('the handle: left of the first of them, half way down', T(() => { const k = L.gripAt(g, L.staffBox(g, x(3), 60, x(9), 180)); return [Math.round(k.x), k.sys, k.y > 80 && k.y < 90]; }), [Math.round(x(4)) - 26, 0, true]);
+  check('...of nothing, none', T(() => L.gripAt(g, [])), null);
 }
 
 section('2. where a tap on it falls');
@@ -197,59 +221,76 @@ const VERSE = { id: 'v', name: 'Verse (bars 1\u20134)', at: 'verse 1#1', meter: 
   words: sung('0:Mor- 4:ning 8:star 12:a- 16:bove 20:the 24:hill 32:bright 36:and 40:still 44:the 48:lan- 52:tern 56:burns'), over: [{ t: 0, w: 'F' }, { t: 8, w: 'Bbmaj7' }, { t: 16, w: 'C' }, { t: 40, w: 'Gm9' }] };
 const CHORUS = { id: 'c', name: 'Chorus', at: 'chorus#1', meter: '4/4', bpm: 90, bars: 2, step: 0, key: 'G', when: 'w0', notes: chords([[0, 'G'], [8, 'D'], [16, 'G']]).concat([{ m: 70, s: 28, d: 4, h: 'r', r: -1 }]), words: sung('0:Shine 8:up- 10:on 14:the 16:wa- 20:ter') };
 const LS = [...new Set((SRC.match(/^  function _ccLs\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))];
-const FNS = ['_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccPsSecs', '_ccOrd', '_ccScLive', '_ccScBars', '_ccGuard', '_ccDirty', '_ccPsMain', '_ccStCount', '_ccStLenOf', '_ccPsWhose', '_ccStTap', '_ccOnKey', '_ccPrDown'].concat(LS);
+const MORE = [...new Set((SRC.match(/^  function _cc(?:Say|Alt)\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))];
+const FNS = ['_ccScName', '_ccScHtml', '_ccScWords', '_ccScSize', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccPsSecs', '_ccOrd', '_ccScLive', '_ccScBars', '_ccGuard', '_ccDirty', '_ccPsMain', '_ccStCount', '_ccStLenOf', '_ccPsWhose', '_ccStTap', '_ccOnKey', '_ccPrDown'].concat(LS, MORE);
 const VARS = ['_ccLiveMem', '_ccLsP', '_CC_LENS'].map(n => LINES.find(x => new RegExp('^  var ' + n + '\\b').test(x)) || '').join('\n');
 const PAGE_FNS = FNS.map(fnOrStub).join('\n');
+let PAGE = null;
+const canon = (v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((o, k) => (v[k] === undefined || (o[k] = canon(v[k])), o), {}) : Array.isArray(v) ? v.map(canon) : v;
 function env(o) {
   o = o || {};
   const e = Object.assign(Object.create(null), {
     Math, JSON, String, Number, Object, Array, isFinite, parseInt, parseFloat, Date, Promise, RegExp, Error, console, Int32Array, Uint8Array, Float64Array,
-    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, geoOf, J,
+    timers: [], setTimeout: (f) => e.timers.push(f), clearTimeout() {}, setInterval: () => 1, clearInterval() {}, geoOf, J, frames: [], requestAnimationFrame: (f) => e.frames.push(f), cancelAnimationFrame() { e.frames.length = 0; }, isFinite,
     sheet: SHEET, main: [L.normPass(VERSE), L.normPass(CHORUS)], own: o.own || {}, toasts: [], heard: [], played: [], asked: [], answer: o.answer || 'save', writes: [], refuse: '', editor: null, closed: 0, painted: 0, mounts: 0, listen: {}
   });
-  e.window = { lhcChords: L, addEventListener: (k, f) => { e.listen[k] = f; }, removeEventListener: (k) => { delete e.listen[k]; } };
+  const el = (tag) => ({ tagName: String(tag).toUpperCase(), style: {}, attrs: {}, on: {}, className: '', innerHTML: '', value: '', isConnected: false, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, addEventListener(k, f) { this.on[k] = f; }, focus() { this.focused = true; }, select() {}, remove() { this.isConnected = false; e.put = e.put.filter(x => x !== this); } });
+  e.put = []; e.opts = []; e.names1 = [];
+  e.window = { lhcJsonSame: (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b)), customPrompt: (q, m, v) => { e.asked.push(q); return Promise.resolve(e.name == null ? v : e.name); }, lhcAskDelete: () => Promise.resolve(e.yes !== false), lhcChords: L, addEventListener: (k, f) => { e.listen[k] = f; }, removeEventListener: (k) => { delete e.listen[k]; } };
   e.foot = { innerHTML: '', offsetHeight: 60, querySelector: () => null, getBoundingClientRect: () => ({ top: 700, bottom: 760 }) };
-  e.sh = { scrollTop: 0, scrollLeft: 0, getBoundingClientRect: () => ({ top: 0, bottom: 760 }), querySelector: (s) => /cc-ls/.test(s) ? e.foot : null };
+  e.sh = { scrollTop: 0, scrollLeft: 0, getBoundingClientRect: () => ({ top: 0, bottom: 760, left: 0, right: 500 }), querySelector: (s) => /cc-ls/.test(s) ? e.foot : null };
   e.root = { querySelector: (s) => s === '[data-ls]' ? (e.R('!!_ccLsOn()') === true ? e.foot : null) : null, closest: () => e.sh };
-  e.document = { activeElement: null, body: {}, getElementById: (id) => id === 'ccRoot' ? e.root : null, querySelector: () => null };
+  e.document = { activeElement: null, createElement: el, body: { appendChild: (x) => { x.isConnected = true; e.put.push(x); } }, getElementById: (id) => id === 'ccRoot' ? e.root : null, querySelector: () => null };
   e.phOf = (id) => {
-    const g = { innerHTML: '' }, ov = { getBoundingClientRect: () => ({ left: 0, top: -e.sh.scrollTop, width: ph.__map.W, height: ph.__map.H }) };
-    const ph = { __pid: id + ':', isConnected: true, line: g, focus() { e.focused = id; }, querySelector: (s) => s === '.cc-ls-draw' ? g : ov, closest: (s) => /sbm-sheet/.test(s) ? e.sh : ph };
+    const g = { innerHTML: '' }, lay = { innerHTML: '' }, box = { appendChild: (x) => { x.isConnected = true; e.put.push(x); } }, ov = { getBoundingClientRect: () => ({ left: 0, top: -e.sh.scrollTop, width: ph.__map.W, height: ph.__map.H }) };
+    const ph = { __pid: id + ':', isConnected: true, line: g, get lay() { return lay.innerHTML; }, focus() { e.focused = id; }, classList: { toggle(k, on) { ph[k] = on; } }, querySelector: (s) => s === '.cc-ls-draw' ? g : s === '[data-ls-lay]' ? lay : s === '.cc-st' ? box : ov, closest: (s) => /sbm-sheet/.test(s) ? e.sh : /cc-ls-in/.test(s) ? null : ph };
     return ph;
   };
   vm.createContext(e);
-  vm.runInContext(VARS + `
+  (PAGE = PAGE || new vm.Script(VARS + `
     var _ccS = { sid: 's1', base: 's1', view: 'score', named: {}, scHeld: {} }, _ccNow = '', _ccIns = null, _ccTimers = [], _ccStClip = null;
     function _ccBook() { return { cards: [], seqs: [], pass: main.map(function(p) { return own[p.id] && !_ccS.main ? Object.assign({}, own[p.id], { own: true }) : p; }) }; }
-    function _sbBaseSongId(s) { return s.id; } function _ccLib() { return { id: 's1', lyrics: sheet.join('\\n') }; }
-    function _ccSongOf() { return { id: 's1', title: 'Lantern' }; } function _ccSteps() { return 0; } function _ccShown(c) { return c; }
+    function _sbBaseSongId(s) { return s.id; } function _ccLib() { return { id: 's1', lyrics: libText, display_style: { bookPass: { order_1: own } } }; } var libText = sheet.join('\\n'), SONG = { id: 's1', title: 'Lantern', customLyrics: libText }, mayWrite = true, texts = [];
+    function _sbmLinesOf() { return sheet && sheet.slice(); } function _ccWordsOf(c) { return c; } function _sbEditMayWrite() { return mayWrite; } function _sbSetCopyWords(s, t) { SONG.customLyrics = t; sheet = t.split('\\n'); texts.push(t); _ccLiveMem = null; }
+    function _ccPsMainHas(b, id) { return main.some(function(p) { return p.id === id; }); } function _ccOwnTag() { return ''; } function _ccOwnTgHtml() { return ''; } function _ccPsSpeedHtml() { return ''; } function _ascBtn() { return ''; } function _ccNamesBtn() { return ''; } function _ccSeeHtml() { return ''; } function _ccScPlayWords() { return 'Play'; } var _ccScSzMem = 0;
+    function _ccSongOf() { return SONG; } function _ccSteps() { return 0; } function _ccShown(c) { return c; }
     function _ccSheetOf() { var r = _ccL().rowsOf(sheet); return { rows: r, spots: _ccL().spots(r) }; } function _ccSpotsOf() { return _ccSheetOf().spots; }
     function _ccPsKeyName() { return 'F'; } function _ccPsWhere(p) { return p.at; } function _ccMe() { return 'Ben'; } function _ccBookId() { return 'order_1'; }
     function escapeHtml(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
     function _ccPaint() { painted++; if (_ccS.view === 'score') _ccScMount(root); } function _ccStop() { _ccNow = ''; } function _ccMarkNow() {} function _ccPsLight() {} function _ccScPlaySay() {} function _ascStop() { scrolling = false; } var scrolling = true;
     function _ccScMount() { mounts++; _ccScLive(_ccSongOf()).pass.forEach(function(p) { var ph = _ccS.scHeld[p.id] = _ccS.scHeld[p.id] || phOf(p.id); ph.__map = geoOf(p); ph.__A = { p: p, read: true }; _ccStReadPaint(ph); }); }
-    function _ccStReadPaint(ph) { ph.lay = _ccLsLayHtml(ph, ph.__map, ph.__A.p); }
+    function _ccStReadPaint(ph) { ph.querySelector('[data-ls-lay]').innerHTML = _ccLsLayHtml(ph, ph.__map, ph.__A.p); }
     function _ccPsHear(ms) { heard.push(ms.slice()); } function _ccCtx() { return { currentTime: 0 }; } function _ccPsSound(ctx, p, st, o) { played.push([p.notes.length, o.from]); return 1; }
-    function showToast(m, t) { toasts.push(m); }
+    function showToast(m, t, o) { toasts.push(m); opts.push(o || {}); }
     function _sbmAskUnsaved(q) { asked.push(q.title); return Promise.resolve(answer); } function _sbmCloseSheet() { closed++; }
     function _ccPsEdit(id) { editor = id; _ccS.view = 'pedit'; _ccS.pd = { p: _ccLiveOne(_ccSongOf(), id) }; } function _ccStChoose(D, is) { D.is = is; }
     function _ccStDown() { return false; } function _ccPsKey() { return false; } function _ccStMoment() { return null; } function _ccPsSave() { saved = 'pedit'; } function _ccSeqSave() {} function _ccSaveCard() { saved = 'card'; } var saved = '';
-    function _ccOwnWrite(b, f, kept) { return Promise.resolve().then(function() { var m = f(Object.assign({}, own)); if (refuse) throw new Error(refuse); writes.push('book'); own = J(m); if (!kept(Object.keys(own).map(function(k) { return own[k]; }))) throw new Error('not kept'); }); }
+    function _ccOwnWrite(b, f, kept) { return Promise.resolve().then(function() { var m = f(Object.assign({}, own)); if (refuse) throw new Error(refuse); writes.push('book'); own = J(m); if (!kept(Object.keys(own).map(function(k) { return own[k]; }).filter(function(x) { return x.id; }), own)) throw new Error('not kept'); }); }
     function _ccWrite(b, f, kept) { return Promise.resolve().then(function() { var n = f({ cards: [], seqs: [], pass: main }); if (refuse) throw new Error(refuse); writes.push('main'); main = J(n.pass); if (!kept(n)) throw new Error('not kept'); }); }
-  ` + PAGE_FNS, e);
+  ` + PAGE_FNS)).runInContext(e);
   e.R = (code) => { try { return vm.runInContext(code, e); } catch (x) { return 'threw: ' + x.message; } };
   e.act = (act, v, d) => e.R('_ccLsAct(' + JSON.stringify(act) + ', { getAttribute: function(a) { return a === "data-v" ? ' + JSON.stringify(v == null ? null : v) + ' : ' + JSON.stringify(d == null ? null : d) + '; } })');
   e.ph = (id) => e.R('_ccS.scHeld').v ? e.R('_ccS.scHeld')[id] : null;
   e.press = (id, pts, how) => {
     const q = Object.assign({ pointerId: 1, pointerType: 'mouse', button: 0, preventDefault() {} }, how || {}), at = (p) => Object.assign({}, q, { clientX: p.x, clientY: p.y - e.sh.scrollTop });
-    e.ev = Object.assign(at(pts[0]), { target: { closest: () => e.ph(id) } }); const took = e.R('_ccLsDown(ev)');
-    pts.slice(1).forEach(p => { e.ev = at(p); if (e.listen.pointermove) e.R('_ccLsMove(ev)'); });
-    e.line = e.ph(id).line.innerHTML; e.ev = at(pts[pts.length - 1]); if (e.listen.pointerup) e.R('_ccLsUp(ev)');
+    e.ev = Object.assign(at(pts[0]), { target: { closest: (s) => /cc-ls-in/.test(s) ? null : e.ph(id) } }); const took = e.R('_ccLsDown(ev)');
+    e.seen = [];
+    pts.slice(1).forEach(p => { e.ev = at(p); if (e.listen.pointermove) e.R('_ccLsMove(ev)'); e.drawn = e.frames.length; e.frame(); const b = e.put.find(x => /cc-ls-box/.test(x.className)); e.seen.push([b ? b.style.width + ' ' + b.style.height : '', (e.ph(id).line.innerHTML.match(/cc-ls-sel/g) || []).length]); });
+    e.line = e.ph(id).line.innerHTML; e.over = e.put.map(x => x.className + ' ' + x.innerHTML.replace(/<[^>]+>/g, '|')); if (q.hold) return took;
+    e.ev = at(pts[pts.length - 1]); if (e.listen.pointerup) e.R('_ccLsUp(ev)');
     return took;
   };
+  e.frame = () => { const l = e.frames.splice(0); l.forEach(f => f()); };
+  e.field = () => e.put.find(x => /cc-ls-in/.test(x.className));
+  e.type = (v, k, m) => { const f = e.field(); if (!f) return 'no field'; f.value = v; e.kv = Object.assign({ key: k || 'Enter', target: f, n: 0, preventDefault() { this.n++; }, stopPropagation() {} }, m || {}); e.R('_ccOnKey(kv)'); return e.kv.n; };
+  e.saysOf = (id, k, t) => { const s = L.saysIn(e.ph(id).__map, e.part(id), -1e9, -1e9, 1e9, 1e9).find(x => x.k === k && x.t === t); return { x: (s.x0 + s.x1) / 2, y: s.y }; };
+  e.alt = (act, id, alt) => { e.bt = { getAttribute: (a) => a === 'data-id' ? id : a === 'data-alt' ? alt || '' : null }; return e.R('_ccAltAct(' + JSON.stringify(act) + ', bt)'); };
+  e.lines = (a, z) => e.R('sheet').slice(a, z);
+  e.nm = (id) => (e.part(id).over || []).map(k => k.t + ':' + k.w).join(' ');
+  e.wd = (id) => (e.part(id).words || []).map(k => k.t + ':' + k.w).join(' ');
   e.part = (id) => e.R('_ccScLive(_ccSongOf())').pass.find(p => p.id === id);
   e.heads = (id, f) => e.ph(id).__map.heads.filter(f);
-  e.round = (id, f, how) => { const h = e.heads(id, f), x = h.map(k => k.x), y = h.map(k => k.y); return e.press(id, [{ x: Math.min(...x) - 8, y: Math.min(...y) - 8 }, { x: Math.max(...x) + 8, y: Math.min(...y) - 8 }, { x: Math.max(...x) + 8, y: Math.max(...y) + 8 }, { x: Math.min(...x) - 8, y: Math.max(...y) + 8 }], how); };
+  e.round = (id, f, how) => { const h = e.heads(id, f), x = h.map(k => k.x), y = h.map(k => k.y); return e.press(id, [{ x: Math.min(...x) - 8, y: Math.min(...y) - 8 }, { x: Math.max(...x) + 8, y: Math.max(...y) + 8 }], how); };
   e.said = () => e.foot.innerHTML.replace(/<svg[^]*?<\/svg>|<option[^]*?<\/option>/g, '').replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
   e.sel = () => { const E = e.R('_ccS.ls'); return E.id ? E.id + ' ' + names(e.part(E.id), J(E.is)) : ''; };
   e.key = (k, m) => { e.kv = Object.assign({ key: k, target: { tagName: 'DIV' }, n: 0, preventDefault() { this.n++; }, stopPropagation() {} }, m || {}); e.R('_ccOnKey(kv)'); return e.kv.n; };
@@ -287,7 +328,7 @@ section('5. the page');
   O.R('_ccScMount()');
   check('until Select is pressed a press on the music is not taken', [O.press('v', [{ x: 60, y: 60 }, { x: 160, y: 140 }]), O.R('_ccScLive(_ccSongOf()) === _ccLive(_ccSongOf())'), O.R('_ccLsHtml()')], [false, true, '']);
   const E = env();
-  check('Select: it says what to do, and the page stops scrolling by itself', [/Draw round the notes you want/.test(E.R('_ccLsHtml()')), E.R('scrolling')], [true, false]);
+  check('Select: it says what to do, and the page stops scrolling by itself', [/Drag a box over the notes you want/.test(E.R('_ccLsHtml()')), E.R('scrolling')], [true, false]);
   E.round('v', bar2);
   check('a line drawn round notes chooses them', E.sel(), 'v r60@16 r64@16 r67@16');
   check('...said, with the bar as the page numbers it', /\|3 notes\|Verse, bar 2\|/.test(E.said()));
@@ -341,7 +382,7 @@ section('5. the page');
   check('...in a bar of their own, on the beat they came from', [E.part('v').bars, show(E.part('v'), 16, 32), E.part('v').words.slice(4, 6), E.part('v').over.filter(k => k.t === 24)], [5, 'r57@24/8 r60@24/8 r65@24/8', [{ t: 24, w: 'hill' }, { t: 32, w: 'bove' }], [{ t: 24, w: 'F' }]]);
   check('...the parts after it numbered on from there', E.R('_ccLsBarNo("c", 0)'), 6);
   E.act('ls-put'); E.press('c', [{ x: E.ph('c').__map.sys[0].bars[1], y: 60 }]); check('after the last', /\|After bar 7\|Chorus\|/.test(E.said()));
-  E.act('ls-none'); check('Cancel: back to choosing', /Draw round the notes/.test(E.said()));
+  E.act('ls-none'); check('Cancel: back to choosing', /Drag a box over the notes/.test(E.said()));
   E.act('ls-put'); E.press('c', [{ x: 75, y: -200 }]); check('a tap off the music chooses nowhere', E.R('_ccS.ls.at'), null); E.act('ls-none');
   const K = env(); K.press('c', [K.heads('c', k => k.t === 28)[0]]); K.act('ls-copy'); K.press('v', [K.heads('v', k => k.t === 0 && k.h === 'r')[0]]); K.act('ls-lay', 'over');
   check('put into another key it sounds the same and is spelt afresh', [K.part('v').notes.filter(n => n.m === 70 && n.s === 0), K.part('c').notes.filter(n => n.m === 70).map(n => n.r)], [[{ m: 70, s: 0, d: 4, h: 'r' }], [-1]]);
@@ -368,20 +409,28 @@ section('5. the page');
 section('6. a mouse, a finger, two fingers');
 {
   const E = env();
-  E.press('v', [{ x: 130, y: 60 }, { x: 180, y: 60 }, { x: 180, y: 110 }, { x: 130, y: 110 }]);
-  check('the line is drawn as it goes, the notes in it lit', [/<path class="cc-ls-loop"/.test(E.line), (E.line.match(/cc-ls-sel/g) || []).length > 0, E.ph('v').line.innerHTML], [true, true, '']);
+  const h0 = E.heads('v', k => k.t === 16 && k.h === 'r')[0], w = (n) => ({ x: h0.x - 10 + n, y: h0.y + 20 });
+  E.press('v', [{ x: h0.x - 10, y: h0.y - 60 }, w(20), w(90), w(20), w(4)]);
+  const wide = E.seen.map(s => parseFloat(s[0])), many = E.seen.map(s => s[1]);
+  check('pulled out the box grows, and the notes in it are lit; pulled back it is smaller, with fewer', [wide, many[1] > many[0], many[2] === many[0], many[3] < many[0], many[0] > 0], [[20, 90, 20, 4], true, true, true, true]);
+  check('...let go, nothing of it is left', [E.put.length, E.ph('v').line.innerHTML, E.R('_ccLsP')], [0, '', null]);
+  E.press('v', [{ x: 130, y: 60 }, { x: 180, y: 110 }], { hold: true }); for (let i = 0; i < 5; i++) { E.ev = { pointerId: 1, clientX: 181 + i, clientY: 110 }; E.R('_ccLsMove(ev)'); }
+  check('however often the pointer is heard from, it is drawn once a frame', E.frames.length, 1);
+  E.ev = { pointerId: 1, clientX: 60, clientY: 60 - 0 }; E.R('_ccLsUp(ev)'); check('...and what is chosen is where it was let go, drawn yet or not', E.sel().split(' ').slice(1).every(n => /@(0|4|8|12)$/.test(n)));
   E.R('_ccLsChoose(_ccS.ls, "", [])');
-  E.press('v', [{ x: 60, y: 60 }, { x: 150, y: 140 }, { x: 160, y: 60 }], { pointerType: 'touch', pointerId: 4 }); check('a finger draws at once', E.sel() !== '');
+  E.press('v', [{ x: 60, y: 40 }, { x: 170, y: 140 }], { pointerType: 'touch', pointerId: 4 }); check('a finger draws at once', E.sel() !== '');
+  E.R('_ccS.scHeld').c.querySelector('[data-ls-lay]').innerHTML = 'left'; const mounts0 = E.R('mounts'); E.round('v', bar2); check('choosing draws the marks again, not the music', E.R('mounts'), mounts0);
+  E.press('v', [{ x: 130, y: 60 }, { x: 180, y: 110 }], { hold: true }); check('a box begun: what was chosen before goes dark', /cc-ls-sel/.test(E.ph('v').lay), false); check('Escape lets go of a box half drawn', [E.key('Escape') > 0, E.R('_ccLsP'), E.put.length], [true, null, 0]);
   E.R('_ccLsChoose(_ccS.ls, "", [])');
   const shake = (f) => { const h = E.heads('v', f)[0]; E.press('v', [{ x: h.x, y: h.y }, { x: h.x + 4, y: h.y + 3 }], { pointerType: 'touch' }); };
   shake(k => k.t === 0 && k.h === 'l'); shake(k => k.t === 8 && k.h === 'l'); check('...one that only trembles taps', E.sel(), 'v l41@0 l46@8');
   E.R('_ccLsChoose(_ccS.ls, "", [])'); E.sh.scrollTop = 300;
-  const fin = (n, id, x, y) => { E.ev = { pointerId: id, pointerType: 'touch', button: 0, clientX: x, clientY: y, preventDefault() {}, type: n, target: { closest: () => E.ph('v') } }; return E.R(n === 'pointerdown' ? '_ccLsDown(ev)' : n === 'pointermove' ? '_ccLsMove(ev)' : '_ccLsUp(ev)'); };
+  const fin = (n, id, x, y) => { E.ev = { pointerId: id, pointerType: 'touch', button: 0, clientX: x, clientY: y, preventDefault() {}, type: n, target: { closest: (s) => /cc-ls-in/.test(s) ? null : E.ph('v') } }; return E.R(n === 'pointerdown' ? '_ccLsDown(ev)' : n === 'pointermove' ? '_ccLsMove(ev)' : '_ccLsUp(ev)'); };
   fin('pointerdown', 1, 100, 200); fin('pointermove', 1, 130, 230); fin('pointerdown', 2, 200, 210); fin('pointermove', 1, 130, 250); fin('pointermove', 2, 200, 230); fin('pointerup', 1, 130, 250);
   check('two fingers move the page and choose nothing', [E.sh.scrollTop, E.sel(), E.R('_ccLsP')], [280, '', null]);
-  fin('pointerdown', 1, 60, 10); fin('pointermove', 1, 200, 200); fin('pointercancel', 1, 200, 200); check('a line the device takes away is no line', E.sel(), '');
-  E.ev = { pointerId: 9, pointerType: 'mouse', button: 2, clientX: 80, clientY: 90, target: { closest: () => E.ph('v') } }; check('the other button draws nothing', E.R('_ccLsDown(ev)'), false);
-  E.sh.scrollTop = 0; E.press('v', [{ x: 300, y: 5 }, { x: 340, y: 5 }, { x: 340, y: 30 }, { x: 300, y: 30 }]); check('a line round nothing says so', /No notes in there/.test(E.toasts.slice(-1)[0]));
+  fin('pointerdown', 1, 60, 10); fin('pointermove', 1, 200, 200); E.frame(); fin('pointercancel', 1, 200, 200); check('a box the device takes away is no box', [E.sel(), E.put.length], ['', 0]);
+  E.ev = { pointerId: 9, pointerType: 'mouse', button: 2, clientX: 80, clientY: 90, target: { closest: (s) => /cc-ls-in/.test(s) ? null : E.ph('v') } }; check('the other button draws nothing', E.R('_ccLsDown(ev)'), false);
+  E.sh.scrollTop = 0; E.press('v', [{ x: 300, y: 5 }, { x: 340, y: 20 }]); check('a box over nothing says so', /No notes in there/.test(E.toasts.slice(-1)[0]));
   E.foot.getBoundingClientRect = () => ({ top: 240, bottom: 300 }); E.sh.scrollTop = 0; E.round('v', k => k.sys === 1 && k.h === 'l'); check('notes the foot would cover are brought up over it', E.sh.scrollTop > 0);
 }
 
@@ -428,7 +477,146 @@ section('7. what is saved, and where');
   check('looking at the master copy, it is the master copy\'s, unasked', [J(T1.asked), J(T1.writes)], [[], ['main']]);
 }
 
-section('8. leaving it, and the wiring');
+section('8. transposed');
+{
+  const p = P({ over: [{ t: 0, w: 'F' }, { t: 16, w: 'C' }, { t: 24, w: '/E' }, { t: 32, w: 'F' }] }), K = L.passKey('F'), pick = (f) => p.notes.map((n, i) => f(n) ? i : -1).filter(i => i > -1), up = (f, dm, q) => T(() => L.passOp(q || p, { k: 'moves', is: q ? q.notes.map((n, i) => f(n) ? i : -1).filter(i => i > -1) : pick(f), K, dm, names: true }).p), nm = (q) => (q.over || []).map(k => k.t + k.w).join(' ');
+  check('a bar up a tone, its chord names with it', [show(up(n => n.s >= 16 && n.s < 32, 2), 16, 24), nm(up(n => n.s >= 16 && n.s < 32, 2))], ['l38@16/16 r69@16/4 r67@20/4', '0F 16D 24/F# 32F']);
+  check('...down a half step', nm(up(n => n.s >= 16 && n.s < 32, -1)), '0F 16B 24/Eb 32F');
+  check('the tune alone: the names stay, they are the left hand\'s too', nm(up(n => n.h === 'r', 2)), '0F 16C 24/F# 32F');
+  check('an octave: the same chords', nm(up(n => true, 12)), nm(p));
+  check('as far as there are notes, and no further: nothing goes', [nm(up(n => true, 10, P({ notes: N(['l41@0/16', 'r100@0/16']) }))), show(up(n => true, 10, P({ notes: N(['l41@0/16', 'r100@0/16']) })))], ['0F 16C 32F 48C7', 'l41@0/16 r100@0/16']);
+  check('a name over a rest between them goes too', nm(up(n => true, 2, P({ notes: N(['r60@0/4', 'r62@20/4']), over: [{ t: 0, w: 'F' }, { t: 16, w: 'C' }, { t: 40, w: 'C' }] }))), '0G 16D 40C');
+  const E = env(), all2 = (k) => k.t >= 16 && k.t < 24, ms = () => E.part('v').notes.filter(n => n.s === 16).map(n => n.m).join();
+  E.round('v', all2); const was = ms(), nm0 = E.nm('v'); check('a count beside the buttons, nought to begin with', /\|Transpose\|0\|/.test(E.said()));
+  E.heard = []; E.act('ls-tr', null, 1); E.act('ls-tr', null, 1);
+  check('two presses: a tone, the name with it, said and heard', [ms(), E.nm('v').split(' ')[2], /\|Transpose\|\+2\|/.test(E.said()), E.heard.length, E.sel().split(' ').length], [was.split(',').map(m => +m + 2).join(), '16:D', true, 2, 5]);
+  E.act('ls-undo'); E.act('ls-undo'); check('...Undo, a press at a time', [ms(), E.nm('v')], [was, nm0]);
+  E.round('v', all2); check('Alt with the arrows does the same', [E.key('ArrowDown', { altKey: true }) > 0, ms()], [true, was.split(',').map(m => m - 1).join()]); E.act('ls-undo');
+  // pulled: a line and a bit is a tone
+  E.round('v', all2); const h = E.heads('v', k => k.t === 16 && k.h === 'r')[1], to = (dy) => [{ x: h.x, y: h.y }, { x: h.x + 2, y: h.y - dy / 2 }, { x: h.x + 30, y: h.y - dy }];
+  E.press('v', to(U * 7 / 6), { hold: true });
+  check('one of them pulled up: how far, and the chord it makes, as it goes', [/cc-ls-tip \|Up 2 half steps\|\|C \u2192 D\|/.test(E.over.join()), (E.ph('v').line.innerHTML.match(/cc-ls-ghost/g) || []).length, ms()], [true, 4, was]);
+  E.ev = { pointerId: 1, clientX: h.x + 30, clientY: h.y - U * 7 / 6 }; E.R('_ccLsUp(ev)'); check('...let go: there', [ms(), E.nm('v').split(' ')[2], E.put.length], [was.split(',').map(m => +m + 2).join(), '16:D', 0]);
+  E.act('ls-undo'); E.round('v', all2); E.press('v', [{ x: h.x, y: h.y }, { x: h.x, y: h.y - 20 }, { x: h.x + 1, y: h.y }]); check('...pulled and put back: as it was, still chosen, no Undo made of it', [ms(), E.sel().split(' ').length, E.R('_ccS.ls.hist.length')], [was, 5, 0]);
+  const g = L.gripAt(E.ph('v').__map, J(E.R('_ccS.ls.is'))); E.press('v', [{ x: g.x, y: g.y }, { x: g.x, y: g.y + U * 7 / 6 }]); check('the handle pulls them too, down', ms(), was.split(',').map(m => m - 2).join());
+  E.act('ls-undo'); E.round('v', all2); E.press('v', [{ x: h.x, y: h.y }, { x: h.x, y: h.y - 30 }], { hold: true }); E.key('Escape'); check('Escape while they are pulled: as they were', [ms(), E.put.length, E.R('_ccLsP')], [was, 0, null]);
+  E.R('_ccLsChoose(_ccS.ls, "", [])'); E.press('v', [{ x: h.x, y: h.y }, { x: h.x + 30, y: h.y - 30 }]); check('a note not chosen is not pulled: it is a box', [ms(), E.R('_ccS.ls.hist.length'), E.seen[0][0]], [was, 0, '30px 30px']);
+  E.round('v', all2); const hov = (x, y) => { E.ev = { pointerType: 'mouse', clientX: x, clientY: y }; E.R('_ccLsOver(_ccS.scHeld.v, ev)'); return [!!E.ph('v')['is-grab'], !!E.ph('v')['is-say']]; }, sy = E.saysOf('v', 'over', 0);
+  check('the pointer says what can be pulled, and what can be typed on', [hov(h.x, h.y), hov(sy.x, sy.y), hov(300, 5)], [[true, false], [false, true], [false, false]]);
+  const top = env(); top.main = [L.normPass(Object.assign({}, VERSE, { notes: VERSE.notes.concat([{ m: 108, s: 62, d: 2, h: 'r' }]) })), top.main[1]]; top.R('_ccLiveMem = null; _ccScMount()'); top.round('v', k => k.t === 62); top.act('ls-tr', null, 1);
+  check('one at the top of the keyboard says so, and is no change', [/cannot go any further/.test(top.toasts.slice(-1)[0]), top.R('_ccDirty()'), top.R('_ccS.ls.fut.length')], [true, false, 0]);
+}
+
+section('9. typed on the notes, written in the songbook');
+{
+  // what the songbook's lines are after typing on a part: each [kind, moment, what]
+  const typed = (list, o) => {
+    o = o || {}; const E = env(); if (o.sheet) { E.sheet = o.sheet; E.R('libText = sheet.join("\\n"); _ccLiveMem = null'); } if (o.pass) E.main = o.pass.map(x => L.normPass(x)); E.R('_ccLiveMem = null; _ccS.scHeld = {}; _ccScMount()');
+    list.forEach(x => { E.op = x.k ? x : { k: x[0], t: x[1], w: x[2] }; E.R('_ccLsDo(' + JSON.stringify(o.id || 'v') + ', op)'); });
+    const r = T(() => E.R('_ccSayPlan(SONG, [Object.assign({ id: ' + JSON.stringify(o.id || 'v') + ' }, _ccLsPart(' + JSON.stringify(o.id || 'v') + '))])'));
+    return r && typeof r === 'object' ? { l: r.after == null ? null : r.after.split('\n'), did: r.did.map(k => (k.from || '-') + '>' + (k.to || '-')).join(' '), left: r.left.map(k => (k.from || '-') + '>' + (k.to || '-')).join(' '), why: r.why } : r;
+  };
+  const S = SHEET, was = (r, i) => r && r.l && r.l.map((x, k) => x === S[k] ? '' : k + ':' + x).filter(Boolean);
+  check('nothing typed: nothing to write', [typed([]), typed([{ k: 'dels', is: [0, 1] }]), typed([{ k: 'insbars', b: 1, n: 1 }]), typed([{ k: 'delbars', b: 1, n: 1 }])], [null, null, null, null]);
+  let r = typed([['over', 8, 'Gm7']]); check('a chord name: that chord, those after it where they were', [was(r), r.did, r.left], [['1:F       Gm7  C         F'], 'Bb>Gm7', '']);
+  r = typed([['over', 8, 'Bbmaj7sus2']]); check('...a long one pushes the next along', was(r), ['1:F       Bbmaj7sus2 C         F']);
+  check('...taken out', was(typed([['over', 8, '']])), ['1:F            C         F']);
+  check('...two in a line, and one in another', was(typed([['over', 0, 'Dm'], ['over', 24, 'Am'], ['over', 48, 'C']])), ['1:Dm      Bb   C         Am', '3:Dm         Gm        C       F']);
+  check('...the only chords of a line all gone: the line goes with them', typed(['0', '8', '16', '24'].map(t => ['over', +t, ''])).l, S.filter((x, i) => i !== 1));
+  check('a name put in where there is none: over the letter sung there', [was(typed([['over', 4, 'Am']])), was(typed([['over', 20, 'Am']]))], [['1:F  Am   Bb   C         F'], ['1:F       Bb   C     Am  F']]);
+  check('...after the last word of a line, past its end', was(typed([['over', 60, 'Gm']])), ['3:Dm         Gm        C7      F     Gm']);
+  const bare = ['[Verse 1]', S[2], S[3], S[4], S[5], S[6], S[7]]; r = typed([['over', 8, 'Bb']], { sheet: bare }); check('...over a line that has none: a line of chords for it', r.l && r.l.slice(0, 4), ['[Verse 1]', '        Bb', S[2], S[3]]);
+  r = typed([['word', 8, 'light']]); check('a word: that word, its line\'s chords kept over theirs', [was(r), r.did], [['1:F       Bb    C         F', '2:Morning light above the hill'], 'star>light']);
+  check('...a shorter one', was(typed([['word', 8, 'sun']])), ['1:F       Bb  C         F', '2:Morning sun above the hill']);
+  check('...one sung in two pieces, changed in one', was(typed([['word', 12, 'be-'], ['word', 16, 'low']])), ['2:Morning star below the hill']);
+  check('only sung longer, or cut in other places: the same word', [typed([['word', 0, 'Mo-'], ['word', 2, 'o-'], ['word', 4, 'rning']]).l, typed([['word', 0, 'Morn-'], ['word', 4, 'ing']]).l].map(l => l && l.join() === S.join()), [true, true]);
+  check('...with the next word changed as well, only that one', was(typed([['word', 0, 'Mo-'], ['word', 2, 'o-'], ['word', 4, 'rning'], ['word', 8, 'suns']])), ['2:Morning suns above the hill']);
+  check('...and one its dash was left off', typed([['word', 0, 'Morn'], ['word', 4, 'ing']]).l.join() === S.join());
+  check('a comma, a capital', [was(typed([['word', 24, 'hill,']])), was(typed([['word', 8, 'Star']]))], [['2:Morning star above the hill,'], ['2:Morning Star above the hill']]);
+  check('what the songbook has round a word stays', typed([['word', 24, 'vale']], { sheet: S.map((x, i) => i === 2 ? 'Morning star above the \u201chill\u201d;' : x) }).l[2], 'Morning star above the \u201cvale\u201d;');
+  check('a word taken out, a word put in', [was(typed([['word', 20, '']])), was(typed([['word', 28, 'again']]))], [['1:F       Bb   C     F', '2:Morning star above hill'], ['2:Morning star above the hill again']]);
+  check('...two for one, one for two', [was(typed([['word', 8, 'light shines']])).slice(-1), was(typed([['word', 20, ''], ['word', 24, 'us']])).slice(-1)], [['2:Morning light shines above the hill'], ['2:Morning star above us']]);
+  // bars of the notes' own
+  const E = env(); E.round('v', bar2); E.act('ls-copy'); E.press('v', [{ x: E.ph('v').__map.sys[1].bars[1], y: 300 }]); E.act('ls-lay', 'bar'); const at = E.part('v').words.filter(k => k.t >= 64).map(k => k.t);
+  E.op = { k: 'word', t: at[0], w: 'low' }; E.R('_ccLsDo("v", op)'); E.op = { k: 'over', t: 64, w: 'E' }; E.R('_ccLsDo("v", op)'); r = J(E.R('_ccSayPlan(SONG, [Object.assign({ id: "v" }, _ccLsPart("v"))])'));
+  check('a line sung once more in the notes than in the songbook: typed there, it stays in the notes', [r.after === r.before, r.did.length, r.left.length > 0], [true, 0, true]);
+  E.op = { k: 'word', t: 8, w: 'light' }; E.R('_ccLsDo("v", op)'); r = J(E.R('_ccSayPlan(SONG, [Object.assign({ id: "v" }, _ccLsPart("v"))])')); check('...and the one it was copied from can still be changed', [r.after.split('\n')[2], r.did.length], ['Morning light above the hill', 1]);
+  const TW = ['[Chorus]', 'G      D', 'Glory, glory', 'G      D', 'Glory, glory'], tw = (id, o) => Object.assign({}, CHORUS, { id, notes: chords([[0, 'G'], [8, 'D'], [16, 'G'], [24, 'D']]), words: sung('0:Glo- 4:ry, 8:glo- 12:ry 16:Glo- 20:ry, 24:glo- 28:ry') }, o);
+  check('a line sung twice: only the one typed on', typed([['word', 24, 'high'], ['word', 28, 'er']], { id: 'c', sheet: TW, pass: [tw('c')] }).l.slice(1), ['G      D', 'Glory, glory', 'G      D', 'Glory, high er']);
+  const half = { bars: 1, notes: chords([[0, 'G'], [8, 'D']]), words: sung('0:Glo- 4:ry, 8:glo- 12:ry') };
+  check('...in two parts, one after the other', [typed([['over', 8, 'Em']], { id: 'd', sheet: TW, pass: [tw('c', half), tw('d', half)] }).l.slice(1), typed([['word', 8, 'ho-'], ['word', 12, 'ly']], { id: 'c', sheet: TW, pass: [tw('c', half), tw('d', half)] }).l.slice(1)], [['G      D', 'Glory, glory', 'G      Em', 'Glory, glory'], ['G      D', 'Glory, holy', 'G      D', 'Glory, glory']]);
+  const echo = Object.assign({}, VERSE, { words: VERSE.words.concat(sung('28:(shi- 30:ning)')) }); r = typed([['word', 28, '(glow-'], ['word', 30, 'ing)']], { pass: [echo, CHORUS] }); check('a second voice\'s words the songbook has not: the notes\' own', [r.l.join() === S.join(), r.left], [true, '(shining)>(glowing)']);
+  r = typed([['over', 8, 'N.C.']]); check('a name that is no chord is not put in a line of chords', [r.l.join() === S.join(), r.left], [true, 'Bb>N.C']);
+  const GO = ['[Chorus]', 'G', 'Go']; r = typed([['word', 0, 'A']], { id: 'c', sheet: GO, pass: [tw('c', { bars: 1, notes: chords([[0, 'G']]), words: sung('0:Go') })] });
+  check('a line that would no longer read as words is left alone, and said', [r.l, r.did, /no longer read/.test(r.why)], [GO, '', true]);
+  check('put back as it was: nothing to write', typed([['over', 8, 'Gm'], ['over', 8, 'Bb'], ['word', 8, 'sun'], ['word', 8, 'star']]), null);
+}
+
+section('10. typed on the page');
+{
+  const tap = (E, id, k, t) => E.press(id, [E.saysOf(id, k, t)]);
+  const E = env({ answer: 'save' }); tap(E, 'v', 'over', 8);
+  check('a chord name tapped: a field over it, holding it', [E.field().value, E.field().focused, /cc-ls-in--over/.test(E.field().className)], ['Bb', true, true]);
+  check('what is typed is not taken for the page\'s keys', [E.type('Gm', 'c', { ctrlKey: true }), E.type('Gm', 'Delete')], [0, 0]);
+  check('...Enter keeps it: on the page, not saved yet', [E.type('Gm7'), E.field(), E.nm('v').split(' ')[1], E.R('_ccDirty()'), E.R('texts.length')], [1, undefined, '8:Gm7', true, 0]);
+  tap(E, 'v', 'word', 8); check('a word tapped', E.field().value, 'star'); E.type('sun', 'Escape'); check('...Escape leaves it as it was', [E.field(), E.part('v').words[2].w], [undefined, 'star']);
+  tap(E, 'v', 'word', 8); E.type('light', 'Tab'); E.timers.splice(0).forEach(f => f()); check('...Tab keeps it and goes on to the next', [E.part('v').words[2].w, E.field() && E.field().value], ['light', 'a-']); E.type('a-', 'Tab', { shiftKey: true }); E.timers.splice(0).forEach(f => f()); check('...and Shift with it back', E.field().value, 'light'); E.type('light');
+  tap(E, 'v', 'over', 0); E.type('hello'); check('not a chord: said, and the field stays', [/starts with its letter/.test(E.toasts.slice(-1)[0]), !!E.field(), E.nm('v').split(' ')[0]], [true, true, '0:F']); E.type('', 'Escape');
+  E.act('ls-save'); await tick();
+  check('saved: in the songbook\'s own words, once', [E.R('texts.length'), E.lines(1, 3), J(E.writes)], [1, ['F       Gm7   C         F', 'Morning light above the hill'], ['book']]);
+  check('...the notes follow the songbook there: no name of their own is kept', [E.own.v.over.filter(k => k.t === 8), E.nm('v').split(' ')[1], E.own.v.words[2].w, /Morning light/.test(E.own.v.said)], [[{ t: 8, w: 'Gm7' }], '8:Gm7', 'light', true]);
+  check('...said, with its Undo', [E.toasts.slice(-1)[0], E.opts.slice(-1)[0].action], ['Saved. In the songbook too: B\u266d \u2192 Gm7, \u201cstar\u201d \u2192 \u201clight\u201d.', 'Undo in the songbook']);
+  E.opts.slice(-1)[0].onAction(); check('...which puts the songbook back, the notes with it', [E.lines(0, 9).join() === SHEET.join(), E.nm('v').split(' ')[1], E.part('v').words[2].w], [true, '8:Bb', 'star']);
+  const U = env(); tap(U, 'v', 'over', 8); U.type('Gm'); U.act('ls-save'); await tick(); U.R('_sbSetCopyWords(SONG, "Something else")'); U.opts.slice(-2)[0]; U.opts.filter(o => o.onAction).pop().onAction(); check('...not over words changed since', [U.lines(0, 1), /changed since/.test(U.toasts.slice(-1)[0])], [['Something else'], true]);
+  const F = env(); tap(F, 'v', 'over', 8); F.type('Gm'); F.refuse = 'no connection'; F.act('ls-save'); await tick();
+  check('the notes refused: the songbook has its words back, and it is all still there to save', [F.lines(0, 9).join() === SHEET.join(), F.R('_ccDirty()'), F.nm('v').split(' ')[1]], [true, true, '8:Gm']);
+  F.refuse = ''; F.act('ls-save'); await tick(); check('...then it is', [F.lines(1, 2), J(F.writes)], [['F       Gm   C         F'], ['book']]);
+  const Lk = env(); tap(Lk, 'v', 'over', 8); Lk.type('Gm'); Lk.R('mayWrite = false'); Lk.act('ls-save'); await tick(); check('somebody else has the song open to edit: nothing is saved, nothing is lost', [Lk.R('texts.length'), J(Lk.writes), Lk.R('_ccDirty()')], [0, [], true]);
+  const M = env(); M.R('_ccS.main = true; _ccLiveMem = null; _ccScMount()'); M.op = { k: 'word', t: 8, w: 'light' }; M.R('_ccLsDo("v", op)'); M.act('ls-save'); await tick(); check('typed on the master copy, no songbook is changed', [M.R('texts.length'), J(M.writes)], [0, ['main']]);
+  const Fm = env(); Fm.R('_sbmLinesOf = function() { return null; }'); tap(Fm, 'v', 'over', 8); Fm.type('Gm'); Fm.act('ls-save'); await tick(); check('words reworked as formatted text: kept in the notes, and said', [Fm.R('texts.length'), /Only in the notes: B\u266d \u2192 Gm, because/.test(Fm.toasts.slice(-1)[0]), J(Fm.own.v.over.filter(k => k.t === 8))], [0, true, [{ t: 8, w: 'Gm', x: 'Bb' }]]);
+  const B = env(), s0 = B.saysOf('v', 'over', 0), s1 = B.saysOf('v', 'over', 16); B.press('v', [{ x: s0.x - 20, y: s0.y - 5 }, { x: s1.x + 20, y: s1.y + 5 }]); check('a box over names alone opens the first of them', B.field() && B.field().value, 'F');
+  B.field().value = 'Dm'; B.press('v', [{ x: 75, y: 20 }]); check('...a press elsewhere keeps what is in it', [B.field(), B.nm('v').split(' ')[0]], [undefined, '0:Dm']); B.act('ls-undo');
+  B.R('_ccLsChoose(_ccS.ls, "", [])'); B.round('c', k => k.t === 28); B.act('ls-say', 'over'); check('Chord name, on a note with none', [B.field().value, B.field().placeholder], ['', 'Chord']); const sel = B.sel(); B.type('Am'); check('...put in, the note still chosen', [B.nm('c').split(' ').slice(-1)[0], B.sel()], ['28:Am', sel]);
+  B.act('ls-say', 'word'); check('Word, on the same', B.field().value, ''); B.field().value = 'now'; B.act('ls-save'); await tick(); check('Save keeps a word still being typed', B.lines(6, 8), ['G      D       G     Am', 'Shine upon the water now']);
+  const TR = env(); TR.round('v', k => k.t >= 16 && k.t < 24); TR.act('ls-tr', null, 2); TR.act('ls-save'); await tick(); check('transposed, its chords are the songbook\'s chords too', TR.lines(1, 2), ['F       Bb   D         F']);
+  const PS = env(); PS.round('c', k => k.t < 8); PS.act('ls-copy'); PS.press('v', [PS.heads('v', k => k.t === 32)[0]]); PS.act('ls-lay', 'over'); PS.act('ls-save'); await tick(); check('notes pasted, and their words left where there are others: nothing typed, nothing written', PS.R('texts.length'), 0);
+}
+
+section('11. a part\'s alternatives');
+{
+  const m0 = { v: L.normPass(Object.assign({}, VERSE, { when: 'w1' })), c: L.normPass(CHORUS) }, o = (id, name) => ({ id, name, by: 'Ben', when: 'w9' }), quiet = L.normPass(Object.assign({}, VERSE, { notes: VERSE.notes.slice(0, 6), bars: 2 }));
+  const m1 = T(() => L.altKeep(m0, 'v', quiet, o('a1', 'Quiet'))), said = (m, id) => { const a = L.altsOf(m, id || 'v'); return (a.now || '-') + ': ' + a.list.map(x => x.id + ' ' + x.name + ' ' + x.p.bars).join(', '); };
+  check('one kept: beside the parts, which are as they were', [said(m1), JSON.stringify(m1.v) === JSON.stringify(m0.v), said(m1, 'c')], ['-: a1 Quiet 2', true, '-: ']);
+  check('...a copy of the app from before reads past it', T(() => L.passOwn({ b: m1 }, 'b').map(p => p.id)), ['v', 'c']);
+  const m2 = T(() => L.altUse(m1, 'v', 'a1', o('a2', 'As it was')));
+  check('put in use: the one that was steps back into its place', [said(m2), m2.v.bars, m2.v.id, m2.v.when], ['Quiet: a2 As it was 4', 2, 'v', 'w9']);
+  const m3 = T(() => L.altUse(m2, 'v', 'a2', o('a3', 'x'))); check('...and back again, by its name, note for note', [said(m3), JSON.stringify(m3.v.notes) === JSON.stringify(m0.v.notes)], ['As it was: a3 Quiet 2', true]);
+  const m4 = T(() => L.altUse(T(() => L.altKeep(m0, 'c', m0.c, o('b1', 'One'))), 'c', 'b1', o('b2', 'Two'))); check('several, each part\'s its own', [said(T(() => L.altKeep(m4, 'v', quiet, o('a1', 'Quiet')))), said(m4, 'c')], ['-: a1 Quiet 2', 'One: b2 Two 2']);
+  const bare = { c: m0.c }, m5 = T(() => L.altUse(T(() => L.altKeep(bare, 'v', quiet, o('a1', 'Quiet'))), 'v', 'a1', o('a2', 'x'))); check('from the master copy\'s: that needs no keeping', [said(m5), m5.v.bars], ['Quiet: ', 2]);
+  const m6 = T(() => L.altMain(m5, 'v', o('a4', 'x'))); check('back to the master copy: this songbook\'s is kept', [said(m6), m6.v === undefined], ['-: a4 Quiet 2', true]);
+  check('one not there any more, or a thirteenth: not done', [T(() => L.altUse(m1, 'v', 'zz', o('q', 'q'))), T(() => L.altKeep(Array.from({ length: 12 }).reduce((m, _, i) => L.altKeep(m, 'v', quiet, o('k' + i, 'n')), m0), 'v', quiet, o('q', 'q')))], [null, null]);
+  check('renamed; the one in use too; deleted', [said(T(() => L.altName(m1, 'v', 'a1', 'Soft'))), said(T(() => L.altName(m1, 'v', '', 'Full'))), said(T(() => L.altDel(m1, 'v', 'a1'))), T(() => L.altDel(m1, 'v', 'a1'))['~alts']], ['-: a1 Soft 2', 'Full: a1 Quiet 2', '-: ', undefined]);
+
+  const O = env({ off: true }); O.R('_ccScMount()'); check('nothing kept, only being read: nothing about it on the page', O.R('_ccAltBtn(_ccScLive(SONG).pass[0])'), '');
+  const E = env({ own: { v: L.normPass(Object.assign({}, VERSE, { when: 'w1' })) } }), btn = (id) => String(E.R('_ccAltBtn(_ccScLive(SONG).pass.filter(function(p) { return p.id === "' + id + '"; })[0])')).replace(/<[^>]+>/g, ''), panel = () => String(E.R('_ccAltHtml(_ccScLive(SONG).pass[0], "Verse (bars 1\u20134)")')), kept = (id) => said(E.own, id);
+  check('choosing notes: each part says it can be kept', [btn('v'), btn('c')], ['Keep as an alternative', 'Keep as an alternative']);
+  E.alt('alt-open', 'v'); check('its panel: the one in use, the master copy, and how to keep it', [/Alternatives for Verse</.test(panel()), /This songbook\u2019s own/.test(panel()), /data-alt="~main">Use this/.test(panel()), /alt-keep/.test(panel())], [true, true, true, true]);
+  E.name = 'Full & bright'; E.alt('alt-keep', 'v'); await tick();
+  check('kept, by the name given', [J(E.asked), kept('v').replace(/a\w+ /, ''), btn('v'), /Full &amp; bright<\/b>/.test(panel())], [['Keep as an alternative'], '-: Full & bright 4', '1 alternative', true]);
+  check('...as it is stored, not with the names it shows today', [J(L.altsOf(E.own, 'v').list[0].p.over), E.nm('v').split(' ').length], [J(E.own.v.over), 8]);
+  E.round('v', k => k.t >= 32); E.act('ls-barx'); E.answer = 'save'; E.asked = []; const id1 = L.altsOf(E.own, 'v').list[0].id; E.alt('alt-use', 'v', id1); await tick(); await tick(); await tick();
+  check('notes not saved are asked about first, then it is put in use', [J(E.asked), kept('v').replace(/\ba\w+ (?=As)/, ''), E.part('v').bars, E.part('v').notes.length], [['Save these notes?'], 'Full & bright: As it was, ' + new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' 2', 4, 32]);
+  E.R('_ccS.altSee = ' + JSON.stringify(L.altsOf(E.own, 'v').list[0].id)); const see = T(() => E.R('_ccAltShown(SONG, "v", _ccS.altSee)')); check('one is looked at in its place, with the songbook\'s chords, and nothing changes', [see.bars, (see.over || []).map(k => k.t + k.w).join(' '), E.part('v').bars, /data-sc-music="alt~v~/.test(panel())], [2, '0F 8Bb 16C 24F', 4, true]);
+  E.press('v', [{ x: 1, y: 1 }]); E.ev = { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 80, clientY: 90, preventDefault() {}, target: { closest: (s) => /cc-ls-in/.test(s) ? null : Object.assign(E.ph('v'), { __pid: 'alt~v~x:' }) } }; check('...nor are its notes chosen', E.R('_ccLsDown(ev)'), false); E.ph('v').__pid = 'v:';
+  E.played = []; E.alt('alt-hear', 'v', E.R('_ccS.altSee')); check('...and heard', E.played.map(x => x[0]), [see.notes.length]);
+  E.own = Object.assign({}, E.own, { v: Object.assign({}, E.own.v, { when: 'w77', notes: E.own.v.notes.slice(0, 20) }) }); E.alt('alt-use', 'v', '~main'); await tick(); await tick(); check('what another device saved meanwhile is what is kept', [L.altsOf(E.own, 'v').list[0].p.notes.length, E.own.v], [20, undefined]);
+  E.yes = false; const n0 = L.altsOf(E.own, 'v').list.length; E.alt('alt-del', 'v', L.altsOf(E.own, 'v').list[0].id); await tick(); E.yes = true; const n1 = L.altsOf(E.own, 'v').list.length; E.alt('alt-del', 'v', L.altsOf(E.own, 'v').list[0].id); await tick(); check('deleted only when that is meant', [n0, n1, L.altsOf(E.own, 'v').list.length], [2, 2, 1]);
+  E.refuse = 'no connection'; const b4 = kept('v'); E.alt('alt-use', 'v', L.altsOf(E.own, 'v').list[0].id); await tick(); check('refused: said, and as it was', [/Could not do it: no connection/.test(E.toasts.slice(-1)[0]), kept('v')], [true, b4]);
+  E.R('_ccS.main = true'); check('looking at the master copy: none of it', [btn('v'), panel()], ['', '']);
+  check('a part is named with the bars it has now', T(() => ['_ccScName("Ending (bars 87\u201396)", { bars: 10 }, 82)', '_ccScName("Tag (bar 5)", { bars: 1 }, 4)', '_ccScName("Verse 2", { bars: 8 }, 4)', '_ccScName("Intro (bars 1\u20133)", { bars: 4, pick: 4 }, 0)'].map(c => E.R(c))), ['Ending (bars 83\u201392)', 'Tag (bar 5)', 'Verse 2', 'Intro (bars 1\u20133)']);
+}
+
+section('12. leaving it, and the wiring');
 {
   const E = env({ answer: 'keep' }); E.round('v', bar2); E.act('ls-del');
   E.act('ls-on'); await tick(); check('Done with notes not saved asks; Keep editing stays', [J(E.asked), E.R('!!_ccLsOn()')], [['Save these notes?'], true]);
@@ -444,7 +632,7 @@ section('8. leaving it, and the wiring');
   check('Select is by Play, and its bar along the foot', [/_ccScPlayWords\(\) \+ '<\/span><\/button>' \+ \(ps\.length \? tg\('ls-on', !!_ccLsOn\(\)/.test(html), /\(_ccLsHtml\(\) \|\| _ccSeeHtml\(song, live\)\)/.test(html)], [true, true]);
   check('the page is drawn, played and numbered from the drafts', [/live = _ccScLive\(song\), parts/.test(html), /ps = _ccScLive\(song\)\.pass, held/.test(fnSrc('_ccScMount') || ''), /ps = _ccScLive\(song\)\.pass, sp/.test(fnSrc('_ccScPlay') || '')], [true, true, true]);
   check('its buttons, its field, and away from it with notes not saved', [/if \(act\.indexOf\('ls-'\) === 0\) \{ _ccLsAct\(act, b\); return; \}/.test(click), /if \(k\.indexOf\('ls-'\) === 0\) \{ _ccLsInput\(k, t, e\); return; \}/.test(input), /if \(_ccLsOn\(\) && _ccDirty\(\) && \/\^\(back\|pass-\(main\|sedit\|new\|open\|score\)\)\$\/\.test\(act\)\) \{\s*_ccGuard\(/.test(click)], [true, true, true]);
-  check('a press on the music is the line\'s, not a note\'s name', [/!A\.read \|\| _ccLsOn\(\)\) return;/.test(tap), /if \(_ccLsDown\(e\) \|\| _ccStDown\(e\)\) return;/.test(fnSrc('_ccPrDown') || '')], [true, true]);
+  check('a press on the music is the box\'s, not a note\'s name', [/!A\.read \|\| _ccLsOn\(\)\) return;/.test(tap), /if \(_ccLsDown\(e\) \|\| _ccStDown\(e\)\) return;/.test(fnSrc('_ccPrDown') || '')], [true, true]);
   check('...nothing of the drawing library\'s turns red under it', /selectTypes: false/.test(fnSrc('_ccStDraw') || ''));
   check('Escape on the page asks before it closes over notes not saved', [/if \(_ccDirty\(\)\) _ccGuard\(_sbmCloseSheet\); else _sbmCloseSheet\(\);/.test(fnSrc('_sbFsKeyHandler') || ''), /if \(!_ccLsEsc\(\)\) _ccFs\(false\);/.test(fnSrc('_ccFsBind') || ''), /_ccGuard\(_sbmCloseSheet\);/.test(fnSrc('_ccOpenSheet') || '')], [true, true, true]);
   check('a finger on the music draws, and does not scroll', /\.cc-ls-on \.cc-ps-music--read \{ cursor: crosshair; touch-action: none;/.test(SRC) && /classList\.toggle\('cc-ls-on', !!_ccLsOn\(\)\)/.test(fnSrc('_ccPaint') || ''));
