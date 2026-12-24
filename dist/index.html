@@ -29156,7 +29156,8 @@ window.lhcChords = (function() {
     var out = [], off = 0;
     ps.forEach(function(p, pi) {
       var beat = passBeat(p.meter), end = passBar(p.meter) * p.bars, at = {}, named = {}, t;
-      for (t = 0; t < end; t += beat) at[t] = 1;
+      // (none before a pickup: a chord's name put there took the pickup off)
+      for (t = 0; t < end; t += beat) if (t > passLead(p) - 0.01) at[t] = 1;
       p.notes.forEach(function(n) { at[n.s] = 1; });
       (p.over || []).forEach(function(x) { at[x.t] = 1; named[x.t] = x.w; });
       Object.keys(at).map(Number).sort(function(a, b) { return a - b; }).forEach(function(t) {

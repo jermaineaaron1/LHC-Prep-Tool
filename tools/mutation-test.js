@@ -8271,6 +8271,8 @@ const CASES = [
     s => s.replace("if (P.touch && P.tool === 'words' && P.word == null) {", () => "if (P.touch && P.tool === 'words') {")],
   ["sheet-music-lasso-harness.js", "two fingers are not told of",
     s => s.replace("E.tool !== 'words' && _sbmTouchUI()) said", () => "false) said")],
+  ["sheet-music-lasso-harness.js", "a chord with no note of its own takes the pickup off",
+    s => s.replace("if (t > passLead(p) - 0.01) at[t] = 1;", () => "at[t] = 1;")],
   ["sheet-music-lasso-harness.js", "a button loses what is typed",
     s => s.replace("if (_ccLsOn() && _ccLsOn().say && !/^ls-(next|unsay)$/.test(b.getAttribute('data-cc-act')) && !_ccLsSayKeep()) return;", () => "if (_ccLsOn() && _ccLsOn().say) _ccLsSayDrop();")],
   ["sheet-music-lasso-harness.js", "what is typed is not counted as unsaved",

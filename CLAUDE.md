@@ -13579,7 +13579,7 @@ the anon key -- verify as `postgres`, not as the app.
       alone. `renderAbc` is given `selectTypes: false`: abcjs turned a note
       pressed on red, and left it so.
     `tools/sheet-music-lasso-harness.js` checks it, and gotchas 220 to 222
-    (372 checks), with 237 mutation cases.
+    (374 checks), with 238 mutation cases.
 
 220. **What is typed over the sheet music is typed in the songbook; bars put
     in, taken out or copied never are.** From the operator (2026-12-24), six
@@ -13722,6 +13722,9 @@ the anon key -- verify as `postgres`, not as the app.
       word; the others say that two do (a touch screen only).
     - Only the part changed is drawn again, unless its bars changed
       (`_ccLsAfter(same)`): with Edit parts on, the whole page was, for a note.
+    - **No beat before a pickup is a place for a chord** (`tieMoments`): a
+      songbook's chord with no note of its own was put there, and the part
+      opened to be changed then had a whole first bar for its pickup.
     - The last + is laid inside the page's width: sticking out, it put a bar
       to scroll by under every part.
     Section 13 of `tools/sheet-music-lasso-harness.js`.
