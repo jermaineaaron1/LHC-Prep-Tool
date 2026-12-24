@@ -113,7 +113,7 @@ const geoOf = (p, per) => {
   const bar = L.passBar(p.meter), sys = [], heads = [], at = [], n = per || 2;
   for (let j = 0; j * n < p.bars; j++) {
     const b0 = j * n, b1 = Math.min(p.bars, b0 + n), top = 40 + j * 200, r = top + 50, l = r + 80, x = (t) => 60 + (t - b0 * bar) * 5 + (Math.floor((t - b0 * bar) / bar)) * 20;
-    sys.push({ x0: 10, x1: 60 + (b1 - b0) * (bar * 5 + 20), r, l, top, foot: l + 40, t1: b1 * bar, bars: Array.from({ length: b1 - b0 }, (_, k) => 60 + (k + 1) * (bar * 5 + 20) - 17) });
+    sys.push({ x0: 10, x1: 60 + (b1 - b0) * (bar * 5 + 20), r, l, top, foot: l + 40, t1: b1 * bar, b0, nb: b1 - b0, bars: Array.from({ length: b1 - b0 }, (_, k) => 60 + (k + 1) * (bar * 5 + 20) - 17) });
     const ts = {};
     p.notes.forEach((k, i) => { if (k.s < b0 * bar || k.s >= b1 * bar) return; ts[k.s] = x(k.s); heads.push({ i, t: k.s, sys: j, h: k.h, x: x(k.s), y: k.h === 'r' ? r - (k.m - 60) * 1.5 : l - (k.m - 40) }); });
     at.push(Object.keys(ts).map(Number).sort((a, b) => a - b).map(t => ({ t, x: ts[t] })));
@@ -222,7 +222,7 @@ const VERSE = { id: 'v', name: 'Verse (bars 1\u20134)', at: 'verse 1#1', meter: 
 const CHORUS = { id: 'c', name: 'Chorus', at: 'chorus#1', meter: '4/4', bpm: 90, bars: 2, step: 0, key: 'G', when: 'w0', notes: chords([[0, 'G'], [8, 'D'], [16, 'G']]).concat([{ m: 70, s: 28, d: 4, h: 'r', r: -1 }]), words: sung('0:Shine 8:up- 10:on 14:the 16:wa- 20:ter') };
 const LS = [...new Set((SRC.match(/^  function _ccLs\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))];
 const MORE = [...new Set((SRC.match(/^  function _cc(?:Say|Alt)\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))];
-const FNS = ['_ccScName', '_ccScHtml', '_ccScWords', '_ccScSize', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccPsSecs', '_ccOrd', '_ccScLive', '_ccScBars', '_ccGuard', '_ccDirty', '_ccPsMain', '_ccStCount', '_ccStLenOf', '_ccPsWhose', '_ccStTap', '_ccOnKey', '_ccPrDown'].concat(LS, MORE);
+const FNS = ['_ccScName', '_ccScHtml', '_ccScWords', '_ccScSize', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccPsSecs', '_ccOrd', '_ccScLive', '_ccScBars', '_ccGuard', '_ccDirty', '_ccPsMain', '_ccStCount', '_ccStLenOf', '_ccPsWhose', '_ccStTap', '_ccOnKey', '_ccOnClick', '_ccPrDown'].concat(LS, MORE);
 const VARS = ['_ccLiveMem', '_ccLsP', '_CC_LENS'].map(n => LINES.find(x => new RegExp('^  var ' + n + '\\b').test(x)) || '').join('\n');
 const PAGE_FNS = FNS.map(fnOrStub).join('\n');
 let PAGE = null;
@@ -239,11 +239,11 @@ function env(o) {
   e.window = { lhcJsonSame: (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b)), customPrompt: (q, m, v) => { e.asked.push(q); return Promise.resolve(e.name == null ? v : e.name); }, lhcAskDelete: () => Promise.resolve(e.yes !== false), lhcChords: L, addEventListener: (k, f) => { e.listen[k] = f; }, removeEventListener: (k) => { delete e.listen[k]; } };
   e.foot = { innerHTML: '', offsetHeight: 60, querySelector: () => null, getBoundingClientRect: () => ({ top: 700, bottom: 760 }) };
   e.sh = { scrollTop: 0, scrollLeft: 0, getBoundingClientRect: () => ({ top: 0, bottom: 760, left: 0, right: 500 }), querySelector: (s) => /cc-ls/.test(s) ? e.foot : null };
-  e.root = { querySelector: (s) => s === '[data-ls]' ? (e.R('!!_ccLsOn()') === true ? e.foot : null) : null, closest: () => e.sh };
+  e.root = { contains: () => true, querySelector: (s) => s === '[data-ls]' ? (e.R('!!_ccLsOn()') === true ? e.foot : null) : null, closest: () => e.sh };
   e.document = { activeElement: null, createElement: el, body: { appendChild: (x) => { x.isConnected = true; e.put.push(x); } }, getElementById: (id) => id === 'ccRoot' ? e.root : null, querySelector: () => null };
   e.phOf = (id) => {
-    const g = { innerHTML: '' }, lay = { innerHTML: '' }, box = { appendChild: (x) => { x.isConnected = true; e.put.push(x); } }, ov = { getBoundingClientRect: () => ({ left: 0, top: -e.sh.scrollTop, width: ph.__map.W, height: ph.__map.H }) };
-    const ph = { __pid: id + ':', isConnected: true, line: g, get lay() { return lay.innerHTML; }, focus() { e.focused = id; }, classList: { toggle(k, on) { ph[k] = on; } }, querySelector: (s) => s === '.cc-ls-draw' ? g : s === '[data-ls-lay]' ? lay : s === '.cc-st' ? box : ov, closest: (s) => /sbm-sheet/.test(s) ? e.sh : /cc-ls-in/.test(s) ? null : ph };
+    const g = { innerHTML: '' }, lay = { innerHTML: '' }, box = { appendChild: (x) => { x.isConnected = true; if (x.className === 'cc-ls-adds') { ph.adds = x; x.remove = () => { ph.adds = null; }; } else e.put.push(x); } }, ov = { getAttribute: (k) => k === 'width' ? ph.__map.W : ph.__map.H, getBoundingClientRect: () => ({ left: 0, top: -e.sh.scrollTop, width: ph.__map.W, height: ph.__map.H }) };
+    const ph = { __pid: id + ':', isConnected: true, line: g, get lay() { return lay.innerHTML; }, focus() { e.focused = id; }, classList: { toggle(k, on) { ph[k] = on; } }, querySelector: (s) => s === '.cc-ls-draw' ? g : s === '[data-ls-lay]' ? lay : s === '.cc-st' ? box : s === '.cc-ls-adds' ? ph.adds || null : ov, closest: (s) => /sbm-sheet/.test(s) ? e.sh : /cc-ls-in|^button/.test(s) ? null : ph };
     return ph;
   };
   vm.createContext(e);
@@ -257,9 +257,9 @@ function env(o) {
     function _ccSheetOf() { var r = _ccL().rowsOf(sheet); return { rows: r, spots: _ccL().spots(r) }; } function _ccSpotsOf() { return _ccSheetOf().spots; }
     function _ccPsKeyName() { return 'F'; } function _ccPsWhere(p) { return p.at; } function _ccMe() { return 'Ben'; } function _ccBookId() { return 'order_1'; }
     function escapeHtml(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
-    function _ccPaint() { painted++; if (_ccS.view === 'score') _ccScMount(root); } function _ccStop() { _ccNow = ''; } function _ccMarkNow() {} function _ccPsLight() {} function _ccScPlaySay() {} function _ascStop() { scrolling = false; } var scrolling = true;
-    function _ccScMount() { mounts++; _ccScLive(_ccSongOf()).pass.forEach(function(p) { var ph = _ccS.scHeld[p.id] = _ccS.scHeld[p.id] || phOf(p.id); ph.__map = geoOf(p); ph.__A = { p: p, read: true }; _ccStReadPaint(ph); }); }
-    function _ccStReadPaint(ph) { ph.querySelector('[data-ls-lay]').innerHTML = _ccLsLayHtml(ph, ph.__map, ph.__A.p); }
+    function _ccPaint() { painted++; if (_ccS.view === 'score') { _ccScMount(root); foot.innerHTML = _ccLsHtml(); } } function _ccStop() { _ccNow = ''; } function _ccMarkNow() {} function _ccPsLight() {} function _ccScPlaySay() {} function _ascStop() { scrolling = false; } var scrolling = true;
+    function _ccScMount() { mounts++; _ccScLive(_ccSongOf()).pass.forEach(function(p) { var ph = _ccS.scHeld[p.id] = _ccS.scHeld[p.id] || phOf(p.id); ph.__map = geoOf(p); ph.__A = { p: p, read: true }; ph.adds = null; _ccStReadPaint(ph); }); }
+    function _ccStReadPaint(ph) { ph.querySelector('[data-ls-lay]').innerHTML = _ccLsLayHtml(ph, ph.__map, ph.__A.p); _ccLsAdds(ph); }
     function _ccPsHear(ms) { heard.push(ms.slice()); } function _ccCtx() { return { currentTime: 0 }; } function _ccPsSound(ctx, p, st, o) { played.push([p.notes.length, o.from]); return 1; }
     function showToast(m, t, o) { toasts.push(m); opts.push(o || {}); }
     function _sbmAskUnsaved(q) { asked.push(q.title); return Promise.resolve(answer); } function _sbmCloseSheet() { closed++; }
@@ -273,7 +273,7 @@ function env(o) {
   e.ph = (id) => e.R('_ccS.scHeld').v ? e.R('_ccS.scHeld')[id] : null;
   e.press = (id, pts, how) => {
     const q = Object.assign({ pointerId: 1, pointerType: 'mouse', button: 0, preventDefault() {} }, how || {}), at = (p) => Object.assign({}, q, { clientX: p.x, clientY: p.y - e.sh.scrollTop });
-    e.ev = Object.assign(at(pts[0]), { target: { closest: (s) => /cc-ls-in/.test(s) ? null : e.ph(id) } }); const took = e.R('_ccLsDown(ev)');
+    e.ev = Object.assign(at(pts[0]), { target: { closest: (s) => /cc-ls-in|^button/.test(s) ? null : e.ph(id) } }); const took = e.R('_ccLsDown(ev)');
     e.seen = [];
     pts.slice(1).forEach(p => { e.ev = at(p); if (e.listen.pointermove) e.R('_ccLsMove(ev)'); e.drawn = e.frames.length; e.frame(); const b = e.put.find(x => /cc-ls-box/.test(x.className)); e.seen.push([b ? b.style.width + ' ' + b.style.height : '', (e.ph(id).line.innerHTML.match(/cc-ls-sel/g) || []).length]); });
     e.line = e.ph(id).line.innerHTML; e.over = e.put.map(x => x.className + ' ' + x.innerHTML.replace(/<[^>]+>/g, '|')); if (q.hold) return took;
@@ -616,7 +616,61 @@ section('11. a part\'s alternatives');
   check('a part is named with the bars it has now', T(() => ['_ccScName("Ending (bars 87\u201396)", { bars: 10 }, 82)', '_ccScName("Tag (bar 5)", { bars: 1 }, 4)', '_ccScName("Verse 2", { bars: 8 }, 4)', '_ccScName("Intro (bars 1\u20133)", { bars: 4, pick: 4 }, 0)'].map(c => E.R(c))), ['Ending (bars 83\u201392)', 'Tag (bar 5)', 'Verse 2', 'Intro (bars 1\u20133)']);
 }
 
-section('12. leaving it, and the wiring');
+section('12. an empty bar');
+{
+  const p = P(), g = geoOf(p), ln = (geo, q) => T(() => L.barLines(geo, q)).map(k => k.b + '@' + k.sys + ':' + Math.round(k.x) + (k.start ? ' start' : ''));
+  check('every bar line once: the end of a line of music is the start of the next', ln(g, p), ['0@0:10 start', '1@0:143', '2@0:243', '3@1:143', '4@1:243']);
+  check('nothing before a pickup', ln(geoOf(P(PICK)), P(PICK))[0].slice(0, 2), '1@');
+  const e2 = T(() => L.passOp(p, { k: 'insbars', b: 2, n: 1 }).p), eg = geoOf(e2);
+  check('a bar with nothing in it at the start of a line has its own place there', [T(() => L.readBars(eg, e2, 1)), ln(eg, e2).length], [{ b0: 2, xs: [54, 143, 243] }, 6]);
+  const none = P({ bars: 2, notes: N(['r60@0/4']), words: [], over: [], dyn: [], marks: [] }), ng = geoOf(none, 1); check('...and a line of nothing else', T(() => L.readBars(ng, none, 1)).b0, 1);
+  const at = (x, y, q, geo) => { const a = T(() => L.barAt(geo || g, q || p, x, y)); return a && a.b; };
+  check('the bar at a place', [at(100, 90), at(200, 150), at(100, 290), at(20, 90), at(300, 90), at(100, 900)], [0, 1, 2, null, null, null]);
+  check('nothing struck in it, nor held into it', T(() => [L.barBare(e2, 2), L.barBare(e2, 1), L.barBare(P({ notes: N(['r60@0/20']) }), 1), L.barBare(P({ notes: N(['r60@0/16']) }), 1)]), [true, false, false, true]);
+
+  const plus = (E, id) => { const a = E.ph(id || 'v').adds; return a ? (a.innerHTML.match(/<button[^>]*>/g) || []).map(b => ({ b: +/data-b="(\d+)"/.exec(b)[1], id: /data-id="([^"]*)"/.exec(b)[1], say: /title="([^"]*)"/.exec(b)[1], at: /left:([\d.]+)%;top:([\d.]+)%/.exec(b).slice(1).map(Number) })) : null; };
+  const add = (E, id, b) => { E.bt = { getAttribute: (a) => a === 'data-id' ? id : a === 'data-b' ? String(b) : null }; E.R('_ccLsAct("ls-add", bt)'); }, fresh = (E) => E.R('_ccS.ls.added = 0');
+  const O = env({ off: true }); O.R('_ccScMount()'); check('only read, the page has no +', plus(O), null);
+  O.R('_ccS.scParts = true; _ccScMount()'); check('Edit parts: one on every bar line, saying where', plus(O).map(k => k.say), ['Add an empty bar before bar 1', 'Add an empty bar between bars 1 and 2', 'Add an empty bar between bars 2 and 3', 'Add an empty bar between bars 3 and 4', 'Add an empty bar after bar 4']);
+  const T0 = O.ph('v').__map; check('...on the line itself, in the middle of the upper staff', plus(O)[1].at, [+(T0.sys[0].bars[0] / T0.W * 100).toFixed(3), +((T0.sys[0].r - 4 * U) / T0.H * 100).toFixed(3)]);
+  check('...numbered on from the parts before', (O.ph('c').__bar0 = 4, O.ph('c').adds = null, O.R('_ccLsAdds(_ccS.scHeld.c)'), plus(O, 'c').map(k => k.say.slice(17))), ['before bar 5', 'between bars 5 and 6', 'after bar 6']);
+  O.ph('v').__pid = 'alt~v~x:'; O.R('_ccLsAdds(_ccS.scHeld.v)'); check('...not on an alternative only looked at', plus(O), null); O.ph('v').__pid = 'v:';
+  add(O, 'v', 2); check('pressed: Select comes on by itself, the bar is in, and what it is is said', [O.R('!!_ccLsOn()'), O.part('v').bars, J(O.R('_ccS.ls.bar')), /\|Bar 3 is empty\|Verse\|/.test(O.said()), /Write in it\|Remove bar/.test(O.said()), O.R('scrolling')], [true, 5, { id: 'v', b: 2 }, true, true, false]);
+  check('...everything after it a bar later, names and words with it', [O.nm('v'), O.wd('v').split(' ').slice(7, 9).join(' ')], ['0:F 8:Bb 16:C 24:F 48:Dm 56:Gm 64:C7 72:F', '48:bright 52:and']);
+  check('...marked on the page, and not saved yet', [/<rect class="cc-ls-bar" x="54"/.test(O.ph('v').lay), O.R('_ccDirty()'), J(O.writes)], [true, true, []]);
+  add(O, 'v', 2); check('pressed twice in one go: one bar', O.part('v').bars, 5); fresh(O); add(O, 'v', 5); check('...a press later: another, at the end', [O.part('v').bars, J(O.R('_ccS.ls.bar'))], [6, { id: 'v', b: 5 }]);
+  O.act('ls-undo'); O.act('ls-undo'); check('Undo, a bar at a time', [O.part('v').bars, O.nm('v'), O.R('_ccDirty()'), O.R('_ccS.ls.bar')], [4, '0:F 8:Bb 16:C 24:F 32:Dm 40:Gm 48:C7 56:F', false, null]);
+  const Fu = env({ off: true }); Fu.main = [L.normPass(Object.assign({}, VERSE, { bars: 64 })), Fu.main[1]]; Fu.R('_ccS.scParts = true; _ccLiveMem = null; _ccScMount()'); add(Fu, 'v', 1); check('no room for one more: said, and the page is only read again', [/64 bars at the most/.test(Fu.toasts[0]), Fu.R('_ccLsOn()')], [true, null]);
+
+  const E = env(); check('Select has them too', plus(E).length, 5);
+  add(E, 'v', 1); const g1 = E.ph('v').__map, mid = { x: 200, y: 150 };
+  E.press('v', [mid]); check('tapped again, it is let go', [E.R('_ccS.ls.bar'), /Drag a box/.test(E.said())], [null, true]);
+  E.press('v', [mid]); check('an empty bar tapped is chosen', J(E.R('_ccS.ls.bar')), { id: 'v', b: 1 });
+  E.press('v', [{ x: 126, y: 150 }]); check('...a bar with notes in it is not', E.R('_ccS.ls.bar'), null);
+  E.press('v', [mid]); check('Escape lets it go', [E.key('Escape') > 0, E.R('_ccS.ls.bar'), E.part('v').bars], [true, null, 5]);
+  E.press('v', [mid]); check('Delete takes it out again', [E.key('Delete') > 0, E.part('v').bars, E.nm('v')], [true, 4, '0:F 8:Bb 16:C 24:F 32:Dm 40:Gm 48:C7 56:F']);
+  E.act('ls-undo'); E.round('v', k => k.t < 16); E.act('ls-copy'); check('while copied notes wait for their place, a bar line is that place: no +', plus(E), null);
+  E.key('Escape'); check('...then they are back', plus(E).length, 6);
+  E.press('v', [mid]); check('with notes copied, they can go in it', /\|Write in it\|Paste 8 notes here\|Remove bar\|/.test(E.said()), true); E.key('v', { ctrlKey: true });
+  check('...by Ctrl+V: in that bar, where they stood in theirs, with their words', [show(E.part('v'), 16, 32), E.wd('v').split(' ').slice(4, 7).join(' '), E.sel().split(' ').length, E.part('v').bars], [show(E.part('v'), 0, 16).replace(/@(\d+)/g, (a, n) => '@' + (+n + 16)), '16:Mor- 20:ning 24:star', 9, 5]);
+  E.act('ls-undo'); E.round('v', k => k.t < 40); E.act('ls-copy'); E.key('Escape'); E.press('v', [mid]); E.act('ls-barp'); check('more than fits in it: asked before they go over the notes after it', [show(E.part('v'), 16, 32), /there are notes there already/.test(E.said()), /Paste in their place\|Keep both/.test(E.said())], ['', true, true]);
+  const Wn = env({ answer: 'save' }); add(Wn, 'v', 2); Wn.act('ls-barw'); await tick(); await tick(); await tick();
+  check('Write in it: saved first, then the editor at that bar, ready to write', [J(Wn.asked), Wn.own.v && Wn.own.v.bars, Wn.editor, Wn.R('_ccS.pd.tool'), Wn.R('_ccS.pd.cur'), Wn.R('_ccS.pdTo'), Wn.R('_ccS.scBack')], [['Save these notes?', 'Save these notes where?'], 5, 'v', 'write', 32, 32, 'v']);
+  check('...the songbook\'s own words and chords are as they were', [Wn.R('texts.length'), Wn.R('sheet').join() === SHEET.join()], [0, true]);
+  const Sv = env({ answer: 'save' }); add(Sv, 'v', 2); Sv.act('ls-save'); await tick(); await tick(); check('saved: every chord name where it was seen', Sv.nm('v'), '0:F 8:Bb 16:C 24:F 48:Dm 56:Gm 64:C7 72:F');
+
+  // something typed, and a button pressed straight away
+  const Ty = env({ answer: 'keep' }), open = (t) => { Ty.press('v', [Ty.saysOf('v', 'over', t)]); return Ty.field(); }, btn = { closest: (s) => s === 'button' ? btn : null, disabled: false, getAttribute: (a) => a === 'data-cc-act' ? 'ls-on' : null };
+  let f = open(8); f.value = 'Gm7'; Ty.ev = { pointerId: 1, pointerType: 'mouse', button: 0, target: btn, preventDefault() {} };
+  check('what is typed counts as not saved', Ty.R('_ccDirty()'), true);
+  check('a press on a button leaves the field alone: the row under it is not drawn again', [Ty.R('_ccLsDown(ev)'), Ty.field() === f], [false, true]);
+  Ty.ck = { target: { closest: () => btn } }; Ty.R('_ccOnClick(ck)'); await tick(); check('...its click keeps it, then does what it is for', [Ty.field(), Ty.nm('v').split(' ')[1], J(Ty.asked)], [undefined, '8:Gm7', ['Save these notes?']]);
+  f = open(0); f.value = 'hello'; Ty.asked = []; Ty.R('_ccOnClick(ck)'); check('...not while what is typed cannot be kept', [Ty.field() === f, J(Ty.asked)], [true, []]);
+  f.value = 'F6'; Ty.timers.length = 0; f.on.blur(); check('left, it is kept a moment later', [Ty.field() === f, (Ty.timers.splice(0).forEach(x => x()), Ty.field()), Ty.nm('v').split(' ')[0]], [true, undefined, '0:F6']);
+  f = open(16); f.value = 'C9'; f.on.blur(); Ty.document.activeElement = f; Ty.timers.splice(0).forEach(x => x()); check('...unless it has the cursor again', Ty.field() === f, true);
+}
+
+section('13. leaving it, and the wiring');
 {
   const E = env({ answer: 'keep' }); E.round('v', bar2); E.act('ls-del');
   E.act('ls-on'); await tick(); check('Done with notes not saved asks; Keep editing stays', [J(E.asked), E.R('!!_ccLsOn()')], [['Save these notes?'], true]);
@@ -632,7 +686,11 @@ section('12. leaving it, and the wiring');
   check('Select is by Play, and its bar along the foot', [/_ccScPlayWords\(\) \+ '<\/span><\/button>' \+ \(ps\.length \? tg\('ls-on', !!_ccLsOn\(\)/.test(html), /\(_ccLsHtml\(\) \|\| _ccSeeHtml\(song, live\)\)/.test(html)], [true, true]);
   check('the page is drawn, played and numbered from the drafts', [/live = _ccScLive\(song\), parts/.test(html), /ps = _ccScLive\(song\)\.pass, held/.test(fnSrc('_ccScMount') || ''), /ps = _ccScLive\(song\)\.pass, sp/.test(fnSrc('_ccScPlay') || '')], [true, true, true]);
   check('its buttons, its field, and away from it with notes not saved', [/if \(act\.indexOf\('ls-'\) === 0\) \{ _ccLsAct\(act, b\); return; \}/.test(click), /if \(k\.indexOf\('ls-'\) === 0\) \{ _ccLsInput\(k, t, e\); return; \}/.test(input), /if \(_ccLsOn\(\) && _ccDirty\(\) && \/\^\(back\|pass-\(main\|sedit\|new\|open\|score\)\)\$\/\.test\(act\)\) \{\s*_ccGuard\(/.test(click)], [true, true, true]);
-  check('a press on the music is the box\'s, not a note\'s name', [/!A\.read \|\| _ccLsOn\(\)\) return;/.test(tap), /if \(_ccLsDown\(e\) \|\| _ccStDown\(e\)\) return;/.test(fnSrc('_ccPrDown') || '')], [true, true]);
+  check('a press on the music is the box\'s, not a note\'s name', [/!A\.read \|\| _ccLsOn\(\) \|\| \(e\.target && e\.target\.closest && e\.target\.closest\('\.cc-ls-add'\)\)\) return;/.test(tap), /if \(_ccLsDown\(e\) \|\| _ccStDown\(e\)\) return;/.test(fnSrc('_ccPrDown') || '')], [true, true]);
+  const dr = fnSrc('_ccStDraw') || '';
+  check('a part drawn again keeps its room, and the page its place', [/var tall = ph\.offsetHeight; if \(tall\) ph\.style\.minHeight = tall \+ 'px';\s*ph\.innerHTML = /.test(dr), (dr.match(/if \(tall\) ph\.style\.minHeight = '';/g) || []).length, /\.cc-score \.sbm-sheet \{ overflow-anchor: none; \}/.test(SRC)], [true, 2, true]);
+  check('a button on the page does not take the cursor from what is typed', /root\.addEventListener\('mousedown', function\(e\) \{ var E = _ccLsOn\(\); if \(E && E\.say && [^}]*closest\('button'\)\) e\.preventDefault\(\); \}\);/.test(fnSrc('_ccOpenSheet') || ''));
+  check('the editor goes to the bar it was opened at', /else if \(_ccS && _ccS\.pdTo != null\) \{ var to = _ccS\.pdTo; _ccS\.pdTo = null; _ccStSight\(ph, to\); \}/.test(dr));
   check('...nothing of the drawing library\'s turns red under it', /selectTypes: false/.test(fnSrc('_ccStDraw') || ''));
   check('Escape on the page asks before it closes over notes not saved', [/if \(_ccDirty\(\)\) _ccGuard\(_sbmCloseSheet\); else _sbmCloseSheet\(\);/.test(fnSrc('_sbFsKeyHandler') || ''), /if \(!_ccLsEsc\(\)\) _ccFs\(false\);/.test(fnSrc('_ccFsBind') || ''), /_ccGuard\(_sbmCloseSheet\);/.test(fnSrc('_ccOpenSheet') || '')], [true, true, true]);
   check('a finger on the music draws, and does not scroll', /\.cc-ls-on \.cc-ps-music--read \{ cursor: crosshair; touch-action: none;/.test(SRC) && /classList\.toggle\('cc-ls-on', !!_ccLsOn\(\)\)/.test(fnSrc('_ccPaint') || ''));

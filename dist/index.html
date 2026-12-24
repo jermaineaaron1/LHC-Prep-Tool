@@ -30792,13 +30792,37 @@ window.lhcChords = (function() {
   // The bars of a line of music only read: { b0: its first bar, xs: where
   // each begins, and where the last ends }.
   function readBars(geo, p, j) {
-    var bar = passBar(p.meter), S = geo.sys[j], at = (geo.at || [])[j] || []; if (!S || !at.length) return null;
-    var b0 = Math.floor(at[0].t / bar + 0.01), n = Math.max(1, Math.round((S.t1 - b0 * bar) / bar)), lines = (S.bars || []).slice(-n), xs = [Math.min(at[0].x - 14, lines[0] - 20 || 1e9)];
+    var bar = passBar(p.meter), S = geo.sys[j], at = (geo.at || [])[j] || []; if (!S || (!at.length && S.b0 == null)) return null;
+    var b0 = S.b0 != null ? S.b0 : Math.floor(at[0].t / bar + 0.01), one = at.filter(function(q) { return q.t < (b0 + 1) * bar - 0.01; })[0], n = Math.max(1, Math.round((S.t1 - b0 * bar) / bar)), lines = (S.bars || []).slice(-n), xs = [Math.min(one ? one.x - 14 : S.x0 + 44, lines[0] - 20 || 1e9)];
     for (var k = 0; k < n; k++) {
       var next = at.filter(function(q) { return q.t >= (b0 + k + 1) * bar - 0.01; })[0];
       xs.push(lines.length === n ? lines[k] : next ? next.x - 14 : S.x1);
     }
     return { b0: b0, xs: xs };
+  }
+  // Every bar as it is drawn: { b (from nought), sys, x0, x1 }.
+  function barBoxes(geo, p) {
+    var out = [];
+    geo.sys.forEach(function(S, j) { var B = readBars(geo, p, j); if (B) B.xs.slice(1).forEach(function(x, k) { out.push({ b: B.b0 + k, sys: j, x0: B.xs[k], x1: x }); }); });
+    return out;
+  }
+  // The lines a bar can be put in at: before which bar, on which line of
+  // music, how far across. The end of a line of music is the start of the
+  // next, once; the start of the part is its opening line, unless a pickup
+  // stands there.
+  function barLines(geo, p) {
+    var l = barBoxes(geo, p); if (!l.length) return [];
+    return (p.pick ? [] : [{ b: l[0].b, sys: l[0].sys, x: geo.sys[l[0].sys].x0, start: true }]).concat(l.map(function(q) { return { b: q.b + 1, sys: q.sys, x: q.x1 }; }));
+  }
+  // The bar at a place, or null: on the line of music nearest to it.
+  function barAt(geo, p, x, y) {
+    var d = function(S) { return y < S.top ? S.top - y : y > S.foot ? y - S.foot : 0; };
+    return barBoxes(geo, p).filter(function(q) { return x >= q.x0 && x < q.x1 && d(geo.sys[q.sys]) <= 24; }).sort(function(a, b) { return d(geo.sys[a.sys]) - d(geo.sys[b.sys]); })[0] || null;
+  }
+  // Nothing struck in it, nor held into it.
+  function barBare(p, b) {
+    var bar = passBar(p.meter), a = b * bar;
+    return !p.notes.some(function(n) { return n.s < a + bar - 0.01 && passEnd(n) > a + 0.01; });
   }
   // The places of a bar across the page: everything struck there, and every
   // half beat between, each at its share of the way.
@@ -31146,7 +31170,7 @@ window.lhcChords = (function() {
     fillOf: fillOf, passFill: passFill, passSepTo: passSepTo, wordHit: wordHit,
     PASS_DYN: PASS_DYN, passIsDyn: passIsDyn, passChordWords: passChordWords, passWide: passWide, passChordMove: passChordMove, passKeyMove: passKeyMove, markX: markX, markAt: markAt, passMarks: passMarks,
     staffBox: staffBox, staffX: staffX, passGrow: passGrow, passMoved: passMoved, passOdd: passOdd,
-    gripAt: gripAt, sayAt: sayAt, saysIn: saysIn, passStep: passStep, STAFF_AT: STAFF_AT, passTag: passTag, passSaid: passSaid, passBack: passBack, altsOf: altsOf, altKeep: altKeep, altUse: altUse, altMain: altMain, altName: altName, altDel: altDel, readBars: readBars, readPlaces: readPlaces, readAt: readAt, readX: readX,
+    gripAt: gripAt, sayAt: sayAt, saysIn: saysIn, passStep: passStep, STAFF_AT: STAFF_AT, passTag: passTag, passSaid: passSaid, passBack: passBack, altsOf: altsOf, altKeep: altKeep, altUse: altUse, altMain: altMain, altName: altName, altDel: altDel, readBars: readBars, barBoxes: barBoxes, barLines: barLines, barAt: barAt, barBare: barBare, readPlaces: readPlaces, readAt: readAt, readX: readX,
     passBusy: passBusy, passRoom: passRoom, passShift: passShift, passClip: passClip, passSung: passSung,
     INSTS: INSTS, INST_WORDS: INST_WORDS, normRow: normRow, normRows: normRows, wordLines: wordLines, bassOf: bassOf,
     rowAt: rowAt, rowFor: rowFor, PARTS: PARTS, partLines: partLines
@@ -72364,6 +72388,9 @@ var WO = (function() {
     return html;
   }
   function _ccStDraw(ph, A, AB) {
+    // its room is kept while it is drawn again: empty for that moment, the
+    // page closed up under the reader and came back somewhere else
+    var tall = ph.offsetHeight; if (tall) ph.style.minHeight = tall + 'px';
     ph.innerHTML = '<div class="cc-st"><div class="cc-ps-svg"></div><svg class="cc-st-ov" aria-hidden="true"></svg></div>';
     var w = ph.clientWidth || 600, box = ph.querySelector('.cc-ps-svg'), geo;
     // how far the longest line runs past the paper: 1 when all of it is on it
@@ -72383,12 +72410,21 @@ var WO = (function() {
       // apart, so the words between them touch neither
       if (sep > A.sep) tune = draw(_ccL().passSepTo(A.abc, sep));
       geo = _ccStGeo(box, tune, A);
-    } catch (err) { ph.__geo = null; ph.innerHTML = '<p class="cc-ps-off">The music could not be drawn: ' + escapeHtml(err.message) + '</p>'; return; }
+    } catch (err) { if (tall) ph.style.minHeight = ''; ph.__geo = null; ph.innerHTML = '<p class="cc-ps-off">The music could not be drawn: ' + escapeHtml(err.message) + '</p>'; return; }
+    if (tall) ph.style.minHeight = '';
     ph.__geo = A.read ? null : geo;
     ph.__abc = A.was || A.abc; ph.__rows = A.rows; ph.__w = w; ph.__A = A; ph.__map = geo; ph.__byTick = geo.byTick; ph.__sys = geo.sys.length;
     if (A.read) _ccStReadPaint(ph); else _ccStPaint(ph);
     if (_ccS && _ccS.scKeep) _ccScDrawn(ph);
     if (A.read) { _ccLsSight(ph); _ccLsSayOn(ph); }
+    else if (_ccS && _ccS.pdTo != null) { var to = _ccS.pdTo; _ccS.pdTo = null; _ccStSight(ph, to); }
+  }
+  // A moment of the editor's music brought into sight.
+  function _ccStSight(ph, t) {
+    var geo = ph && ph.__geo, ov = ph && ph.querySelector('.cc-st-ov'), sh = ph && ph.closest('.sbm-sheet'); if (!geo || !ov || !sh) return;
+    var s = geo.sys.filter(function(y) { return y.slots.some(function(q) { return Math.abs(q.t - t) < 0.01; }); })[0] || geo.sys[geo.sys.length - 1];
+    var r = ov.getBoundingClientRect(), b = sh.getBoundingClientRect(), y0 = r.top + (s.r - 60 - geo.y0) / geo.H * r.height, y1 = r.top + (s.b + 10 - geo.y0) / geo.H * r.height, bar = sh.querySelector('.cc-st-bar'), top = bar ? bar.getBoundingClientRect().bottom : b.top;
+    if (y1 > b.bottom || y0 < top) sh.scrollTop += y0 - top - 8;
   }
   // ---- the notes' names (2026-12-24) ----
   // The operator: "Tapping on a note/chord in the sheet will reveal the name
@@ -72447,6 +72483,7 @@ var WO = (function() {
     var S = _ccS, A = ph.__A, geo = ph.__map; if (!S || !A || !geo) return;
     var all = _ccNames(), one = S.named || {}, id = ph.__pid || '', mk = S.view === 'score' && S.mark && id === S.mark.id + ':' ? S.mark : null;
     _ccStOv(ph, geo).innerHTML = (mk ? _ccStSeeHtml(geo, A.p, mk) : '') + _ccStBarNos(geo, A) + _ccStSlidesHtml(geo, A.p) + _ccStMarksHtml(geo, A.p) + _ccStWordsHtml(geo, A.words, null) + _ccStNamesHtml(geo, A.p, A.key, A.key.flats, function(t) { return all !== !!one[id + t] || (!!mk && t === mk.t); }) + '<g data-ls-lay>' + _ccLsLayHtml(ph, geo, A.p) + '</g>';
+    _ccLsAdds(ph);
   }
   // The moment of the music at a point, or null: the note there, else the
   // nearest struck across from it.
@@ -72464,7 +72501,7 @@ var WO = (function() {
   // A tap on the music: heard, and its names shown or taken away; beside the
   // note grid, the note chosen there.
   function _ccStTap(ph, e) {
-    var S = _ccS, A = ph.__A; if (!S || !A || !A.read || _ccLsOn()) return;
+    var S = _ccS, A = ph.__A; if (!S || !A || !A.read || _ccLsOn() || (e.target && e.target.closest && e.target.closest('.cc-ls-add'))) return;
     var k = _ccStMoment(ph, e); if (!k) return;
     var n = A.p.notes[k.i], t = n ? n.s : k.t;
     if (S.view === 'pedit' && S.pd) { S.pd.sel = k.i; S.pd.cur = t; _ccPsRedraw(); return; }
@@ -72544,7 +72581,7 @@ var WO = (function() {
     var slotAt = near(A.slots), wordAt = near(A.words || []), reach = [], shift = 0;
     tune.lines.filter(function(l) { return l.staff; }).forEach(function(line, j) {
       var g = tune.engraver.staffgroups[j], ys = g.staffs.map(function(s) { return s.absoluteY; });
-      var S = { r: ys[0], l: ys[1], b: ys[ys.length - 1] - 7 * u, x0: g.startx, x1: g.startx + g.w, slots: [], bars: [] };
+      var S = { r: ys[0], l: ys[1], b: ys[ys.length - 1] - 7 * u, x0: g.startx, x1: g.startx + g.w, slots: [], bars: [], nb: 0 };
       // the middle of the room between the hands' notes
       if (A.row) {
         var q = _ccStReach(line); S.m = (S.r - q.lo * u + S.l - q.hi * u) / 2;
@@ -72555,8 +72592,9 @@ var WO = (function() {
       reach.push({ top: 12, bottom: 0 });
       line.staff.forEach(function(st) {
         st.voices.forEach(function(v) {
+          var nb = 0;
           v.forEach(function(x) {
-            if (x && x.el_type === 'bar' && x.abselem && st === line.staff[0]) S.bars.push(x.abselem.x);
+            if (x && x.el_type === 'bar' && x.abselem && st === line.staff[0]) { S.bars.push(x.abselem.x); S.nb = Math.max(S.nb, ++nb); }
             if (!x || x.el_type !== 'note' || x.startChar == null || !x.abselem) return;
             var t = slotAt[x.startChar], wt = wordAt[x.startChar], hx = x.abselem.x + half;
             if (t != null) S.slots.push({ t: t, x: hx });
@@ -72575,7 +72613,11 @@ var WO = (function() {
     geo.words.forEach(function(q) { geo.at[q.sys].push({ t: q.t, x: q.x }); });
     A.segs.forEach(function(sg) { var E = _ccPsEl(el, sg); if (E) geo.at[E.j].push({ t: sg.t, x: E.a.x + half }); });
     geo.at = geo.at.map(function(l) { return l.sort(function(a, z) { return a.t - z.t || a.x - z.x; }).filter(function(q, i, a) { return !i || q.t - a[i - 1].t > 0.01; }); });
-    geo.sys.forEach(function(S, j) { S.t1 = geo.at[j + 1] && geo.at[j + 1].length ? geo.at[j + 1][0].t : _ccL().passBar(A.p.meter) * A.p.bars; });
+    // The bar each line begins with is counted off its bar lines: a bar with
+    // nothing in it has no place to tell it by.
+    var bar0 = 0, firsts = geo.sys.map(function(S) { var b = bar0; bar0 += S.nb; return b; }), bar = _ccL().passBar(A.p.meter);
+    if (bar0 === A.p.bars) geo.sys.forEach(function(S, j) { S.b0 = firsts[j]; });
+    geo.sys.forEach(function(S, j) { S.t1 = S.b0 != null ? (S.b0 + S.nb) * bar : geo.at[j + 1] && geo.at[j + 1].length ? geo.at[j + 1][0].t : bar * A.p.bars; });
     // The rows over a line, above its highest note (and the bar's number,
     // written on): the chord names, then the tempo and any words over it.
     var tops = function(j) {
@@ -73406,7 +73448,7 @@ var WO = (function() {
   // somebody else has saved meanwhile is not written over unasked.
   var _ccLsP = null;
   function _ccLsOn() { var S = _ccS; return S && S.view === 'score' && S.ls && S.ls.on ? S.ls : null; }
-  function _ccLsNew() { return { on: true, parts: {}, id: '', is: [], hist: [], fut: [], at: null, put: false, tr: 0, say: null }; }
+  function _ccLsNew() { return { on: true, parts: {}, id: '', is: [], hist: [], fut: [], at: null, put: false, tr: 0, say: null, bar: null }; }
   function _ccLsChanged(E) { return Object.keys((E && E.parts) || {}).filter(function(id) { return JSON.stringify(E.parts[id].p) !== E.parts[id].from; }); }
   // The page's parts: as the songbook has them, a changed one as its draft is.
   function _ccScLive(song) {
@@ -73425,6 +73467,7 @@ var WO = (function() {
     // the notes as they were
     if (X && (X.when !== (was.when || '') || JSON.stringify(X.p.notes) !== JSON.stringify(p.notes))) {
       if (E.id === id) { E.id = ''; E.is = []; }
+      if (E.bar && E.bar.id === id) E.bar = null;
       ['hist', 'fut'].forEach(function(k) { E[k] = E[k].filter(function(h) { return h.id !== id; }); });
     }
     var nm = _ccSayNames(T, was);
@@ -73471,14 +73514,15 @@ var WO = (function() {
   // A mouse, a pen or one finger draws; two fingers move the page.
   function _ccLsDown(e) {
     var E = _ccLsOn(), P = _ccLsP; if (!E) return false;
-    if (e.target && e.target.closest && e.target.closest('.cc-ls-in')) return true;
+    if (e.target && e.target.closest && e.target.closest('.cc-ls-in, .cc-ls-add')) return true;
     if (P) {
       if (e.pointerType === 'touch' && P.touch && !P.two) {
         _ccLsClear(P); P.two = { id: e.pointerId, y: e.clientY }; P.y0 = (P.cy + e.clientY) / 2;
       }
       return true;
     }
-    if (E.say) _ccLsSayKeep();
+    // (a button keeps it at its click: _ccOnClick)
+    if (E.say && !(e.target && e.target.closest && e.target.closest('button'))) _ccLsSayKeep();
     var ph = e.target && e.target.closest ? e.target.closest('[data-sc-music]') : null; if (!ph || !ph.__map || /^alt~/.test(ph.__pid || '') || (e.button != null && e.button > 0)) return false;
     var at = _ccLsPt(ph, e.clientX, e.clientY), touch = e.pointerType === 'touch'; if (!at) return false;
     _ccLsP = { id: e.pointerId, ph: ph, a: at, b: at, is: [], key: null, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, touch: touch, add: !!(e.shiftKey || e.ctrlKey || e.metaKey), moved: false, grab: !E.busy && _ccLsGrab(E, ph, at, touch), dm: 0, raf: 0 };
@@ -73597,13 +73641,19 @@ var WO = (function() {
     }
     var i = L.staffHit(geo, q.x, q.y, P.touch), say = i < 0 ? L.sayAt(geo, X.p, q.x, q.y, P.touch) : null;
     if (say) { _ccLsSay(id, say.k, say.t); return; }
-    if (i < 0) { if (E.is.length) _ccLsChoose(E, '', []); return; }
+    if (i < 0) {
+      // a bar with nothing in it: the bar itself
+      var in1 = L.barAt(geo, X.p, q.x, q.y), had = E.bar;
+      if (E.is.length || had) _ccLsChoose(E, '', []);
+      if (in1 && L.barBare(X.p, in1.b) && !(had && had.id === id && had.b === in1.b)) { E.bar = { id: id, b: in1.b }; E.look = true; _ccLsShow(); }
+      return;
+    }
     var same = E.id === id, has = same && E.is.indexOf(i) > -1;
     _ccLsChoose(E, id, has ? E.is.filter(function(k) { return k !== i; }) : (same ? E.is : []).concat([i]));
     if (!has) _ccPsHear([X.p.notes[i].m]);
   }
   function _ccLsChoose(E, id, is) {
-    E.id = is.length ? id : ''; E.is = is.slice().sort(function(a, b) { return a - b; }); E.put = false; E.at = null; E.look = true; E.tr = 0;
+    E.id = is.length ? id : ''; E.is = is.slice().sort(function(a, b) { return a - b; }); E.put = false; E.at = null; E.bar = null; E.look = true; E.tr = 0;
     _ccLsShow();
   }
 
@@ -73617,6 +73667,8 @@ var WO = (function() {
       var g = E.is.length ? _ccL().gripAt(geo, E.is) : null;
       html += _ccLsHeads(geo, E.is) + (g ? '<g class="cc-ls-grip" transform="translate(' + g.x + ' ' + g.y + ')"><rect x="-8.5" y="-14" width="17" height="28" rx="8.5"/><path d="M0 -8.5V8.5M-3.6 -5L0 -8.8L3.6 -5M-3.6 5L0 8.8L3.6 5"/></g>' : '');
     }
+    var B = E.bar && E.bar.id === id && !E.put ? _ccL().barBoxes(geo, p).filter(function(q) { return q.b === E.bar.b; })[0] : null, T = B && geo.sys[B.sys];
+    if (T) html += '<rect class="cc-ls-bar" x="' + B.x0 + '" y="' + (T.top - 4) + '" width="' + (B.x1 - B.x0) + '" height="' + (T.foot - T.top + 8) + '" rx="5"/>';
     var x = E.put && E.at && E.at.id === id ? _ccL().readX(geo, p, E.at) : null, S = x && geo.sys[x.sys];
     if (S) html += '<path class="cc-ls-at' + (E.at.b != null ? ' is-line' : '') + '" d="M' + x.x + ' ' + (S.top - 2) + 'V' + (S.foot + 2) + '"/>' +
       '<g class="cc-ls-pin"><circle cx="' + x.x + '" cy="' + (S.top - 2) + '" r="7.5"/><path d="M' + (x.x - 3.6) + ' ' + (S.top - 2) + 'h7.2M' + x.x + ' ' + (S.top - 5.6) + 'v7.2"/></g>';
@@ -73629,6 +73681,52 @@ var WO = (function() {
     Object.keys((S && S.scHeld) || {}).forEach(function(id) {
       var ph = S.scHeld[id], g = ph.__map && ph.isConnected ? ph.querySelector('[data-ls-lay]') : null; if (!g) return;
       g.innerHTML = none ? '<g class="cc-ls-draw"></g>' : _ccLsLayHtml(ph, ph.__map, ph.__A.p);
+      _ccLsAdds(ph);
+    });
+  }
+  // ---- an empty bar (2026-12-24) ----
+  // The operator, a + drawn on two bar lines of the page with "Add bar":
+  // "Please add a way to add an empty in between". A + stands on every bar
+  // line while the page is being changed -- Edit parts, or Select -- and not
+  // while it is only read, nor while a bar line is where copied notes go.
+  // Real buttons, laid over the picture by their share of it.
+  function _ccLsAdds(ph) {
+    var S = _ccS, E = _ccLsOn(), A = ph.__A, geo = ph.__map, box = ph.querySelector('.cc-st'), ov = ph.querySelector('.cc-st-ov'), el = ph.querySelector('.cc-ls-adds'), id = (ph.__pid || '').slice(0, -1);
+    if (!S || S.view !== 'score' || !(S.scParts || E) || (E && E.put) || !A || !geo || !box || !ov || !id || /^alt~/.test(id)) { if (el) el.remove(); return; }
+    if (el) return;
+    var p = A.p, no = function(b) { return (ph.__bar0 || 0) + b + (p.pick ? 0 : 1); };
+    el = document.createElement('div'); el.className = 'cc-ls-adds';
+    el.style.width = parseFloat(ov.getAttribute('width')) + 'px'; el.style.height = parseFloat(ov.getAttribute('height')) + 'px';
+    el.innerHTML = _ccL().barLines(geo, p).map(function(q) {
+      var T = geo.sys[q.sys], y = q.start ? (T.r + T.l) / 2 - 4 * geo.u : T.r - 4 * geo.u, first = p.pick ? 1 : 0;
+      var say = 'Add an empty bar ' + (q.b <= first && q.b < p.bars ? 'before bar ' + no(q.b) : q.b >= p.bars ? 'after bar ' + no(q.b - 1) : 'between bars ' + no(q.b - 1) + ' and ' + no(q.b));
+      return '<button type="button" class="cc-ls-add" data-cc-act="ls-add" data-id="' + escapeHtml(id) + '" data-b="' + q.b + '" style="left:' + (q.x / geo.W * 100).toFixed(3) + '%;top:' + ((y - geo.y0) / geo.H * 100).toFixed(3) + '%" aria-label="' + say + '" title="' + say + '"></button>';
+    }).join('');
+    box.appendChild(el);
+  }
+  // One put in there: it is chosen, for what goes in it. Pressed twice in one
+  // go, it is one bar.
+  function _ccLsAdd(id, b) {
+    var S = _ccS, E = _ccLsOn(), was = E, now = Date.now(); if (E && (E.busy || now - (E.added || 0) < 400)) return;
+    if (!E) { if (typeof _ascStop === 'function') _ascStop(); E = S.ls = _ccLsNew(); S.mark = null; }
+    E.added = now;
+    if (!_ccLsDo(id, { k: 'insbars', b: b, n: 1 }) && !was) S.ls = null;
+  }
+  // What was copied, put in the empty bar: asked first when it is longer than
+  // that, and would go over notes.
+  function _ccLsBarPaste() {
+    var E = _ccLsOn(), L = _ccL(), B = E && E.bar, X = B && _ccLsPart(B.id), C = _ccStClip; if (!X || !C) return;
+    var t = B.b * L.passBar(X.p.meter) + _ccLsOff(X.p);
+    E.put = true; E.at = { id: B.id, t: t }; E.bar = null;
+    if (L.passBusy(X.p, t, C.notes)) { E.look = true; _ccLsShow(); } else _ccLsLay('over');
+  }
+  // The part's editor, at a bar of it, ready to write.
+  function _ccLsBarWrite() {
+    var S = _ccS, E = _ccLsOn(), B = E && E.bar; if (!B) return;
+    _ccGuard(function() {
+      S.ls = null; S.draft = null; S.scBack = B.id; _ccPsEdit(B.id); if (!S.pd) return;
+      S.pd.on = 'staff'; S.pd.tool = 'write'; S.pd.cur = S.pdTo = B.b * _ccL().passBar(S.pd.p.meter);
+      _ccPaint();
     });
   }
   // The foot and the marks drawn again, the music left alone.
@@ -73643,9 +73741,11 @@ var WO = (function() {
   // The notes chosen, or the place for the ones copied, brought into sight:
   // the foot grows over them, and a paste may be a line further on.
   function _ccLsSight(ph) {
-    var S = _ccS, E = _ccLsOn(), id = E && (E.at ? E.at.id : E.id); if (!E || !E.look || !id || (ph && ph.__pid !== id + ':')) return;
+    var S = _ccS, E = _ccLsOn(), id = E && (E.at ? E.at.id : E.bar ? E.bar.id : E.id); if (!E || !E.look || !id || (ph && ph.__pid !== id + ':')) return;
     ph = (S.scHeld || {})[id]; var geo = ph && ph.__map, ov = ph && ph.querySelector('.cc-st-ov'), sh = ph && ph.closest('.sbm-sheet'), X = E.parts[id]; if (!geo || !ov || !sh || !X) return;
-    var x = E.at ? _ccL().readX(geo, X.p, E.at) : null, ys = x ? [geo.sys[x.sys].top - 8, geo.sys[x.sys].foot + 4] : geo.heads.filter(function(k) { return E.is.indexOf(k.i) > -1; }).reduce(function(a, k) { return [Math.min(a[0], k.y - 12), Math.max(a[1], k.y + 12)]; }, [1e9, -1e9]);
+    // (an empty bar just put in: once it is drawn)
+    var B = E.bar && !E.at ? _ccL().barBoxes(geo, ph.__A.p).filter(function(q) { return q.b === E.bar.b; })[0] : null; if (E.bar && !E.at && (!B || ph.__A.p.bars !== X.p.bars)) return;
+    var x = B || (E.at ? _ccL().readX(geo, X.p, E.at) : null), ys = x ? [geo.sys[x.sys].top - 8, geo.sys[x.sys].foot + 4] : geo.heads.filter(function(k) { return E.is.indexOf(k.i) > -1; }).reduce(function(a, k) { return [Math.min(a[0], k.y - 12), Math.max(a[1], k.y + 12)]; }, [1e9, -1e9]);
     if (ys[1] < ys[0]) return;
     E.look = false;
     var r = ov.getBoundingClientRect(), at = function(y) { return r.top + (y - geo.y0) / geo.H * r.height; }, bar = sh.querySelector('.cc-sc-bar'), ft = sh.querySelector('.cc-ls'), b = sh.getBoundingClientRect();
@@ -73702,10 +73802,15 @@ var WO = (function() {
         word('ls-say', 'data-v="over"', 'Chord name', 'The chord name over the first of them: written, or changed', 'fa-music') + word('ls-say', 'data-v="word"', 'Word', 'The word sung to the first of them: written, or changed', 'fa-font') +
         word('ls-more', '', 'More\u2026', 'Open this part in the editor with these notes chosen', 'fa-pen');
       said = '<button type="button" class="cc-run" data-cc-run="ls" data-cc-act="ls-hear" aria-label="Hear them"><i class="fa-solid fa-play"></i></button><span>' + said + '</span>' + mini('ls-none', '', 'Let them go (Esc)', 'fa-xmark');
+    } else if (E.bar && _ccLsPart(E.bar.id)) {
+      var Z = _ccLsPart(E.bar.id).p, z0 = E.bar.b * L.passBar(Z.meter), z1 = z0 + L.passBar(Z.meter), some = (Z.words || []).concat(Z.over || []).some(function(k) { return k.w && k.t >= z0 && k.t < z1; });
+      said = '<span><b>' + _ccLsWhere(E.bar.id, [E.bar.b]).replace(/^b/, 'B') + (some ? ' has no notes' : ' is empty') + '</b><small>' + escapeHtml(of(E.bar.id)) + '</small></span>' + mini('ls-none', '', 'Let it go (Esc)', 'fa-xmark');
+      acts = word('ls-barw', '', 'Write in it', 'Open this part in the editor, at this bar', 'fa-pen-nib', ' cc-btn--primary') + (C ? word('ls-barp', '', 'Paste ' + _ccStCount(C.notes.length) + ' here', 'The copied notes put in this bar (Ctrl+V)', 'fa-paste') : '') +
+        word('ls-bard', '', 'Remove bar', 'Taken out again; what follows closes up (Delete)', 'fa-delete-left', ' cc-ls__del');
     } else {
-      said = '<b>Drag a box over the notes you want</b><small>Or tap them one by one. Tap a chord name or a word to change it.</small>';
+      said = '<b>Drag a box over the notes you want</b><small>Or tap notes, a chord name or a word. + adds an empty bar.</small>';
     }
-    if (C && !E.put) acts += X && E.is.length ? mini('ls-put', '', 'Paste the ' + _ccStCount(C.notes.length) + ' copied somewhere (Ctrl+V)', 'fa-paste') : word('ls-put', '', 'Paste ' + _ccStCount(C.notes.length), 'Put the copied notes in somewhere (Ctrl+V)', 'fa-paste');
+    if (C && !E.put && !E.bar) acts += X && E.is.length ? mini('ls-put', '', 'Paste the ' + _ccStCount(C.notes.length) + ' copied somewhere (Ctrl+V)', 'fa-paste') : word('ls-put', '', 'Paste ' + _ccStCount(C.notes.length), 'Put the copied notes in somewhere (Ctrl+V)', 'fa-paste');
     var w = _ccLsChanged(E).length;
     return '<div class="cc-ls__t">' + said + '</div>' + (acts ? '<div class="cc-ls__acts' + (E.put || !E.is.length ? ' is-few' : '') + '">' + acts + '</div>' : '') +
       '<div class="cc-ls__end">' + mini('ls-undo', E.hist.length ? '' : 'disabled', 'Undo (Ctrl+Z)', 'fa-rotate-left') + mini('ls-redo', E.fut.length ? '' : 'disabled', 'Redo', 'fa-rotate-right') +
@@ -73734,6 +73839,7 @@ var WO = (function() {
     X.p = r.p;
     X.tie = on ? { bars: r.p.bars, live: L.passShift(T.live, op, bar), had: L.passShift(T.had, op, bar), d: T.d } : Object.assign({}, T, { bars: r.p.bars });
     if (op.k !== 'over' && op.k !== 'word') { E.id = r.sels && r.sels.length ? id : ''; E.is = r.sels || []; E.look = true; }
+    E.bar = op.k === 'insbars' && !E.is.length ? { id: id, b: op.b } : null;
     E.put = false; E.at = null; E.tr = op.names ? E.tr + op.dm : 0;
     _ccLsAfter();
     return true;
@@ -73749,7 +73855,7 @@ var WO = (function() {
     var E = _ccLsOn(), from = E && (back ? E.hist : E.fut), to = E && (back ? E.fut : E.hist); if (!E || !from.length || E.busy) return;
     var h = from.pop(), X = _ccLsPart(h.id); if (!X) return;
     to.push({ id: h.id, p: X.p, q: X.q, tie: X.tie });
-    X.p = h.p; X.q = h.q; X.tie = h.tie; E.tr = 0; E.id = ''; E.is = []; E.put = false; E.at = null;
+    X.p = h.p; X.q = h.q; X.tie = h.tie; E.tr = 0; E.id = ''; E.is = []; E.put = false; E.at = null; E.bar = null;
     _ccLsAfter();
   }
   // Up or down so many half steps, the chord names over them too.
@@ -73767,7 +73873,7 @@ var WO = (function() {
     if (cut && !_ccLsDo(E.id, { k: 'dels', is: is })) return;
     _ccLsPut();
   }
-  function _ccLsPut() { var E = _ccLsOn(); if (!E || !_ccStClip) return; E.put = true; E.at = null; E.id = ''; E.is = []; _ccLsShow(); }
+  function _ccLsPut() { var E = _ccLsOn(); if (!E || !_ccStClip) return; E.put = true; E.at = null; E.bar = null; E.id = ''; E.is = []; _ccLsShow(); }
   function _ccLsLay(how) {
     var E = _ccLsOn(), L = _ccL(), A = E && E.at, X = A && _ccLsPart(A.id), C = _ccStClip; if (!X || !C) return;
     var notes = _ccLsClip(X.p), n = notes.length, off = _ccLsOff(X.p);
@@ -73788,12 +73894,16 @@ var WO = (function() {
       if (typeof _ascStop === 'function') _ascStop();
       S.ls = _ccLsNew(); S.mark = null; _ccLsPaint(); return;
     }
+    if (act === 'ls-add') { _ccLsAdd(b.getAttribute('data-id'), +b.getAttribute('data-b') || 0); return; }
     var E = _ccLsOn(), X = E && E.id ? _ccLsPart(E.id) : null, is = E ? E.is.slice() : [], id = E ? E.id : ''; if (!E) return;
     if (act === 'ls-undo' || act === 'ls-redo') _ccLsUndo(act === 'ls-undo');
     else if (act === 'ls-save') _ccLsSave();
     else if (act === 'ls-put') _ccLsPut();
     else if (act === 'ls-lay') _ccLsLay(v);
     else if (act === 'ls-none') { if (E.put) { E.put = false; E.at = null; _ccLsShow(); } else _ccLsChoose(E, '', []); }
+    else if (act === 'ls-barw') _ccLsBarWrite();
+    else if (act === 'ls-barp') _ccLsBarPaste();
+    else if (act === 'ls-bard') { if (E.bar) _ccLsDo(E.bar.id, { k: 'delbars', b: E.bar.b, n: 1 }); }
     else if (!X || !is.length) return;
     else if (act === 'ls-copy' || act === 'ls-cut') _ccLsCopy(act === 'ls-cut');
     else if (act === 'ls-hear') _ccLsHear();
@@ -73830,7 +73940,9 @@ var WO = (function() {
     el.style.width = w + 'px'; el.style.left = Math.max(0, at.x * k - (kind === 'over' ? 12 : w / 2)) + 'px'; el.style.top = Math.max(0, (y - geo.y0) * k - 17) + 'px';
     box.appendChild(el);
     E.say = { id: id, kind: kind, t: t, el: el, was: el.value };
-    el.addEventListener('blur', function() { if (E.say && E.say.el === el) _ccLsSayKeep(); });
+    // left, it is kept -- a moment later: kept at once, the foot was drawn
+    // again under a press on one of its buttons, and the press was lost
+    el.addEventListener('blur', function() { setTimeout(function() { if (E.say && E.say.el === el && document.activeElement !== el) _ccLsSayKeep(); }, 200); });
     try { el.focus({ preventScroll: true }); el.select(); } catch (x) {}
   }
   function _ccLsSayDrop() { var E = _ccLsOn(), Y = E && E.say; if (!Y) return; E.say = null; if (Y.el.isConnected) Y.el.remove(); }
@@ -73865,7 +73977,7 @@ var WO = (function() {
     var E = _ccLsOn(); if (!E) return false;
     if (_ccLsP && _ccLsP.moved) { _ccLsLetGo(); _ccLsLays(); return true; }
     if (E.put) { E.put = false; E.at = null; _ccLsShow(); return true; }
-    if (E.is.length) { _ccLsChoose(E, '', []); return true; }
+    if (E.is.length || E.bar) { _ccLsChoose(E, '', []); return true; }
     return false;
   }
   function _ccLsKey(e) {
@@ -73880,10 +73992,11 @@ var WO = (function() {
     var mod = e.ctrlKey || e.metaKey, k = e.key, l = mod && !e.altKey ? String(k).toLowerCase() : '', go = function(act, v, d) { _ccLsAct(act, { getAttribute: function(a) { return a === 'data-v' ? v : a === 'data-d' ? d : null; } }); return true; }, on = E.is.length > 0;
     var did = l === 'z' ? (_ccLsUndo(!e.shiftKey), true) : l === 'y' ? (_ccLsUndo(false), true) :
       l === 'c' && on ? go('ls-copy') : l === 'x' && on ? go('ls-cut') : l === 's' && _ccDirty() ? go('ls-save') :
-      l === 'v' && _ccStClip ? (E.put && E.at ? go('ls-lay', E.at.b != null ? 'bar' : 'over') : go('ls-put')) :
+      l === 'v' && _ccStClip ? (E.put && E.at ? go('ls-lay', E.at.b != null ? 'bar' : 'over') : go(E.bar ? 'ls-barp' : 'ls-put')) :
       l === 'a' && on ? (_ccLsChoose(E, E.id, _ccL().passGrow(_ccLsPart(E.id).p, E.is, 'all')), true) :
       mod ? false :
       k === 'Escape' ? _ccLsEsc() :
+      E.bar && (k === 'Delete' || k === 'Backspace') ? go('ls-bard') :
       !on ? false :
       k === 'Delete' || k === 'Backspace' ? go('ls-del') :
       e.altKey && (k === 'ArrowUp' || k === 'ArrowDown') ? go('ls-tr', null, k === 'ArrowUp' ? 1 : -1) :
@@ -74165,7 +74278,7 @@ var WO = (function() {
     if (A.bar0 == null) return '';
     var bar = _ccL().passBar(A.p.meter);
     return geo.sys.map(function(S, j) {
-      var n = geo.at[j].length ? A.bar0 + Math.floor(geo.at[j][0].t / bar + 0.001) + (A.p.pick ? 0 : 1) : 0;
+      var b = S.b0 != null ? S.b0 : geo.at[j].length ? Math.floor(geo.at[j][0].t / bar + 0.001) : -1, n = b < 0 ? 0 : A.bar0 + b + (A.p.pick ? 0 : 1);
       return n > 1 ? '<text class="cc-st-bn" x="' + S.x0 + '" y="' + (S.r - 13.4 * geo.u) + '">' + n + '</text>' : '';
     }).join('');
   }
@@ -74845,12 +74958,7 @@ var WO = (function() {
     D.sel = -1; D.pick = false; D.wsel = null; D.cur = t + d;
     _ccPsDo({ k: 'played', s: t, d: d, ms: ms, hs: hs, rs: ms.map(L.chordSigns(ms.length > 2 ? L.nameOf(ms, D.flats) : '', D.K)) });
     // the line kept in sight as the music goes on down the sheet
-    setTimeout(function() {
-      var ph = document.querySelector('#ccRoot [data-ps-music]'), geo = ph && ph.__geo, ov = ph && ph.querySelector('.cc-st-ov'), sh = ph && ph.closest('.sbm-sheet'); if (!geo || !ov || !sh || _ccS !== S) return;
-      var s = geo.sys.filter(function(y) { return y.slots.some(function(q) { return q.t === D.cur; }); })[0] || geo.sys[geo.sys.length - 1];
-      var r = ov.getBoundingClientRect(), b = sh.getBoundingClientRect(), y0 = r.top + (s.r - 60 - geo.y0) / geo.H * r.height, y1 = r.top + (s.b + 10 - geo.y0) / geo.H * r.height, bar = sh.querySelector('.cc-st-bar'), top = bar ? bar.getBoundingClientRect().bottom : b.top;
-      if (y1 > b.bottom || y0 < top) sh.scrollTop += y0 - top - 8;
-    }, 60);
+    setTimeout(function() { if (_ccS === S && S.pd) _ccStSight(document.querySelector('#ccRoot [data-ps-music]'), S.pd.cur); }, 60);
   }
   function _ccInsAct(act, v) {
     if (act === 'ins') { if (_ccIns) _ccInsStop(); else _ccInsOpen(); }
@@ -75414,6 +75522,9 @@ var WO = (function() {
       root.addEventListener('change', _ccOnInput);
       root.addEventListener('keydown', _ccOnKey);
       root.addEventListener('pointerdown', _ccPrDown);
+      // a button does not take the focus from what is typed on the page: kept
+      // at the press, the page was drawn again under it and the click was lost
+      root.addEventListener('mousedown', function(e) { var E = _ccLsOn(); if (E && E.say && e.target && e.target.closest && e.target.closest('button')) e.preventDefault(); });
       _ccFsBind();
       var page = bd.querySelector('.sbm-sheet');
       if (page) page.addEventListener('scroll', function() { _ccScQuiet(page); }, { passive: true });
@@ -75447,7 +75558,10 @@ var WO = (function() {
     _ccStop();
     _ccS = null;
   }
-  function _ccDirty() { return !!(_ccS && _ccS.draft && _ccS.draft.dirty); }
+  function _ccDirty() {
+    var E = _ccLsOn(), Y = E && E.say;
+    return !!(_ccS && _ccS.draft && _ccS.draft.dirty) || !!(Y && Y.el.value.replace(/\s+/g, ' ').trim() !== Y.was);
+  }
   function _ccPaint() {
     var root = document.getElementById('ccRoot'); if (!root || !_ccS) return;
     // gone on to another page: the instrument is let go, the microphone shut
@@ -76545,6 +76659,8 @@ var WO = (function() {
     var b = e.target.closest ? e.target.closest('[data-cc-act]') : null;
     var root = document.getElementById('ccRoot');
     if (!b || !root || !root.contains(b) || b.disabled || !_ccS) return;
+    // a chord name or a word still being typed is kept first
+    if (_ccLsOn() && _ccLsOn().say && !_ccLsSayKeep()) return;
     var S = _ccS, act = b.getAttribute('data-cc-act'), L = _ccL(), D = S.draft;
     var song = _ccSongOf(S.sid), steps = _ccSteps(song), R = window.lhcVoiceRec;
     var dirty = function() { if (S.draft) S.draft.dirty = true; };
@@ -188431,6 +188547,7 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-see__n .is-rh b { color: #04756f; }
 .cc-fsb { display: none; }
 .cc-score .cc-fsb { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border: 1px solid #5b2fa0; border-radius: 999px; background: #5b2fa0; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
+.cc-score .sbm-sheet { overflow-anchor: none; }
 .cc-score.is-fs { background: #fff; }
 .cc-sheet.cc-score.is-fs .sbm-sheet { inset: 0; transform: none; width: auto; max-width: none; max-height: none; height: 100%; margin: 0; padding: 0 0 env(safe-area-inset-bottom, 0px); border-radius: 0; box-shadow: none; background: #fff; }
 .cc-score.is-fs .sbm-sheet__grab, .cc-score.is-fs .sbm-sheet__head, .cc-score.is-fs .cc-foot { display: none; }
@@ -188474,6 +188591,13 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-alt__f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 10px; border-top: 1px solid #e6dcf5; }
 .cc-alt__f small { flex: 1 1 200px; font-size: 12.5px; line-height: 1.4; color: #5c5470; }
 .cc-ls-sel { fill: rgba(91, 47, 160, .24); stroke: #5b2fa0; stroke-width: 1.7; }
+.cc-ls-bar { fill: rgba(91, 47, 160, .1); stroke: #5b2fa0; stroke-width: 1.4; stroke-dasharray: 5 4; }
+.cc-ls-adds { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
+.cc-ls-add { position: absolute; width: 21px; height: 21px; margin: -10.5px 0 0 -10.5px; padding: 0; border: 1.5px solid #5b2fa0; border-radius: 50%; background: #fff; color: #5b2fa0; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.cc-ls-add::before { content: ""; position: absolute; inset: 4px; background: linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat, linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat; }
+.cc-ls-add::after { content: ""; position: absolute; inset: -10px; border-radius: 50%; }
+.cc-ls-add:hover, .cc-ls-add:active { background: #5b2fa0; color: #fff; }
+.cc-ls-add:focus-visible { outline: 3px solid #cdb9ee; outline-offset: 1px; }
 .cc-ls-at { fill: none; stroke: #b8862f; stroke-width: 2.4; }
 .cc-ls-at.is-line { stroke-width: 5; }
 .cc-ls-pin circle { fill: #b8862f; }

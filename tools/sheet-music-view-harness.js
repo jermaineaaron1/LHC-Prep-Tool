@@ -393,6 +393,7 @@ section('7. the drawing');
   check('the bar tinted from line to line, the chord boxed to the next', box(16, 24), [['cc-st-seeb', 200, 200, 50], ['cc-st-see', 207, 79, 47]]);
   check('over the end of a line it goes on in the next', box(24, 48).filter(b => b[0] === 'cc-st-see').map(b => b[3]), [47, 247]);
   check('the bars numbered on from the parts before, at the start of each line', (E.R('_ccStBarNos(geo, { bar0: 5, p: pass[0] })') || '').match(/>(\d+)</g), ['>6<', '>8<']);
+  check('...a line that begins with an empty bar is numbered from that bar', (E.R('(function() { var q = JSON.parse(JSON.stringify(geo)); q.sys[0].b0 = 0; q.sys[1].b0 = 2; q.at[1].shift(); return _ccStBarNos(q, { bar0: 5, p: pass[0] }); })()') || '').match(/>(\d+)</g), ['>6<', '>8<']);
   check('...never a 1, and not on one part by itself', [(E.R('_ccStBarNos(geo, { bar0: 0, p: pass[0] })').match(/>(\d+)</g) || []), E.R('_ccStBarNos(geo, { p: pass[0] })')], [['>3<'], '']);
   check('a pickup is no bar', J(E.R('_ccScBars([{ id: "a", bars: 4, pick: 4 }, { id: "b", bars: 2 }])')), { a: 0, b: 3 });
   const abc = (o) => L.passAbc(V(), 0, 'F', Object.assign({ slot: 0, per: 4 }, o));
