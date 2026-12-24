@@ -7718,7 +7718,7 @@ const CASES = [
   ["sheet-music-view-harness.js", "a name left alone is stored as the songbook's",
     s => s.replace("if (was[k.t] === k.w) { if (had[k.t]) over.push(had[k.t]); return; }", () => "")],
   ["sheet-music-view-harness.js", "a name taken off comes back",
-    s => s.replace("if (now[t] == null && by[t]) over.push({ t: +t, w: '', x: word(by, t) });", () => "").replace("if (!main && there && T) {", () => "if (false) {")],
+    s => s.replace("if (now[t] == null && by[t]) over.push({ t: +t, w: '', x: word(by, t) });", () => "").replace("if (!main && there && T && (D.ls || sung(p0) === sung(one))) {", () => "if (false) {")],
   ["sheet-music-view-harness.js", "a bar put in marks every name as the notes' own",
     s => s.replace("over.push(by[k.t] && (word(by, k.t) === k.w || ", () => "over.push(false && (word(by, k.t) === k.w || ")],
   ["sheet-music-view-harness.js", "the master copy is saved in this songbook's key",
