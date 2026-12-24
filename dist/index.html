@@ -29029,6 +29029,22 @@ window.lhcChords = (function() {
       rows: normRows(b.rows)
     };
   }
+  // A songbook's own way of some of a song's written-out parts, kept apart
+  // from the song's (display_style.bookPass: { songbook: { part: passage } })
+  // so the main song stays as it is. all: every songbook's; the one's own.
+  function passOwn(all, here) {
+    var m = all && typeof all === 'object' && here && Object.prototype.hasOwnProperty.call(all, here) ? all[here] : null;
+    if (!m || typeof m !== 'object') return [];
+    return Object.keys(m).map(function(id) { return m[id]; }).filter(function(x) { return x && typeof x === 'object' && x.id; }).map(normPass);
+  }
+  // The song's parts as that songbook has them: its own (own: true) in the
+  // place of the main song's, and one the main song no longer has last.
+  function passHere(list, own) {
+    var by = {};
+    own.forEach(function(p) { by[p.id] = Object.assign({}, p, { own: true }); });
+    var out = list.map(function(p) { var o = by[p.id]; delete by[p.id]; return o || p; });
+    return out.concat(own.filter(function(p) { return by[p.id]; }).map(function(p) { return by[p.id]; }));
+  }
   // Nothing in the book: no card, sequence, written-out passage or instrument row.
   function bookEmpty(b) { return !b || (!(b.cards || []).length && !(b.seqs || []).length && !(b.pass || []).length && !(b.rows || []).length); }
   // One card or sequence put in (replacing its id) or taken out, over the
@@ -30363,7 +30379,7 @@ window.lhcChords = (function() {
     book: book, put: put, drop: drop, newId: newId, cardCopy: cardCopy, pasteMatches: pasteMatches, takeKey: takeKey, takeOf: takeOf,
     pattern: pattern, chordSecs: chordSecs, piano: piano, guitar: guitar,
     evenHits: evenHits, normRhy: normRhy, playDefault: playDefault, timeline: timeline, beatName: beatName,
-    rhyWords: rhyWords, renameIn: renameIn, bookEmpty: bookEmpty,
+    rhyWords: rhyWords, renameIn: renameIn, bookEmpty: bookEmpty, passOwn: passOwn, passHere: passHere,
     METERS: METERS, passMeter: passMeter, passBar: passBar, passBeat: passBeat, normPass: normPass, passClock: passClock,
     passEvents: passEvents, passSecs: passSecs, passKey: passKey, passSpell: passSpell, passChunks: passChunks, passRests: passRests,
     passLayers: passLayers, passAbc: passAbc, passOp: passOp, passTrips: passTrips, passSigns: passSigns,
@@ -68328,7 +68344,7 @@ var WO = (function() {
       lines,
       // The chord cards (display_style.chordBook) are read in the same
       // read and hashed apart: they are taken in quietly, never a banner.
-      sup.from('songs').select('id,title,key,lyrics,voice_layout,choirChords:display_style->choirChords,chordBook:display_style->chordBook').in('id', ids)
+      sup.from('songs').select('id,title,key,lyrics,voice_layout,choirChords:display_style->choirChords,chordBook:display_style->chordBook,bookPass:display_style->bookPass').in('id', ids)
         .then(function(r) { if (r.error) return { songs: 'na', chords: 'na', rows: null }; var d = r.data || []; return { songs: _sbmHash(_sbmLiveSongsOf(d)), chords: _sbmHash(_ccLiveOf(d)), rows: d }; })
         .catch(function() { return { songs: 'na', chords: 'na', rows: null }; }),
       book
@@ -70687,7 +70703,20 @@ var WO = (function() {
   function _ccBook(base) {
     var lib = _ccLib(base), ds = lib && lib.display_style;
     if (typeof ds === 'string') { try { ds = JSON.parse(ds); } catch (e) { ds = null; } }
-    return _ccL().book(ds && ds.chordBook);
+    var bk = _ccL().book(ds && ds.chordBook);
+    // the songbook's own written-out parts in the main song's place, unless
+    // it is the main song's that are being looked at
+    var own = ds && ds.bookPass && !(_ccS && _ccS.main && _ccS.base === base) ? _ccL().passOwn(ds.bookPass, _ccBookId()) : [];
+    if (own.length) bk.pass = _ccL().passHere(bk.pass, own);
+    return bk;
+  }
+  // The songbook in front, as a take or a drawing is filed: a service's order
+  // or a standalone book.
+  function _ccBookId() { return typeof _sbmBookNow === 'function' ? _sbmBookNow() : ''; }
+  // This songbook's own parts of a song, whichever are being looked at.
+  function _ccOwnHere(base) {
+    var lib = _ccLib(base), ds = lib && lib.display_style;
+    return ds && typeof ds === 'object' ? _ccL().passOwn(ds.bookPass, _ccBookId()) : [];
   }
   function _ccSongOf(sid) { return _sbmSongs().find(function(x) { return x && x.id === sid; }) || null; }
   function _ccSteps(song) { return song ? (_sbmStepsOf(song) || 0) : 0; }
@@ -71032,6 +71061,33 @@ var WO = (function() {
       return stored;
     });
   }
+  // ...and this songbook's own written-out parts: change({ part: passage })
+  // -> the same, the main song's untouched. Kept beside the chord book, not
+  // in it: a copy of the app from before this drops what it does not know in
+  // the book when it saves it, and leaves this alone.
+  function _ccOwnWrite(base, change, kept) {
+    var here = _ccBookId();
+    if (!here) return Promise.reject(new Error('no songbook is open'));
+    return _sbRecDsWrite(base, function(ds) {
+      var all = Object.assign({}, ds.bookPass && typeof ds.bookPass === 'object' ? ds.bookPass : {}), mine = change(Object.assign({}, all[here] || {}));
+      if (Object.keys(mine).length) all[here] = mine; else delete all[here];
+      if (Object.keys(all).length) ds.bookPass = all; else delete ds.bookPass;
+    }).then(function() {
+      var sup = window._supabase;
+      if (!sup) throw new Error('not connected');
+      return sup.from('songs').select('bp:display_style->bookPass').eq('id', base).maybeSingle();
+    }).then(function(r) {
+      if (!r || r.error || !r.data) throw new Error(r && r.error ? r.error.message : 'the song did not come back');
+      if (!kept(_ccL().passOwn(r.data.bp, here))) throw new Error('the database did not keep it');
+      _ccOwnTake(_ccLib(base), r.data.bp);
+    });
+  }
+  function _ccOwnTake(lib, all) {
+    if (!lib) return;
+    var ds = Object.assign({}, (lib.display_style && typeof lib.display_style === 'object') ? lib.display_style : {});
+    if (all && typeof all === 'object' && Object.keys(all).length) ds.bookPass = all; else delete ds.bookPass;
+    lib.display_style = ds;
+  }
   // Another device's cards, found by the songbook's half-minute check.
   function _ccAdopt(rows) {
     (rows || []).forEach(function(r) {
@@ -71040,13 +71096,14 @@ var WO = (function() {
       var b = _ccL().book(r.chordBook);
       if (!_ccL().bookEmpty(b)) ds.chordBook = b; else delete ds.chordBook;
       lib.display_style = ds;
+      _ccOwnTake(lib, r.bookPass);
     });
     _ccDecorate();
     _sbmMarksQueue();
     if (_ccS && !_ccDirty()) _ccPaint();
   }
   function _ccLiveOf(rows) {
-    return JSON.stringify((rows || []).map(function(r) { return [r.id || '', JSON.stringify(r.chordBook || null)]; })
+    return JSON.stringify((rows || []).map(function(r) { return [r.id || '', JSON.stringify(r.chordBook || null) + (r.bookPass ? JSON.stringify(r.bookPass) : '')]; })
       .sort(function(a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; }));
   }
 
@@ -72294,15 +72351,24 @@ var WO = (function() {
     _ccStop();
     S.view = 'score'; S.named = {}; S.draft = null; S.pd = null; S.pass = null; S.scBack = ''; S.scTo = id || ''; S.pspeed = S.pspeed || 1; S.toTop = !id;
   }
+  // Where a songbook has parts of its own: its notes, or the main song's.
+  function _ccOwnTgHtml(S) {
+    if (!_ccOwnHere(S.base).length) return '';
+    return '<div class="cc-tg" role="group" aria-label="Whose notes">' + [['', 'This songbook'], ['1', 'Master copy']].map(function(o) {
+      var on = !!S.main === !!o[0];
+      return '<button type="button" class="cc-tg__b' + (on ? ' is-on' : '') + '" data-cc-act="pass-main" data-v="' + o[0] + '" aria-pressed="' + on + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  function _ccOwnTag(p) { return p && p.own ? '<span class="cc-own" title="Changed for this songbook; the master copy in the song library is as it was">This songbook only</span>' : ''; }
   function _ccScHtml() {
     var S = _ccS, L = _ccL(), song = _ccSongOf(S.sid), parts = _ccScParts(song, _ccBook(S.base)), ps = parts.filter(function(x) { return x.p; });
-    var html = '<div class="cc-head"><div class="cc-name cc-name--ps">' + escapeHtml((song && song.title) || 'This song') + '</div><div class="cc-where">' + escapeHtml(_ccScWords(ps.map(function(x) { return x.p; })) + ' written out, both hands') + '</div><span class="cc-sc-set">' + _ascBtn() + _ccPsSpeedHtml(S.pspeed || 1, 'ps-speed') + _ccNamesBtn() + '</span></div>';
+    var html = '<div class="cc-head"><div class="cc-name cc-name--ps">' + escapeHtml((song && song.title) || 'This song') + '</div><div class="cc-where">' + escapeHtml(_ccScWords(ps.map(function(x) { return x.p; })) + ' written out, both hands') + '</div><span class="cc-sc-set">' + _ccOwnTgHtml(S) + _ascBtn() + _ccPsSpeedHtml(S.pspeed || 1, 'ps-speed') + _ccNamesBtn() + '</span></div>';
     html += '<div class="cc-row cc-sc-ctl"><button type="button" class="cc-run cc-run--big" data-cc-run="score" data-cc-act="pass-sall"><i class="fa-solid fa-play"></i>Play it all</button>' +
       '<span class="cc-sc-go">' + parts.map(function(x, i) { return '<button type="button" class="cc-btn cc-btn--sm' + (x.p ? '' : ' is-gap') + '" data-cc-act="pass-sgo" data-i="' + i + '">' + escapeHtml(x.name) + '</button>'; }).join('') + '</span></div>';
     html += parts.map(function(x, i) {
       if (!x.p) return '<div class="cc-sc-part is-gap" data-sc-part="' + i + '"><div class="cc-sc-h"><b>' + escapeHtml(x.name) + '</b><small>Not written out yet</small><button type="button" class="cc-btn cc-btn--sm" data-cc-act="pass-new" data-at="' + escapeHtml(x.gap) + '"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i>Write it</button></div></div>';
       var id = escapeHtml(x.p.id);
-      return '<div class="cc-sc-part" data-sc-part="' + i + '"><div class="cc-sc-h"><b>' + escapeHtml(x.name) + '</b><small>' + escapeHtml(L.passBarsText(x.p) + (x.p.key ? ', in ' + L.passChordWords(L.passKeyMove(x.p.key, _ccSteps(song) - (x.p.step || 0))) : '')) + '</small>' +
+      return '<div class="cc-sc-part" data-sc-part="' + i + '"><div class="cc-sc-h"><b>' + escapeHtml(x.name) + '</b>' + _ccOwnTag(x.p) + '<small>' + escapeHtml(L.passBarsText(x.p) + (x.p.key ? ', in ' + L.passChordWords(L.passKeyMove(x.p.key, _ccSteps(song) - (x.p.step || 0))) : '')) + '</small>' +
         '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="pass-sfrom" data-id="' + id + '" title="Play from here to the end"><i class="fa-solid fa-play" aria-hidden="true"></i>From here</button>' +
         '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="pass-sedit" data-id="' + id + '"><i class="fa-solid fa-pen" aria-hidden="true"></i>Change</button></div>' +
         '<div class="cc-ps-music cc-ps-music--read" data-sc-music="' + id + '"></div></div>';
@@ -72466,13 +72532,28 @@ var WO = (function() {
     if (!D.p.notes.length) { showToast('Add a note first', ''); return Promise.resolve(false); }
     var one = L.normPass(Object.assign({}, D.p, { when: new Date().toISOString(), by: D.p.by || _ccMe() }));
     if (!one.name.trim()) one.name = _ccPsWhere(one, song) || 'A written-out passage';
-    return _ccWrite(S.base, function(b) { return L.put(b, 'pass', one); }, function(b) { return b.pass.some(function(x) { return x.id === one.id && x.when === one.when; }); })
+    var here = function(x) { return x.id === one.id && x.when === one.when; };
+    return _ccPsWhose(S, D).then(function(whose) {
+      if (!whose) return false;
+      return (whose === 'book' ? _ccOwnWrite(S.base, function(m) { m[one.id] = one; return m; }, function(ps) { return ps.some(here); })
+        : _ccWrite(S.base, function(b) { return L.put(b, 'pass', one); }, function(b) { return b.pass.some(here); }))
       .then(function() {
+        if (whose === 'book') one = Object.assign({}, one, { own: true });
         if (_ccS === S && S.scBack) { _ccScOpen(one.id); _ccPaint(); }
         else if (_ccS === S) { _ccStop(); S.pd = null; S.draft = null; S.view = 'pass'; S.pass = one; S.named = {}; S.toTop = true; S.prCenter = true; _ccPaint(); }
-        showToast('Saved — everyone singing this song can play it', 'success');
+        showToast(whose === 'book' ? 'Saved for this songbook only. The master copy is as it was.' : 'Saved — everyone singing this song can play it', 'success');
         return one.id;
       }, function(err) { showToast('Could not save it: ' + err.message, 'error'); return false; });
+    });
+  }
+  // Whose a changed part is saved as: 'book' (this songbook's own), 'main',
+  // or '' (keep editing). A part that is the songbook's own stays so; the
+  // main song's, changed from a songbook, is asked about.
+  function _ccPsWhose(S, D) {
+    if (!D.isNew && S.pass && S.pass.own) return Promise.resolve('book');
+    if (D.isNew || S.main || !_ccBookId()) return Promise.resolve('main');
+    return _sbmAskUnsaved({ title: 'Save these notes where?', msg: 'Kept for this songbook, the master copy in the song library stays as it is. Saved to the master copy, they change in every songbook that sings it.', other: 'Master copy', otherIcon: 'fa-music', save: 'This songbook' })
+      .then(function(a) { return a === 'save' ? 'book' : a === 'discard' ? 'main' : ''; });
   }
   // Leaving the editor: asked first when something is not saved.
   function _ccPsLeave() {
@@ -72487,12 +72568,12 @@ var WO = (function() {
   // ---- what is drawn ----
   function _ccPsBookHtml(book, song, steps) {
     var html = '<div class="cc-sec"><div class="cc-sec__h">Written-out passages (' + book.pass.length + ')</div>' +
-      '<p class="cc-hint">The exact notes of a passage — an intro, a run, an ending — written on the staff, starting from the song’s chords, and played as written.</p>';
+      '<p class="cc-hint">The exact notes of a passage — an intro, a run, an ending — written on the staff, starting from the song’s chords, and played as written.</p>' + _ccOwnTgHtml(_ccS || {});
     html += book.pass.map(function(p) {
       var where = _ccPsWhere(p, song), run = 'pass-' + p.id;
       return '<div class="cc-li"><button type="button" class="cc-li__main" data-cc-act="pass-open" data-id="' + escapeHtml(p.id) + '">' +
         '<span class="cc-li__name cc-li__name--ps"><i class="fa-solid fa-music"></i></span><span class="cc-li__txt"><span>' + escapeHtml(p.name || 'A written-out passage') + '</span>' +
-        '<small>' + escapeHtml([where, p.meter, _ccL().passBarsText(p), p.notes.length + ' note' + (p.notes.length === 1 ? '' : 's')].filter(Boolean).join(' · ')) + '</small></span></button>' +
+        '<small>' + escapeHtml([p.own ? 'This songbook only' : '', where, p.meter, _ccL().passBarsText(p), p.notes.length + ' note' + (p.notes.length === 1 ? '' : 's')].filter(Boolean).join(' · ')) + '</small></span></button>' +
         '<button type="button" class="cc-play cc-play--ic" data-cc-run="' + escapeHtml(run) + '" data-cc-act="pass-play" data-id="' + escapeHtml(p.id) + '" aria-label="Play it"><i class="fa-solid fa-play"></i></button></div>';
     }).join('');
     return html + '<button type="button" class="cc-btn cc-btn--block" data-cc-act="pass-new"><i class="fa-solid fa-plus"></i>Write out a passage</button></div>';
@@ -72520,12 +72601,17 @@ var WO = (function() {
       return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>';
     }).join('') + '</select>';
   }
+  // Whether the main song has that part, whatever this songbook has.
+  function _ccPsMainHas(base, id) {
+    var lib = _ccLib(base), ds = lib && lib.display_style;
+    return _ccL().book(ds && ds.chordBook).pass.some(function(x) { return x.id === id; });
+  }
   // A passage to look at and play.
   function _ccPsViewHtml() {
     var S = _ccS, p = S.pass, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song), run = 'pass-' + p.id;
     var q = _ccPsShown(p, steps), K = L.passKey(_ccPsKeyOf(p, song, steps)), where = _ccPsWhere(p, song);
     var beatW = L.passBeat(p.meter) === 6 ? 'dotted-quarter' : 'quarter-note';
-    var html = '<div class="cc-head"><div class="cc-name cc-name--ps">' + escapeHtml(p.name || 'A written-out passage') + '</div><div class="cc-where">' +
+    var html = '<div class="cc-head"><div class="cc-name cc-name--ps">' + escapeHtml(p.name || 'A written-out passage') + '</div>' + _ccOwnTag(p) + '<div class="cc-where">' +
       escapeHtml([where, p.meter + ' time', p.bpm + ' ' + beatW + ' beats a minute', L.passBarsText(p)].filter(Boolean).join(' · ')) + '</div></div>';
     html += '<div class="cc-row cc-ps-ctl"><button type="button" class="cc-run cc-run--big" data-cc-run="' + escapeHtml(run) + '" data-cc-act="ps-play"><i class="fa-solid fa-play"></i>Play it</button>' +
       _ccPsSpeedHtml(S.pspeed || 1, 'ps-speed') +
@@ -72535,7 +72621,8 @@ var WO = (function() {
     html += S.pmode === 'grid' ? _ccPrHtml(q, null, run, K.flats) : '<div class="cc-ps-music cc-ps-music--read" data-ps-music></div>';
     html += '<p class="cc-hint">' + (S.pmode === 'grid' ? 'The left hand blue, the right teal.' : 'Tap a note or a chord to hear it and see its notes\u2019 names; tap it again to hide them.') + (p.by ? ' Written by ' + escapeHtml(p.by) + '.' : '') + '</p>';
     html += '<div class="cc-foot"><button type="button" class="cc-btn" data-cc-act="back"><i class="fa-solid fa-arrow-left"></i>All chord cards</button>' +
-      '<button type="button" class="cc-btn cc-btn--danger" data-cc-act="pass-del"><i class="fa-solid fa-trash"></i>Delete</button>' +
+      (p.own && _ccPsMainHas(S.base, p.id) ? '<button type="button" class="cc-btn" data-cc-act="pass-del"><i class="fa-solid fa-rotate-left"></i>Use the master copy\u2019s</button>'
+        : '<button type="button" class="cc-btn cc-btn--danger" data-cc-act="pass-del"><i class="fa-solid fa-trash"></i>Delete</button>') +
       '<button type="button" class="cc-btn cc-btn--primary" data-cc-act="pass-edit"><i class="fa-solid fa-pen"></i>Change the notes</button></div>';
     return html;
   }
@@ -72984,6 +73071,7 @@ var WO = (function() {
       if (!_ccDirty()) see(); else _sbmAskUnsaved({ title: 'Save this passage?', msg: 'You have written notes that are not saved yet.' }).then(function(a) { if (a === 'save') _ccPsSave(); else if (a === 'discard') see(); });
     }
     else if (act === 'pass-score') { _ccScOpen(); _ccPaint(); }
+    else if (act === 'pass-main') { S.main = !!v; if (S.view === 'score') _ccScOpen(); else _ccStop(); _ccPaint(); }
     else if (act === 'pass-sall') { if (playing('score')) _ccStop(); else _ccScPlay(); }
     else if (act === 'pass-sfrom') _ccScPlay(b.getAttribute('data-id'));
     else if (act === 'pass-sgo') _ccScGo('[data-sc-part="' + b.getAttribute('data-i') + '"] .cc-sc-h');
@@ -72996,6 +73084,18 @@ var WO = (function() {
       if (p0) _ccPsPlay(p0, steps, { speed: 1 }, run0);
     } else if (act === 'pass-del') {
       var p1 = S.pass; if (!p1) return;
+      if (p1.own) {
+        // this songbook's own: taken off, the main song's shows again
+        var has = _ccPsMainHas(S.base, p1.id), nm = p1.name || 'this passage';
+        (typeof window.lhcAskDelete === 'function' ? window.lhcAskDelete({ title: has ? 'Use the master copy\u2019s “' + nm + '”?' : 'Delete “' + nm + '”?', message: has ? 'This songbook\u2019s own notes for it go, and the master copy\u2019s show here again.' : 'It goes from this songbook.', okLabel: has ? 'Use the master copy\u2019s' : 'Delete' }) : Promise.resolve(true))
+          .then(function(ok) {
+            if (!ok) return;
+            _ccOwnWrite(S.base, function(m) { delete m[p1.id]; return m; }, function(ps) { return !ps.some(function(x) { return x.id === p1.id; }); })
+              .then(function() { if (_ccS === S) { _ccStop(); if (has) _ccPsOpen(p1.id); else { S.pass = null; S.view = 'book'; _ccPaint(); } } showToast(has ? 'This songbook shows the master copy\u2019s notes there again' : 'Passage deleted', 'success'); },
+                    function(err) { showToast('Could not do it: ' + err.message, 'error'); });
+          });
+        return;
+      }
       (typeof window.lhcAskDelete === 'function' ? window.lhcAskDelete({ title: 'Delete “' + (p1.name || 'this passage') + '”?', message: 'It goes for everyone who sings this song.', okLabel: 'Delete' }) : Promise.resolve(true))
         .then(function(ok) {
           if (!ok) return;
@@ -80579,14 +80679,15 @@ var WO = (function() {
     if (was && was.__ask && !was.__gone) { was.classList.remove('is-nudge'); void was.offsetWidth; was.classList.add('is-nudge'); return was.__ask; }
     var resolveIt, ask = new Promise(function(r) { resolveIt = r; });
     var el = document.createElement('div');
-    el.id = 'sbmUnsaved'; el.className = 'sbm sbm-unsaved';
+    el.id = 'sbmUnsaved'; el.className = 'sbm sbm-unsaved' + (c.other ? ' sbm-unsaved--pick' : '');
     el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-labelledby', 'sbmUnsavedT'); el.setAttribute('aria-describedby', 'sbmUnsavedM');
     el.innerHTML = '<div class="sbm-unsaved__head"><div class="sbm-unsaved__icon" aria-hidden="true"><i class="fa-solid fa-pen-to-square"></i></div>' +
         '<div class="sbm-unsaved__body"><div class="sbm-unsaved__t" id="sbmUnsavedT">' + escapeHtml(c.title || 'Save your changes?') + '</div>' +
           '<div class="sbm-unsaved__m" id="sbmUnsavedM">' + escapeHtml(c.msg || 'You have changes that are not saved yet. Save them, or discard them and close.') + '</div></div></div>' +
       '<div class="sbm-unsaved__acts">' +
         '<button type="button" class="sbm-btn sbm-unsaved__keep" data-unsaved="keep">Keep editing</button>' +
-        '<button type="button" class="sbm-btn sbm-unsaved__discard" data-unsaved="discard"><i class="fa-solid fa-trash-can"></i>Discard</button>' +
+        (c.other ? '<button type="button" class="sbm-btn" data-unsaved="discard"><i class="fa-solid ' + escapeHtml(c.otherIcon || 'fa-pen') + '"></i>' + escapeHtml(c.other) + '</button>'
+          : '<button type="button" class="sbm-btn sbm-unsaved__discard" data-unsaved="discard"><i class="fa-solid fa-trash-can"></i>Discard</button>') +
         '<button type="button" class="sbm-btn sbm-btn--primary sbm-unsaved__save" data-unsaved="save"><i class="fa-solid fa-floppy-disk"></i>' + escapeHtml(c.save || 'Save') + '</button></div>';
     var key = function(e) { if (e.key === 'Escape') { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); done('keep'); } };
     // A tap elsewhere is Keep editing -- and that tap's click is swallowed,
@@ -169000,6 +169101,7 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.32), 0 2px 6px rgba(15, 23, 42, 0.08);
   transform: translateX(-50%); animation: sbmVwarnIn .28s cubic-bezier(.2, .9, .3, 1.2) both;
 }
+.sbm-unsaved--pick { width: min(500px, calc(100vw - 24px)); }
 .sbm-unsaved.is-out { animation: sbmVwarnOut .2s ease-in forwards; }
 .sbm-unsaved.is-nudge { animation: sbmUnsavedNudge .36s ease-in-out; }
 .sbm-unsaved__head { display: flex; gap: 12px; align-items: flex-start; }
@@ -169008,13 +169110,15 @@ html.sbm-preview #sbmLiveBanner, html.sbm-preview #toastNotification, html.sbm-p
 .sbm-unsaved__body { flex: 1 1 auto; min-width: 0; }
 .sbm-unsaved__t { font: 800 15px/1.25 var(--sbm-font-ui); color: #0f172a; }
 .sbm-unsaved__m { margin-top: 3px; font: 500 13px/1.4 var(--sbm-font-ui); color: #475569; }
-.sbm-unsaved__acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.sbm-unsaved__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .sbm-unsaved__acts .sbm-btn { min-height: 42px; padding: 0 16px; justify-content: center; }
 .sbm-unsaved__discard { color: #b91c1c; background: #fff; border-color: #fecaca; }
 .sbm-unsaved__discard:hover { background: #fef2f2; border-color: #f87171; }
 @media (max-width: 420px) {
   .sbm-unsaved__acts { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 6px; }
   .sbm-unsaved__acts .sbm-btn { padding: 0 8px; font-size: 13px; }
+  .sbm-unsaved--pick .sbm-unsaved__acts { grid-template-columns: 1fr 1fr; }
+  .sbm-unsaved--pick [data-unsaved="keep"] { grid-column: 1 / -1; order: 3; }
 }
 @keyframes sbmUnsavedNudge { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(calc(-50% - 8px)); } 75% { transform: translateX(calc(-50% + 8px)); } }
 @media (prefers-reduced-motion: reduce) { .sbm-unsaved, .sbm-unsaved.is-out, .sbm-unsaved.is-nudge { animation: none; } }
@@ -186473,6 +186577,7 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-sc-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 2px 4px; }
 .cc-sc-h b { font: 700 19px/1.25 Georgia, serif; color: #04756f; }
 .cc-sc-h small { flex: 1 1 auto; font-size: 13px; color: #6b6558; }
+.cc-own { display: inline-block; padding: 2px 9px; border-radius: 999px; background: #fdf0cf; color: #6d4c00; font: 700 12px/1.5 Lato, sans-serif; white-space: nowrap; }
 .cc-sc-part.is-gap .cc-sc-h { padding: 8px 12px; border: 1px dashed #d6cfbf; border-radius: 12px; }
 .cc-sc-part .cc-ps-music { margin: 0; }
 @media (max-width: 640px) {

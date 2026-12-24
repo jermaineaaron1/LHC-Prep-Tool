@@ -142,7 +142,7 @@ section('1. several at once');
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsKey', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml', '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved',
   '_ccStDown', '_ccStMove', '_ccStUp', '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStStep', '_ccStSign', '_ccStBarHtml', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsBarAt', '_ccPsAbc', '_ccPsKeyOf', '_ccPsKeysHtml', '_ccPsShown', '_ccStMarksHtml', '_ccStMarks', '_ccMkOver', '_ccMkDyns', '_ccMkOpen', '_ccMkType', '_ccMkNext', '_ccMkDo', '_ccMkHtml', '_ccStSep', '_ascBtn', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv',
   '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccStWords', '_ccStWordsHtml', '_ccStWordOf', '_ccStPaint',
-  '_ccPsSecs', '_ccPsWhere', '_ccPsMine', '_ccPsSecName', '_ccPsCardHtml', '_ccPsOpen', '_ccPsLeave', '_ccPsSave', '_ccPsPlay', '_ccPsSound', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScPlay', '_ccScStripHtml', '_ccScBtnHtml'];
+  '_ccPsSecs', '_ccPsWhere', '_ccPsMine', '_ccPsSecName', '_ccPsCardHtml', '_ccPsOpen', '_ccPsLeave', '_ccPsSave', '_ccPsWhose', '_ccOwnTag', '_ccOwnTgHtml', '_ccPsPlay', '_ccPsSound', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScPlay', '_ccScStripHtml', '_ccScBtnHtml'];
 const line = (re, or) => (SRC.match(re) || [or])[0];
 const VARS = [line(/  var _CC_LENS = [^\n]*/, 'var _CC_LENS = [];'), line(/  var _CC_ST_KEY = [^\n]*/, 'var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'), line(/  var _ccStClip = [^\n]*/, 'var _ccStClip = null;')].join('\n');
 const U = 4;
@@ -168,7 +168,7 @@ function env() {
     function _ccSpotsOf() { return [{ section: 'intro', run: 1, secName: 'Intro', tokens: [{ chord: 'A' }] }, { section: 'verse 1', run: 1, secName: 'Verse 1', tokens: [] }, { section: 'chorus', run: 1, secName: 'Chorus', tokens: [] }, { section: 'chorus', run: 2, secName: 'Chorus', tokens: [] }]; }
     function _ccOrd(n) { return n === 2 ? '2nd' : n + 'th'; }
     function _ccBook() { return book; }
-    function _ccMe() { return 'Ada'; }
+    function _ccMe() { return 'Ada'; } function _ccBookId() { return ''; } function _ccOwnHere() { return []; } function _ccPsMainHas() { return false; }
     function _ccWrite(base, change, kept) { book = change(book); return kept(book) ? Promise.resolve(book) : Promise.reject(new Error('no')); }
     function _sbmAskUnsaved() { return Promise.resolve(asked); }
     function _ccDirty() { return !!(_ccS && _ccS.draft && _ccS.draft.dirty); }

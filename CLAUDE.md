@@ -47,7 +47,7 @@ The ones worth knowing; there are around 29 in all.
 
 | Table | Purpose |
 |-------|---------|
-| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-214) |
+| `songs` | Song library: metadata, lyrics, youtube, attachments. `display_style.cover` is the song's own picture in the Music Library (gotcha 159); `display_style.chordBook` its chord cards, sequences, written-out passages and instrument parts (gotchas 174, 207-214); `display_style.bookPass` a songbook's own written-out parts (gotcha 217) |
 | `song_shelf_art` | A picture for one of the Music Library's category cards, one row per card key ('season:advent', 'theme:grace', 'hymns'...). A category is a RULE, not a row, so its picture has nowhere on a song to live. `migrations/2026-12-14_song_shelf_art.sql`. See gotcha 159 |
 | `orders` | Worship orders (service and song orders) |
 | `order_items` | Everything inside an order. `customizations` holds the lyric fields; `slides` holds what actually gets projected |
@@ -13418,6 +13418,43 @@ the anon key -- verify as `postgres`, not as the app.
     - Eight tiles: 7.8px labels at 360px (`.sbv-tiles--8`).
     `tools/auto-scroll-harness.js` checks it (33 checks), with 20 mutation
     cases.
+
+217. **A songbook may have its own way of a written-out part; the song keeps
+    the one it had.** From the operator (2026-12-24), with a songsheet written
+    out note for note on a song and its last chorus up in A flat, and a
+    service whose chords have that chorus in G: "I want that notation to be
+    saved as the main song in the song library. And this version in the 25 Dec
+    should cater to the keys that has been written out in the songbook". The
+    notes were the song's, one set for every songbook, as drawings, choir
+    parts and takes once were (gotchas 177, 179, 184).
+    - **Kept beside the chord book, not in it**: `display_style.bookPass =
+      { '<songbook>': { '<part id>': passage } }`, the songbook as
+      `_sbmBookNow` names it. A copy of the app from before this rewrites
+      `chordBook` with only what it knows (gotcha 215) and leaves the rest of
+      `display_style` alone, so it shows the song's own notes and loses
+      nothing. No migration.
+    - **Read in one place**, `_ccBook(base)`: this songbook's own part in the
+      place of the song's with the same id (`passHere`; `own: true`, never
+      stored), so every page, Play and card has it. `_ccS.main` is the
+      switch "This songbook / Master copy" on the whole song's page and the
+      list, shown only where a songbook has some of its own.
+    - **Every write to the song goes on through `_ccWrite`, which reads the
+      stored book, never `_ccBook`** -- a list with a songbook's parts laid
+      over it written back would be the song's from then on. A songbook's go
+      through `_ccOwnWrite`: read fresh, one songbook's changed, read back.
+    - **Saving a changed part** (`_ccPsWhose`): the songbook's own stays its
+      own; the song's, changed from a songbook, asks "Save these notes
+      where?" -- This songbook, or Master copy (every songbook's; the name
+      Versions gives the library's song, never "main song") -- by the
+      unsaved-changes toast with its middle button named (`other`). A part
+      just begun, or one opened under Master copy, is the song's, unasked.
+      "Use the master copy's" in place of Delete takes a songbook's own off.
+    - Other devices hear of it with the chord cards (`_ccLiveOf`, `_ccAdopt`).
+    - Not done: Use on an earlier service's copy (gotcha 184) brings its
+      drawings and takes, not its own notes; and a part is moved to another
+      key by whoever writes it -- there is no button for it.
+    `tools/songbook-own-notes-harness.js` checks it (55 checks, over a
+    stand-in database), with 22 mutation cases.
 
 ## Quick Commands for Claude Code
 
