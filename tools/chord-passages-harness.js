@@ -177,7 +177,7 @@ section('4. the changes made on the grid');
 }
 
 // ---- the sheet, run with what it reads stood in ----
-const SHEET_FNS = ['_ccPsSecs', '_ccPsWhere', '_ccPsKeyName', '_ccPsLenName', '_ccPsLen', '_ccPsShown', '_ccPrGeo', '_ccPrRange', '_ccPrNotesHtml', '_ccPrHtml',
+const SHEET_FNS = ['_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccScParts', '_ccPsWhose', '_ccOwnTag', '_ccOwnTgHtml', '_ccPsSecs', '_ccPsWhere', '_ccPsKeyName', '_ccPsLenName', '_ccPsLen', '_ccPsShown', '_ccPrGeo', '_ccPrRange', '_ccPrNotesHtml', '_ccPrHtml',
   '_ccPsDo', '_ccPsUndo', '_ccPsSave', '_ccPsAct', '_ccPsPlay', '_ccPsBookHtml', '_ccPsCardHtml', '_ccPsEditHtml', '_ccPsFootHtml', '_ccPsViewHtml', '_ccPsSpeedHtml', '_ccPsSegHtml', '_ccBlack', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsPicks', '_ccPsBarAt', '_ccPsAbc', '_ccPsKeyOf', '_ccPsKeysHtml', '_ccStMarksHtml', '_ccStMarks', '_ccMkOver', '_ccMkDyns', '_ccMkOpen', '_ccMkType', '_ccMkNext', '_ccMkDo', '_ccMkHtml', '_ccStSep', '_ascBtn', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv', '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccPsSound', '_ccScStripHtml', '_ccScWords', '_ccPsMine', '_ccPsSecName'];
 const LENS = (SRC.match(/  var _CC_LENS = [^\n]*/) || ['var _CC_LENS = [];'])[0] + ' var _ccIns = null; function _ccNamesBtn() { return ""; } function _ccInsBtn() { return ""; } function _ccPsOrnHtml() { return ""; } function _ccStSlidesHtml() { return ""; }';
 const PRVARS = (SRC.match(/  var CC_PR_LO = [^\n]*/) || ['var CC_PR_LO = 36, CC_PR_HI = 96;'])[0];
@@ -192,7 +192,8 @@ function sheetEnv() {
   env._asc = null;
   vm.createContext(env);
   vm.runInContext(`
-    var _ccS = null, _ccNow = '', _ccVoices = [], _ccTimers = [], _ccOut = {};
+    var _ccS = null, _ccNow = '', _ccVoices = [], _ccTimers = [], _ccOut = {}, _ccLiveMem = null;
+    function _sbBaseSongId(s) { return s.id; } function _ccLib() { return null; } function _ccSheetOf() { return { rows: [], spots: _ccSpotsOf() }; }
     function _ccL() { return window.lhcChords; }
     function _ccSongOf() { return { id: 's1', title: 'Song' }; }
     function _ccSteps() { return 2; }
@@ -201,6 +202,7 @@ function sheetEnv() {
     function _ccShown(c) { return c; }
     function _ccWordsOf(c) { return c; }
     function _ccMe() { return 'Ada'; }
+    function _ccBookId() { return ''; } function _ccOwnHere() { return []; } function _ccPsMainHas() { return false; }
     function _sbSungKey() { return 'G'; }
     function _ccBook() { return _ccL().book(stored); }
     function _ccPaint() { painted++; }

@@ -142,9 +142,9 @@ section('1. several at once');
 const FNS = ['_ccPsLenName', '_ccPsLen', '_ccPsDo', '_ccPsUndo', '_ccPsAct', '_ccPsKey', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsFootHtml', '_ccStPref', '_ccStPut', '_ccStNote', '_ccStGhost', '_ccStAt', '_ccStWould', '_ccStMoved',
   '_ccStDown', '_ccStMove', '_ccStUp', '_ccStPick', '_ccStWrite', '_ccStDrop', '_ccStStep', '_ccStSign', '_ccStBarHtml', '_ccPsTri', '_ccPsStep', '_ccPsTriBtn', '_ccPsBarAt', '_ccPsAbc', '_ccPsKeyOf', '_ccPsKeysHtml', '_ccPsShown', '_ccStMarksHtml', '_ccStMarks', '_ccMkOver', '_ccMkDyns', '_ccMkOpen', '_ccMkType', '_ccMkNext', '_ccMkDo', '_ccMkHtml', '_ccStSep', '_ascBtn', '_ccStMany', '_ccStChosen', '_ccStChoose', '_ccStLenOf', '_ccStCount', '_ccStDv',
   '_ccStMovedAll', '_ccStGhostAll', '_ccStTipHtml', '_ccStPlace', '_ccStHover', '_ccStBoxHtml', '_ccStPt', '_ccStEdge', '_ccStDo', '_ccStChosenHtml', '_ccStSelTip', '_ccStMode', '_ccStPicked', '_ccStWords', '_ccStWordsHtml', '_ccStWordOf', '_ccStPaint',
-  '_ccPsSecs', '_ccPsWhere', '_ccPsMine', '_ccPsSecName', '_ccPsCardHtml', '_ccPsOpen', '_ccPsLeave', '_ccPsSave', '_ccPsPlay', '_ccPsSound', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScPlay', '_ccScStripHtml', '_ccScBtnHtml'];
+  '_ccPsSecs', '_ccPsWhere', '_ccPsMine', '_ccPsSecName', '_ccPsCardHtml', '_ccPsOpen', '_ccPsLeave', '_ccPsSave', '_ccPsWhose', '_ccOwnTag', '_ccOwnTgHtml', '_ccPsPlay', '_ccPsSound', '_ccScParts', '_ccScWords', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccScOpen', '_ccScHtml', '_ccScSize', '_ccScPlayWords', '_ccSeeHtml', '_ccScArt', '_ccScPlay', '_ccScStripHtml', '_ccScBtnHtml'];
 const line = (re, or) => (SRC.match(re) || [or])[0];
-const VARS = [line(/  var _CC_LENS = [^\n]*/, 'var _CC_LENS = [];'), line(/  var _CC_ST_KEY = [^\n]*/, 'var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'), line(/  var _ccStClip = [^\n]*/, 'var _ccStClip = null;')].join('\n');
+const VARS = [line(/  var _CC_LENS = [^\n]*/, 'var _CC_LENS = [];'), line(/  var _CC_ST_KEY = [^\n]*/, 'var _CC_ST_KEY = "", _ccStMem = "", _ccStD = null;'), line(/  var _ccStClip = [^\n]*/, 'var _ccStClip = null;'), line(/  var _CC_SC_KEY = [^\n]*/, 'var _CC_SC_KEY = "", _ccScSzMem = null;'), line(/  var _CC_CLEF = [^\n]*/, 'var _CC_CLEF = "";'), 'var _ccLiveMem = null;'].join('\n');
 const U = 4;
 const geoOf = () => ({ u: U, W: 400, H: 500, y0: 0, heads: [], byTick: {}, sys: [
   { r: 100, l: 180, b: 230, x0: 5, x1: 390, slots: [0, 2, 4, 6].map((t, i) => ({ t: t, x: 60 + i * 40 })) },
@@ -167,8 +167,9 @@ function env() {
     function _ccSteps() { return 0; }
     function _ccSpotsOf() { return [{ section: 'intro', run: 1, secName: 'Intro', tokens: [{ chord: 'A' }] }, { section: 'verse 1', run: 1, secName: 'Verse 1', tokens: [] }, { section: 'chorus', run: 1, secName: 'Chorus', tokens: [] }, { section: 'chorus', run: 2, secName: 'Chorus', tokens: [] }]; }
     function _ccOrd(n) { return n === 2 ? '2nd' : n + 'th'; }
+    function _ccLib() { return null; } function _ccSheetOf() { return { rows: [], spots: _ccSpotsOf() }; } function _ccPsKeyName() { return 'F'; } function _ccShown(c) { return c; }
     function _ccBook() { return book; }
-    function _ccMe() { return 'Ada'; }
+    function _ccMe() { return 'Ada'; } function _ccBookId() { return ''; } function _ccOwnHere() { return []; } function _ccPsMainHas() { return false; }
     function _ccWrite(base, change, kept) { book = change(book); return kept(book) ? Promise.resolve(book) : Promise.reject(new Error('no')); }
     function _sbmAskUnsaved() { return Promise.resolve(asked); }
     function _ccDirty() { return !!(_ccS && _ccS.draft && _ccS.draft.dirty); }
@@ -372,8 +373,10 @@ section('4. the whole song');
   check('in the order it is sung, not the order written; a part with none says so; one of no section last', R(`_ccScParts(_ccSongOf(), _ccBook()).map(function(x) { return x.p ? x.p.id + ':' + x.name : 'none:' + x.name; })`), ['in:Intro', 'v1:Verse 1', 'none:Chorus', 'c2:Chorus, the last time', 'co:Coda']);
   check('how much is written: a pickup is no bar', R('_ccScWords(_ccBook().pass)'), '4 parts, 5 bars');
   R(`_ccScOpen()`);
+  // its headings and their buttons are behind Edit parts (sheet-music-view-harness)
+  R('_ccS.scParts = true');
   const pg = R('_ccScHtml()') || '';
-  check('its page: Play it all, a way to each part, each one\'s music, to change it, to play on from it', [/data-cc-run="score" data-cc-act="pass-sall"/.test(pg), (pg.match(/data-cc-act="pass-sgo"/g) || []).length, (pg.match(/data-sc-music="/g) || []).length, /data-cc-act="pass-sedit" data-id="v1"/.test(pg), /data-cc-act="pass-sfrom" data-id="c2"/.test(pg)], [true, 5, 4, true, true]);
+  check('its page: Play it all, a way to each part, each one\'s music, to change it, to play on from it', [/data-cc-run="score" data-cc-act="pass-sall"/.test(pg), (pg.match(/<option value="\d">/g) || []).length, (pg.match(/data-sc-music="/g) || []).length, /data-cc-act="pass-sedit" data-id="v1"/.test(pg), /data-cc-act="pass-sfrom" data-id="c2"/.test(pg)], [true, 5, 4, true, true]);
   check('...the part not written, and the way to write it', [/<b>Chorus<\/b><small>Not written out yet<\/small>/.test(pg), /data-cc-act="pass-new" data-at="chorus#1"/.test(pg)], [true, true]);
   // played: a second a beat
   const run = () => { let n = 0; for (;;) { const t = E.timers.map((x, i) => ({ x, i, due: x.at + x.ms / 1000 })).filter(o => o.x.f).sort((a, b) => a.due - b.due || a.i - b.i)[0]; if (!t || n++ > 200) return n; E.now = Math.max(E.now, t.due); const f = t.x.f; t.x.f = null; f(); } };
@@ -392,7 +395,7 @@ section('4. the whole song');
   // said where it was missed
   const here = { line: { section: 'intro', run: 1, secName: 'Intro' } }; E.HERE = here;
   const strip = R('_ccScStripHtml(book, _ccPsMine(book, HERE), _ccPsSecName(HERE))') || '';
-  check('a chord\'s card says the part is written out in full, first, with the way to it', [/<b>Intro is written out in full<\/b>/.test(strip), /pass-open" data-id="in">See the notes/.test(strip), /pass-score">The whole song/.test(strip), /_ccRenHtml\(\) \+ _ccScStripHtml\(now\.book, _ccPsMine\(now\.book, here\), _ccPsSecName\(here\)\)/.test(fnSrc('_ccCardHtml') || '')], [true, true, true, true]);
+  check('a chord\'s card says the part is written out in full, first, with the way to it', [/<b>Intro is written out in full<\/b>/.test(strip), /pass-see" data-id="in" data-spot="">See the notes/.test(strip), /pass-score">The whole song/.test(strip), /_ccRenHtml\(\) \+ _ccScStripHtml\(now\.book, _ccPsMine\(now\.book, here\), _ccPsSecName\(here\), S\.spot\)/.test(fnSrc('_ccCardHtml') || '')], [true, true, true, true]);
   const card = R('_ccPsCardHtml(book, HERE)') || '';
   check('...and beginning a new one is called that', [/Write out the notes for/.test(card), /Start another for Intro, from its chords/.test(card)], [false, true]);
   E.HERE2 = { line: { section: 'chorus', run: 1, secName: 'Chorus' } };
@@ -405,7 +408,7 @@ section('4. the whole song');
 Promise.resolve().then(() => {
   check('...straight to them when nothing was typed', R('[_ccS.view, _ccS.pass && _ccS.pass.id, _ccS.pd]'), ['pass', 'in', null]);
   check('on the song itself: a button when it has any, none when it has not', [/onclick="WO\.sbmScore\(\)"/.test(R('_ccScBtnHtml(_ccSongOf())') || ''), R('(function() { var b = book; book = { pass: [] }; var h = _ccScBtnHtml(_ccSongOf()) + _ccScStripHtml(book); book = b; return h; })()')], [true, '']);
-  check('...in the controls, in More, and exported', [/_ccScBtnHtml\(song\) \+ '<\/div>';/.test(fnSrc('_sbvControlsHtml') || ''), /\['fa-music', 'Written-out notes[^\n]*WO\.sbmScore\(\)/.test(SRC), /sbmScore: sbmScore/.test(SRC)], [true, true, true]);
+  check('...in the controls, in More, and exported', [/_ccScBtnHtml\(song\) \+ '<\/div>';/.test(fnSrc('_sbvControlsHtml') || ''), /\['fa-music', 'Sheet music[^\n]*WO\.sbmScore\(\)/.test(SRC), /sbmScore: sbmScore/.test(SRC)], [true, true, true]);
 
   section('5. the words between the staves');
   // a line whose height does not come back the same after being written out
