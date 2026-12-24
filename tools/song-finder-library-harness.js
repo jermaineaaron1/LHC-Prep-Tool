@@ -421,6 +421,27 @@ check('WO lends its year rule, not a copy of it', /orderWhen: _woOrderWhen,/.tes
 ['sfShelves', 'sfTabsRow', 'sfSideRail', 'asmGuide', 'asmPaste', 'newSongPasteBox', 'newSongLinkInput', 'newSongDupes', 'newSongPastePreview']
   .forEach(id => check('#' + id + ' is on the page', SRC.indexOf('id="' + id + '"') >= 0, true));
 check('the page is the Music Library', /<section id="songFinderView" class="sf-ml"/.test(SRC), true);
+// (2026-12-24) "Swap the places between the songs and the categories. The
+// individual songs should take priority." Three rows of cards above the
+// catalogue put the first song 888px down a 1500x900 screen.
+check('the songs come before the categories in the page',
+  SRC.indexOf('id="sfResultsGrid"') < SRC.indexOf('id="sfShelves"'), true);
+// ...which means a card chosen at the foot changes a list that is off the
+// TOP of the screen, where before it was off the bottom. Either way now.
+check('  a category chosen brings the catalogue back into view, either way',
+  /if \(ct < 0 \|\| ct > window\.innerHeight \* 0\.85\) card\.scrollIntoView/.test(modFn('sfShelf')), true);
+// "When clicking into a song ... make the top of the box sit at the edge of
+// the screen" -- the panel is drawn inline only at 1080px and up; below it
+// the same element is a fixed overlay and the page behind does not move.
+check('a song opens with its own panel at the top of the screen',
+  /_lpScrollPanelToTop\(\);/.test(modFn('openLyricsPreviewModal')), true);
+const lpTop = (() => { try { return topFn('_lpScrollPanelToTop') || ''; } catch (e) { return ''; } })();
+check('  only where that panel is drawn inline in the page',
+  /if \(!modal \|\| !panel \|\| modal\.parentNode !== panel\) return;/.test(lpTop), true);
+check('  after two frames: opening narrows the list and the page relayouts',
+  /requestAnimationFrame\(function\(\) \{\s*\n?\s*requestAnimationFrame/.test(lpTop.replace(/\r/g, '')), true);
+check('  the scroll Back puts the page to is captured before this runs',
+  modFn('openLyricsPreviewModal').indexOf('STATE._sfScrollRestore = {') < modFn('openLyricsPreviewModal').indexOf('_lpScrollPanelToTop();'), true);
 check('the search says what it searches', /Search songs by the start of their title/.test(SRC), true);
 check('Ctrl+K focuses it as / does', /var ck = \(e\.ctrlKey \|\| e\.metaKey\) && !e\.altKey && \(e\.key === 'k' \|\| e\.key === 'K'\);\s*if \(!ck && /.test(SRC), true);
 const chooser = SRC.slice(SRC.indexOf('asc-content--ml'), SRC.indexOf('asc-content--ml') + 6000);
