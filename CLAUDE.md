@@ -13456,6 +13456,66 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/songbook-own-notes-harness.js` checks it (55 checks, over a
     stand-in database), with 22 mutation cases.
 
+218. **The sheet music follows the songbook, and See the notes goes to the
+    chord.** From the operator (2026-12-24), five marked-up screenshots: "I
+    want a good fullscreen view that emphasizes the notes just like looking at
+    the manuscript or proper sheet music, remove the highlighted area" (Play it
+    all with a chip a part; each part's heading and buttons) "and make the
+    overall spacing less by 20%"; the way in dressed up with "a music staff
+    graphic"; and "Whatever changes happens in the songbook, lyrics, chords
+    (removing, editing, adding) will be reflected in the sheet music view",
+    See the notes taking them "to the exact chord".
+    - **Which chord of the sheet is which moment of the notes is stored
+      nowhere: it is worked out each time** (`lhcChords.passTie`). A section's
+      letters are laid on the words under its notes (`tieOnto`, a second
+      voice's brackets left out), so a chord's letter says about when; and of
+      the moments round there, in order, the one whose notes and bass are the
+      chord's -- and whose songsheet name is -- is its place (`tieCost`,
+      `tieRun`, least cost over the whole section). Checked on the two songs
+      written out so far: Rose of Bethlehem's 228 chords each on the moment the
+      songsheet prints it, Wonderful Child's 140 all placed. Chords before a
+      section's first word go to the end of the part before; more chords than
+      there are moments share the ones there are.
+    - **The parts as this songbook has them are `_ccLive(song)`**, and every
+      page reads them there, never `_ccBook().pass` (that is what is stored):
+      the names over the notes are the songbook's chords in the key sung; a
+      section whose chords fit its notes only some half steps away has been put
+      in another key and its notes go there (`d`); a word changed is changed
+      under the notes, in as many pieces as it has notes. Nothing of it is
+      written to the database. **Master copy** shows a part as it was written.
+      The page looks again every two seconds, so a change on another device
+      arrives while it is open.
+    - **Only what CHANGED in the words is taken** ("Keep the PDF's words"): a
+      part keeps what the songbook said beside it when it was saved (`said`),
+      and a part from before that is told by the song library's words. Where
+      the notes always said something else, say it already, or only spell a
+      word shorter than it is held, they are left alone; so is a line there is
+      nowhere to put.
+    - **A name typed over the notes** that is not the songbook's chord is the
+      notes' own: `over[i].x` is what the songbook had there, and it is shown
+      only while the songbook still has it (`_ccLiveKeep`; no `w` with an `x`
+      is a name taken off). A name not touched is stored as it was, so the
+      master copy keeps its songsheet's.
+    - **The page** (`_ccScHtml`, `_ccScMount`): one white page, the title, the
+      parts one after another -- a double bar between them, the time and tempo
+      only where they change, each name small in a box, bars numbered on
+      through (`_ccScBars`) -- at 1.12 of abcjs's size where it was 1.4, as
+      many bars a line as fit, shared out evenly, and a line too full gets
+      fewer bars rather than smaller notes (`A.tight`). On Wonderful Child it
+      is under half as tall as it was. The headings, From here and Change are
+      behind **Edit parts**; the size is this device's (`lhc_cc_music_size`);
+      Play goes on from the note last tapped.
+    - **Full screen** (`_ccFs`) is the device's own on `document.documentElement`
+      -- not the sheet, or toasts and questions would not be drawn -- and a
+      window-filling page where there is none (an iPhone). Escape, the device
+      leaving it and closing the page all end it; the line being read stays
+      (`_ccScAt`, `S.scKeep`, `_ccScDrawn`). Read down, its buttons step aside.
+    - **See the notes** (`_ccSee`) marks the chord as far as the next one, its
+      bar tinted, its notes named, and says along the foot its bar, its word,
+      each hand's notes and what is played before the next chord.
+    `tools/sheet-music-view-harness.js` runs the matching on an invented song,
+    the parts, what is kept, the page and full screen, with 55 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

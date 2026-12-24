@@ -197,7 +197,7 @@ section('6. the box under the staff');
 section('7. the wiring');
 {
   const draw = fnSrc('_ccStDraw') || '', geo = fnSrc('_ccStGeo') || '', up = fnSrc('_ccStUp') || '', act = fnSrc('_ccPsAct') || '', key = fnSrc('_ccPsKey') || '', read = fnSrc('_ccStReadPaint') || '', names = fnSrc('_ccStNamesHtml') || '';
-  check('a line that runs past the paper: fewer bars, else smaller, never cut off', [/less = out > 1\.24 && A\.fewer \? A\.fewer\(\) : null/.test(draw), /if \(out > 1\.03\) \{ A\.k = A\.k \/ out; tune = draw\(A\.abc\); \}/.test(draw)], [true, true]);
+  check('a line that runs past the paper: fewer bars, else smaller, never cut off', [/while \(out > \(A\.tight \? 1\.05 : 1\.24\) && A\.fewer && tries\+\+ < 7\) \{ less = A\.fewer\(\);/.test(draw), /if \(out > 1\.03\) \{ A\.k = A\.k \/ out; tune = draw\(A\.abc\); \}/.test(draw)], [true, true]);
   check('the rows move up with their line when the lines close up', /\['r', 'l', 'b', 'w', 'm', 'd', 'o', 'e'\]\.forEach/.test(geo), true);
   check('they show wherever the music is read, and the guessed names stand down', [/_ccStMarksHtml\(geo, A\.p\)/.test(read), /if \(name && !\(p\.over && p\.over\.length\)\)/.test(names)], [true, true]);
   check('pressed on the page, the buttons, the keys', [/if \(mode === 'line' && P\.from\.mark\)/.test(up), /D && _ccMkDo\(act, v, \+\(b\.getAttribute\('data-d'\) \|\| 0\)\)/.test(act), /mkin === 'ps-over' \|\| mkin === 'ps-dynw'/.test(key)], [true, true, true]);

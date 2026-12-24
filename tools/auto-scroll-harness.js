@@ -152,7 +152,7 @@ section('3. begun and stopped');
   check('one button pauses, goes on, begins again', [/aria-label="Pause"/.test(h()), (b.R('_asc.off = true'), /aria-label="Go on"/.test(h())), (b.R('_asc.done = true'), /aria-label="Again from where it began"/.test(h()))], [true, true, true]);
   const tiles = fnSrc('_sbvTilesHtml') || '';
   check('its tile stands between Files and Draw', tiles.indexOf('data-tile="files"') > 0 && tiles.indexOf('data-tile="files"') < tiles.indexOf('data-tile="scroll"') && tiles.indexOf('data-tile="scroll"') < tiles.indexOf('data-tile="draw"'), true);
-  check('its button is over the whole song and over one part', [/\+ _ascBtn\(\) \+ _ccPsSpeedHtml\(/.test(fnSrc('_ccScHtml') || ''), /_ascBtn\(\)/.test(fnSrc('_ccPsViewHtml') || ''), /act === 'ps-ascroll'\) sbmScroll\('notes'\)/.test(SRC)], [true, true, true]);
+  check('its button is over the whole song and over one part', [/\+ _ascBtn\(\) \+ _ccNamesBtn\(\) \+/.test(fnSrc('_ccScHtml') || ''), /_ascBtn\(\)/.test(fnSrc('_ccPsViewHtml') || ''), /act === 'ps-ascroll'\) sbmScroll\('notes'\)/.test(SRC)], [true, true, true]);
   check('the songbook closed stops it', /_sbmViewClose\(\);[^\n]*\n\s*_ascStop\(\);/.test(sliceFrom(/^  function closeSongbook\(/) || ''), true);
   console.log('\n' + passes + ' passed, ' + failures + ' failed');
   process.exit(failures ? 1 : 0);

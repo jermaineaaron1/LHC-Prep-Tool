@@ -63,7 +63,7 @@ if (EXPECT_BROKEN) {
 }
 
 const ENGINE = (() => { const i = SRC.indexOf('window.lhcChords = (function() {'); const j = SRC.indexOf('\n})();', i); return i < 0 || j < 0 ? '' : SRC.slice(i, j + 6); })();
-const FNS = ['_ccBook', '_ccBookId', '_ccOwnHere', '_ccOwnWrite', '_ccOwnTake', '_ccWrite', '_ccAdopt', '_ccLiveOf', '_ccLib', '_ccL', '_sbDsFresh', '_sbRecDsWrite', '_sbRecDsWriteNow',
+const FNS = ['_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccScSize', '_ccScPlayWords', '_ccSeeHtml', '_ccBook', '_ccBookId', '_ccOwnHere', '_ccOwnWrite', '_ccOwnTake', '_ccWrite', '_ccAdopt', '_ccLiveOf', '_ccLib', '_ccL', '_sbDsFresh', '_sbRecDsWrite', '_sbRecDsWriteNow',
   '_ccPsSave', '_ccPsWhose', '_ccPsMainHas', '_ccPsAct', '_ccPsOpen', '_ccPsViewHtml', '_ccPsBookHtml', '_ccOwnTgHtml', '_ccOwnTag', '_ccScHtml', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsShown'];
 const J = (x) => JSON.parse(JSON.stringify(x));
 const wait = () => new Promise(r => setTimeout(r, 5));
@@ -92,7 +92,8 @@ function env(stored, bookId) {
   e.SBQ_SONGS = { updateDisplayStyle: (id, ds) => { db.writes++; if (db.keep) db.ds = J(ds); return Promise.resolve(); } };
   vm.createContext(e);
   vm.runInContext(PRE + '\n' + ENGINE + `
-    var _ccS = null, _ccNow = '', _CC_LENS = [];
+    var _ccS = null, _ccNow = '', _CC_LENS = [], _ccLiveMem = null, _CC_SC_KEY = 'k', _ccScSzMem = 0;
+    function _ccSheetOf() { return { rows: [], spots: [] }; } function _ccPsKeyName() { return 'F'; } function _ccShown(c) { return c; }
     function _sbmBookNow() { return bookNow; }
     function _sbmLiveSend() { sent++; }
     function _ccSongOf() { return { id: 's1', title: 'A Song' }; }
@@ -228,7 +229,7 @@ section('4. back to the main song\'s');
 section('5. what the pages say');
 {
   const st = MAIN(); st.bookPass = { [A]: { c: OWNC } };
-  const E = env(st, A); E.R('_ccS = { sid: "s1", base: "s1", view: "score" }');
+  const E = env(st, A); E.R('_ccS = { sid: "s1", base: "s1", view: "score", scParts: true }');
   const pg = E.R('_ccScHtml()') || '';
   check('the whole song: its own part marked, the main song\'s not', J([(pg.match(/class="cc-own"/g) || []).length, /in G<\/b><span class="cc-own"/.test(pg), /<b>Verse<\/b><small>/.test(pg)]), [1, true, true]);
   check('...and a switch, this songbook\'s on', J((pg.match(/data-cc-act="pass-main" data-v="[^"]*" aria-pressed="[^"]*"/g) || [])), ['data-cc-act="pass-main" data-v="" aria-pressed="true"', 'data-cc-act="pass-main" data-v="1" aria-pressed="false"']);

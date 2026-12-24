@@ -185,7 +185,7 @@ const E = {
 E.window = { lhcChords: C, STATE: { songs: [{ id: 'lib1', timeSignature: '4/4' }] }, addEventListener: (t, f) => { E.on[t] = f; }, removeEventListener: (t) => { delete E.on[t]; } };
 vm.createContext(E);
 vm.runInContext(`
-  var _ccS = { sid: 's1', base: 'lib1', view: 'book' }, _ccNow = '';
+  var _ccS = { sid: 's1', base: 'lib1', view: 'book' }, _ccNow = '', _ccLiveMem = null;
   function _ccL() { return window.lhcChords; }
   function _ccSongOf() { return { id: 's1' }; }
   function _ccSteps() { return 0; }
