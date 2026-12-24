@@ -13542,6 +13542,15 @@ the anon key -- verify as `postgres`, not as the app.
       new bars: nothing is lost. `delbars` is its way back once saved. A clip
       put into another key drops its notes' signs (`r`: they are counted from
       the key's own notes) and is spelt afresh; the editor's paste too.
+    - **What is copied brings what goes with it** (`passClip`, 2026-12-24;
+      the operator, a line sung three times: "make copied bars bring their
+      words with them"): the rolls and pauses of moments copied whole, the
+      words sung to it (the right hand's moments, where it plays: the left
+      hand alone brings none), the chord names over it and its signs. In new
+      bars all of it goes in; on a beat only its words do, and only where
+      nothing is sung yet -- a verse has its own. Cut leaves the words where
+      they were as well. Before, bars put in without words left the
+      songbook's chords for them bunched in the bars before.
     - **What is changed is a draft of the part** (`S.ls.parts[id]`), drawn in
       its place by `_ccScLive` -- which the page, its playing and its bar
       numbers all read -- until Save, with one Undo over all the parts.
@@ -13562,11 +13571,15 @@ the anon key -- verify as `postgres`, not as the app.
       0 and 5 after, the five a chord played just before a section's first
       word, which takes the new bar put before it. A chord that had no place
       before may still take one. The master copy's names are kept as they are.
+      WORDS TYPED under the notes in the editor let the names go: they say
+      which notes are which line, and a name held then would be held where it
+      was wrong (`D.ls`: the page's own save, where words come only with the
+      notes copied, holds them always).
     - The page is not painted again at each change: `_ccPaint` empties the
       sheet, which throws the scroll back; `_ccScMount` draws the changed part
       alone. `renderAbc` is given `selectTypes: false`: abcjs turned a note
       pressed on red, and left it so.
-    `tools/sheet-music-lasso-harness.js` checks it (141 checks), with 61
+    `tools/sheet-music-lasso-harness.js` checks it (158 checks), with 74
     mutation cases.
 
 ## Quick Commands for Claude Code

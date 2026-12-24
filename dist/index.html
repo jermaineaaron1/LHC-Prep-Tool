@@ -30607,6 +30607,31 @@ window.lhcChords = (function() {
     (list || []).forEach(function(n) { o[n.h === 'l' ? 'l' : 'r'] = true; o.e = Math.max(o.e, passT(s + n.s) + n.d); });
     return o;
   }
+  // Notes copied (is: their places), told from the first of them, and what
+  // goes with them. The operator, a line of a song copied to be sung three
+  // times and its words to be typed again: "make copied bars bring their
+  // words with them". The rolls and pauses of what is copied whole; the words
+  // sung to it -- the right hand's, where it plays -- the chord names over it
+  // and how it is played. off: so far into its bar (bar: how long that is).
+  function passClip(p, is) {
+    var bar = passBar(p.meter), ns = is.map(function(i) { return p.notes[i]; }), s0 = Math.min.apply(null, ns.map(function(n) { return n.s; })), end = Math.max.apply(null, ns.map(passEnd));
+    // whether what sounds at a moment is copied: struck there, else held; a rest is
+    var has = function(t, hand) {
+      if (t < s0 - 0.01 || t > end - 0.01) return false;
+      var of = function(h, struck) { return p.notes.filter(function(n) { return (!h || n.h === h) && (struck ? Math.abs(n.s - t) < 0.01 : n.s < t + 0.01 && passEnd(n) > t + 0.01); }); };
+      var q = hand ? of(hand, true) : []; if (!q.length && hand) q = of(hand); if (!q.length) q = of('', true); if (!q.length) q = of('');
+      return !q.length || q.some(function(n) { return ns.indexOf(n) > -1; });
+    }, on = function(x, o) { return Object.assign({ t: passT(x.t - s0) }, o); };
+    return {
+      notes: ns.map(function(n) { return Object.assign({}, n, { s: passT(n.s - s0) }); }), off: s0 - Math.floor(s0 / bar + 0.001) * bar, bar: bar,
+      marks: p.marks.filter(function(k) { var q = p.notes.filter(function(n) { return n.s === k.t; }); return q.length && q.every(function(n) { return ns.indexOf(n) > -1; }); }).map(function(k) { return on(k, { k: k.k }); }),
+      words: (p.words || []).filter(function(x) { return has(x.t, 'r'); }).map(function(x) { return on(x, { w: x.w }); }),
+      over: (p.over || []).filter(function(x) { return x.w && has(x.t); }).map(function(x) { return on(x, { w: x.w }); }),
+      dyn: (p.dyn || []).filter(function(x) { return has(x.t); }).map(function(x) { return on(x, Object.assign({ w: x.w }, x.e ? { e: passT(Math.min(x.e, end) - s0) } : x.u ? { u: 1 } : null)); })
+    };
+  }
+  // Whether there are words there already, which are kept.
+  function passSung(p, s, list) { var o = passSpan(s, list); return (p.words || []).some(function(x) { return x.t > o.s - 0.01 && x.t < o.e - 0.01; }); }
   // Whether those hands play anything there already.
   function passBusy(p, s, list) {
     var o = passSpan(s, list);
@@ -30628,8 +30653,8 @@ window.lhcChords = (function() {
   // To several (is: their places) it answers all of theirs (sels):
   // op: { k: 'moves', is, K, ds, dv, dm, h } | { k: 'lens', is, b, dot, tri }
   //   | { k: 'hands', is, h } | { k: 'dels', is } | { k: 'paste', s, notes, marks,
-  //   over (in place of what those hands had there) }
-  //   | { k: 'insbars', b, n, off, notes, marks } | { k: 'delbars', b, n }
+  //   words, over (in place of what those hands had there) }
+  //   | { k: 'insbars', b, n, off, clip (passClip), notes, marks } | { k: 'delbars', b, n }
   // op: { k: 'add', m, s, d, h } | { k: 'move', i, dm, ds } | { k: 'len', i, d }
   //   | { k: 'hand', i, h } | { k: 'del', i } | { k: 'mark', t, mk } | { k: 'bars', n }
   //   | { k: 'word', t, w, to } | { k: 'fill', notes, words, bars } | { k: 'played', s, d, ms, hs }
@@ -30757,6 +30782,8 @@ window.lhcChords = (function() {
       sels = some = (op.notes || []).map(function(n) { return Object.assign({}, n, { s: passT(s3 + n.s) }); }).filter(function(n) { return n.s < bar * PASS_MAX_BARS; });
       notes = notes.concat(some); clear();
       (op.marks || []).forEach(function(k) { var t = passT(s3 + k.t); if (!P.marks.some(function(x) { return x.t === t && x.k === k.k; })) P.marks.push({ t: t, k: k.k }); });
+      // their words too, where nothing is sung yet: a verse has its own
+      if (op.words && op.words.length && !passSung(P, s3, op.notes)) P.words = (P.words || []).concat(op.words.map(function(x) { return { t: passT(s3 + x.t), w: x.w }; }));
     }
     else if (op.k === 'insbars') {
       // bars put in before bar b (counted from nought), all from there on
@@ -30774,6 +30801,10 @@ window.lhcChords = (function() {
       sels = some = (op.notes || []).map(function(n) { return Object.assign({}, n, { s: passT(t4 + (op.off || 0) + n.s) }); });
       notes = notes.concat(again, some);
       (op.marks || []).forEach(function(k) { P.marks.push({ t: passT(t4 + (op.off || 0) + k.t), k: k.k }); });
+      // ...with their words, their names and how they are played
+      if (op.clip) ['words', 'over', 'dyn'].forEach(function(k) {
+        if ((op.clip[k] || []).length) P[k] = (P[k] || []).concat(op.clip[k].map(function(x) { return Object.assign({}, x, { t: passT(t4 + (op.off || 0) + x.t) }, x.e ? { e: passT(t4 + (op.off || 0) + x.e) } : null); }));
+      });
     } else if (op.k === 'delbars') {
       // bars taken out, with their words, names and signs; what follows
       // closes up. One bar is left, and a pickup's
@@ -30864,7 +30895,7 @@ window.lhcChords = (function() {
     PASS_DYN: PASS_DYN, passIsDyn: passIsDyn, passChordWords: passChordWords, passWide: passWide, passChordMove: passChordMove, passKeyMove: passKeyMove, markX: markX, markAt: markAt, passMarks: passMarks,
     staffBox: staffBox, staffX: staffX, passGrow: passGrow, passMoved: passMoved, passOdd: passOdd,
     lassoShape: lassoShape, lassoIn: lassoIn, readBars: readBars, readPlaces: readPlaces, readAt: readAt, readX: readX,
-    passBusy: passBusy, passRoom: passRoom, passShift: passShift,
+    passBusy: passBusy, passRoom: passRoom, passShift: passShift, passClip: passClip, passSung: passSung,
     INSTS: INSTS, INST_WORDS: INST_WORDS, normRow: normRow, normRows: normRows, wordLines: wordLines, bassOf: bassOf,
     rowAt: rowAt, rowFor: rowFor, PARTS: PARTS, partLines: partLines
   };
@@ -71756,9 +71787,12 @@ var WO = (function() {
     // once it was saved. So what will be shown is worked out, and a name not
     // where it was seen is kept there as the notes' own -- until the songbook
     // changes that chord. A chord that had no place before may take one.
-    // (The master copy shows its names as they are kept.)
-    if (!main && there && T) {
-      var placed = {}, p0 = before.filter(function(x) { return x.id === one.id; })[0], at0 = named(p0);
+    // Words typed under the notes are another matter: they say which notes
+    // are which line, and the names go where they now belong. (The master
+    // copy shows its names as they are kept.)
+    var p0 = before.filter(function(x) { return x.id === one.id; })[0], sung = function(p) { return JSON.stringify((p.words || []).map(function(x) { return [x.t, x.w]; })); };
+    if (!main && there && T && (D.ls || sung(p0) === sung(one))) {
+      var placed = {}, at0 = named(p0);
       Object.keys(at0).forEach(function(t) { placed[at0[t].spot || at0[t].w] = true; });
       for (var go = 0; go < 4; go++) {
         var is = named(out), kept = {}, moved = false;
@@ -72434,13 +72468,12 @@ var WO = (function() {
     if (act === 'ps-paste') {
       if (!_ccStClip) { showToast('Copy some notes first', ''); return true; }
       var same = _ccStClip.key == null || _ccStClip.key === _ccPsKeyOf(D.p, _ccSongOf(S.sid), D.p.step);
-      _ccPsDo({ k: 'paste', s: D.cur, notes: same ? _ccStClip.notes : _ccStClip.notes.map(function(n) { var q = Object.assign({}, n); delete q.r; return q; }), marks: _ccStClip.marks });
+      _ccPsDo({ k: 'paste', s: D.cur, notes: same ? _ccStClip.notes : _ccStClip.notes.map(function(n) { var q = Object.assign({}, n); delete q.r; return q; }), marks: _ccStClip.marks, words: _ccStClip.words });
       return true;
     }
     if (act === 'ps-copy' || act === 'ps-cut') {
       if (!is.length) { showToast('Choose the notes first', ''); return true; }
-      var s0 = D.p.notes[is[0]].s, whole = function(t) { return D.p.notes.every(function(n, i) { return n.s !== t || is.indexOf(i) > -1; }) && is.some(function(i) { return D.p.notes[i].s === t; }); };
-      _ccStClip = { notes: is.map(function(i) { return Object.assign({}, D.p.notes[i], { s: L.passT(D.p.notes[i].s - s0) }); }), marks: D.p.marks.filter(function(k) { return whole(k.t); }).map(function(k) { return { t: L.passT(k.t - s0), k: k.k }; }), key: _ccPsKeyOf(D.p, _ccSongOf(S.sid), D.p.step), off: s0 - Math.floor(s0 / bar + 0.001) * bar, bar: bar };
+      _ccStClip = Object.assign(L.passClip(D.p, is), { key: _ccPsKeyOf(D.p, _ccSongOf(S.sid), D.p.step) });
       if (act === 'ps-cut') _ccPsDo({ k: 'dels', is: is }); else _ccPsRedraw();
       showToast(_ccStCount(is.length) + (act === 'ps-cut' ? ' cut' : ' copied') + ': press the count under the bar they go to, then Paste', '');
       return true;
@@ -73293,14 +73326,14 @@ var WO = (function() {
     var said = '', acts = '';
     if (E.put && C) {
       var n = _ccStCount(C.notes.length), A = E.at, Y = A ? _ccLsPart(A.id) : null;
-      if (!Y) said = '<b>' + n + ' copied</b><small>Tap the beat they go on. To put them between two bars, tap the bar line.</small>';
+      if (!Y) said = '<b>' + n + (C.words && C.words.length ? ' and their words' : '') + ' copied</b><small>Tap the beat they go on. To put them between two bars, tap the bar line.</small>';
       else if (A.b != null) {
         var room = L.passRoom(Y.p.meter, _ccLsOff(Y.p), C.notes), before = A.b > (Y.p.pick ? 1 : 0), after = A.b < Y.p.bars;
         said = '<b>' + (before && after ? 'Between bars ' + _ccLsBarNo(A.id, A.b - 1) + ' and ' + _ccLsBarNo(A.id, A.b) : after ? 'Before bar ' + _ccLsBarNo(A.id, A.b) : 'After bar ' + _ccLsBarNo(A.id, A.b - 1)) + '</b><small>' + escapeHtml(of(A.id)) + '</small>';
         acts = word('ls-lay', 'data-v="bar"', room === 1 ? 'Put them in a new bar' : 'Put them in ' + room + ' new bars', 'In bars of their own there, everything after them later', 'fa-paste', ' cc-btn--primary');
       } else {
         var b1 = Math.floor(A.t / L.passBar(Y.p.meter) + 0.001), beat = L.passBeat(Y.p.meter), q = A.t - b1 * L.passBar(Y.p.meter), on = Math.abs(q / beat - Math.round(q / beat)) < 0.01, busy = L.passBusy(Y.p, A.t, C.notes);
-        said = '<b>' + _ccLsWhere(A.id, [b1]).replace(/^b/, 'B') + ', ' + (on ? '' : 'after ') + 'beat ' + (Math.floor(q / beat + 0.01) + 1) + '</b><small>' + escapeHtml(of(A.id)) + (busy ? ' \u00b7 there are notes there already' : '') + '</small>';
+        said = '<b>' + _ccLsWhere(A.id, [b1]).replace(/^b/, 'B') + ', ' + (on ? '' : 'after ') + 'beat ' + (Math.floor(q / beat + 0.01) + 1) + '</b><small>' + escapeHtml(of(A.id)) + (busy ? ' \u00b7 there are notes there already' : '') + (C.words && C.words.length && L.passSung(Y.p, A.t, C.notes) ? ' \u00b7 its own words stay' : '') + '</small>';
         acts = word('ls-lay', 'data-v="over"', busy ? 'Paste in their place' : 'Paste here', busy ? 'The notes there go, the copied ones in their place (Ctrl+V)' : 'The copied notes put in here (Ctrl+V)', 'fa-paste', ' cc-btn--primary') + (busy ? word('ls-lay', 'data-v="add"', 'Keep both', 'The copied notes put in with the notes there', 'fa-layer-group') : '');
       }
       acts += word('ls-none', '', 'Cancel', 'Back to choosing notes (Esc)', 'fa-xmark');
@@ -73368,8 +73401,7 @@ var WO = (function() {
   }
   function _ccLsCopy(cut) {
     var E = _ccLsOn(), L = _ccL(), X = E && E.id ? _ccLsPart(E.id) : null, is = E ? E.is : []; if (!X || !is.length) return;
-    var p = X.p, bar = L.passBar(p.meter), s0 = p.notes[is[0]].s, whole = function(t) { return p.notes.every(function(n, i) { return n.s !== t || is.indexOf(i) > -1; }) && is.some(function(i) { return p.notes[i].s === t; }); };
-    _ccStClip = { notes: is.map(function(i) { return Object.assign({}, p.notes[i], { s: L.passT(p.notes[i].s - s0) }); }), marks: p.marks.filter(function(k) { return whole(k.t); }).map(function(k) { return { t: L.passT(k.t - s0), k: k.k }; }), key: _ccLsKeyName(p), off: s0 - Math.floor(s0 / bar + 0.001) * bar, bar: bar };
+    _ccStClip = Object.assign(L.passClip(X.p, is), { key: _ccLsKeyName(X.p) });
     if (cut && !_ccLsDo(E.id, { k: 'dels', is: is })) return;
     _ccLsPut();
   }
@@ -73377,7 +73409,7 @@ var WO = (function() {
   function _ccLsLay(how) {
     var E = _ccLsOn(), L = _ccL(), A = E && E.at, X = A && _ccLsPart(A.id), C = _ccStClip; if (!X || !C) return;
     var notes = _ccLsClip(X.p), n = notes.length, off = _ccLsOff(X.p);
-    if (!_ccLsDo(A.id, A.b != null ? { k: 'insbars', b: A.b, n: L.passRoom(X.p.meter, off, C.notes), off: off, notes: notes, marks: C.marks } : { k: 'paste', s: A.t, notes: notes, marks: C.marks, over: how !== 'add' })) return;
+    if (!_ccLsDo(A.id, A.b != null ? { k: 'insbars', b: A.b, n: L.passRoom(X.p.meter, off, C.notes), off: off, notes: notes, marks: C.marks, clip: C } : { k: 'paste', s: A.t, notes: notes, marks: C.marks, words: C.words, over: how !== 'add' })) return;
     if (E.is.length < n && A.b == null) showToast('The part is full: ' + _ccStCount(E.is.length) + ' of ' + n + ' fitted', '');
   }
   function _ccLsHear() {
@@ -73458,7 +73490,7 @@ var WO = (function() {
       if (!whose || _ccS !== S || S.ls !== E) return false;
       var when = new Date().toISOString(), to = { book: [], main: [] };
       ids.forEach(function(id) {
-        var X = E.parts[id], w = X.own ? 'book' : whose, one = _ccLiveKeep({ tie: X.tie }, L.normPass(Object.assign({}, X.p, { when: when, by: X.p.by || _ccMe() })), song);
+        var X = E.parts[id], w = X.own ? 'book' : whose, one = _ccLiveKeep({ tie: X.tie, ls: true }, L.normPass(Object.assign({}, X.p, { when: when, by: X.p.by || _ccMe() })), song);
         to[w].push(w === 'main' ? _ccPsMain(one, X.tie, song) : one);
       });
       // saved by somebody else since it was begun here: said, not written over
