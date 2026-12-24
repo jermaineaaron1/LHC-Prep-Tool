@@ -108,7 +108,7 @@ function env(stored, bookId) {
     function _ccPsSecs() { return [{ key: 'verse#1', name: 'Verse' }, { key: 'chorus#1', name: 'Chorus' }]; }
     function showToast(m, t) { toasts.push([m, t]); }
     function _sbmAskUnsaved(o) { asks.push(o); return Promise.resolve(asked); }
-  ` + FNS.map(fnOrStub).join('\n'), e);
+  ` + FNS.concat([...new Set((SRC.match(/^  function _cc(?:Say|Alt)\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))].concat(['_ccScName', '_ccScBars'])).map(fnOrStub).join('\n'), e);
   e.R = (code) => { try { return vm.runInContext(code, e); } catch (x) { return 'threw: ' + x.message; } };
   return e;
 }

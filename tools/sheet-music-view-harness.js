@@ -223,8 +223,10 @@ function env(o) {
     function _ccPsSound(ctx, p, st, o, run, at, ph) { played.push([p.id, o.from || 0, run, p.notes.length]); return 1; }
     function _ccNames() { return false; } function _ccPsHear() {} function _ccStReadPaint() {} function _ccStMoment() { return tapped; } var tapped = null;
     function _ccFsSize() { sized++; } var sized = 0;
-    function _ccScMount() {}
-  ` + FNS.map(fnOrStub).join('\n'), e);
+    function _ccScMount() {} function _ccPsRedraw() {} function _ccStChoose() {}
+    var lines = null, wrote = []; function _sbmLinesOf() { return lines; } function _ccWordsOf(c, n) { return n ? _ccL().passChordMove(c, -n, _ccL().passKey('')) : c; } function _sbEditMayWrite() { return true; } function _sbSetCopyWords(s, x) { wrote.push(x); sheet = lines = x.split('\\n'); _ccLiveMem = null; }
+    function _ccBookId() { return ''; }
+  ` + FNS.concat([...new Set((SRC.match(/^  function _cc(?:Say|Alt)\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))].concat(['_ccScName', '_ccPsDo', '_ccPsUndo'])).map(fnOrStub).join('\n'), e);
   e.R = (code) => { try { return vm.runInContext(code, e); } catch (x) { return 'threw: ' + x.message; } };
   return e;
 }
@@ -273,6 +275,13 @@ section('4. the parts as this songbook has them');
   K.pass = [kept]; K.R('_ccLiveMem = null; _ccS.view = "score"');
   check('...and all of them are where they were seen', over(K.R('_ccLiveOne(_ccSongOf(), "v")')), '0:F 8:Bb6 16:C 24:F 32:Dm 36:Dm 44:G7 48:C7 56:F');
   check('...and what the songbook says there now', kept && kept.said, SHEET[2] + ' ' + SHEET[4]);
+  check('...said to be only in the notes, the songbook\'s words being formatted text', /Only in the notes: .*because its words were reworked/.test(J(K.toasts).map(x => x[0]).join(' ')));
+  // the songbook's words are lines: what is typed goes in them
+  const Y = env({ steps: 2, pass: [V()] }); Y.R('lines = sheet.slice(); _ccS.view = "pass"; _ccPsEdit("v")');
+  Y.R('_ccPsDo({ k: "over", t: 8, w: "Cmaj7" }); _ccPsDo({ k: "word", t: 8, w: "light" }); _ccPsDo({ k: "word", t: 24, w: "vale" }); _ccPsUndo(true)');
+  await Y.R('_ccPsSave()');
+  check('typed in the editor, it is written in the songbook, in the key its words are in; what was undone is not', J(Y.R('wrote.length && sheet.slice(1, 3)')), ['F       Bbmaj7  C         F', 'Morning light above the hill']);
+  check('...and the notes follow it', [J(Y.saved && Y.saved.v.over.filter(k => k.t === 8)), /In the songbook too: C \u2192 Cmaj7, \u201cstar\u201d \u2192 \u201clight\u201d/.test(J(Y.toasts).map(x => x[0]).join(' '))], [[{ t: 8, w: 'Cmaj7' }], true]);
   const N = env({ pass: [V({ over: PDF })] });
   N.R('_ccPsEdit("v"); _ccS.pd.p.bars = 5; _ccS.pd.p.over = _ccS.pd.p.over.map(function(k) { return { t: k.t, w: k.w }; })');
   await N.R('_ccPsSave()');
