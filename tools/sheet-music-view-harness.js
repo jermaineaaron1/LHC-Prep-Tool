@@ -181,7 +181,7 @@ section('3. words changed in the songbook');
 }
 
 // ---- the page's own functions, over a small songbook
-const FNS = ['_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccLiveSig', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScSize', '_ccScPlayWords', '_ccScPlaySay', '_ccScBars', '_ccSee', '_ccSeeHtml', '_ccScPlay', '_ccPsSave', '_ccPsEdit', '_ccPsAct', '_ccStTap',
+const FNS = ['_ccScLive', '_ccLsOn', '_ccLsHtml', '_ccLsEsc', '_ccPsMain', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccLiveSig', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScSize', '_ccScPlayWords', '_ccScPlaySay', '_ccScBars', '_ccSee', '_ccSeeHtml', '_ccScPlay', '_ccPsSave', '_ccPsEdit', '_ccPsAct', '_ccStTap',
   '_ccScStripHtml', '_ccScBtnHtml', '_ccScArt', '_ccStSeeHtml', '_ccStBarNos', '_ccOwnTag', '_ccPsSpeedHtml', '_ccFs', '_ccFsBind', '_ccScQuiet', '_ccScAt', '_ccScDrawn', '_ccPsSecs', '_ccOrd'];
 const VARS = ['_CC_SC_KEY', '_ccScSzMem', '_ccLiveMem', '_ccFsOn', '_ccFsT', '_CC_CLEF'].map(n => { const l = LINES.find(x => new RegExp('^  var ' + n + '\\b').test(x)); return l || ''; }).filter((l, i, a) => a.indexOf(l) === i).join('\n');
 function env(o) {
@@ -269,7 +269,9 @@ section('4. the parts as this songbook has them');
   K.R('_ccS.pd.p.over[1].w = "Bb6"; _ccS.pd.p.over = _ccS.pd.p.over.filter(function(k) { return k.t !== 40; }).concat([{ t: 44, w: "G7" }, { t: 36, w: "Dm" }]); _ccS.pd.p.notes[0].d = 6;');
   await K.R('_ccPsSave()');
   const kept = K.saved && K.saved.v;
-  check('kept: one typed over, with the chord it stands over; one of its own; one taken off; the rest as they were stored', J(kept && kept.over), [{ t: 0, w: 'F' }, { t: 8, w: 'Bb6', x: 'Bb' }, { t: 24, w: 'F' }, { t: 28, w: 'F7' }, { t: 36, w: 'Dm', x: '' }, { t: 40, w: '', x: 'Gm' }, { t: 44, w: 'G7', x: '' }]);
+  check('kept: one typed over, with the chord it stands over; one of its own; one taken off; the rest as they were stored', J(kept && kept.over), [{ t: 0, w: 'F' }, { t: 8, w: 'Bb6', x: 'Bb' }, { t: 24, w: 'F' }, { t: 28, w: 'F7' }, { t: 32, w: 'Dm', x: '' }, { t: 36, w: 'Dm', x: '' }, { t: 40, w: '', x: 'Gm' }, { t: 44, w: 'G7', x: '' }]);
+  K.pass = [kept]; K.R('_ccLiveMem = null; _ccS.view = "score"');
+  check('...and all of them are where they were seen', over(K.R('_ccLiveOne(_ccSongOf(), "v")')), '0:F 8:Bb6 16:C 24:F 32:Dm 36:Dm 44:G7 48:C7 56:F');
   check('...and what the songbook says there now', kept && kept.said, SHEET[2] + ' ' + SHEET[4]);
   const N = env({ pass: [V({ over: PDF })] });
   N.R('_ccPsEdit("v"); _ccS.pd.p.bars = 5; _ccS.pd.p.over = _ccS.pd.p.over.map(function(k) { return { t: k.t, w: k.w }; })');
