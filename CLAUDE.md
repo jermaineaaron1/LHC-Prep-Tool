@@ -13578,8 +13578,8 @@ the anon key -- verify as `postgres`, not as the app.
       sheet, which throws the scroll back; `_ccScMount` draws the changed part
       alone. `renderAbc` is given `selectTypes: false`: abcjs turned a note
       pressed on red, and left it so.
-    `tools/sheet-music-lasso-harness.js` checks it, and gotcha 220 (263
-    checks), with 152 mutation cases.
+    `tools/sheet-music-lasso-harness.js` checks it, and gotcha 220 (304
+    checks, gotcha 221 too), with 183 mutation cases.
 
 220. **What is typed over the sheet music is typed in the songbook; bars put
     in, taken out or copied never are.** From the operator (2026-12-24), six
@@ -13644,6 +13644,43 @@ the anon key -- verify as `postgres`, not as the app.
       a tone three times, with a held last "ry", "trem." and a closing G; the
       songsheet's bars 83-96 are its alternative "Songsheet ending".
     There is still no tremolo sign, only the word.
+
+221. **A + on every bar line puts an empty bar in, and an empty bar can be
+    chosen.** From the operator (2026-12-24), two + drawn on bar lines of the
+    Ending with "Add bar": "Please add a way to add an empty in between".
+    - **Where** (`_ccLsAdds`, `lhcChords.barLines`): on each bar line, middle
+      of the upper staff, while the page is being changed -- Edit parts or
+      Select -- never while it is only read, on an alternative looked at, or
+      while copied notes wait for a place (a bar line is then the place). Real
+      buttons over the picture (`.cc-ls-adds`), placed by their share of it.
+      The end of a line of music is the next one's start, so it has one; the
+      part's own start has one between the staves, unless a pickup is there.
+    - **Pressed** (`_ccLsAdd`): `insbars` with no notes, turning Select on
+      when it was not (drafts live in `S.ls`); twice within 400ms is one bar.
+      The new bar is CHOSEN (`E.bar` = { id, b }), as an empty bar tapped is
+      (`barAt`, `barBare`: nothing struck in it nor held into it): shaded,
+      with Write in it (`_ccLsBarWrite`: saved first, then the editor at that
+      bar, `S.pdTo`), Paste, and Remove bar -- which a bar with no notes to
+      choose had no way to before.
+    - **Which bar a line begins with is COUNTED off its bar lines** (`S.b0`,
+      `S.nb` in `_ccStGeo`; only when they add up to the part's bars). It was
+      told by the first thing on the line, and an empty bar has nothing: on a
+      phone, a line beginning with one was numbered a bar on and its bar
+      lines were taken for the wrong ones.
+    - **A button pressed while a name or a word is typed lost its press**
+      (live in #677): the press kept the text at once, which drew the row of
+      buttons again under the pointer. A button's CLICK keeps it now
+      (`_ccOnClick`), a mousedown on one does not take the cursor, and a field
+      left is kept 200ms later. What is typed counts as not saved
+      (`_ccDirty`).
+    - **The page stays where it is while a part is drawn again**: emptied for
+      that moment, it closed up under the reader and Chrome's scroll
+      anchoring, or the end of the page, moved it. `_ccStDraw` keeps the
+      part's height until it is drawn, and the sheet has `overflow-anchor:
+      none`.
+    - Testing: the preview tool's click takes the focus from a field BEFORE
+      its pointerdown, which no mouse does, and its first click or a
+      screenshot can resize the pane, which scrolls the page (`_ccFsSize`).
 
 ## Quick Commands for Claude Code
 

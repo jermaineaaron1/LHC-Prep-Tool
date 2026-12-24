@@ -332,6 +332,14 @@ section('7. read off the drawing');
   E.A.read = true;
   const r = R('_ccStGeo(BOX, TUNE, A)');
   check('only read: closer still, and nothing left under the last line', T(() => [r.sys[1].r < g.sys[1].r, r.y0, r.H < r.sys[1].l + 40]), [true, 0, true]);
+  // a bar with nothing in it has no place of its own: counted off the bar lines
+  const Q = { meter: '4/4', bars: 3, notes: [{ m: 60, s: 0, d: 4, h: 'r' }, { m: 62, s: 32, d: 4, h: 'r' }], words: [] }, A2 = T(() => C.passAbc(Q, 0, 'C', { slot: 0, per: 2 })), bl = (x) => ({ el_type: 'bar', abselem: { x: x } });
+  A2.k = 2; A2.read = true; A2.p = Q; E.A2 = A2;
+  E.TUNE2 = { lines: [{ staff: [{ voices: [[n(A2.segs[0].c, 40, 8, 0), bl(390)]] }, { voices: [[]] }] }, { staff: [{ voices: [[bl(150), n(A2.segs[1].c, 200, 8, 0), bl(390)], [bl(150), bl(390)]] }, { voices: [[]] }] }], engraver: E.TUNE.engraver };
+  const g2 = R('_ccStGeo(BOX, TUNE2, A2)');
+  check('each line knows the bar it begins with, one with nothing in it too', T(() => g2.sys.map(S => [S.b0, S.nb, S.t1])), [[0, 1, 16], [1, 2, 48]]);
+  check('...so its lines are where they are drawn', T(() => C.readBars(g2, Q, 1)), { b0: 1, xs: [54, 150, 390] });
+  E.A2.p = Object.assign({}, Q, { bars: 5 }); check('...and not when the count is not the part\'s', T(() => R('_ccStGeo(BOX, TUNE2, A2)').sys[1].b0), undefined);
   E.EL = { __byTick: { 0: [], 8: [] }, __sys: 1, querySelectorAll: () => [0, 4, 8].map(t => ({ t: t, getAttribute: () => String(t), classList: { add: () => lit.push(t), remove: () => {} } })) };
   const lit = []; E.lit = lit;
   R(`document.querySelector = function() { return EL; }; _ccPsLight(0)`);
