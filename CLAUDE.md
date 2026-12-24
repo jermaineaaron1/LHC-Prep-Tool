@@ -13578,8 +13578,8 @@ the anon key -- verify as `postgres`, not as the app.
       sheet, which throws the scroll back; `_ccScMount` draws the changed part
       alone. `renderAbc` is given `selectTypes: false`: abcjs turned a note
       pressed on red, and left it so.
-    `tools/sheet-music-lasso-harness.js` checks it, and gotcha 220 (304
-    checks, gotcha 221 too), with 183 mutation cases.
+    `tools/sheet-music-lasso-harness.js` checks it, and gotchas 220 to 222
+    (374 checks), with 238 mutation cases.
 
 220. **What is typed over the sheet music is typed in the songbook; bars put
     in, taken out or copied never are.** From the operator (2026-12-24), six
@@ -13681,6 +13681,53 @@ the anon key -- verify as `postgres`, not as the app.
     - Testing: the preview tool's click takes the focus from a field BEFORE
       its pointerdown, which no mouse does, and its first click or a
       screenshot can resize the pane, which scrolls the page (`_ccFsSize`).
+
+222. **What a press on the sheet music does is chosen along its foot: Choose,
+    Write, Lyrics, Erase.** From the operator (2026-12-24), a page with Edit
+    parts on and its left-hand notes ringed "Draw notes", a word with an
+    arrow into the next bar, "add lyric" by a chord: "I want to be able to
+    add/remove notes (also remove added and existing bars along with all the
+    content in the bar). Also, allow to add lyric line on the note/chord and
+    allow to remove existing lyric as well". All but moving a word could be
+    done already, and none of it was to be found.
+    - **Edit parts shows the four at once** (`_ccLsHtml`, `_CC_LS_TOOLS`), not
+      only Select; one pressed turns Select on with it in hand
+      (`_ccLsTool`, `E.tool`). Escape lets it go: Choose.
+    - **Write** (`lhcChords.writeAt`: the staff nearer, the line or space, the
+      nearest place across -- half beats, sixteenths for a short or dotted
+      note, thirds for a triplet, none in 6/8): the note is shown under the
+      mouse or the finger (`_ccLsAim`, `_ccLsWould`, `_ccLsHint`) and written
+      where it is let go, by the editor's own rules (`passOnStaff`,
+      `passJoin`). On a note there already it is only heard. Two fingers
+      still move the page.
+    - **Lyrics** (`singAt`, `singNext`): a note pressed takes a field under
+      it; Enter is the NEXT NOTE, with a word or without. Which note is
+      settled at the press DOWN: the word typed just before is kept by that
+      same press, the music is drawn again for it and moves under the
+      finger. A word is dragged to another note, and its chord name goes
+      with it when nothing is played where it was (`passOp` word `to`,
+      `names`).
+    - **Erase** (`_ccLsRub`): a note, a word or a chord name pressed, or a red
+      box: the notes in it, or the words and names where it holds none
+      (`passOp` `unsay`).
+    - **Any bar is chosen by a tap between its notes** (an empty one only,
+      until now): Copy bar, Choose its notes, Empty it (`passOp` `clear`: the
+      bar stays), Remove bar (Delete). Write in it takes up Write on the page;
+      More opens the part's own editor there.
+    - **What the songbook hears of it** (gotcha 220's `_ccSayShadow`): a word
+      typed or rubbed out is changed in the songbook; a bar emptied or
+      removed never is; a word MOVED is the same word -- moved in both
+      copies, or removing the bar it went to took it out of the songbook.
+    - With the lyrics in hand one finger moves the page, unless it began on a
+      word; the others say that two do (a touch screen only).
+    - Only the part changed is drawn again, unless its bars changed
+      (`_ccLsAfter(same)`): with Edit parts on, the whole page was, for a note.
+    - **No beat before a pickup is a place for a chord** (`tieMoments`): a
+      songbook's chord with no note of its own was put there, and the part
+      opened to be changed then had a whole first bar for its pickup.
+    - The last + is laid inside the page's width: sticking out, it put a bar
+      to scroll by under every part.
+    Section 13 of `tools/sheet-music-lasso-harness.js`.
 
 ## Quick Commands for Claude Code
 

@@ -64,7 +64,7 @@ if (EXPECT_BROKEN) {
 
 const ENGINE = (() => { const i = SRC.indexOf('window.lhcChords = (function() {'); const j = SRC.indexOf('\n})();', i); return i < 0 || j < 0 ? '' : SRC.slice(i, j + 6); })();
 const FNS = ['_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccScSize', '_ccScPlayWords', '_ccSeeHtml', '_ccBook', '_ccBookId', '_ccOwnHere', '_ccOwnWrite', '_ccOwnTake', '_ccWrite', '_ccAdopt', '_ccLiveOf', '_ccLib', '_ccL', '_sbDsFresh', '_sbRecDsWrite', '_sbRecDsWriteNow',
-  '_ccScLive', '_ccLsOn', '_ccLsHtml', '_ccPsMain', '_ccPsSave', '_ccPsWhose', '_ccPsMainHas', '_ccPsAct', '_ccPsOpen', '_ccPsViewHtml', '_ccPsBookHtml', '_ccOwnTgHtml', '_ccOwnTag', '_ccScHtml', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsShown'];
+  '_ccScLive', '_ccLsOn', '_ccLsHtml', '_ccLsToolsHtml', '_ccPsMain', '_ccPsSave', '_ccPsWhose', '_ccPsMainHas', '_ccPsAct', '_ccPsOpen', '_ccPsViewHtml', '_ccPsBookHtml', '_ccOwnTgHtml', '_ccOwnTag', '_ccScHtml', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsShown'];
 const J = (x) => JSON.parse(JSON.stringify(x));
 const wait = () => new Promise(r => setTimeout(r, 5));
 
@@ -92,7 +92,7 @@ function env(stored, bookId) {
   e.SBQ_SONGS = { updateDisplayStyle: (id, ds) => { db.writes++; if (db.keep) db.ds = J(ds); return Promise.resolve(); } };
   vm.createContext(e);
   vm.runInContext(PRE + '\n' + ENGINE + `
-    var _ccS = null, _ccNow = '', _CC_LENS = [], _ccLiveMem = null, _CC_SC_KEY = 'k', _ccScSzMem = 0;
+    var _ccS = null, _ccNow = '', _CC_LENS = [], _CC_LS_TOOLS = [], _ccLiveMem = null, _CC_SC_KEY = 'k', _ccScSzMem = 0;
     function _ccSheetOf() { return { rows: [], spots: [] }; } function _ccPsKeyName() { return 'F'; } function _ccShown(c) { return c; }
     function _sbmBookNow() { return bookNow; }
     function _sbmLiveSend() { sent++; }
