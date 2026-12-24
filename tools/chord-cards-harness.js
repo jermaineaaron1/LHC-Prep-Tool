@@ -340,6 +340,7 @@ const chipEnv = () => {
     function _ccPlayNotes(n, k, s) { ctx.played.push(k); }
     function _ccCustomise(tok) { ctx.wrote.push(tok.chord); }
     ${fnOrStub('_ccOnClick')}
+    ${fnOrStub('_ccLsOn')}
     ctx.tap = function(spot) {
       var cls = { list: [], add: function(c) { this.list.push(c); }, remove: function() {}, contains: function() { return false; } };
       var b = { disabled: false, classList: cls, getAttribute: function(k) { return k === 'data-cc-act' ? 'chip' : k === 'data-spot' ? spot : ''; } };

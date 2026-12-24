@@ -320,7 +320,7 @@ section('7. read off the drawing');
   section('8. the wiring');
   const mount = fnSrc('_ccPsMusicMount') || '', draw = fnSrc('_ccPsDraw') || '', edit = fnSrc('_ccPsEditHtml') || '', bind = fnSrc('_ccStBind') || '';
   check('the staff is what is written on unless the grid is chosen', [/on: _ccStPref\(\), tool: was && p\.notes\.length \? 'select' : 'write', many: null, K: K, pick: false/.test(fnSrc('_ccPsEdit') || ''), /if \(st\) return html \+ _ccStEditHtml\(D, touch\);/.test(edit)], [true, true]);
-  check('a press on the sheet goes to the staff first', /if \(_ccStDown\(e\)\) return;/.test(fnSrc('_ccPrDown') || ''), true);
+  check('a press on the sheet goes to the staff first', /if \(_ccLsDown\(e\) \|\| _ccStDown\(e\)\) return;/.test(fnSrc('_ccPrDown') || ''), true);
   check('a note written is drawn at once', /if \(st && ph\.__abc && window\.ABCJS\) \{ _ccPsDraw\(ph, A\); return; \}/.test(mount), true);
   check('...the same music only has its marks drawn again', /ph\.__A = A; if \(st\) _ccStPaint\(ph\); else _ccStReadPaint\(ph\); return;/.test(mount), true);
   check('no connection the first time: the grid offered', /data-cc-act="ps-on" data-v="grid">Write on the note grid/.test(draw), true);

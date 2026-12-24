@@ -64,7 +64,7 @@ if (EXPECT_BROKEN) {
 
 const ENGINE = (() => { const i = SRC.indexOf('window.lhcChords = (function() {'); const j = SRC.indexOf('\n})();', i); return i < 0 || j < 0 ? '' : SRC.slice(i, j + 6); })();
 const FNS = ['_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccScSize', '_ccScPlayWords', '_ccSeeHtml', '_ccBook', '_ccBookId', '_ccOwnHere', '_ccOwnWrite', '_ccOwnTake', '_ccWrite', '_ccAdopt', '_ccLiveOf', '_ccLib', '_ccL', '_sbDsFresh', '_sbRecDsWrite', '_sbRecDsWriteNow',
-  '_ccPsSave', '_ccPsWhose', '_ccPsMainHas', '_ccPsAct', '_ccPsOpen', '_ccPsViewHtml', '_ccPsBookHtml', '_ccOwnTgHtml', '_ccOwnTag', '_ccScHtml', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsShown'];
+  '_ccScLive', '_ccLsOn', '_ccLsHtml', '_ccPsMain', '_ccPsSave', '_ccPsWhose', '_ccPsMainHas', '_ccPsAct', '_ccPsOpen', '_ccPsViewHtml', '_ccPsBookHtml', '_ccOwnTgHtml', '_ccOwnTag', '_ccScHtml', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccPsSegHtml', '_ccPsSpeedHtml', '_ccPsShown'];
 const J = (x) => JSON.parse(JSON.stringify(x));
 const wait = () => new Promise(r => setTimeout(r, 5));
 

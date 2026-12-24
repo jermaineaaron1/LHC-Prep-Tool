@@ -13516,6 +13516,59 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/sheet-music-view-harness.js` runs the matching on an invented song,
     the parts, what is kept, the page and full screen, with 55 mutation cases.
 
+219. **Notes are chosen on the sheet music with a line drawn round them, and
+    a bar put in between two takes everything after it along.** From the
+    operator (2026-12-24), a loop drawn round the last run of a song's page:
+    "I want to be able to select a range of notes (lasso over) once selected I
+    want to be able to delete them or edit them or copy and paste them to
+    another bar or in between bars".
+    - **Select** (by Play, `ls-on`) turns the page's presses to it (`S.ls`,
+      `_ccLs*`; `_ccLsOn()` is the one test). A line drawn is a loop, or --
+      pulled straight, or along a run -- the box between its ends
+      (`lhcChords.lassoShape` / `lassoIn`, by the note HEADS); a tap adds a
+      note or lets it go; Shift adds. One part at a time. A finger draws at
+      once and TWO fingers move the page: the music is `touch-action: none`
+      while Select is on, so the page does not scroll under a finger by
+      itself. The bar along the foot (`_ccLsInner`) has Copy, Cut, Delete, the
+      arrows and octaves, the length, the other hand, Whole bar, Remove bar
+      and More (the editor, the same notes chosen); the keys are the
+      editor's.
+    - **Copied, they go where the page is tapped next** (`readAt`): a beat --
+      in place of what those hands had there for as long as they last, or
+      Keep both -- or a BAR LINE, in bars of their own, standing in them as
+      they stood in theirs (the clip's `off`). `passOp`'s `insbars` moves
+      every note, word, chord name, roll and sign after the line along, a
+      swell over it grows, and a note held over it is struck again after the
+      new bars: nothing is lost. `delbars` is its way back once saved. A clip
+      put into another key drops its notes' signs (`r`: they are counted from
+      the key's own notes) and is spelt afresh; the editor's paste too.
+    - **What is changed is a draft of the part** (`S.ls.parts[id]`), drawn in
+      its place by `_ccScLive` -- which the page, its playing and its bar
+      numbers all read -- until Save, with one Undo over all the parts.
+      `S.draft.dirty` is set, so every way out asks (`_ccGuard`, which the
+      sheet's X, the backdrop and Escape share now; Escape used to close the
+      editor over notes not saved). Save asks once where to (`_ccPsWhose`),
+      writes a songbook's own parts to the songbook whatever the answer, all
+      of them in one write each, and REFUSES a part whose stored `when` is not
+      the one it began from: said, and a second Save is a choice made
+      knowing.
+    - **A name nobody touched stays where it was seen when notes go or come.**
+      `passTie` finds each chord of the songbook its moment by the notes, so
+      after a save it could find another: measured on the two songs written
+      out, bars put in, taken out and emptied all through them, the names
+      shown changed in 81 of 192 and 54 of 174. `_ccLiveKeep` now works out
+      what WILL be shown from what it is about to keep and holds a name that
+      moved as the notes' own (`x`), until the songbook changes that chord;
+      0 and 5 after, the five a chord played just before a section's first
+      word, which takes the new bar put before it. A chord that had no place
+      before may still take one. The master copy's names are kept as they are.
+    - The page is not painted again at each change: `_ccPaint` empties the
+      sheet, which throws the scroll back; `_ccScMount` draws the changed part
+      alone. `renderAbc` is given `selectTypes: false`: abcjs turned a note
+      pressed on red, and left it so.
+    `tools/sheet-music-lasso-harness.js` checks it (141 checks), with 61
+    mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
