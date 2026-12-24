@@ -181,9 +181,9 @@ section('3. words changed in the songbook');
 }
 
 // ---- the page's own functions, over a small songbook
-const FNS = ['_ccScLive', '_ccLsOn', '_ccLsHtml', '_ccLsEsc', '_ccPsMain', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccLiveSig', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScSize', '_ccScPlayWords', '_ccScPlaySay', '_ccScBars', '_ccSee', '_ccSeeHtml', '_ccScPlay', '_ccPsSave', '_ccPsEdit', '_ccPsAct', '_ccStTap',
+const FNS = ['_ccScLive', '_ccLsOn', '_ccLsHtml', '_ccLsToolsHtml', '_ccLsEsc', '_ccPsMain', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccLiveSig', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScSize', '_ccScPlayWords', '_ccScPlaySay', '_ccScBars', '_ccSee', '_ccSeeHtml', '_ccScPlay', '_ccPsSave', '_ccPsEdit', '_ccPsAct', '_ccStTap',
   '_ccScStripHtml', '_ccScBtnHtml', '_ccScArt', '_ccStSeeHtml', '_ccStBarNos', '_ccOwnTag', '_ccPsSpeedHtml', '_ccFs', '_ccFsBind', '_ccScQuiet', '_ccScAt', '_ccScDrawn', '_ccPsSecs', '_ccOrd'];
-const VARS = ['_CC_SC_KEY', '_ccScSzMem', '_ccLiveMem', '_ccFsOn', '_ccFsT', '_CC_CLEF'].map(n => { const l = LINES.find(x => new RegExp('^  var ' + n + '\\b').test(x)); return l || ''; }).filter((l, i, a) => a.indexOf(l) === i).join('\n');
+const VARS = ['_CC_SC_KEY', '_ccScSzMem', '_ccLiveMem', '_ccFsOn', '_ccFsT', '_CC_CLEF', '_CC_LS_TOOLS'].map(n => { const l = LINES.find(x => new RegExp('^  var ' + n + '\\b').test(x)); return l || ''; }).filter((l, i, a) => a.indexOf(l) === i).join('\n');
 function env(o) {
   o = o || {};
   const e = Object.assign(Object.create(null), {
