@@ -339,6 +339,14 @@ section('7. read off the drawing');
   const g2 = R('_ccStGeo(BOX, TUNE2, A2)');
   check('each line knows the bar it begins with, one with nothing in it too', T(() => g2.sys.map(S => [S.b0, S.nb, S.t1])), [[0, 1, 16], [1, 2, 48]]);
   check('...so its lines are where they are drawn', T(() => C.readBars(g2, Q, 1)), { b0: 1, xs: [54, 150, 390] });
+  // the rests: where each is drawn, and that something stands there
+  { const Z = { meter: '4/4', bars: 1, notes: [{ m: 60, s: 0, d: 4, h: 'r' }], words: [] }, A3 = T(() => C.passAbc(Z, 0, 'C', { slot: 0, per: 1 })), z = (q, x) => ({ el_type: 'note', rest: { type: 'rest' }, startChar: q.c, abselem: { x: x, w: 7, top: 9, bottom: 5, elemset: [], notePositions: [] } }), of = (h) => A3.rests.filter(q => q.h === h);
+    A3.k = 2; A3.read = true; A3.p = Z; E.A3 = A3; E.TUNE3 = { lines: [{ staff: [{ voices: [[n(A3.segs[0].c, 40, 8, 0), z(of('r')[0], 100), z(of('r')[1], 200), bl(390)]] }, { voices: [[z(of('l')[0], 190)]] }] }], engraver: E.TUNE.engraver };
+    const g3 = T(() => R('_ccStGeo(BOX, TUNE3, A3)'));
+    check('each rest where it is drawn, on its own staff', T(() => g3.rests.map(q => [q.h, q.t, q.d, q.x0, q.x1, +(q.y0 - (q.h === 'r' ? g3.sys[0].r : g3.sys[0].l)).toFixed(2), +(q.y1 - q.y0).toFixed(2)])), [['r', 4, 4, 100, 107, -34.88, 15.5], ['r', 8, 8, 200, 207, -34.88, 15.5], ['l', 0, 16, 190, 197, -34.88, 15.5]]);
+    check('...a place across like a note\'s; not one a whole bar long, drawn in its middle', T(() => g3.at[0].map(q => [q.t, +q.x.toFixed(1)])), [[0, 44.9], [4, 104.9], [8, 204.9]]);
+    const Y = { meter: '4/4', bars: 1, notes: [], words: [] }, A4 = T(() => C.passAbc(Y, 0, 'C', { slot: 0, per: 1 })), w = (h) => A4.rests.filter(q => q.h === h)[0]; A4.k = 2; A4.read = true; A4.p = Y; E.A4 = A4; E.TUNE4 = { lines: [{ staff: [{ voices: [[z(w('r'), 190), bl(390)]] }, { voices: [[z(w('l'), 190)]] }] }], engraver: E.TUNE.engraver };
+    check('...an empty bar has two such, and no place by them', T(() => { const g4 = R('_ccStGeo(BOX, TUNE4, A4)'); return [g4.rests.length, g4.at[0].length]; }), [2, 0]); }
   E.A2.p = Object.assign({}, Q, { bars: 5 }); check('...and not when the count is not the part\'s', T(() => R('_ccStGeo(BOX, TUNE2, A2)').sys[1].b0), undefined);
   E.EL = { __byTick: { 0: [], 8: [] }, __sys: 1, querySelectorAll: () => [0, 4, 8].map(t => ({ t: t, getAttribute: () => String(t), classList: { add: () => lit.push(t), remove: () => {} } })) };
   const lit = []; E.lit = lit;
