@@ -7631,9 +7631,6 @@
           </div>
         </div>
 
-        <!-- The Music Library's shelves: collections at a glance (gotcha 156). -->
-        <div id="sfShelves" class="sf-shelfwrap"></div>
-
         <div id="sfResultsGrid">
         <!-- Song List Container (List View, not Grid) -->
         <div id="sfSongListCard" class="lhc-card" style="padding: 0; overflow: hidden;">
@@ -7895,6 +7892,13 @@
              list on a wide screen while no song is open (gotcha 156). -->
         <aside id="sfSideRail" class="sf-rail" aria-label="Add songs and open songbooks"></aside>
         </div>
+
+        <!-- The Music Library's shelves: collections at a glance (gotcha 156).
+             UNDER the catalogue since 2026-12-24, at the operator's word:
+             "the individual songs should take priority". Three rows of cards
+             above it meant 888px of page before the first song. A card
+             chosen here scrolls the list back into view (sfShelf). -->
+        <div id="sfShelves" class="sf-shelfwrap"></div>
 
         <!-- Desktop home for the library metrics. The brief puts statistics
              after the catalogue (position 6), not above it; on mobile the same
@@ -21157,6 +21161,29 @@ window.addEventListener('resize', function() {
   if (modal && modal.classList.contains('show')) _lpSyncModalParent(true);
 });
 
+// A song opens with its own panel at the top of the screen (the operator,
+// 2026-12-24). Only where the panel is drawn INLINE in the page -- at 1080px
+// and up, which is what _lpSyncModalParent has just decided: below that the
+// same element is a fixed full-viewport overlay and the page behind it does
+// not move. Two frames, because opening narrows the list to 380px and the
+// page relayouts: a scroll written in the same frame measures the old height
+// and is clamped short. The scroll the close puts back was captured before
+// this ran, so Back still lands where the song was opened from.
+var _LP_TOP_GAP = 8;
+function _lpScrollPanelToTop() {
+  var modal = document.getElementById('lyricsPreviewModal');
+  var panel = document.getElementById('sfWorkspacePanel');
+  if (!modal || !panel || modal.parentNode !== panel) return;
+  requestAnimationFrame(function() {
+    requestAnimationFrame(function() {
+      var y = window.scrollY || document.documentElement.scrollTop || 0;
+      var top = panel.getBoundingClientRect().top + y;
+      window.scrollTo({ top: Math.max(0, top - _LP_TOP_GAP), behavior: 'smooth' });
+    });
+  });
+}
+window._lpScrollPanelToTop = _lpScrollPanelToTop;
+
 // The floating "Scroll for more" cue is a body-level fixed element
 // positioned from #lyricsPreviewContent's rect, independent of the modal's
 // own show/hide state -- it must be hidden explicitly on close (and on any
@@ -32912,6 +32939,9 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       if (liturgyStatsSection) liturgyStatsSection.style.display = 'none';
     }
 
+    // The search demonstration never follows the user to another view.
+    if (viewId !== 'songFinderView' && typeof window._sfDemoStop === 'function') window._sfDemoStop();
+
     if (viewId === 'songFinderView') {
       // Auto-show All Songs when navigating to the page if nothing is displayed yet
       var container = $('songListContainer');
@@ -34219,8 +34249,14 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     _sfLeaveSong();
     STATE.filters.shelf = (STATE.filters.shelf === key && key) ? '' : key;
     renderSongs(true);
+    // The cards sit BELOW the catalogue since 2026-12-24, so one chosen at
+    // the foot of the page changes a list that is off the top of the screen.
+    // Bring it back whenever it is not comfortably in view -- either way.
     var card = document.getElementById('sfSongListCard');
-    if (card && card.getBoundingClientRect().top > window.innerHeight * 0.85) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (card) {
+      var ct = card.getBoundingClientRect().top;
+      if (ct < 0 || ct > window.innerHeight * 0.85) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
   }
   window.sfShelf = sfShelf;
 
@@ -36724,6 +36760,13 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   }
   window._sfDemoPick = _sfDemoPick;
 
+  // It is the SONGS PAGE's demonstration, and it is a fixed card on <body>:
+  // nothing else in the app would have hidden it, so leaving the page left it
+  // floating over Home (the operator, 2026-12-24, with a screenshot of just
+  // that). Every way out ends it at once -- another view, and opening a song.
+  function _sfDemoStop() { if (_sfDemoEnd) _sfDemoEnd(true); }
+  window._sfDemoStop = _sfDemoStop;
+
   function _sfSearchDemo() {
     // One at a time: an earlier run still going is ended now, timers and
     // listeners with it, or its clean-up would take the glow off the next.
@@ -37823,6 +37866,9 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   window._lpRenderSongHeader = _lpRenderSongHeader;
 
   function openLyricsPreviewModal(song) {
+    // The search demonstration is a fixed card over the page, so a song
+    // opening under it is the other way it outstayed its welcome.
+    if (typeof window._sfDemoStop === 'function') window._sfDemoStop();
     // Remember where the catalogue was so Back/Close can put it back. The
     // scroller is the page on desktop-browse and #songListContainer once the
     // master-detail split takes over, so both are captured.
@@ -37888,6 +37934,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     }
 
     openModal('lyricsPreviewModal');
+    _lpScrollPanelToTop();
   }
   
   function updateLyricsPreviewDisplay() {
@@ -186798,20 +186845,26 @@ window.LHC_Offline = (function () {
   }
 
   /* ── the shelves ── */
+  /* Half the height they were (the operator, 2026-12-24: "Make the cards for
+     the song suggestions smaller by 50% at least"): the icon moves BESIDE the
+     words rather than above them, so a card is one row of 56px where it was
+     two of 112. Height is the whole of it: a card is a LITTLE wider (180px
+     against 158) because one row needs the room, and measured, 6 of 26
+     names were being cut off before it got it. */
   #songFinderView.sf-ml .sf-shelves {
-    display:grid; grid-auto-flow:column; grid-auto-columns:minmax(158px,1fr); gap:12px;
-    margin:14px 0 8px; padding:2px 2px 10px; overflow-x:auto; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.2) transparent;
+    display:grid; grid-auto-flow:column; grid-auto-columns:minmax(180px,1fr); gap:9px;
+    margin:10px 0 6px; padding:2px 2px 8px; overflow-x:auto; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.2) transparent;
   }
   #songFinderView.sf-ml .sf-shelves:empty { display:none; }
   #songFinderView.sf-ml .sf-shelf {
     --sh:linear-gradient(135deg,#3b1650,#7c2d6b);
-    position:relative; display:grid; grid-template-columns:1fr auto; grid-template-rows:auto 1fr; align-items:start; gap:10px 8px;
-    min-height:104px; padding:12px 14px 13px; border:1px solid rgba(255,255,255,.12); border-radius:16px;
+    position:relative; display:grid; grid-template-columns:auto 1fr auto; grid-template-rows:auto; align-items:center; gap:0 8px;
+    min-height:56px; padding:7px 8px; border:1px solid rgba(255,255,255,.12); border-radius:13px;
     background:var(--sh); color:#fff; text-align:left; overflow:hidden; cursor:pointer;
-    box-shadow:0 10px 26px rgba(0,0,0,.28); transition:transform .18s ease, box-shadow .18s ease;
+    box-shadow:0 7px 18px rgba(0,0,0,.26); transition:transform .18s ease, box-shadow .18s ease;
   }
   #songFinderView.sf-ml .sf-shelf::after {
-    content:''; position:absolute; right:-36px; bottom:-46px; width:130px; height:130px; border-radius:50%;
+    content:''; position:absolute; right:-24px; bottom:-30px; width:84px; height:84px; border-radius:50%;
     background:radial-gradient(circle, rgba(255,255,255,.24), transparent 66%); pointer-events:none;
   }
   #songFinderView.sf-ml .sf-shelf:hover { transform:translateY(-2px); box-shadow:0 16px 32px rgba(0,0,0,.36); }
@@ -186823,11 +186876,29 @@ window.LHC_Offline = (function () {
   #songFinderView.sf-ml .sf-shelf.is-sf-empty:hover,
   #songFinderView.sf-ml .sf-shelf.is-sf-empty:focus-within { opacity:1; }
   #songFinderView.sf-ml .sf-shelf:focus-visible { outline:3px solid var(--ml-gold); outline-offset:2px; }
-  #songFinderView.sf-ml .sf-shelf-ico { grid-row:1; grid-column:1; width:38px; height:38px; display:grid; place-items:center; border-radius:12px; background:rgba(255,255,255,.17); font-size:1.05rem; }
-  #songFinderView.sf-ml .sf-shelf-txt { grid-row:2; grid-column:1 / -1; align-self:end; min-width:0; }
-  #songFinderView.sf-ml .sf-shelf-txt b { display:block; font-size:.98rem; font-weight:800; line-height:1.2; }
-  #songFinderView.sf-ml .sf-shelf-txt small { display:block; margin-top:2px; font-size:.7rem; color:rgba(255,255,255,.82); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #songFinderView.sf-ml .sf-shelf-n { grid-row:1; grid-column:2; font-size:1.4rem; font-weight:800; line-height:1; }
+  #songFinderView.sf-ml .sf-shelf-ico { grid-row:1; grid-column:1; width:28px; height:28px; display:grid; place-items:center; border-radius:9px; background:rgba(255,255,255,.17); font-size:.8rem; }
+  #songFinderView.sf-ml .sf-shelf-txt { grid-row:1; grid-column:2; align-self:center; min-width:0; }
+  /* Two lines at most rather than one cut short: with the subtitle gone the
+     56px has the room, and "Inviting the Holy Spirit" read "Inviting the
+     Holy..." on every screen narrower than a desk. */
+  #songFinderView.sf-ml .sf-shelf-txt b {
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2;
+    font-size:.83rem; font-weight:800; line-height:1.14; overflow:hidden;
+    /* A word the column cannot hold -- "Contemporary", "Thanksgiving" --
+       breaks with a hyphen where the browser has a dictionary and plainly
+       where it does not, rather than being cut off (gotcha 103's problem,
+       met again). Nothing is ever lost: measured at 360-1500px. */
+    -webkit-hyphens:auto; hyphens:auto; overflow-wrap:break-word;
+  }
+  #songFinderView.sf-ml .sf-shelf-txt small { display:block; margin-top:1px; font-size:.6rem; line-height:1.25; color:rgba(255,255,255,.82); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* The subtitle stays on the library's own row, where it says something
+     ("Christmas Eve . 24 Dec" tells the two Christmas cards apart). On the
+     other two every card read its own row's heading back -- "Season of the
+     church year" nine times under SEASONS OF THE CHURCH YEAR -- and that is
+     the room the single row needs for the name. */
+  #songFinderView.sf-ml .sf-shelfrow--season .sf-shelf-txt small,
+  #songFinderView.sf-ml .sf-shelfrow--theme .sf-shelf-txt small { display:none; }
+  #songFinderView.sf-ml .sf-shelf-n { grid-row:1; grid-column:3; font-size:1rem; font-weight:800; line-height:1; }
   #songFinderView.sf-ml .sf-shelf--hymns { --sh:linear-gradient(135deg,#4a0e1e,#b45309); }
   #songFinderView.sf-ml .sf-shelf--contemporary { --sh:linear-gradient(135deg,#0c4a6e,#7c3aed); }
   #songFinderView.sf-ml .sf-shelf--favs { --sh:linear-gradient(135deg,#831843,#e11d48); }
@@ -186851,11 +186922,11 @@ window.LHC_Offline = (function () {
   #songFinderView.sf-ml .sf-shelf--th4 { --sh:linear-gradient(135deg,#155e75,#06b6d4); }
   #songFinderView.sf-ml .sf-shelf--th5 { --sh:linear-gradient(135deg,#6b21a8,#a855f7); }
   /* ── the rows (2026-12-14): the library's own, the church year, the themes ── */
-  #songFinderView.sf-ml .sf-shelfwrap { margin:14px 0 4px; }
+  #songFinderView.sf-ml .sf-shelfwrap { margin:10px 0 4px; }
   #songFinderView.sf-ml .sf-shelfwrap:empty { display:none; }
   #songFinderView.sf-ml .sf-shelfrow + .sf-shelfrow { margin-top:4px; }
   #songFinderView.sf-ml .sf-shelfrow__h {
-    display:flex; align-items:center; gap:8px; margin:0 2px 7px; padding:0;
+    display:flex; align-items:center; gap:8px; margin:0 2px 5px; padding:0;
     color:var(--ml-soft); font-family:'Poppins',sans-serif; font-size:.68rem; font-weight:800;
     letter-spacing:.09em; text-transform:uppercase;
   }
@@ -186877,22 +186948,29 @@ window.LHC_Offline = (function () {
     position:absolute; inset:0; z-index:0; width:100%; height:100%;
     margin:0; padding:0; border:0; background:transparent; cursor:pointer;
   }
-  #songFinderView.sf-ml .sf-shelf-hit:focus-visible { outline:3px solid var(--ml-gold); outline-offset:-3px; border-radius:16px; }
+  #songFinderView.sf-ml .sf-shelf-hit:focus-visible { outline:3px solid var(--ml-gold); outline-offset:-3px; border-radius:13px; }
   #songFinderView.sf-ml .sf-sr {
     position:absolute; width:1px; height:1px; margin:-1px; padding:0;
     overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0;
   }
   #songFinderView.sf-ml .sf-shelf-ico,
   #songFinderView.sf-ml .sf-shelf-txt { position:relative; z-index:1; pointer-events:none; }
-  #songFinderView.sf-ml .sf-shelf-n { position:relative; z-index:1; margin-right:30px; pointer-events:none; }
+  #songFinderView.sf-ml .sf-shelf-n { position:relative; z-index:1; margin-right:19px; pointer-events:none; }
+  /* Still pinned, never in the grid flow (gotcha 159): in a row of its own it
+     would add its width to every card. On a 56px card the corner IS the
+     middle, so it is centred against the right edge. */
   #songFinderView.sf-ml .sf-shelf-q {
-    position:absolute; top:9px; right:10px; z-index:2;
-    width:26px; height:26px; display:grid; place-items:center; flex:none;
+    position:absolute; top:50%; right:7px; z-index:2; transform:translateY(-50%);
+    width:20px; height:20px; display:grid; place-items:center; flex:none;
     border:1px solid rgba(255,255,255,.34); border-radius:999px;
-    background:rgba(0,0,0,.26); color:#fff; font-size:.7rem; cursor:pointer;
+    background:rgba(0,0,0,.26); color:#fff; font-size:.56rem; cursor:pointer;
     transition:background .15s ease, transform .15s ease;
   }
-  #songFinderView.sf-ml .sf-shelf-q:hover { background:rgba(0,0,0,.52); transform:scale(1.08); }
+  /* It is drawn 20px on a 56px card, which is under what a finger can aim
+     at, so the TARGET is widened with a transparent ring instead of the
+     drawing (gotcha 28). It stays inside the card, which clips. */
+  #songFinderView.sf-ml .sf-shelf-q::after { content:''; position:absolute; inset:-7px; border-radius:999px; }
+  #songFinderView.sf-ml .sf-shelf-q:hover { background:rgba(0,0,0,.52); transform:translateY(-50%) scale(1.08); }
   #songFinderView.sf-ml .sf-shelf-q:focus-visible { outline:3px solid var(--ml-gold); outline-offset:2px; }
   /* A card's own picture. It sits UNDER the words with a scrim over it, or a
      bright photograph leaves the white label unreadable. */
@@ -187100,9 +187178,11 @@ window.LHC_Offline = (function () {
     #songFinderView.sf-ml #sfCommandHeader h3.font-cinzel { font-size:1.75rem; }
     #songFinderView.sf-ml .sf-kbd { display:none; }
     #songFinderView.sf-ml #sfCommandHeader #searchInput { padding-right:44px !important; }
-    #songFinderView.sf-ml .sf-shelves { grid-auto-columns:minmax(150px,46%); gap:10px; }
-    #songFinderView.sf-ml .sf-shelf { min-height:96px; padding:11px 12px 12px; }
-    #songFinderView.sf-ml .sf-shelf-ico { width:34px; height:34px; }
+    #songFinderView.sf-ml .sf-shelves { grid-auto-columns:minmax(168px,52%); gap:8px; }
+    #songFinderView.sf-ml .sf-shelf { min-height:52px; padding:6px 8px; }
+    #songFinderView.sf-ml .sf-shelf-ico { width:27px; height:27px; border-radius:8px; font-size:.78rem; }
+    #songFinderView.sf-ml .sf-shelf-txt b { font-size:.79rem; }
+    #songFinderView.sf-ml .sf-shelf-n { font-size:.95rem; margin-right:19px; }
     #songFinderView.sf-ml .sf-tabs-row { gap:8px; }
     #songFinderView.sf-ml .sf-tabs { width:100%; }
     #songFinderView.sf-ml .sf-tabs-end { width:100%; justify-content:space-between; }

@@ -218,9 +218,11 @@ check('the card is a div with a transparent hit button over it',
   /<div class="sf-shelf /.test(SRC) && /class="sf-shelf-hit"/.test(SRC));
 check('  the hit button carries the card\'s name and its pressed state',
   /sf-shelf-hit" aria-pressed/.test(SRC) && /class="sf-sr">/.test(SRC));
-check('  the guide button is in the corner, out of the grid flow',
-  /\.sf-shelf-q \{\s*\n?\s*position:absolute; top:9px; right:10px/.test(SRC.replace(/\r/g, '')));
-check('  ...and the count keeps clear of it', /\.sf-shelf-n \{ position:relative; z-index:1; margin-right:30px/.test(SRC));
+// On a 56px card the corner IS the middle, so the guide button is centred
+// against the right edge -- still pinned, never in the grid flow.
+check('  the guide button is pinned, out of the grid flow',
+  /\.sf-shelf-q \{\s*\n?\s*position:absolute; top:50%; right:7px; z-index:2; transform:translateY\(-50%\)/.test(SRC.replace(/\r/g, '')));
+check('  ...and the count keeps clear of it', /\.sf-shelf-n \{ position:relative; z-index:1; margin-right:19px/.test(SRC));
 check('  the row with no heading is the library\'s own', /\{ row: 'main', head: '' \}/.test(SRC));
 check('  the other two have headings', /head: 'Seasons of the church year'/.test(SRC) && /\{ row: 'theme', head: 'Themes' \}/.test(SRC));
 check('  Show all is on the themes heading, never a card in the scroller', /class="sf-shelfrow__more"/.test(SRC));
@@ -271,6 +273,31 @@ check('a desk fits more of them: 132px, down from 168', grid && +grid[1] === 132
 const phone = /grid-template-columns:repeat\(auto-fill,minmax\((\d+)px,1fr\)\); gap:11px 9px/.exec(SRC);
 check('  and a phone three a row: 100px, down from 146', phone && +phone[1] === 100, phone && phone[1]);
 check('  the title is smaller with them', /\.sf-card-title \{\s*\n?\s*color:#fff; font-size:\.84rem/.test(SRC.replace(/\r/g, '')));
+
+// (2026-12-24) "Make the cards for the song suggestions smaller by 50% at
+// least". Measured before: a card was 213x112 and the three rows put the
+// first song 888px down a 1500x900 screen. Halving the HEIGHT is the whole
+// of it -- the width carries names like "Inviting the Holy Spirit".
+console.log('\nthe category cards are half the height (2026-12-24)');
+const FLAT = SRC.replace(/\r/g, '');
+check('a card is one row: the icon beside the words, not above them',
+  /\.sf-shelf \{\s*\n\s*--sh:linear-gradient[^\n]*\n\s*position:relative; display:grid; grid-template-columns:auto 1fr auto; grid-template-rows:auto; align-items:center/.test(FLAT));
+const shelfH = /\.sf-shelf \{\s*\n\s*--sh:linear-gradient[\s\S]{0,300}?min-height:(\d+)px/.exec(FLAT);
+check('  56px on a desk, down from 104', shelfH && +shelfH[1] === 56, shelfH && shelfH[1]);
+const shelfPh = /\.sf-shelf \{ min-height:(\d+)px; padding:6px 8px; \}/.exec(SRC);
+check('  and 52px on a phone, down from 96', shelfPh && +shelfPh[1] === 52, shelfPh && shelfPh[1]);
+check('  the width is left about where it was', /grid-auto-columns:minmax\(180px,1fr\)/.test(SRC));
+check('  a name too long for one line takes two, never more -- the room is there',
+  /\.sf-shelf-txt b \{\s*\n\s*display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2;/.test(FLAT));
+check('  the subtitle goes only where it read its own row\'s heading back',
+  /\.sf-shelfrow--season \.sf-shelf-txt small,\s*\n\s*#songFinderView\.sf-ml \.sf-shelfrow--theme \.sf-shelf-txt small \{ display:none; \}/.test(FLAT));
+check('  ...and stays on the library\'s own row, where it tells two Christmas cards apart',
+  !/sf-shelfrow--main \.sf-shelf-txt small \{ display:none/.test(SRC));
+check('  the guide button is still on every card', /class="sf-shelf-q"/.test(SRC));
+// 20px is under what a finger can aim at (gotcha 28), so the target is
+// widened with a transparent ring rather than the drawing.
+check('  ...and a finger can still hit it',
+  /\.sf-shelf-q::after \{ content:''; position:absolute; inset:-7px; border-radius:999px; \}/.test(SRC));
 
 console.log('\nthe theme the operator named is in both forms');
 check('Victory can be ticked on a new song and on an edited one',

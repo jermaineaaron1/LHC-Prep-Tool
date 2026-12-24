@@ -171,6 +171,16 @@ check('  above the filters, whose header puts every child at z-index 1',
 check('  and still for anyone who asks for less motion',
   /prefers-reduced-motion: reduce\)'\)\.matches;/.test(demo) && /if \(still\) \{/.test(demo) &&
   /@media \(prefers-reduced-motion: reduce\) \{\r?\n\s*\.sf-demo-card, \.sf-demo-row, \.sf-demo-foot \{ transition: none; \}/.test(SRC));
+// (2026-12-24) The card is fixed on <body> at z-index 9000 and nothing else
+// hides it, so leaving the page left it floating over Home -- the operator
+// sent a screenshot of exactly that. Every way out of the page ends it.
+check('  leaving the Songs page takes it away at once',
+  /function _sfDemoStop\(\) \{ if \(_sfDemoEnd\) _sfDemoEnd\(true\); \}/.test(SRC) &&
+  /if \(viewId !== 'songFinderView' && typeof window\._sfDemoStop === 'function'\) window\._sfDemoStop\(\);/.test(SRC));
+check('  ...and so does opening a song, which it would otherwise float over',
+  /if \(typeof window\._sfDemoStop === 'function'\) window\._sfDemoStop\(\);/.test(fn('openLyricsPreviewModal') || ''));
+check('  it ends NOW, not over 320ms, so nothing is seen on the next page',
+  /_sfDemoEnd\(true\); \}/.test(SRC) && /if \(now === true\) \{ drop\(\); return; \}/.test(demo));
 
 // What it demonstrates is chosen from the library itself, and RUN here: a
 // prefix only one song has shows no narrowing at all, which is the whole
