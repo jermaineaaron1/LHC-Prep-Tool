@@ -13156,7 +13156,7 @@ the anon key -- verify as `postgres`, not as the app.
       blur swallows the press on Save).
     - The reading page draws a passage with words the same way (`A.read`) and
       lights them as it plays.
-    `tools/staff-prefill-harness.js` checks it (84 checks), with 47 mutation
+    `tools/staff-prefill-harness.js` checks it (90 checks), with 54 mutation
     cases.
 
 211. **An instrument is played into a passage or a card: a digital piano by
@@ -13578,8 +13578,8 @@ the anon key -- verify as `postgres`, not as the app.
       sheet, which throws the scroll back; `_ccScMount` draws the changed part
       alone. `renderAbc` is given `selectTypes: false`: abcjs turned a note
       pressed on red, and left it so.
-    `tools/sheet-music-lasso-harness.js` checks it, and gotchas 220 to 222
-    (374 checks), with 238 mutation cases.
+    `tools/sheet-music-lasso-harness.js` checks it, and gotchas 220 to 223
+    (409 checks), with 266 mutation cases.
 
 220. **What is typed over the sheet music is typed in the songbook; bars put
     in, taken out or copied never are.** From the operator (2026-12-24), six
@@ -13728,6 +13728,32 @@ the anon key -- verify as `postgres`, not as the app.
     - The last + is laid inside the page's width: sticking out, it put a bar
       to scroll by under every part.
     Section 13 of `tools/sheet-music-lasso-harness.js`.
+
+223. **A rest is where a hand plays nothing; erased, the note before it is held
+    on, and Rest writes one.** From the operator (2026-12-24), the rests of a
+    bar they had written ringed: "how to add/edit/remove rest?" Rests were
+    drawn wherever a voice was silent and could not be pressed: a longer note
+    was the only way, and nothing said so.
+    - **Which silence a drawn rest is of** comes from the writer itself
+      (`passVoice`'s `gap` -> `passAbc().rests`: { t, d, a, z, is, h }: the
+      silence from a to z, `is` the notes that sound until a), read off the
+      drawing by `_ccStGeo` (`geo.rests`, a box each). Only a hand's first
+      voice shows its rests, and a triplet's; the rest are not there.
+    - **Erase on a rest** (`restAt`; a box holding only rests, `restsIn`):
+      `restHold` gives the notes to hold on and to where -- what comes next,
+      or the bar line -- and `passOp` `hold` does it. Two rests of one silence
+      go together. One its bar begins with has nothing before it in the bar:
+      said, and nothing changed.
+    - **Write > Rest** (`E.rest`, `ls-wrest`; the length buttons show rests,
+      `_ccStRest`): pressed on a beat or on a note, `passOp` `rest` takes out
+      what that hand strikes in it and stops what it held. Where the hand is
+      silent already it says so.
+    - **A rest is a place across** (`geo.at`), or a press on one landed on a
+      place worked out from the notes round it, a quaver off; not one a whole
+      bar long, which is drawn in the middle of its bar.
+    - Words, chord names and the songbook are as they were.
+    Section 14 of `tools/sheet-music-lasso-harness.js`; the measuring in
+    `tools/staff-prefill-harness.js`.
 
 ## Quick Commands for Claude Code
 

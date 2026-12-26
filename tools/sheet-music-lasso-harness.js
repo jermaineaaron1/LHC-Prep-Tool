@@ -122,7 +122,9 @@ const geoOf = (p, per) => {
   const where = (t) => { const j = sys.findIndex((S, q) => t < S.t1); return { sys: j, x: 60 + (t - j * n * bar) * 5 + Math.floor((t - j * n * bar) / bar) * 20 }; };
   sys.forEach((S, j) => { S.o = S.top + 10; S.w = S.r + 40; S.slots = []; });
   const marks = { over: (p.over || []).filter(k => k.w).map(k => { const a = where(k.t); return { t: k.t, sys: a.sys, x: a.x - 4, x1: a.x - 4 + 7 * k.w.length, w: k.w }; }) };
-  return { u: U, W: 500, y0: 0, H: 240 * sys.length, sys, heads, at, marks, words: (p.words || []).map(k => Object.assign({ t: k.t, w: 0 }, where(k.t))) };
+  // the rests the engine says are drawn, over the staff's middle
+  const rests = T(() => L.passAbc(p, p.step || 0, 'C', { slot: 0 }).rests.map(q => { const a = where(q.t), S = sys[a.sys], y = (q.h === 'r' ? S.r : S.l) - 4 * U; return Object.assign({}, q, { sys: a.sys, x0: a.x - 4, x1: a.x + 4, y0: y - 7.5, y1: y + 7.5 }); }));
+  return { u: U, W: 500, y0: 0, H: 240 * sys.length, sys, heads, rests: Array.isArray(rests) ? rests : [], at, marks, words: (p.words || []).map(k => Object.assign({ t: k.t, w: 0 }, where(k.t))) };
 };
 const names = (p, is) => is.map(i => p.notes[i].h + p.notes[i].m + '@' + p.notes[i].s).join(' ');
 
@@ -222,7 +224,7 @@ const VERSE = { id: 'v', name: 'Verse (bars 1\u20134)', at: 'verse 1#1', meter: 
 const CHORUS = { id: 'c', name: 'Chorus', at: 'chorus#1', meter: '4/4', bpm: 90, bars: 2, step: 0, key: 'G', when: 'w0', notes: chords([[0, 'G'], [8, 'D'], [16, 'G']]).concat([{ m: 70, s: 28, d: 4, h: 'r', r: -1 }]), words: sung('0:Shine 8:up- 10:on 14:the 16:wa- 20:ter') };
 const LS = [...new Set((SRC.match(/^  function _ccLs\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))];
 const MORE = [...new Set((SRC.match(/^  function _cc(?:Say|Alt)\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))];
-const FNS = ['_ccScName', '_ccScHtml', '_ccScWords', '_ccScSize', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccPsSecs', '_ccOrd', '_ccScLive', '_ccScBars', '_ccGuard', '_ccDirty', '_ccPsMain', '_ccStCount', '_ccStLenOf', '_ccPsWhose', '_ccStTap', '_ccOnKey', '_ccOnClick', '_ccPrDown', '_ccStGhostHtml', '_ccStNote', '_ccPsLen'].concat(LS, MORE);
+const FNS = ['_ccScName', '_ccScHtml', '_ccScWords', '_ccScSize', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccPsSecs', '_ccOrd', '_ccScLive', '_ccScBars', '_ccGuard', '_ccDirty', '_ccPsMain', '_ccStCount', '_ccStLenOf', '_ccPsWhose', '_ccStTap', '_ccOnKey', '_ccOnClick', '_ccPrDown', '_ccStGhostHtml', '_ccStNote', '_ccStRest', '_ccPsLen'].concat(LS, MORE);
 const VARS = ['_ccLiveMem', '_ccLsP', '_CC_LENS', '_CC_LS_TOOLS'].map(n => LINES.find(x => new RegExp('^  var ' + n + '\\b').test(x)) || '').join('\n');
 const PAGE_FNS = FNS.map(fnOrStub).join('\n');
 let PAGE = null;
@@ -701,7 +703,7 @@ section('13. written, sung and rubbed out on the page');
   O.act('ls-tool', 'write'); check('one pressed: what a press does from then on', [O.R('_ccS.ls.tool'), tools(O.R('_ccLsHtml()')), O.R('scrolling')], ['write', 'choose false, write true, words false, erase false', false]);
 
   const T0 = env(); T0.round('v', k => k.t === 16); const c0 = T0.sel(); T0.act('ls-tool', 'write'); check('notes chosen are let go for it', [!!c0, T0.sel(), /Tap a line or space/.test(T0.said())], [true, '', true]);
-  const E = env(); E.act('ls-tool', 'write'); check('Write: how long, dotted, a triplet, a sign', E.said().replace(/\|/g, ' ').replace(/ +/g, ' ').replace(/ Done $/, '').slice(1), 'Choose Write Lyrics Erase Tap a line or space to write a note. Semibreve Minim Crotchet Quaver Semiquaver Dotted Triplet \u266d \u266e \u266f');
+  const E = env(); E.act('ls-tool', 'write'); check('Write: how long, dotted, a triplet, a sign', E.said().replace(/\|/g, ' ').replace(/ +/g, ' ').replace(/ Done $/, '').slice(1), 'Choose Write Lyrics Erase Tap a line or space to write a note. Semibreve Minim Crotchet Quaver Semiquaver Dotted Triplet Rest \u266d \u266e \u266f');
   const n0 = E.part('v').notes.length; E.heard = [];
   E.press('v', [{ x: X(4), y: Yr - 6 * U }], { hold: true }); check('pressed: the note shown there, and what it is', [/cc-st-gh/.test(draw(E)), />B\u266d?4 \u00b7 crotchet</.test(draw(E)), E.part('v').notes.length], [true, true, n0]); E.R('_ccLsUp(ev)');
   check('...let go: written, and heard', [show(E.part('v'), 4, 5), J(E.heard).length, E.R('_ccDirty()')], ['r70@4/4', 1, true]);
@@ -757,7 +759,60 @@ section('13. written, sung and rubbed out on the page');
   const Pk = env(); Pk.main = [L.normPass(Object.assign({}, VERSE, { pick: 4, notes: VERSE.notes.filter(n => n.s >= 16).concat([{ m: 60, s: 12, d: 4, h: 'r' }]), words: [], over: [] })), Pk.main[1]]; Pk.R('_ccLiveMem = null; _ccS.scHeld = {}; _ccScMount()'); check('a songbook\'s chord with no note of its own is never put before the pickup, which would be lost', [Pk.part('v').over[0].t >= 12, Pk.R('_ccLsPart("v").p.pick')], [true, 4]); const pb0 = L.barAt(Pk.ph('v').__map, Pk.part('v'), 136, 100); Pk.press('v', [{ x: 136, y: 100 }]); const pk = [pb0 && pb0.b, Pk.R('_ccS.ls.bar')]; Pk.press('v', [{ x: X(16) + 20, y: 60 }]); check('a pickup is no bar to take out; the one after it is', [pk, J(Pk.R('_ccS.ls.bar'))], [[0, null], { id: 'v', b: 1 }]);
 }
 
-section('14. leaving it, and the wiring');
+section('14. rests');
+{
+  const Q = P({ meter: '12/8', bars: 2, words: [], over: [], notes: N(['l43@0/4', 'l42@8/4', 'l40@16/4', 'l38@22/2', 'r67@0/16', 'r71@0/16', 'r62@24/24']) });
+  const A = T(() => L.passAbc(Q, 0, 'G', { slot: 0 })), rs = (h, a) => (a || A).rests.filter(q => q.h === h), say = (q) => q.t + '/' + q.d + ' of ' + q.a + '-' + q.z + ' ' + q.is.map(i => Q.notes[i].h + Q.notes[i].m).join('+');
+  check('every rest drawn, the silence it is of, and what sounded before it', T(() => rs('l').slice(0, 4).map(say)), ['4/2 of 4-8 l43', '6/2 of 4-8 l43', '12/4 of 12-16 l42', '20/2 of 20-22 l40']);
+  check('...a chord\'s, both its notes; and to the end of the part', T(() => [rs('r').map(say), say(rs('l').slice(-1)[0])]), [['16/2 of 16-24 r67+r71', '18/6 of 16-24 r67+r71'], '24/24 of 24-48 l38']);
+  check('...each where it stands in the text', T(() => A.rests.every(q => /[zx]/.test(A.abc.slice(q.c, q.c + 1)) || A.abc.charAt(q.c0) === 'z')), true);
+  const two = P({ bars: 1, words: [], over: [], notes: N(['r72@0/16', 'r60@4/4']) }), tri = P({ bars: 1, words: [], over: [], notes: [{ m: 60, s: 0, d: 4 / 3, h: 'r' }, { m: 62, s: 8 / 3, d: 4 / 3, h: 'r' }] });
+  check('a second voice\'s are not drawn, so not here; a triplet\'s are', T(() => [L.passAbc(two, 0, 'C', { slot: 0 }).rests.filter(q => q.h === 'r').length, L.passAbc(tri, 0, 'C', { slot: 0 }).rests.filter(q => q.h === 'r')[0].t.toFixed(2)]), [0, '1.33']);
+
+  const hold = (l, p) => T(() => L.restHold(p || Q, l).map(q => q.is.map(i => (p || Q).notes[i].m).join('+') + '>' + q.to)), l = rs('l'), r = rs('r');
+  check('taken out, the note before is held on to the next', hold([l[0]]), ['43>8']);
+  check('...once for a silence written as two rests, or for several', [hold([l[0], l[1]]), hold(l.slice(0, 4))], [['43>8'], ['43>8', '42>16', '40>22']]);
+  check('...to the bar line at the most, all of a chord', hold([r[1]]), ['67+71>24']);
+  { const V = P({ bars: 2, words: [], over: [], notes: N(['r60@0/4', 'r62@20/4']) }), v = T(() => L.passAbc(V, 0, 'C', { slot: 0 }).rests.filter(q => q.h === 'r')); check('...never over it, though the silence goes on', [T(() => v[0].z), hold([v[0]], V)], [20, ['60>16']]); }
+  check('a rest its bar begins with has no note before it', [hold([l.slice(-1)[0]]), hold(T(() => L.passAbc(P({ bars: 2, words: [], over: [], notes: N(['r60@0/12', 'r62@20/4']) }), 0, 'C', { slot: 0 }).rests.filter(q => q.t === 16)), P({ bars: 2, words: [], over: [], notes: N(['r60@0/12', 'r62@20/4']) }))], [[], []]);
+  check('...nor has one of music since changed', hold([l[0]], P(Object.assign({}, Q, { notes: N(['l43@0/6', 'l42@8/4']) }))), []);
+  const op = (p, o) => T(() => L.passOp(p, o).p), held = op(Q, { k: 'hold', l: T(() => L.restHold(Q, l.slice(0, 4))) });
+  check('done: longer, and nothing else', [show(held, 0, 24), T(() => rs('l', L.passAbc(held, 0, 'G', { slot: 0 })).length)], ['l43@0/8 r67@0/16 r71@0/16 l42@8/8 l40@16/6 l38@22/2', 1]);
+  check('...a triplet\'s third', T(() => { const a = L.passAbc(tri, 0, 'C', { slot: 0 }).rests.filter(q => q.h === 'r')[0]; return L.passOp(tri, { k: 'hold', l: L.restHold(tri, [a]) }).p.notes[0].d.toFixed(3); }), '2.667');
+
+  check('a rest written: what is struck in it goes, what is held into it stops', [show(op(Q, { k: 'rest', s: 8, d: 4, h: 'l' }), 0, 24), show(op(Q, { k: 'rest', s: 8, d: 4, h: 'r' }), 0, 24)], ['l43@0/4 r67@0/16 r71@0/16 l40@16/4 l38@22/2', 'l43@0/4 r67@0/8 r71@0/8 l42@8/4 l40@16/4 l38@22/2']);
+  check('...as long as it is: two notes in it, both; one that begins as it ends, not', [show(op(Q, { k: 'rest', s: 0, d: 12, h: 'l' }), 0, 24), show(op(Q, { k: 'rest', s: 0, d: 8, h: 'l' }), 0, 24)], ['r67@0/16 r71@0/16 l40@16/4 l38@22/2', 'r67@0/16 r71@0/16 l42@8/4 l40@16/4 l38@22/2']);
+  check('...a rolled chord\'s roll goes with it, a pause stays', T(() => L.passOp(P(Object.assign({}, Q, { marks: [{ t: 0, k: 'roll' }, { t: 0, k: 'hold' }, { t: 24, k: 'roll' }] })), { k: 'rest', s: 0, d: 4, h: 'r' }).p.marks.map(k => k.t + k.k).sort()), ['0hold', '0roll', '24roll']);
+  check('...with the other hand\'s gone too', T(() => { const a = L.passOp(P(Object.assign({}, Q, { marks: [{ t: 0, k: 'roll' }] })), { k: 'rest', s: 0, d: 4, h: 'r' }).p; return L.passOp(a, { k: 'rest', s: 0, d: 4, h: 'l' }).p.marks.length; }), 0);
+  check('silent already, or not', T(() => [L.passQuiet(Q, 4, 4, 'l'), L.passQuiet(Q, 4, 5, 'l'), L.passQuiet(Q, 2, 2, 'l'), L.passQuiet(Q, 4, 4, 'r')]), [true, false, false, false]);
+
+  const g = { rests: [{ t: 4, x0: 100, x1: 108, y0: 50, y1: 66 }, { t: 6, x0: 122, x1: 130, y0: 50, y1: 66 }] }, hit = (x, y, near) => T(() => { const q = L.restAt(g, x, y, near); return q && q.t; });
+  check('the one at a point, and a little round it; a finger\'s, more', [hit(104, 58), hit(111, 58), hit(114, 58), hit(113, 58, true), hit(118, 58, true), hit(104, 80, true), hit(116, 58, true), hit(114, 58, true)], [4, 4, null, 4, 6, null, 6, 4]);
+  check('those with their middle in a box', T(() => [L.restsIn(g, 90, 40, 126.5, 70).map(q => q.t), L.restsIn(g, 118, 70, 90, 40).map(q => q.t)]), [[4, 6], [4]]);
+
+  // the page: the verse with room in it
+  const R14 = N(['r60@0/4', 'r64@0/4', 'l48@0/16', 'r62@8/4', 'r65@16/8', 'l50@16/4', 'l52@24/8', 'r64@32/16', 'l48@32/16', 'l48@48/16', 'r60@52/12']), E = env(); E.main = [L.normPass(Object.assign({}, VERSE, { notes: R14 })), E.main[1]]; E.R('_ccLiveMem = null; _ccS.ls.parts = {}; _ccS.scHeld = {}; _ccScMount()');
+  const rest = (h, t) => { const q = E.ph('v').__map.rests.find(k => k.h === h && k.t === t); return { x: (q.x0 + q.x1) / 2, y: (q.y0 + q.y1) / 2 }; }, words = E.wd('v');
+  E.act('ls-tool', 'erase'); check('Erase says so', /Tap a note, rest, word or chord name/.test(E.said()), true);
+  E.heard = []; E.press('v', [rest('r', 4)]); check('a rest pressed: the chord before it held on', [show(E.part('v'), 0, 16), E.R('_ccDirty()'), E.wd('v') === words, E.toasts.length], ['l48@0/16 r60@0/8 r64@0/8 r62@8/4', true, true, 0]);
+  E.act('ls-undo'); check('...one Undo', [show(E.part('v'), 0, 16), E.R('_ccDirty()')], ['l48@0/16 r60@0/4 r64@0/4 r62@8/4', false]);
+  E.press('v', [rest('r', 48)]); check('one its bar begins with: said, and nothing changed', [/Nothing is played before that rest/.test(E.toasts.slice(-1)[0]), E.R('_ccDirty()')], [true, false]);
+  const b1 = rest('r', 4), b2 = rest('r', 12); E.toasts.length = 0; E.press('v', [{ x: b1.x - 9, y: b1.y - 12 }, { x: b1.x + 9, y: b1.y + 12 }]); check('a box round it alone does the same', [show(E.part('v'), 0, 16), E.toasts.length], ['l48@0/16 r60@0/8 r64@0/8 r62@8/4', 0]); E.act('ls-undo');
+  E.press('v', [{ x: b1.x - 9, y: b1.y - 40 }, { x: b2.x + 9, y: b2.y + 40 }]); check('...round notes too, those go, as ever', show(E.part('v'), 0, 16), 'l48@0/16 r60@0/4 r64@0/4'); E.act('ls-undo');
+  E.ev = { pointerType: 'mouse', clientX: b1.x, clientY: b1.y, target: null }; E.R('_ccLsOver(_ccS.scHeld.v, ev)'); check('under the mouse it is marked, as tall as it is', T(() => +/class="cc-ls-rub"[^>]* height="([\d.]+)"/.exec(E.ph('v').line.innerHTML)[1]), 23);
+
+  E.act('ls-tool', 'write'); E.act('ls-wrest'); check('Write, Rest: how long, and no sign', [E.R('_ccS.ls.rest'), /Tap a beat, or a note, to put a rest there/.test(E.said()), /\u266d/.test(E.said()), (E.foot.innerHTML.match(/viewBox="-10 -18 20 36"/g) || []).length], [true, true, false, 5]);
+  const at = (t, y) => ({ x: 60 + (t % 32) * 5 + (t % 32 >= 16 ? 20 : 0), y: y + Math.floor(t / 32) * 200 });
+  E.heard = []; E.press('v', [at(20, 75)], { hold: true }); check('it is shown, and named', />crotchet rest</.test(E.ph('v').line.innerHTML), true); E.R('_ccLsUp(ev)'); check('...let go: the note held there stops, and nothing is heard', [show(E.part('v'), 16, 32), J(E.heard)], ['l50@16/4 r65@16/4 l52@24/8', []]); E.act('ls-undo');
+  E.act('ls-wlen', '2'); const nh = E.heads('v', k => k.t === 8 && k.h === 'r')[0]; E.press('v', [{ x: nh.x, y: nh.y }]); check('on a note: a rest in its place, however short', show(E.part('v'), 0, 16), 'l48@0/16 r60@0/4 r64@0/4'); E.act('ls-undo');
+  { const Z = env(); Z.main = [L.normPass(Object.assign({}, VERSE, { notes: N(['r46@8/4', 'l48@0/16']) })), Z.main[1]]; Z.R('_ccLiveMem = null; _ccS.ls.parts = {}; _ccS.scHeld = {}; _ccScMount()'); Z.act('ls-tool', 'write'); Z.act('ls-wrest'); const lo = Z.heads('v', k => k.t === 8)[0]; Z.press('v', [{ x: lo.x, y: lo.y }]); check('...in its own hand, though it stands by the other\'s staff', show(Z.part('v')), 'l48@0/16'); }
+  E.act('ls-wlen', '8'); E.act('ls-wdot'); E.press('v', [at(24, 160)]); check('...a dotted one, over the bar line and the note after it', show(E.part('v'), 16, 48), 'l50@16/4 r65@16/8 r64@32/16'); E.act('ls-undo'); E.act('ls-wdot'); E.act('ls-wlen', '4');
+  E.toasts.length = 0; E.press('v', [rest('l', 20)]); check('where that hand is silent already: said, and no change', [E.toasts.slice(-1)[0], E.R('_ccDirty()')], ['The left hand plays nothing there already', false]);
+  E.act('ls-wrest'); E.press('v', [at(20, 160)]); check('Rest let go of: notes again', E.part('v').notes.filter(n => n.s === 20 && n.h === 'l').length, 1); E.act('ls-undo');
+  E.act('ls-tool', 'erase'); E.press('v', [rest('r', 4)]); E.act('ls-save'); await tick(); await tick(); check('saved, the songbook\'s own words and chords are as they were', [E.R('texts.length'), show(E.part('v'), 0, 8), E.writes.length > 0], [0, 'l48@0/16 r60@0/8 r64@0/8', true]);
+}
+
+section('15. leaving it, and the wiring');
 {
   const E = env({ answer: 'keep' }); E.round('v', bar2); E.act('ls-del');
   E.act('ls-on'); await tick(); check('Done with notes not saved asks; Keep editing stays', [J(E.asked), E.R('!!_ccLsOn()')], [['Save these notes?'], true]);
