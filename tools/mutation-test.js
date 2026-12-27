@@ -8362,7 +8362,7 @@ const CASES = [
   ["songsheet-scan-harness.js", "the pieces of a word are words of their own",
     s => s.replace("if (last && Math.abs(last.y - m[5]) < 0.06 * h && ", () => "if (false && ")],
   ["songsheet-scan-harness.js", "letters of a music font are words",
-    s => s.replace(") && !/Text|Chord/.test(f))) { last = null; return; }", () => ") && false)) { last = null; return; }")],
+    s => s.replace(" && !/Text|Chord/.test(f)) {", () => " && false) {")],
   ["songsheet-scan-harness.js", "a scanner's own name counts as words",
     s => s.replace(".replace(/scanned (by|with) \\S+/ig, '')", () => "")],
   ["songsheet-scan-harness.js", "a picture's address may be anybody's",
