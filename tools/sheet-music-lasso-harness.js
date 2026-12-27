@@ -224,7 +224,7 @@ const VERSE = { id: 'v', name: 'Verse (bars 1\u20134)', at: 'verse 1#1', meter: 
 const CHORUS = { id: 'c', name: 'Chorus', at: 'chorus#1', meter: '4/4', bpm: 90, bars: 2, step: 0, key: 'G', when: 'w0', notes: chords([[0, 'G'], [8, 'D'], [16, 'G']]).concat([{ m: 70, s: 28, d: 4, h: 'r', r: -1 }]), words: sung('0:Shine 8:up- 10:on 14:the 16:wa- 20:ter') };
 const LS = [...new Set((SRC.match(/^  function _ccLs\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))];
 const MORE = [...new Set((SRC.match(/^  function _cc(?:Say|Alt)\w+(?=\()/gm) || []).map(s => s.replace('  function ', '')))];
-const FNS = ['_ccPfTwins', '_ccPfAs', '_ccPfAlso', '_ccPfOff', '_ccPfList', '_ccPfAny', '_ccPfWhere', '_ccPfLine', '_ccPfHtml', '_ccPfMarksHtml', '_ccScName', '_ccScHtml', '_ccScWords', '_ccScSize', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccPsSecs', '_ccOrd', '_ccScLive', '_ccScBars', '_ccGuard', '_ccDirty', '_ccPsMain', '_ccStCount', '_ccStLenOf', '_ccPsWhose', '_ccStTap', '_ccOnKey', '_ccOnClick', '_ccPrDown', '_ccStGhostHtml', '_ccStNote', '_ccStRest', '_ccPsLen'].concat(LS, MORE);
+const FNS = ['_ccPfAgain', '_ccPfTwins', '_ccPfAs', '_ccLsRepHtml', '_ccPfAlso', '_ccPfOff', '_ccPfList', '_ccPfAny', '_ccPfWhere', '_ccPfLine', '_ccPfHtml', '_ccPfMarksHtml', '_ccScName', '_ccScHtml', '_ccScWords', '_ccScSize', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccPsSecs', '_ccOrd', '_ccScLive', '_ccScBars', '_ccGuard', '_ccDirty', '_ccPsMain', '_ccStCount', '_ccStLenOf', '_ccPsWhose', '_ccStTap', '_ccOnKey', '_ccOnClick', '_ccPrDown', '_ccStGhostHtml', '_ccStNote', '_ccStRest', '_ccPsLen'].concat(LS, MORE);
 const VARS = ['_ccLiveMem', '_ccLsP', '_CC_LENS', '_CC_LS_TOOLS'].map(n => LINES.find(x => new RegExp('^  var ' + n + '\\b').test(x)) || '').join('\n');
 const PAGE_FNS = FNS.map(fnOrStub).join('\n');
 let PAGE = null;
@@ -793,7 +793,7 @@ section('14. rests');
   // the page: the verse with room in it
   const R14 = N(['r60@0/4', 'r64@0/4', 'l48@0/16', 'r62@8/4', 'r65@16/8', 'l50@16/4', 'l52@24/8', 'r64@32/16', 'l48@32/16', 'l48@48/16', 'r60@52/12']), E = env(); E.main = [L.normPass(Object.assign({}, VERSE, { notes: R14 })), E.main[1]]; E.R('_ccLiveMem = null; _ccS.ls.parts = {}; _ccS.scHeld = {}; _ccScMount()');
   const rest = (h, t) => { const q = E.ph('v').__map.rests.find(k => k.h === h && k.t === t); return { x: (q.x0 + q.x1) / 2, y: (q.y0 + q.y1) / 2 }; }, words = E.wd('v');
-  E.act('ls-tool', 'erase'); check('Erase says so', /Tap a note, rest, word or chord name/.test(E.said()), true);
+  E.act('ls-tool', 'erase'); check('Erase says so', /Tap a note, rest, word, chord name or repeat sign/.test(E.said()), true);
   E.heard = []; E.press('v', [rest('r', 4)]); check('a rest pressed: the chord before it held on', [show(E.part('v'), 0, 16), E.R('_ccDirty()'), E.wd('v') === words, E.toasts.length], ['l48@0/16 r60@0/8 r64@0/8 r62@8/4', true, true, 0]);
   E.act('ls-undo'); check('...one Undo', [show(E.part('v'), 0, 16), E.R('_ccDirty()')], ['l48@0/16 r60@0/4 r64@0/4 r62@8/4', false]);
   E.press('v', [rest('r', 48)]); check('one its bar begins with: said, and nothing changed', [/Nothing is played before that rest/.test(E.toasts.slice(-1)[0]), E.R('_ccDirty()')], [true, false]);
@@ -810,6 +810,26 @@ section('14. rests');
   E.toasts.length = 0; E.press('v', [rest('l', 20)]); check('where that hand is silent already: said, and no change', [E.toasts.slice(-1)[0], E.R('_ccDirty()')], ['The left hand plays nothing there already', false]);
   E.act('ls-wrest'); E.press('v', [at(20, 160)]); check('Rest let go of: notes again', E.part('v').notes.filter(n => n.s === 20 && n.h === 'l').length, 1); E.act('ls-undo');
   E.act('ls-tool', 'erase'); E.press('v', [rest('r', 4)]); E.act('ls-save'); await tick(); await tick(); check('saved, the songbook\'s own words and chords are as they were', [E.R('texts.length'), show(E.part('v'), 0, 8), E.writes.length > 0], [0, 'l48@0/16 r60@0/8 r64@0/8', true]);
+}
+
+section('14b. a repeat');
+{
+  // "Add the grace notes, crescendos and repeat signs to the scan too": read
+  // off a sheet they are put right by hand here, as everything else is
+  const E = env(), signs = () => (E.part('v').rep || []).map(x => x.k + x.t / 16 + (x.e ? '-' + x.e / 16 + x.w : '')).join(' '), pick = (v) => { const m = /<select class="cc-in" data-cc-in="ls-rep" data-b="(\d+)" data-n="(\d+)"/.exec(E.foot.innerHTML) || []; E.t = { value: v, getAttribute: (a) => a === 'data-b' ? m[1] : a === 'data-n' ? m[2] : null }; E.R('_ccLsInput("ls-rep", t, { type: "change" })'); };
+  E.press('v', [{ x: 238, y: 75 }]); check('a bar chosen: the repeats there are to put round it', [J(E.R('_ccS.ls.bar')), (E.foot.innerHTML.match(/<option value="\w+">[^<]*/g) || []).map(q => q.split('>')[1])], [{ id: 'v', b: 1 }, ['Repeat this bar', 'Begin a repeat here', 'End a repeat here', '1st ending', '2nd ending', '3rd ending']]);
+  pick('from'); check('begun there: one Undo, not saved yet, the bar still chosen', [signs(), E.R('_ccS.ls.hist.length'), E.R('_ccDirty()'), J(E.R('_ccS.ls.bar'))], ['from1', 1, true, { id: 'v', b: 1 }]);
+  check('...and now it can be taken off', /<option value="off">Take the repeat signs off/.test(E.foot.innerHTML));
+  E.R('_ccLsInput("ls-rep", t, { type: "input" })'); check('done when it is chosen, not twice', E.R('_ccS.ls.hist.length'), 1);
+  pick('off'); check('taken off', signs(), ''); E.act('ls-undo'); check('...undone', signs(), 'from1'); E.act('ls-undo');
+  E.round('v', k => k.t < 32); const was = E.sel(); check('notes in two bars chosen: those bars', [/data-b="0" data-n="2"/.test(E.foot.innerHTML), /Repeat these bars/.test(E.foot.innerHTML)], [true, true]);
+  pick('both'); check('...the signs round them, the notes still chosen', [signs(), E.sel() === was && !!was], ['from0 back2', true]);
+  // the wall of a song is not told: its words and chords are the songbook's
+  check('nothing of the songbook\u2019s words is changed by it', E.R('texts.length'), 0);
+  E.act('ls-tool', 'erase'); const g = E.ph('v').__map, x = L.barBoxes(g, E.part('v')).find(q => q.b === 1).x1; E.press('v', [{ x: x - 2, y: g.sys[0].r - 2 }]);
+  check('Erase on a sign takes that one', signs(), 'from0'); E.act('ls-undo'); check('...one Undo', signs(), 'from0 back2');
+  E.press('v', [{ x: 5, y: 75 }]); check('elsewhere it takes nothing', signs(), 'from0 back2');
+  E.act('ls-save'); await tick(); await tick(); check('saved with the part', [E.writes.length, signs()], [1, 'from0 back2']);
 }
 
 section('15. leaving it, and the wiring');

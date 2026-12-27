@@ -1149,11 +1149,12 @@
   }
   // A bar shorter than the rest: before the first one, before a double bar or
   // at the end of a line, the other part of it after. Every staff runs out
-  // at the same place, and nothing has to be bent to make it so.
-  function shorter(SY, b, BL, st) {
+  // at the same place, and nothing has to be bent to make it so. (first: the
+  // piece begins with it, and a quaver may be all there is of it.)
+  function shorter(SY, b, BL, st, first) {
     function mean1(L) { var c = 0, n = 0; L.forEach(function (q) { if (q.ev.length) { c += q.r.c; n++; } }); return n ? c / n : 9; }
     var full = mean1(st), best = null; if (full < .8) return null;
-    for (var t = 24; t < BL; t += 12) { var L = solveBar(SY, b, t), c = mean1(L) + (t % 24 ? .1 : 0); if (!best || c < best.c - .01) best = { c: c, len: t, st: L }; }
+    for (var t = first ? 12 : 24; t < BL; t += 12) { var L = solveBar(SY, b, t), c = mean1(L) + (t % 24 ? .1 : 0); if (!best || c < best.c - .01) best = { c: c, len: t, st: L }; }
     return best && best.c < full - .7 && best.c < .7 ? best : null;
   }
   function score(pages) {
@@ -1167,7 +1168,7 @@
       SY.bars.forEach(function (bar, b) {
         var st = solveBar(SY, b, SY.run.BL); if (bar.open && b && (bar.x - SY.bars[b - 1].xb) < .4 * (SY.bars[b - 1].x - (b > 1 ? SY.bars[b - 2].xb : SY.x0)) || bar.open && !st.some(function (q) { return q.ev.length; })) return;
         if (!b) now = SY.key; if (SY.keys[b] != null) now = SY.keys[b];
-        var B = { SY: SY, b: b, BL: SY.run.BL, meter: SY.run.meter, key: now, staves: st, len: SY.run.BL, off: 0 }, sh = shorter(SY, b, B.BL, st);
+        var B = { SY: SY, b: b, BL: SY.run.BL, meter: SY.run.meter, key: now, staves: st, len: SY.run.BL, off: 0 }, sh = shorter(SY, b, B.BL, st, !out.length);
         if (sh) { B.len = sh.len; B.staves = sh.st; }
         out.push(B);
       });
@@ -1315,12 +1316,12 @@
   // Rows of words somebody else read off such a picture ({ kind, y, verse,
   // pieces: [{ w, x }] }, in thousandths of it) as rows of ours.
   function heard(SY, R, belongs) {
-    var c = SY.crop; SY.ai = true;
+    var c = SY.crop; SY.ai = true; SY.nums = [];
     (R || []).forEach(function (r) {
       var y = c.y0 + (+r.y || 0) / 1000 * c.h, h = 1.7 * S, L = (r.pieces || []).filter(function (q) { return q && q.w; }).map(function (q) { var x = c.x0 + (+q.x || 0) / 1000 * c.w, w = String(q.w).length * .45 * h; return { s: plain(q.w).trim(), x: x - w / 2, x2: x + w / 2, y: y, h: h }; }).filter(function (t) { return t.s; }); if (!L.length) return;
       var g = belongs({ x: (SY.x0 + SY.x1) / 2, y: y }); if (g < 0) { for (var k = 1; k < 9 && g < 0; k++) { g = belongs({ x: (SY.x0 + SY.x1) / 2, y: y + k * S * .5 }); if (g < 0) g = belongs({ x: (SY.x0 + SY.x1) / 2, y: y - k * S * .5 }); } if (g < 0) return; }
       if (r.kind === 'chords') L.forEach(function (t) { t.s = t.s.replace(/\s+/g, ''); if (CHORD.test(t.s)) SY.names.push({ g: g, x: t.x, x2: t.x2, h: h, w: t.s, ai: true }); });
-      else if (r.kind === 'playing') roads(SY, g, L), L.forEach(function (t) { var b = /=\s*(?:c\.?|ca\.?)?\s*(\d{2,3})\b/.exec(t.s); if (b && g === 0) SY.bpm = +b[1]; else if (LOUD.test(t.s) || PLAYED.test(t.s) && t.s.length < 24) SY.played.push({ g: g, x: t.x, x2: t.x2, w: t.s, words: !LOUD.test(t.s), ai: true }); });
+      else if (r.kind === 'playing') roads(SY, g, L), L.forEach(function (t) { if (/^\d(?:\s*[.,&-]\s*\d)*\.?$/.test(t.s)) { SY.nums.push(t); return; } var b = /=\s*(?:c\.?|ca\.?)?\s*(\d{2,3})\b/.exec(t.s); if (b && g === 0) SY.bpm = +b[1]; else if (LOUD.test(t.s) || PLAYED.test(t.s) && t.s.length < 24) SY.played.push({ g: g, x: t.x, x2: t.x2, w: t.s, words: !LOUD.test(t.s), ai: true }); });
       else if (g > 0) { if (r.verse && !/^\d+[.)]?$/.test(L[0].s)) L.unshift({ s: String(r.verse).replace(/\D+$/, '') + '.', x: L[0].x - 2 * S, x2: L[0].x - S, y: y, h: h }); SY.lyr.push({ g: g, y: y, h: h, L: L, ai: true }); }
     });
   }
@@ -1364,7 +1365,12 @@
           for (var k = 0; k < st.length; k++) { var top = yOf(k, t.x, 0), bot = yOf(k, t.x, 4); if (t.y < top + .3 * S) { if (!k) { var up = prev ? (prev.staves[prev.staves.length - 1].T.st.at(t.x).y + 4 * S + top) / 2 : top - 12 * S; return t.y > Math.min(up, top - 6 * S) && t.y > top - 13 * S ? 0 : -1; } return k; } if (t.y < bot + .4 * S) return -1; }
           var b2 = yOf(st.length - 1, t.x, 4), dn = next ? (next.staves[0].T.st.at(t.x).y + b2) / 2 + 1 : b2 + 10 * S; return t.y < dn && t.y < b2 + 12 * S ? st.length : -1;
         }
-        if (pg.read) { if (SY.crop) heard(SY, pg.read[si], belongs); return; }
+        if (pg.read) {
+          if (!SY.crop) return; heard(SY, pg.read[si], belongs);
+          // (Its places are rough, so the numbers go to the brackets in order.)
+          var bk = SY.ends.filter(function (e) { return !e.cont; }), nb = SY.nums.sort(function (a, b) { return a.x - b.x; }); if (bk.length === nb.length) bk.forEach(function (e, i) { e.no = nb[i].s.match(/\d/g).map(Number); });
+          return;
+        }
         var gaps = {}; all.forEach(function (t) { var g = belongs(t); if (g >= 0 && t.x2 > SY.x0 + .5 * S && t.x < SY.x1 + S) (gaps[g] = gaps[g] || []).push(t); });
         Object.keys(gaps).forEach(function (g) {
           g = +g; var R = rows(gaps[g]);
@@ -1493,7 +1499,8 @@
     D.sys.forEach(function (SY) {
       var mine = L.filter(function (B) { return B.SY === SY; });
       SY.ends.forEach(function (e) {
-        var bs = mine.filter(function (B) { return left(B) > e.x - 1.7 * S && left(B) < e.x2 - S; }), K = null;
+        // (one that opens a line begins after its clef and key)
+        var bs = mine.filter(function (B) { return (left(B) > e.x - 1.7 * S || !B.b && e.x - left(B) < 12 * S && e.x < right(B) - 2 * S) && left(B) < e.x2 - S; }), K = null;
         if (e.cont) { if (!open) return; K = open; bs = mine.filter(function (B) { return left(B) < e.x2 - S && (!B.end || B.end === K); }); } else if (bs.length) K = { no: e.no && e.no.length ? e.no : null, bars: [] };
         if (!K) return; bs.forEach(function (B) { if (!B.end) { B.end = K; K.bars.push(B); } }); open = e.on ? K : null;
       });
@@ -1516,7 +1523,7 @@
       // verses than brackets, the first is for all but the last.
       r.ends.forEach(function (e, i) { if (e.no) return; e.no = [i + 1]; if (r.ends.length === 2 && r.rows > 2 && out < 2) { e.no = []; for (var v = i ? r.rows : 1; v <= (i ? r.rows : r.rows - 1); v++) e.no.push(v); } });
       var most = Math.max.apply(null, [0].concat.apply([0], r.ends.map(function (e) { return e.no; })));
-      r.verses = r.rows > 1 && (out < 2 || most === r.rows); r.times = Math.min(8, most || (r.verses ? r.rows : 2));
+      r.verses = r.rows > 1 && (out < 2 || most === r.rows); r.times = Math.min(8, Math.max(2, most || (r.verses ? r.rows : 2)));
     });
     // The way round.
     D.go = null; var J = null, to = [], coda = null, fine = [];

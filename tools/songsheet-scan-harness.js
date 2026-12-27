@@ -72,7 +72,7 @@ const PRE = [sliceFrom(/^var CHORD_TOKEN_RE = /) || 'var CHORD_TOKEN_RE = /^$/;'
 const J = (x) => x === undefined ? null : JSON.parse(JSON.stringify(x));
 const T = (f) => { try { return J(f()); } catch (e) { return 'threw: ' + e.message; } };
 const APP = ['_sscanOwn', '_sscanKind', '_sscanCan', '_sscanText', '_sscanLoud', '_sscanBars', '_sscanDs', '_sscanWas', '_sscanBookPut', '_sscanMainPut', '_sscanBack', '_sscanSave', '_sscanSecs',
-  '_ccPfList', '_ccPfAny', '_ccPfWhere', '_ccPfLine', '_ccPfTwins', '_ccPfAs', '_ccPfAlso', '_ccPfOff', '_ccPfDone', '_ccPfSend', '_ccPfOn', '_ccPfAct', '_ccPfTo', '_ccPfMarksHtml',
+  '_ccPfList', '_ccPfAny', '_ccPfWhere', '_ccPfLine', '_ccPfTwins', '_ccPfAgain', '_sscanRepWords', '_ccPfAs', '_ccPfAlso', '_ccPfOff', '_ccPfDone', '_ccPfSend', '_ccPfOn', '_ccPfAct', '_ccPfTo', '_ccPfMarksHtml',
   '_sbvShHas', '_sbvShSet', '_sbvShDef', '_sbvShOn', '_sbvShPut', '_sbvShDefSet', '_ccBook', '_ccScParts'];
 const box = { window: {}, console, Promise, setTimeout, clearTimeout, Date, URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, File: function (b, n, o) { this.name = n; this.type = (o || {}).type; } };
 vm.createContext(box);
@@ -80,6 +80,7 @@ vm.runInContext(PRE + '\n' + ENGINE + `
   var said = [], writes = [], redrawn = 0, opened = 0, songs = {}, HERE = 'order_1', _ccS = null, _ccLiveMem = null, _sscan = null, _sbStandaloneId = null, currentOrderData = { id: 'order_1', template: {} };
   var _sbvShPick = {}, _ccPfWait = {}, _ccPfT = 0, E0 = null, REFUSE = '';
   function _ccL() { return window.lhcChords; }
+  function escapeHtml(s) { return String(s).replace(/</g, '&lt;'); }
   function _ccLib(b) { return songs[b] || null; }
   function _ccBookId() { return HERE; }
   function _sbmBookNow() { return HERE; }
@@ -150,7 +151,7 @@ const PART = (o) => J(L.normPass(Object.assign({ id: 'p1', name: 'Verse 1', at: 
 (async () => {
 section('3. saved, and put back');
 {
-  const res = { parts: [{ name: 'Verse 1', at: 'verse 1#1', from: 0, to: 2, meter: '4/4', bpm: 80, bars: 3, notes: [NOTE(64, 12), NOTE(65, 16), NOTE(67, 32)], words: [{ t: 12, w: 'O' }], over: [{ t: 16, w: 'C' }], dyn: [], step: 0, pick: 4, chk: [{ t: 16 }], lines: [{ t: 12, l: 0 }, { t: 32, l: 1 }] }],
+  const res = { parts: [{ name: 'Verse 1', at: 'verse 1#1', from: 0, to: 2, meter: '4/4', bpm: 80, bars: 3, notes: [NOTE(64, 12), NOTE(65, 16), NOTE(67, 32)], words: [{ t: 12, w: 'O' }], over: [{ t: 16, w: 'C' }], dyn: [], step: 0, pick: 4, chk: [{ t: 16 }], lines: [{ t: 12, l: 0, x: [20, 200, 980] }, { t: 32, l: 1, x: [20, 970] }], rep: [{ t: 16, k: 'from' }, { t: 48, k: 'back' }] }],
     lines: [{ bars: [{ no: 0, a: 0.02, b: 0.2 }, { no: 1, a: 0.2, b: 0.98 }] }, { bars: [{ no: 2, a: 0.02, b: 0.97 }] }] };
   const start = (o) => { A('songs = { s1: { display_style: ' + JSON.stringify((o && o.ds) || {}) + ' } }; writes = []; said = []; opened = 0; _ccS = null; REFUSE = ""; NOPICS = false; currentOrderData.template = {}; SONG = { id: "e1", songId: "s1" };'); box.__S = { sid: 'e1', base: 's1', step: 'check', items: [{ name: 'my sheet.pdf', file: { name: 'my sheet.pdf', type: 'application/pdf' } }], pics: [{ blob: 'x' }, { blob: 'y' }], res, to: (o && o.to) || 'book', def: !!(o && o.def) }; A('_sscan = __S;'); };
   const mine = { m1: PART({ id: 'm1', name: 'By hand' }) }, hand = { cards: [], pass: [PART({ id: 'h1', name: 'By hand, for everyone' })] };
@@ -159,6 +160,7 @@ section('3. saved, and put back');
   const m = A('songs.s1.display_style.bookPass.order_1') || {}, ids = Object.keys(m).filter(k => m[k] && m[k].id), one = m[ids[0]] || {};
   check('for this songbook: the scan is all it has, the master copy untouched', [ids.length, one.name, m['~only'], A('songs.s1.display_style.chordBook.pass.length'), A('_ccBook("s1").pass.map(function(p) { return p.name; })')], [1, 'Verse 1', 1, 1, ['Verse 1']]);
   check('the picture of each line, from the bar it begins at, its bar lines across it', one.orig && one.orig.map(o => [o.t, /^songsheet-lines\/s1\/\w+\/\d\.jpg$/.test(o.u), o.x]), [[0, true, [20, 200, 980]], [32, true, [20, 970]]]);
+  check('its repeat signs', one.rep, [{ t: 16, k: 'from' }, { t: 48, k: 'back' }]);
   check('the bars to look at, the note before the bar line, who and when', [one.chk, one.pick, one.by, !!one.when], [[{ t: 16 }], 4, 'Ana', true]);
   check('what it took the place of is kept', Object.keys(m['~was'] || {}).filter(k => m['~was'][k].id), ['m1']);
   check('the sheet itself is attached to the song', A('SONG.sbFiles.map(function(f) { return f.name; })'), ['my sheet.pdf']);
@@ -197,6 +199,30 @@ section('4. checked against the sheet');
   const as = A('_ccPfAs(SONG, "v2", Object.assign({}, __P[0], { notes: [{ m: 71, s: 0, d: 16, h: "r" }], chk: [{ t: 48 }], when: "now" }))');
   check('put right in one, it is put right in the other, its words its own', [as.id, as.notes.map(n => n.m), as.words, as.chk, as.when], ['v2', [71], [{ t: 0, w: 'Two' }], [{ t: 48 }], 'now']);
   check('and it is said', A('_ccPfAlso(__P, ["v2", "c"])'), ' Changed in v2, c too, which have the same music.');
+  // a repeat written out: the same bars of the sheet a second time, elsewhere
+  // in the part or in another, on from the middle of a line
+  {
+    const N1 = (b, m) => NOTE(m, b * 16, 16), up = 'songsheet-lines/s1/a/1.jpg', nx = 'songsheet-lines/s1/a/2.jpg';
+    const first = PART({ id: 'r1', name: 'Chorus', bars: 4, notes: [N1(0, 60), N1(1, 62), N1(2, 60), N1(3, 64)], orig: [{ t: 0, u: up, x: [0, 400, 990] }, { t: 32, u: up, x: [0, 400] }, { t: 48, u: nx, x: [300, 900] }], chk: [{ t: 0 }, { t: 32 }] });
+    const again = PART({ id: 'r2', name: 'Chorus (2)', bars: 2, notes: [N1(0, 60), N1(1, 67)], orig: [{ t: 0, u: up, x: [0, 400] }, { t: 16, u: nx, x: [0, 300] }], chk: [{ t: 0 }] }), mine = PART({ id: 'r3', name: 'Tag', bars: 1, notes: [N1(0, 61)], orig: [{ t: 0, u: up, x: [0, 400] }], chk: [{ t: 0 }] });
+    box.__R = [first, again, mine]; A('songs = { s1: { display_style: { chordBook: { pass: __R } } } };');
+    check('the same place on the sheet is the same bar, wherever its line begins', [A('_ccPfWhere(__R[0], 0) === _ccPfWhere(__R[0], 32)'), A('_ccPfWhere(__R[0], 0) === _ccPfWhere(__R[1], 0)'), A('_ccPfWhere(__R[0], 48) === _ccPfWhere(__R[1], 16)')], [true, true, false]);
+    check('...looked at once', A('_ccPfList(__R).length'), 1);
+    box.__one = J(L.normPass(Object.assign({}, first, { notes: [NOTE(72, 0, 8), NOTE(74, 8, 8), N1(1, 62), N1(2, 60), N1(3, 64)], chk: [{ t: 32 }], when: 'now' })));
+    const r = A('_ccPfAgain(SONG, __R, __R[0], __one)');
+    check('one put right: put right the second time too, and no longer marked there', [r.one.notes.map(n => n.m + '@' + n.s).join(' '), r.one.chk || null], ['72@0 74@8 62@16 72@32 74@40 64@48', null]);
+    check('...and in the other part, one that was read otherwise there left alone', r.also.map(q => [q.id, q.notes.map(n => n.m + '@' + n.s).join(' '), q.ts]), [['r2', '67@16 72@0 74@8', [0]]]);
+    const o = A('_ccPfAs(SONG, "r2", __one, _ccPfAgain(SONG, __R, __R[0], __one).also[0])');
+    check('...kept as that part, its other bars and its name its own', [o.name, o.notes.map(n => n.m + '@' + n.s).join(' '), o.chk || null, o.when], ['Chorus (2)', '72@0 74@8 67@16', null, 'now']);
+    check('nothing put right, or a bar more in it than there was: nothing else is touched', [A('_ccPfAgain(SONG, __R, __R[0], __R[0]).also.length'), A('_ccPfAgain(SONG, __R, __R[0], Object.assign({}, __one, { bars: 5 })).also.length')], [0, 0]);
+    // both saves ask it, the part itself before the parts beside it
+    const ls = fnSrc('_ccLsSave') || '', ps = fnSrc('_ccPsSave') || '';
+    check('asked by the page\u2019s save and the editor\u2019s', [/one = again\(id, one, w, X\.tie, \[\]\);\s*twins\(id, X\.own, one, w, X\.tie\);\s*again\(id, one, w, X\.tie, shown\);/.test(ls), /one = _ccPfAgain\(song, \[\], p0, one\)\.one;/.test(ps)], [true, true]);
+    A('songs = { s1: { display_style: { chordBook: { pass: __P } } } };');
+  }
+  check('what was done with the sheet\u2019s repeats is said', [A('_sscanRepWords({ reps: 1, go: "D.S. al Coda", parts: [{}] })'), A('_sscanRepWords({ reps: 2, go: "", parts: [{ rep: [{ t: 0 }] }] })'), A('_sscanRepWords({ reps: 0, go: "D.C.", parts: [{}] })')],
+    ['This sheet has a repeat and goes back at \u201cD.S. al Coda\u201d. It is written out below in the order it is sung.', 'This sheet has 2 repeats. Where the words are the same each time the repeat signs are kept, and Play follows them.', 'This sheet goes back at \u201cD.C.\u201d. It is written out below in the order it is sung.']);
+  check('...in the window, which no longer says they are not read', [/if \(R\.reps \|\| R\.go\) b \+= /.test(SRC), /Rolled chords and tremolos are not read yet/.test(SRC), /Grace notes, swells, rolled chords and repeat signs are not read/.test(SRC)], [true, true, false]);
   // looked at and found right
   A('writes = []; _ccS = { sid: "e1", base: "s1", view: "score", pf: { id: "v1", t: 16 } }; E0 = null;');
   A('_ccPfAct("pf-ok", 0)');

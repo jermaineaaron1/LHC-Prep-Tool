@@ -79,7 +79,7 @@ const PROMPT = [
   'Each picture is one line of printed music, cut from a songsheet. Read the TEXT on it, not the notes.',
   'Answer one entry in lines for every picture, in the order given, n its number counted from 1.',
   'In each, give every row of text separately, from top to bottom.',
-  'kind is lyrics for a row of sung words, chords for a row of PRINTED chord names (never handwritten ones), playing for instructions such as rall., a tempo, mf.',
+  'kind is lyrics for a row of sung words, chords for a row of PRINTED chord names (never handwritten ones), playing for instructions such as rall., a tempo, mf, To Coda, D.S. al Coda, D.C. al Fine, Fine, and for the number in a bracket over the music (1., 2.).',
   'y is how far down the picture the row is, 0 the top edge and 1000 the bottom edge.',
   'For each row list its pieces from left to right: w is the text exactly as printed, x is where its middle is across the picture, 0 the left edge and 1000 the right edge.',
   'In lyrics every syllable is a piece of its own; one that is followed by a printed hyphen keeps it (glo-).',

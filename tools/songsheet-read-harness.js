@@ -16,7 +16,9 @@
 //   2. the same through its desk, as a worker runs it, a blank page and words
 //      that come later included;
 //   3. how what was read is laid out in the song's own sections;
-//   4. what the words' route makes of an answer.
+//   4. grace notes, swells, repeats with their endings and the way back by
+//      D.C. and D.S. (2026-12-27), over a second page drawn here;
+//   5. what the words' route makes of an answer.
 // How well it reads real sheets is measured apart, against two songs written
 // out by hand; those are somebody's, and are not in this repository.
 //
@@ -186,7 +188,8 @@ section('3. laid out in the song\u2019s own sections');
   const up = R.parts(D, { part: 'piano', key: 'C', secs, words: '' });
   check('a sheet in another key than the song: how far, so it is shown in the one sung', [up.step, up.parts[0].step], [2, 2]);
   check('the tune alone when that is what is wanted', R.parts(D, { part: 'tune', key: 'D', secs }).parts[0].notes.every(n => n.h === 'r'));
-  check('the lines of the sheet each came from', r.parts.map(p => p.lines), [[{ t: 0, l: 0 }], [{ t: 0, l: 1 }], [{ t: 0, l: 1 }]]);
+  check('the lines of the sheet each came from', r.parts.map(p => p.lines.map(l => ({ t: l.t, l: l.l }))), [[{ t: 0, l: 0 }], [{ t: 0, l: 1 }], [{ t: 0, l: 1 }]]);
+  check('and where on it their bars are', r.parts.every(p => p.lines[0].x.length === p.bars + 1 && p.lines[0].x.every((v, i, a) => !i || v > a[i - 1])));
   check('and the sheet line by line, its bars where they are on it', r.lines.map(l => [l.from, l.to, l.bars.length, l.bars.every(b => b.b > b.a)]), [[1, 2, 2, true], [3, 4, 2, true]]);
   check('nothing in it was hard to read', [r.doubts, r.parts.map(p => p.chk.length)], [0, [0, 0, 0]]);
   // a bar that does not add up
@@ -205,7 +208,70 @@ section('3. laid out in the song\u2019s own sections');
   check('the note before the first bar line is theirs, and no intro', r.parts.map(p => [p.from, p.pick]), [[0, 8], [0, 8]]);
 }
 
-section('4. what the words\u2019 route makes of an answer');
+// a line, straight, as thick as a printed one
+const line = (P, xa, ya, xb, yb, w) => { const n = Math.ceil(Math.hypot(xb - xa, yb - ya)), h = (w || 2) / 2; for (let i = 0; i <= n; i++) { const x = xa + (xb - xa) * i / n, y = ya + (yb - ya) * i / n; for (let j = -Math.ceil(h); j <= Math.ceil(h); j++) P.dot(x, y + j, Math.max(0, Math.min(1, h + .5 - Math.abs(Math.round(y) + j - y)))); } };
+const upright = (P, x, ya, yb, w) => P.box(x - (w || 2) / 2, Math.min(ya, yb), x + (w || 2) / 2, Math.max(ya, yb));
+const blob = (P, x, y, a, b, q) => { const c = Math.cos(q || 0), s = Math.sin(q || 0); for (let j = -S; j <= S; j++) for (let i = -S; i <= S; i++) { const u = i * c - j * s, v = i * s + j * c; if (u * u / a / a + v * v / b / b <= 1) P.dot(x + i, y + j, 1); } };
+// a grace note: a small head, its stem up from the right, a flag, a stroke
+const grace = (P, st, x, p, flag) => { const y = P.row(st, p), sx = x + .34 * S; blob(P, x, y, .41 * S, .28 * S, .36); upright(P, sx, y - 2.2 * S, y); if (flag) { line(P, sx, y - 2.2 * S, sx + .5 * S, y - 1.4 * S, 3); line(P, x - .3 * S, y - .9 * S, sx + .5 * S, y - 1.7 * S); } };
+const repeat = (P, x, tops, way) => tops.forEach((st) => { const y0 = tops[0], y1 = tops[1] + 4 * S; P.box(way < 0 ? x - 9 : x, y0, way < 0 ? x : x + 9, y1); upright(P, x + (way < 0 ? -17 : 17), y0, y1); [3, 5].forEach((p) => blob(P, x + (way < 0 ? -30 : 30), P.row(st, p), 4, 4)); });
+const ending = (P, xa, xb, y, shut) => { line(P, xa, y, xb, y); upright(P, xa, y, y + 1.6 * S); if (shut) upright(P, xb, y, y + 1.6 * S); };
+function sheet2(o) {
+  const P = page(1240), x0 = 90, x1 = 1410, a = 170, b = a + 270, c = 830, d = c + 270, text = [];
+  const q = (xs, ps) => xs.map((x, i) => N(x, [ps[i]], 4)), h = (xs, ps) => xs.map((x, i) => N(x, [ps[i]], 8, { up: false }));
+  staff(P, a, 'G', 2, (o.up ? [N(440, [1], 2)] : q([320, 375, 430, 485], [1, 2, 3, 4])).concat(q([620, 710, 800, 890], [5, 4, 3, 2]), q([1040, 1130, 1220, 1310], [3, 1, 2, 0])), x0, x1, true);
+  staff(P, b, 'F', 2, (o.up ? [N(440, [5], 2)] : h([320, 430], [5, 6])).concat(h([620, 800], [7, 6]), h([1040, 1220], [5, 4])), x0, x1, true);
+  staff(P, c, 'G', 2, q([290, 360, 430, 500], [2, 3, 4, 5]).concat(q([640, 740, 840, 930], [6, 5, 4, 3]), h([1090, 1250], [4, 5])), x0, x1);
+  staff(P, d, 'F', 2, h([290, 430], [5, 4]).concat(h([640, 840], [6, 7]), h([1090, 1250], [5, 6])), x0, x1);
+  [[a, b, [980]], [c, d, [560, 1000]]].forEach((L) => { P.box(x0, L[0], x0 + 3, L[1] + 4 * S); L[2].forEach((x) => P.box(x - 1.5, L[0], x + 1.5, L[1] + 4 * S)); });
+  P.box(x1 - 3, c, x1, d + 4 * S);
+  const say = (s, x, y, hh, it) => text.push({ s, x: x - s.length * 0.22 * hh, y, w: s.length * 0.44 * hh, h: hh, it: !!it });
+  if (o.repeat) { repeat(P, 540, [a, b], 1); repeat(P, x1, [a, b], -1); ending(P, 985, 1405, a - 70, true); say('1.', 1003, a - 52, 24); if (!o.lone) { ending(P, x0 + 100, 552, c - 70, true); say('2.', 208, c - 52, 24); } }
+  else { P.box(538.5, a, 541.5, b + 4 * S); P.box(x1 - 3, a, x1, b + 4 * S); }
+  if (o.grace) { grace(P, c, 705, 6, true); grace(P, c, 785, 6); grace(P, c, 808, 5); }
+  if (o.swell) { line(P, 640, c + 175, 930, c + 162); line(P, 640, c + 175, 930, c + 188); line(P, 1090, c + 162, 1330, c + 175); line(P, 1090, c + 188, 1330, c + 175); }
+  (o.words || []).forEach((w) => say(w[0], w[1], (w[2] ? c : a) + 4 * S + 60 + (w[3] || 0) * 34, 28));
+  (o.said || []).forEach((w) => say(w[0], w[1], w[2] - 60, 26, true));
+  if (o.draw) o.draw(P, { a, b, c, d });
+  return { g: P.g, h: P.H, text };
+}
+const scored = (o) => { const Q = sheet2(o), g = R.page(Q.g.slice(), W, Q.h, null); g.text = Q.text; const D = R.score([g]); R.text(D, [g]); D.pg = [g]; return D; };
+
+section('4. grace notes, swells, and what is played again');
+{
+  const rh = (p) => p.notes.filter(n => n.h === 'r').map(n => n.m).join(' '), O = { part: 'piano', key: 'D', secs: [] }, signs = (p) => (p.rep || []).map(x => x.k + x.t / 16 + (x.e ? '-' + x.e / 16 + ' ' + x.w : '')).join(', ');
+  let D = scored({ repeat: true, grace: true, swell: true }), r = R.parts(D, O, D.pg), p = r.parts[0];
+  check('its grace notes go with the note they lead to, and are no notes of the bar', p.notes.filter(n => n.g).map(n => [n.m, n.s, n.g.join()]), [[73, 68, '74'], [71, 72, '74,73']]);
+  check('the bar they are in still adds up', p.notes.filter(n => n.h === 'r' && n.s >= 64 && n.s < 80).map(n => n.s + '+' + n.d).join(' '), '64+4 68+4 72+4 76+4');
+  check('growing, and dying away: from when to when', p.dyn, [{ t: 64, w: '<', e: 76 }, { t: 80, w: '>', e: 92 }]);
+  check('a repeat nobody sings other words to is kept as it is signed, with its two endings', [signs(p), p.bars, r.reps], ['from1, back3, end2-3 1., end3-4 2.', 6, 1]);
+  check('nothing about it was hard to read', r.doubts, 0);
+  check('line by line too', r.lines.map(l => signs(l.p)), ['from1, back3, end2-3 1.', 'end0-1 2.']);
+  D = scored({ repeat: true, lone: true }); r = R.parts(D, O, D.pg);
+  check('a first ending with no second one marked is still played again without it', signs(r.parts[0]), 'from1, back3, end2-3 1.');
+  D = scored({ up: true }); r = R.parts(D, O, D.pg);
+  check('one quaver before the first bar line is an upbeat, and the bars are counted after it', [r.parts[0].pick, r.parts[0].from, r.parts[0].notes[0].s, r.lines[1].from], [2, 0, 14, 3]);
+  D = scored({}); r = R.parts(D, O, D.pg);
+  check('a page with none of it has none', [r.reps, r.go, r.parts[0].rep || 0, r.parts[0].dyn.length, r.parts[0].notes.filter(n => n.g).length, D.sys.map(y => y.hairs.length + y.ends.length).join()], [0, '', 0, 0, 0, '0,0']);
+  // two verses under the repeat, the second going on by the second ending
+  const V = [['1. One', 610, 0, 0], ['lit-', 710, 0, 0], ['tle', 800, 0, 0], ['lamp', 890, 0, 0], ['a-', 1040, 0, 0], ['light', 1130, 0, 0], ['2. Two', 610, 0, 1], ['big', 710, 0, 1], ['bells', 800, 0, 1], ['ring', 890, 0, 1], ['far', 290, 1, 0], ['a-', 360, 1, 0], ['way', 430, 1, 0], ['Home', 640, 1, 0], ['we', 740, 1, 0], ['go', 840, 1, 0]];
+  D = scored({ repeat: true, words: V });
+  r = R.parts(D, { part: 'piano', key: 'D', secs: [{ at: 'verse 1#1', name: 'Verse 1', text: 'One little lamp alight' }, { at: 'verse 2#1', name: 'Verse 2', text: 'Two big bells ring far away' }, { at: 'end#1', name: 'Ending', text: 'Home we go' }], words: 'little alight away' }, D.pg);
+  check('other words the second time: written out, each time with its own words and ending', r.parts.map(q => [q.name, rh(q), q.words.map(w => w.w).join(' '), signs(q)]), [['Intro', '66 67 69 71', '', ''], ['Verse 1', '73 71 69 67 69 66 67 64', 'One lit- tle lamp a- light', ''], ['Verse 2', '73 71 69 67 67 69 71 73', 'Two big bells ring far a- way', ''], ['Ending', '74 73 71 69 71 73', 'Home we go', '']]);
+  check('and each bar of it is found on the sheet again', r.parts.map(q => q.lines.map(l => l.t + ':' + l.l + ':' + (l.x.length - 1)).join(' ')), ['0:0:1', '0:0:2', '0:0:1 16:1:1', '0:1:2']);
+  check('the same place on it both times', r.parts[1].lines[0].x.slice(0, 2), r.parts[2].lines[0].x);
+  // one line of words: the songbook has it once, or has both times written out
+  const U = [['Sing', 610, 0, 0], ['it', 710, 0, 0], ['out', 800, 0, 0], ['now', 890, 0, 0], ['loud', 1040, 0, 0], ['clear', 290, 1, 0], ['Home', 640, 1, 0], ['we', 740, 1, 0], ['go', 840, 1, 0]], sung = (t) => { const q = scored({ repeat: true, words: U }); return R.parts(q, { part: 'piano', key: 'D', secs: [{ at: 'chorus#1', name: 'Chorus', text: t }, { at: 'end#1', name: 'Ending', text: 'Home we go' }], words: '' }, q.pg).parts.filter(x => x.name === 'Chorus').map(x => [x.bars, signs(x)]); };
+  check('the same words each time and once in the songbook: signed', sung('Sing it out now loud'), [[3, 'from0, back2, end1-2 1., end2-3 2.']]);
+  check('the songbook has both times: written out', sung('Sing it out now loud Sing it out now clear'), [[4, '']]);
+  D = scored({ said: [['Fine', 940, 170], ['D.C. al Fine', 1330, 830]] }); r = R.parts(D, O, D.pg);
+  check('D.C. al Fine: from the start again, as far as Fine', [r.go, r.parts[0].bars, rh(r.parts[0]).split(' ').slice(-8).join(' ')], ['D.C. al Fine', 8, '66 67 69 71 73 71 69 67']);
+  check('...which is not said to the player any more', r.parts[0].dyn.length, 0);
+  D = scored({ said: [['To Coda', 930, 170], ['D.S. al Coda', 950, 830]], draw: (P, y) => { P.glyph('segno', 560, y.a - 1.6 * S); P.glyph('coda', 1040, y.c - 1.6 * S); } }); r = R.parts(D, O, D.pg);
+  check('D.S. al Coda: back to the sign, off at To Coda, on from the Coda', [r.go, r.parts[0].bars, rh(r.parts[0]).split(' ').slice(-6).join(' ')], ['D.S. al Coda', 7, '73 71 69 67 71 73']);
+}
+
+section('5. what the words\u2019 route makes of an answer');
 {
   let ts = null; try { ts = require('typescript'); } catch (e) { try { ts = require(path.join(__dirname, '..', '..', '..', '..', 'node_modules', 'typescript')); } catch (e2) {} }
   const m = { exports: {} };

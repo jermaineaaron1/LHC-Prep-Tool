@@ -30012,7 +30012,7 @@ window.lhcChords = (function() {
   // is written over what stands before it: a chord's name is set smaller to
   // end where the next begins, words move along, a sign stops short.
   function passMarks(geo, p) {
-    var out = { over: [], up: [], dyn: [] };
+    var out = { over: [], up: [], dyn: [], end: repEnds(geo, p) };
     (p.over || []).forEach(function(k, i) { var at = markX(geo, k.t); if (at) out.over.push({ i: i, t: k.t, sys: at.sys, x: at.x - 6, w: passChordWords(k.w), k: 1 }); });
     out.over.forEach(function(m, j) {
       var next = out.over[j + 1], room = next && next.sys === m.sys ? next.x - m.x - 3 : 1e9, w = passWide(m.w, 12);
@@ -30135,6 +30135,20 @@ window.lhcChords = (function() {
     (Array.isArray(p.chk) ? p.chk : []).forEach(function(x) { var t = Math.floor(passT(x && x.t) / bar + 0.01) * bar; if (isFinite(t) && t >= 0 && t < bar * bars && !chk.some(function(k) { return k.t === t; })) chk.push({ t: t }); });
     if (orig.length) out.orig = orig;
     if (chk.length) out.chk = chk.sort(function(a, b) { return a.t - b.t; });
+    // Repeats, as a songsheet signs them (rep): { t, k: 'from' } begins at a
+    // bar, { t, k: 'back', n } ends at the bar line t (played n times, twice
+    // when it does not say), { t, e, k: 'end', w } the bracket over another
+    // ending, "1." or "1, 2.", from t to e. Always on a bar line.
+    var rep = [], rseen = {};
+    (Array.isArray(p.rep) ? p.rep : []).forEach(function(x) {
+      var k = x && x.k, t = Number(x && x.t), e = Number(x && x.e), on = function(v) { return isFinite(v) && Math.abs(v / bar - Math.round(v / bar)) < 0.01; }; if (['from', 'back', 'end'].indexOf(k) < 0 || !on(t)) return;
+      t = Math.round(t / bar) * bar; if (t < 0 || t > bar * bars || (k === 'back' ? !t : t === bar * bars) || rseen[k + t]) return;
+      var one = { t: t, k: k };
+      if (k === 'end') { if (!on(e)) return; e = Math.min(Math.round(e / bar), bars) * bar; var w = String(x.w || '').replace(/[^\d.,\u2013 -]/g, '').trim().slice(0, 12); if (!(e > t) || !/\d/.test(w)) return; one.e = e; one.w = w; }
+      else if (k === 'back' && int(x.n, 2, 9, 2) > 2) one.n = int(x.n, 2, 9, 2);
+      rseen[k + t] = true; rep.push(one);
+    });
+    if (rep.length) out.rep = rep.sort(function(a, b) { return a.t - b.t || 'back,from,end'.indexOf(a.k) - 'back,from,end'.indexOf(b.k); }).slice(0, 40);
     // A pickup, while nothing stands before it in its bar.
     var pick = int(p.pick, 0, bar - 1, 0), from = bar - pick;
     if (pick && !notes.concat(marks.map(function(k) { return { s: k.t }; }), words.map(function(k) { return { s: k.t }; }), over.concat(dyn).map(function(k) { return { s: k.t }; })).some(function(x) { return x.s < from; })) { out.pick = pick; if (out.bars < 2) out.bars = 2; }
@@ -30255,24 +30269,80 @@ window.lhcChords = (function() {
     });
     return { i: best, m: best > -1 ? p.notes[best].m : n.m - 2 };
   }
+  // ---- repeats (2026-12-27) ----
+  // The operator, of a scanned songsheet: "Add the grace notes, crescendos
+  // and repeat signs to the scan too". A part with a repeat's two signs in it
+  // is played as they say.
+  // Which times an ending is for: "1, 2." is the first and the second.
+  function repNums(w) { var l = []; String(w || '').replace(/(\d+)(?:\s*[-\u2013]\s*(\d+))?/g, function(m, a, b) { for (var i = +a; i <= Math.min(+(b || a), 9); i++) l.push(i); return m; }); return l.length ? l : [1]; }
+  // From a moment on, the stretches of it in the order they are played:
+  // [{ a, b, n (which time) }] in sixteenths. One stretch, with no repeat.
+  function passOrder(p, from) {
+    var bar = passBar(p.meter), lo = Math.max(passLead(p), from || 0), R = p.rep || [], out = [], end = bar * p.bars;
+    if (!R.some(function(x) { return x.k === 'back'; })) return [{ a: lo, b: end, n: 1 }];
+    var on = function(k, b) { return R.filter(function(x) { return x.k === k && Math.round(x.t / bar) === b; })[0]; }, ends = R.filter(function(x) { return x.k === 'end'; }).map(function(x) { return { a: Math.round(x.t / bar), b: Math.round(x.e / bar), of: repNums(x.w) }; });
+    var under = function(b) { return ends.filter(function(e) { return b >= e.a && b < e.b; })[0]; };
+    // how many times: what its last ending says, else what it says itself
+    var times = function(back, b) { var e = under(b), l = [], i; if (!e) return back.n || 2; for (i = ends.indexOf(e); i > 0 && ends[i - 1].b === ends[i].a; i--); for (; ends[i]; i++) { l = l.concat(ends[i].of); if (!ends[i + 1] || ends[i + 1].a !== ends[i].b) break; } return Math.max.apply(null, l.concat([2])); };
+    var b = Math.floor(lo / bar + 0.001), start = 0, n = 1, was = null, i, q;
+    for (i = 1; i <= b; i++) if (on('from', i) || (on('back', i) && !under(i)) || (!under(i) && under(i - 1))) start = i;
+    if ((q = under(b))) { n = q.of[0]; was = q; }
+    for (var g = 0; b < p.bars && g < 2000; g++) {
+      if (on('from', b) && b !== start) { start = b; n = 1; }
+      var e = under(b); if (!e && was) { start = b; n = 1; } was = e;
+      if (e && e.of.indexOf(n) < 0) { b = e.b; was = under(b) || e; if (!under(b)) was = null; continue; }
+      var t = Math.max(b * bar, out.length ? 0 : lo), last = out[out.length - 1];
+      if (last && last.b === t && last.n === n) last.b = (b + 1) * bar; else out.push({ a: t, b: (b + 1) * bar, n: n });
+      var back = on('back', b + 1);
+      if (back && n < times(back, b)) {
+        // back to a pickup: it is struck in what is left of the last bar,
+        // where that is silent, as it is printed
+        var lead = passLead(p), short = bar - lead, z = (b + 1) * bar;
+        n++; b = start; was = null;
+        if (!start && lead) { if (!p.notes.some(function(x) { return x.s < z - 0.01 && passEnd(x) > z - short + 0.01; })) out[out.length - 1].b = z - short; out.push({ a: lead, b: bar, n: n }); if (!on('back', 1)) b = 1; }
+        continue;
+      }
+      b++; if (back && !under(b)) { start = b; n = 1; }
+    }
+    return out;
+  }
+  // The signs of the repeats that a stretch (a to z) is in, or touches: where
+  // each begins, its endings, and where it goes back.
+  function repOf(p, a, z) {
+    var l = (p.rep || []).slice().sort(function(x, y) { return x.t - y.t || 'from,end,back'.indexOf(x.k) - 'from,end,back'.indexOf(y.k); }), out = [], cur = null, was = 0;
+    var shut = function() { if (cur && cur.a < z - 0.01 && cur.b > a + 0.01) out = out.concat(cur.l); if (cur) was = cur.b; cur = null; };
+    l.forEach(function(x) {
+      // another ending, or its way back, goes with the repeat it is of
+      if (cur && cur.done && !(x.k === 'end' && x.t < cur.b + 0.01) && !(x.k === 'back' && x.t < cur.b + 0.01)) shut();
+      if (x.k === 'from') { shut(); cur = { a: x.t, b: x.t + 1, l: [x] }; return; }
+      if (!cur) cur = { a: x.k === 'back' ? was : x.t, b: x.t, l: [] };
+      cur.l.push(x); cur.b = Math.max(cur.b, x.e || x.t); if (x.k === 'back') cur.done = true;
+    });
+    shut(); return out;
+  }
   var GRACE = 0.075;   // a grace note's length, in seconds, before the beat
   function passEvents(p, steps, o) {
     o = o || {};
-    var clock = passClock(p, o.speed), from = Math.max(passLead(p), o.from || 0), t0 = clock(from), shift = (steps || 0) - (p.step || 0), rolls = {};
+    var clock = passClock(p, o.speed), shift = (steps || 0) - (p.step || 0), rolls = {};
     p.marks.forEach(function(k) { if (k.k === 'roll') rolls[k.t] = true; });
-    var out = [], at = {};
+    var out = [], at = {}, done = 0;
     var key = function(m) { return Math.max(21, Math.min(108, m + shift)); };
+    passOrder(p, o.from).forEach(function(q, j0) {
+    var t0 = clock(q.a) - done;
     p.notes.forEach(function(n, i) {
-      if (n.s < from) return;
-      var e = { m: key(n.m), at: clock(n.s) - t0, len: clock(n.s + n.d) - clock(n.s), s: n.s, h: n.h };
+      if (n.s < q.a - 0.001 || n.s > q.b - 0.001) return;
+      // (held over the end of a stretch it stops there: another bar comes next)
+      var e = { m: key(n.m), at: clock(n.s) - t0, len: clock(Math.min(n.s + n.d, Math.max(q.b, n.s + 0.5))) - clock(n.s), s: n.s, h: n.h, r: j0 };
       // slid into: from that pitch up or down to its own
       if (n.sl) e.from = key(passSlide(p, i).m);
-      (n.g || []).forEach(function(g, j) { out.push({ m: key(g), at: e.at - GRACE * (n.g.length - j), len: GRACE, s: n.s, h: n.h, gr: true }); });
+      (n.g || []).forEach(function(g, j) { out.push({ m: key(g), at: e.at - GRACE * (n.g.length - j), len: GRACE, s: n.s, h: n.h, r: j0, gr: true }); });
       out.push(e);
-      (at[n.s] = at[n.s] || []).push(e);
+      (at[j0 + '|' + n.s] = at[j0 + '|' + n.s] || []).push(e);
+    });
+    done += clock(q.b) - clock(q.a);
     });
     Object.keys(at).forEach(function(s) {
-      if (!rolls[s]) return;
+      if (!rolls[s.split('|')[1]]) return;
       at[s].sort(function(a, b) { return a.m - b.m; }).forEach(function(e, i) { e.at += i * 0.035; e.len = Math.max(0.05, e.len - i * 0.035); });
     });
     // grace notes before the first beat: it all starts that much later
@@ -30281,7 +30351,7 @@ window.lhcChords = (function() {
     return out.sort(function(a, b) { return a.at - b.at || a.m - b.m; });
   }
   // How long the passage plays from 'from', in seconds.
-  function passSecs(p, o) { o = o || {}; var c = passClock(p, o.speed); return c(passBar(p.meter) * p.bars) - c(Math.max(passLead(p), o.from || 0)); }
+  function passSecs(p, o) { o = o || {}; var c = passClock(p, o.speed); return passOrder(p, o.from).reduce(function(a, q) { return a + c(q.b) - c(q.a); }, 0); }
 
   // ---- the passage written as music, in ABC (drawn by abcjs) ----
   var MAJ_FIFTHS = { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, 'F#': 6, 'C#': 7, F: -1, Bb: -2, Eb: -3, Ab: -4, Db: -5, Gb: -6, Cb: -7 };
@@ -30424,10 +30494,14 @@ window.lhcChords = (function() {
   function passWriter(P, trips, o) {
     var bar = passBar(P.meter) * 3, beat = passBeat(P.meter) * 3, total = bar * P.bars, up = P.pick ? 1 : 0, W = { out: '', pos: passLead(P) * 3, total: total, bar: bar }, barAt = 0, T = null;
     var starts = Object.keys(trips).map(Number).sort(function(a, b) { return a - b; });
+    // a repeat's signs, at the bar line they stand on; one that begins with a
+    // line of music is written after its clef
+    var sign = function(k, pos) { return (P.rep || []).some(function(x) { return x.k === k && passK(x.t) === pos; }); };
+    if (sign('from', W.pos - W.pos % bar)) W.out = '|: ';
     W.line = function() {
       if (!(W.pos > 0 && W.pos % bar === 0 && barAt !== W.pos)) return;
-      var n = W.pos / bar - up;
-      W.out += (W.out.charAt(W.out.length - 1) === ' ' ? '' : ' ') + '| ' + (o.per && W.pos < total && n > 0 && n % o.per === 0 ? '\n' + (o.line ? o.line() : '') : ''); barAt = W.pos;
+      var n = W.pos / bar - up, next = o.per && W.pos < total && n > 0 && n % o.per === 0, from = W.pos < total && sign('from', W.pos), back = sign('back', W.pos);
+      W.out += (W.out.charAt(W.out.length - 1) === ' ' ? '' : ' ') + (from && !next ? (back ? '::' : '|:') : back ? ':|' : '|') + ' ' + (next ? '\n' + (o.line ? o.line() : '') + (from ? '|: ' : '') : ''); barAt = W.pos;
     };
     W.put = function(d, body, q) {
       var d0 = d, deco = q.deco || '';
@@ -30456,6 +30530,8 @@ window.lhcChords = (function() {
     };
     return W;
   }
+  // How it ends: with what follows it, or a repeat's sign.
+  function passEndBar(P, end) { return (P.rep || []).some(function(x) { return x.k === 'back' && x.t === passBar(P.meter) * P.bars; }) ? ':|' : end || '|]'; }
   // One voice through the whole passage: its notes, chords and rests bar by
   // bar, a note over a bar line tied across. Answers the text and where each
   // struck note or chord starts in it ({ c, t }); segs: every note written,
@@ -30494,7 +30570,7 @@ window.lhcChords = (function() {
       was = e;
     });
     gap(W.total);
-    return { text: W.out + (o.end || '|]'), marks: marks, segs: segs, rests: rests.filter(function(q) { return q.seen; }) };
+    return { text: W.out + passEndBar(P, o.end), marks: marks, segs: segs, rests: rests.filter(function(q) { return q.seen; }) };
   }
   // The whole passage: the right hand on a treble staff, the left on a bass
   // staff, braced as a piano's, in the key shown (key: its name, steps: how
@@ -30584,7 +30660,7 @@ window.lhcChords = (function() {
       } });
     });
     abc += W.out;
-    return { abc: abc + ((o && o.end) || '|]') + '\n' + sung(), marks: marks, key: K, segs: segs, rests: rests, slots: slots, words: words, row: row, sings: sings, dyns: dyns, names: names, ups: ups, rows: (names ? 'o' : '') + (ups ? 'e' : ''), sep: sep, voices: voices.length };
+    return { abc: abc + passEndBar(P, o && o.end) + '\n' + sung(), marks: marks, key: K, segs: segs, rests: rests, slots: slots, words: words, row: row, sings: sings, dyns: dyns, names: names, ups: ups, rows: (names ? 'o' : '') + (ups ? 'e' : ''), sep: sep, voices: voices.length };
   }
   // The same text with the staves so far apart (as long as it was, so what
   // was found in it is still where it was).
@@ -30892,6 +30968,31 @@ window.lhcChords = (function() {
     var l = barBoxes(geo, p); if (!l.length) return [];
     return (p.pick ? [] : [{ b: l[0].b, sys: l[0].sys, x: geo.sys[l[0].sys].x0, start: true }]).concat(l.map(function(q) { return { b: q.b + 1, sys: q.sys, x: q.x1 }; }));
   }
+  // The brackets over a repeat's endings, a piece for each line of music:
+  // { k: 'end', t, w, sys, x0, x1, on (begins there), off (closes there) }.
+  function repEnds(geo, p) {
+    var bar = passBar(p.meter), out = [], ends = (p.rep || []).filter(function(x) { return x.k === 'end'; }); if (!ends.length) return out;
+    var all = barBoxes(geo, p);
+    ends.forEach(function(e) {
+      var on = all.filter(function(q) { return q.b * bar > e.t - 0.01 && q.b * bar < e.e - 0.01; }), last = null, shut = (p.rep || []).some(function(x) { return x.k === 'back' && Math.abs(x.t - e.e) < 0.01; });
+      on.forEach(function(q, i) { if (last && last.sys === q.sys) last.x1 = q.x1 - 3; else out.push(last = { k: 'end', t: e.t, w: e.w, sys: q.sys, x0: q.x0 + 3, x1: q.x1 - 3, on: !i, off: false }); });
+      if (last) last.off = shut;
+    });
+    return out;
+  }
+  // The repeat sign, or the bracket, at a place: { k, t }, or null.
+  function repAt(geo, p, x, y, near) {
+    var bar = passBar(p.meter), d = near ? 15 : 9, best = null, bd = d; if (!(p.rep || []).length) return null;
+    repEnds(geo, p).forEach(function(q) { var S = geo.sys[q.sys]; if (S.v != null && y > S.v - d && y < S.v + d && x > q.x0 - 6 && x < q.x1 + 6) best = { k: 'end', t: q.t }; });
+    if (best) return best;
+    barBoxes(geo, p).forEach(function(q) {
+      var S = geo.sys[q.sys]; if (y < S.r - 8 * geo.u - 6 || y > S.l + 6) return;
+      [['from', q.b, q.x0], ['back', q.b + 1, q.x1]].forEach(function(z) {
+        var one = p.rep.filter(function(r) { return r.k === z[0] && Math.abs(r.t - z[1] * bar) < 0.01; })[0], w = Math.abs(x - z[2]); if (one && w < bd) { bd = w; best = { k: one.k, t: one.t }; }
+      });
+    });
+    return best;
+  }
   // The bar at a place, or null: on the line of music nearest to it.
   function barAt(geo, p, x, y, far) {
     var d = function(S) { return y < S.top ? S.top - y : y > S.foot ? y - S.foot : 0; };
@@ -31024,6 +31125,14 @@ window.lhcChords = (function() {
       return x.t < at - 0.01 ? x : Object.assign({}, x, { t: x.t + (op.k === 'delbars' ? -by : by) });
     });
   }
+  // Its repeats when bars go in before one, or come out from there on: a new
+  // bar at a repeat's end is after it, at its start before it.
+  function repShift(list, op, bar) {
+    var at = op.b * bar, by = op.n * bar, put = function(t, end) { return op.k === 'insbars' ? (t > at + 0.01 || (!end && t > at - 0.01) ? t + by : t) : t < at ? t : Math.max(at, t - by); };
+    var l = (list || []).map(function(x) { return Object.assign({}, x, { t: put(x.t, x.k === 'back') }, x.e ? { e: put(x.e, true) } : null); });
+    // nothing left between its two signs: neither is there
+    return l.filter(function(x, i) { return x.k === 'end' ? x.e > x.t : op.k === 'insbars' || !l.some(function(y, j) { return j !== i && y.t === x.t && (x.k === 'from' ? y.k === 'back' && list[j].t > list[i].t : y.k === 'from' && list[j].t < list[i].t); }); });
+  }
   // A change to a passage being written: answers the passage, normalised,
   // and the place in it of the note the change was about (sel, or -1).
   // To several (is: their places) it answers all of theirs (sels):
@@ -31053,6 +31162,7 @@ window.lhcChords = (function() {
       if (P.over) P.over = P.over.map(function(x) { return { t: x.t + by, w: x.w }; });
       if (P.dyn) P.dyn = P.dyn.map(function(x) { return Object.assign({}, x, { t: x.t + by }, x.e ? { e: x.e + by } : null); });
       ['orig', 'chk'].forEach(function(k) { if (P[k]) P[k] = P[k].map(function(x) { return Object.assign({}, x, { t: Math.max(0, x.t + by) }); }); });
+      if (P.rep) P.rep = P.rep.map(function(x) { return Object.assign({}, x, { t: x.t + by }, x.e ? { e: x.e + by } : null); });
     };
     if (op.s != null) op = Object.assign({}, op, { s: passT(op.s) });
     if (op.k === 'add') {
@@ -31196,6 +31306,7 @@ window.lhcChords = (function() {
         again.push(Object.assign({ m: n.m, s: t4 + by4, d: passEnd(n) - t4, h: n.h }, n.r ? { r: n.r } : null)); n.d = t4 - n.s;
       });
       ['marks', 'words', 'over', 'dyn', 'orig', 'chk'].forEach(function(k) { if (P[k]) P[k] = passShift(P[k], { k: 'insbars', b: b4, n: n4 }, bar).map(function(x) { return x.e && x.e > t4 + 0.01 ? Object.assign({}, x, { e: x.e + by4 }) : x; }); });
+      if (P.rep) P.rep = repShift(P.rep, { k: 'insbars', b: b4, n: n4 }, bar);
       P.bars += n4;
       sels = some = (op.notes || []).map(function(n) { return Object.assign({}, n, { s: passT(t4 + (op.off || 0) + n.s) }); });
       notes = notes.concat(again, some);
@@ -31215,7 +31326,28 @@ window.lhcChords = (function() {
       if (P.dyn) P.dyn = P.dyn.filter(function(x) { return x.e ? to5(x.e) > to5(x.t) + 0.01 : x.t < t5 - 0.01 || x.t > t5 + by5 - 0.01; }).map(function(x) { return Object.assign({}, x, { t: to5(x.t) }, x.e ? { e: to5(x.e) } : null); });
       ['marks', 'words', 'over', 'chk'].forEach(function(k) { if (P[k]) P[k] = passShift(P[k], { k: 'delbars', b: b5, n: n5 }, bar); });
       if (P.orig) P.orig = P.orig.map(function(x) { return Object.assign({}, x, { t: to5(x.t) }); });
+      if (P.rep) P.rep = repShift(P.rep, { k: 'delbars', b: b5, n: n5 }, bar);
       P.bars -= n5;
+    }
+    else if (op.k === 'rep') {
+      // repeat signs put round bars b to b + n (v: 'both'), or one of them
+      // ('from', 'back'), a bracket over them ('1', '2'...), all that touch
+      // them taken off ('off'), or one sign alone (x: { k, t }). The notes
+      // chosen stay chosen
+      var a8 = Math.max(0, Math.round(op.b) || 0) * bar, z8r = a8 + Math.max(1, Math.round(op.n) || 1) * bar, R8 = P.rep || [];
+      var off = function(k, t) { R8 = R8.filter(function(x) { return x.k !== k || Math.abs(x.t - t) > 0.01; }); };
+      if (op.x) off(op.x.k, op.x.t);
+      else if (op.v === 'off') { var of8 = repOf(P, a8, z8r); R8 = R8.filter(function(x) { return of8.indexOf(x) < 0; }); }
+      else if (/^\d$/.test(op.v)) {
+        R8 = R8.filter(function(x) { return x.k !== 'end' || x.e < a8 + 0.01 || x.t > z8r - 0.01; }); R8.push({ t: a8, e: z8r, k: 'end', w: op.v + '.' });
+        // a first ending goes back, whether or not anybody said so
+        if (op.v === '1') { off('back', z8r); R8.push({ t: z8r, k: 'back' }); }
+      } else {
+        if (op.v === 'both') R8 = R8.filter(function(x) { return x.k === 'end' || x.t < a8 + (x.k === 'back' ? 0.01 : -0.01) || x.t > z8r - (x.k === 'from' ? 0.01 : -0.01); });
+        if (op.v !== 'back') { off('from', a8); R8.push({ t: a8, k: 'from' }); }
+        if (op.v !== 'from') { off('back', z8r); R8.push({ t: z8r, k: 'back' }); }
+      }
+      P.rep = R8; sels = some;
     }
     else if (op.k === 'clear') {
       // a bar emptied and left there: its notes, words, names and signs
@@ -31297,7 +31429,7 @@ window.lhcChords = (function() {
     pattern: pattern, chordSecs: chordSecs, piano: piano, guitar: guitar,
     evenHits: evenHits, normRhy: normRhy, playDefault: playDefault, timeline: timeline, beatName: beatName,
     rhyWords: rhyWords, renameIn: renameIn, bookEmpty: bookEmpty, passOwn: passOwn, passOnly: passOnly, passHere: passHere, passTie: passTie, passText: passText,
-    METERS: METERS, passMeter: passMeter, passBar: passBar, passBeat: passBeat, normPass: normPass, passClock: passClock,
+    METERS: METERS, passMeter: passMeter, passBar: passBar, passBeat: passBeat, normPass: normPass, passOrder: passOrder, repNums: repNums, repEnds: repEnds, repAt: repAt, repOf: repOf, repShift: repShift, passClock: passClock,
     passEvents: passEvents, passSecs: passSecs, passKey: passKey, passSpell: passSpell, passChunks: passChunks, passRests: passRests,
     passLayers: passLayers, passAbc: passAbc, passOp: passOp, passTrips: passTrips, passSigns: passSigns,
     passK: passK, passT: passT, passEnd: passEnd, passLead: passLead, passBarsText: passBarsText,
@@ -72445,12 +72577,14 @@ var WO = (function() {
       s.start(at); s.stop(end + 0.2);
       _ccVoices.push(s);
       if (x.at + x.len > last) last = x.at + x.len;
-      if (!(x.s in first)) first[x.s] = x.at;
+      // (played again, it is lit again)
+      var k = (x.r || 0) + '|' + x.s; if (!(k in first)) first[k] = x.at;
     });
     _ccNow = run + ':go'; _ccMarkNow();
     var wait = (t0 - ctx.currentTime) * 1000;
-    Object.keys(first).forEach(function(s) {
-      _ccTimers.push(setTimeout(function() { _ccNow = run + ':' + s; _ccMarkNow(); _ccPsLight(+s, ph); _ccPrFollow(+s); }, wait + first[s] * 1000));
+    Object.keys(first).forEach(function(k) {
+      var s = k.split('|')[1];
+      _ccTimers.push(setTimeout(function() { _ccNow = run + ':' + s; _ccMarkNow(); _ccPsLight(+s, ph); _ccPrFollow(+s); }, wait + first[k] * 1000));
     });
     return last;
   }
@@ -72738,6 +72872,10 @@ var WO = (function() {
       var s = geo.sys[m.sys]; if (s.o == null) return;
       html += '<text class="cc-st-ch' + sel(m, 'over') + '" x="' + m.x + '" y="' + s.o + '"' + (m.k < 1 ? ' style="font-size:' + (12 * m.k).toFixed(1) + 'px"' : '') + '>' + escapeHtml(m.w) + '</text>';
     });
+    M.end.forEach(function(m) {
+      var y = geo.sys[m.sys].v; if (y == null) return;
+      html += '<path class="cc-st-en" d="' + (m.on ? 'M' + m.x0 + ' ' + (y + 9) + 'V' + (y - 4) : 'M' + m.x0 + ' ' + (y - 4)) + 'H' + m.x1 + (m.off ? 'V' + (y + 9) : '') + '"/>' + (m.on ? '<text class="cc-st-ew" x="' + (m.x0 + 4) + '" y="' + (y + 6) + '">' + escapeHtml(m.w) + '</text>' : '');
+    });
     M.up.concat(M.dyn).forEach(function(m) {
       var s = geo.sys[m.sys], up = M.up.indexOf(m) > -1, y = up ? s.e : s.d; if (y == null) return;
       if (m.x0 != null) { html += '<path class="cc-st-hp' + sel(m, 'dyn') + '" d="M' + m.x0 + ' ' + (y - m.a * 4) + 'L' + m.x1 + ' ' + (y - m.z * 4) + 'M' + m.x0 + ' ' + (y + m.a * 4) + 'L' + m.x1 + ' ' + (y + m.z * 4) + '"/>'; return; }
@@ -72772,7 +72910,7 @@ var WO = (function() {
         st.voices.forEach(function(v) {
           var nb = 0;
           v.forEach(function(x) {
-            if (x && x.el_type === 'bar' && x.abselem && st === line.staff[0]) { S.bars.push(x.abselem.x); S.nb = Math.max(S.nb, ++nb); }
+            if (x && x.el_type === 'bar' && x.abselem && st === line.staff[0] && !(/left/.test(x.type) && !v.slice(0, v.indexOf(x)).some(function(q) { return q && q.el_type === 'note'; }))) { S.bars.push(x.abselem.x); S.nb = Math.max(S.nb, ++nb); }
             if (!x || x.el_type !== 'note' || x.startChar == null || !x.abselem) return;
             var t = slotAt[x.startChar], wt = wordAt[x.startChar], hx = x.abselem.x + half;
             if (t != null) S.slots.push({ t: t, x: hx });
@@ -72805,9 +72943,13 @@ var WO = (function() {
     // written on): the chord names, then the tempo and any words over it.
     var tops = function(j) {
       var b = Math.max(A.read ? 11 : 14.3, reach[j].top + 0.6) + 1.2, e = A.ups || (A.read && !j && !A.quiet) ? b + (A.names ? 4.2 : 0) : 0;
-      return A.names || A.ups ? { o: A.names ? b : 0, e: e, top: Math.max(A.names ? b : 0, e) + (A.read && !j && !A.quiet ? 5 : 3) } : { o: 0, e: 0, top: 0 };
+      var q = A.names || A.ups ? { o: A.names ? b : 0, e: e, top: Math.max(A.names ? b : 0, e) + (A.read && !j && !A.quiet ? 5 : 3) } : { o: 0, e: 0, top: 0 };
+      // ...over them all the brackets of a repeat's endings, where it has any
+      if (ended[j]) { q.v = Math.max(q.top, b) + 1.6; q.top = q.v + 3; }
+      return q;
     };
-    geo.sys.forEach(function(S, j) { var v = tops(j); if (v.o) S.o = S.r - v.o * u; if (v.e) S.e = S.r - v.e * u; });
+    var ended = geo.sys.map(function(S, j) { var a = S.b0 != null ? S.b0 * bar : geo.at[j].length ? geo.at[j][0].t : 0; return (A.p.rep || []).some(function(x) { return x.k === 'end' && x.t < S.t1 - 0.01 && x.e > a + 0.01; }); });
+    geo.sys.forEach(function(S, j) { var v = tops(j); if (v.o) S.o = S.r - v.o * u; if (v.e) S.e = S.r - v.e * u; if (v.v) S.v = S.r - v.v * u; });
     if (A.read && !A.quiet && (A.names || A.ups)) geo.tempo = geo.sys[0].x0 + 26 + 8 * String(A.p.bpm).length;
     // The lines of music closed up: the slots' own staff left its room under
     // each. Written on, the count is there and room over the next for high
@@ -72816,12 +72958,12 @@ var WO = (function() {
     geo.sys.forEach(function(S, j) {
       if (!j) return;
       shift = Math.min(shift, foot(j - 1) + (A.read ? Math.max(15, reach[j].top + 3, tops(j).top) : Math.max(17, reach[j].top + 4, tops(j).top)) * u - S.r);
-      ['r', 'l', 'b', 'w', 'm', 'd', 'o', 'e'].forEach(function(k) { if (S[k] != null) S[k] += shift; });
+      ['r', 'l', 'b', 'w', 'm', 'd', 'o', 'e', 'v'].forEach(function(k) { if (S[k] != null) S[k] += shift; });
       Array.prototype.forEach.call(svg.querySelectorAll('.abcjs-staff-wrapper.abcjs-l' + j), function(x) { x.setAttribute('transform', 'translate(0 ' + shift + ')'); });
     });
     H += shift;
     // from over its names to under its lowest note: what a chord is boxed in
-    geo.sys.forEach(function(S, j) { var v = tops(j); S.top = S.r - Math.max(reach[j].top + 1, v.o ? v.o + 3.2 : 11) * u; S.foot = S.l - reach[j].bottom * u + 5; });
+    geo.sys.forEach(function(S, j) { var v = tops(j); S.top = S.r - Math.max(reach[j].top + 1, v.v ? v.v + 2.4 : v.o ? v.o + 3.2 : 11) * u; S.foot = S.l - reach[j].bottom * u + 5; });
     A.segs.forEach(function(sg) {
       var E = _ccPsEl(el, sg); if (!E) return;
       var S = geo.sys[E.j], pos = E.a.notePositions || [];
@@ -73924,7 +74066,7 @@ var WO = (function() {
   // Word button -- and none of it was to be found on the page. So what a
   // press on the music does is chosen along the foot: Choose, Write, Lyrics,
   // Erase. With Edit parts on they are there before anything is pressed.
-  var _CC_LS_TOOLS = [['choose', 'Choose', 'fa-arrow-pointer', 'Choose notes to move, copy or delete, or a whole bar'], ['write', 'Write', 'fa-pen-nib', 'Press a line or space to write a note there'], ['words', 'Lyrics', 'fa-font', 'Press a note and type the word sung to it'], ['erase', 'Erase', 'fa-eraser', 'Press a note, a rest, a word or a chord name to take it out. Where a rest was, the note before it is held on']];
+  var _CC_LS_TOOLS = [['choose', 'Choose', 'fa-arrow-pointer', 'Choose notes to move, copy or delete, or a whole bar'], ['write', 'Write', 'fa-pen-nib', 'Press a line or space to write a note there'], ['words', 'Lyrics', 'fa-font', 'Press a note and type the word sung to it'], ['erase', 'Erase', 'fa-eraser', 'Press a note, a rest, a word, a chord name or a repeat sign to take it out. Where a rest was, the note before it is held on']];
   function _ccLsToolsHtml(on) {
     return '<div class="cc-ls__tools" role="group" aria-label="What a press on the music does">' + _CC_LS_TOOLS.map(function(o) {
       return '<button type="button" class="cc-ls__tool' + (on === o[0] ? ' is-on' : '') + '" data-cc-act="ls-tool" data-v="' + o[0] + '" aria-pressed="' + (on === o[0]) + '" title="' + o[3] + '"><i class="fa-solid ' + o[2] + '" aria-hidden="true"></i><span>' + o[1] + '</span></button>';
@@ -74013,6 +74155,8 @@ var WO = (function() {
     var L = _ccL(), i = P.moved ? -1 : L.staffHit(geo, P.a.x, P.a.y, P.touch), is = P.moved ? P.is : i > -1 ? [i] : [];
     if (is.length) { _ccLsDo(id, { k: 'dels', is: is }); return; }
     var q1 = P.moved ? null : L.restAt(geo, P.a.x, P.a.y, P.touch), one = P.moved || q1 ? null : L.sayAt(geo, X.p, P.a.x, P.a.y, P.touch), l = P.moved ? L.saysIn(geo, X.p, P.a.x, P.a.y, P.b.x, P.b.y) : one ? [one] : [];
+    // a repeat's sign, or a bracket, pressed
+    var sign = P.moved || q1 || one ? null : L.repAt(geo, X.p, P.a.x, P.a.y, P.touch); if (sign) { _ccLsDo(id, { k: 'rep', x: sign }); return; }
     var qs = l.length ? [] : P.moved ? L.restsIn(geo, P.a.x, P.a.y, P.b.x, P.b.y) : q1 ? [q1] : [], hold = L.restHold(X.p, qs);
     if (hold.length) { _ccLsDo(id, { k: 'hold', l: hold }); return; }
     if (qs.length) showToast('Nothing is played before that rest in its bar. Write a note there instead', '');
@@ -74147,7 +74291,7 @@ var WO = (function() {
         '<select class="cc-in" data-cc-in="ls-len" aria-label="How long they are"><option value="">Length\u2026</option>' + _CC_LENS.slice().reverse().map(function(o) {
           var one = function(v, w) { return '<option value="' + v + '"' + (String(now) === v ? ' selected' : '') + '>' + w + '</option>'; };
           return (o[0] > 1 && o[0] < 16 ? one(o[0] + '.', 'Dotted ' + o[2]) : '') + one(String(o[0]), o[2].charAt(0).toUpperCase() + o[2].slice(1));
-        }).join('') + '</select>' +
+        }).join('') + '</select>' + _ccLsRepHtml(X.p, bs[0], bs[bs.length - 1] - bs[0] + 1) +
         word('ls-hand', 'data-v="' + h + '"', h === 'l' ? 'Left hand' : 'Right hand', 'Onto the other staff, at the same pitch', 'fa-hand') +
         word('ls-bar', '', bs.length > 1 ? 'Whole bars' : 'Whole bar', 'Choose everything in ' + (bs.length > 1 ? 'these bars' : 'this bar'), 'fa-expand') +
         word('ls-barx', '', bs.length > 1 ? 'Remove bars' : 'Remove bar', 'Taken out altogether, with its words; what follows closes up', 'fa-delete-left', ' cc-ls__del') +
@@ -74157,7 +74301,7 @@ var WO = (function() {
     } else if (E.bar && _ccLsPart(E.bar.id)) {
       var Z = _ccLsPart(E.bar.id).p, z0 = E.bar.b * L.passBar(Z.meter), z1 = z0 + L.passBar(Z.meter), many = _ccLsBarNotes(Z, E.bar.b).length, some = (Z.words || []).concat(Z.over || []).some(function(k) { return k.w && k.t >= z0 && k.t < z1; });
       said = '<span><b>' + _ccLsWhere(E.bar.id, [E.bar.b]).replace(/^b/, 'B') + (many ? '' : some ? ' has no notes' : ' is empty') + '</b><small>' + escapeHtml(of(E.bar.id)) + (many ? ', ' + _ccStCount(many) : '') + '</small></span>' + mini('ls-none', '', 'Let it go (Esc)', 'fa-xmark');
-      acts = (many ? word('ls-barc', '', 'Copy bar', 'Copy it, with its words and chord names, then tap where it goes', 'fa-copy', ' cc-btn--primary') + word('ls-barn', '', 'Choose its notes', 'To move, transpose or change them', 'fa-object-group') : word('ls-barw', '', 'Write in it', 'Write notes in this bar', 'fa-pen-nib', ' cc-btn--primary') + (C ? word('ls-barp', '', 'Paste ' + _ccStCount(C.notes.length) + ' here', 'The copied notes put in this bar (Ctrl+V)', 'fa-paste') : '')) +
+      acts = (many ? word('ls-barc', '', 'Copy bar', 'Copy it, with its words and chord names, then tap where it goes', 'fa-copy', ' cc-btn--primary') + word('ls-barn', '', 'Choose its notes', 'To move, transpose or change them', 'fa-object-group') : word('ls-barw', '', 'Write in it', 'Write notes in this bar', 'fa-pen-nib', ' cc-btn--primary') + (C ? word('ls-barp', '', 'Paste ' + _ccStCount(C.notes.length) + ' here', 'The copied notes put in this bar (Ctrl+V)', 'fa-paste') : '')) + _ccLsRepHtml(Z, E.bar.b, 1) +
         (many || some ? word('ls-bare', '', 'Empty it', 'Its notes, words, chord names and signs taken out, the bar left there', 'fa-eraser', ' cc-ls__del') : '') + word('ls-bard', '', 'Remove bar', 'The whole bar taken out, with everything in it; what follows closes up (Delete)', 'fa-delete-left', ' cc-ls__del') +
         word('ls-barm', '', 'More\u2026', 'Open this part in its own editor, at this bar', 'fa-pen');
     } else if (E.tool === 'write') {
@@ -74169,7 +74313,7 @@ var WO = (function() {
     } else if (E.tool === 'words') {
       said = '<small>Tap a note and type the word sung to it. Drag a word to move it to another note.</small>';
     } else if (E.tool === 'erase') {
-      said = '<small>Tap a note, rest, word or chord name to take it out, or drag a box over several.</small>';
+      said = '<small>Tap a note, rest, word, chord name or repeat sign to take it out, or drag a box over several.</small>';
     } else {
       said = '<b>Drag a box over the notes you want</b><small>Or tap notes, a chord name or a word. Between the notes, a tap chooses the whole bar. + adds a bar.</small>';
     }
@@ -74181,6 +74325,12 @@ var WO = (function() {
       '<div class="cc-ls__end">' + mini('ls-undo', E.hist.length ? '' : 'disabled', 'Undo (Ctrl+Z)', 'fa-rotate-left') + mini('ls-redo', E.fut.length ? '' : 'disabled', 'Redo', 'fa-rotate-right') +
       (w ? '<button type="button" class="cc-btn cc-btn--sm cc-ls__save" data-cc-act="ls-save"' + (E.busy ? ' disabled' : '') + '><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>' + (E.busy ? 'Saving\u2026' : 'Save') + '</button>' : '') +
       '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ls-on">Done</button></div>';
+  }
+
+  // Repeat signs for bars b to b + n, chosen from a list as a length is.
+  function _ccLsRepHtml(p, b, n) {
+    var bar = _ccL().passBar(p.meter), a = b * bar, z = a + n * bar, has = _ccL().repOf(p, a, z).length, some = n > 1 ? 'these bars' : 'this bar';
+    return '<select class="cc-in" data-cc-in="ls-rep" data-b="' + b + '" data-n="' + n + '" aria-label="Repeat signs"><option value="">Repeat\u2026</option>' + [['both', 'Repeat ' + some], ['from', 'Begin a repeat here'], ['back', 'End a repeat here'], ['1', '1st ending'], ['2', '2nd ending'], ['3', '3rd ending']].concat(has ? [['off', 'Take the repeat signs off']] : []).map(function(o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select>';
   }
 
   // ---- what is done with them ----
@@ -74213,7 +74363,7 @@ var WO = (function() {
     X.p = r.p;
     X.tie = on ? { bars: r.p.bars, live: L.passShift(T.live, op, bar), had: L.passShift(T.had, op, bar), d: T.d } : Object.assign({}, T, { bars: r.p.bars });
     if (op.k !== 'over' && op.k !== 'word') { E.id = r.sels && r.sels.length ? id : ''; E.is = r.sels || []; E.look = true; }
-    E.bar = op.k === 'insbars' && !E.is.length ? { id: id, b: op.b } : null;
+    E.bar = (op.k === 'insbars' || (op.k === 'rep' && !op.x)) && !E.is.length ? { id: id, b: op.b } : null;
     E.put = false; E.at = null; E.tr = op.names ? E.tr + op.dm : 0;
     _ccLsAfter(was === X.p.bars);
     return true;
@@ -74368,7 +74518,9 @@ var WO = (function() {
     E.sayTo = null; _ccLsSay(q.id, q.kind, q.t);
   }
   function _ccLsInput(k, t, e) {
-    var E = _ccLsOn(); if (k !== 'ls-len' || e.type !== 'change' || !t.value || !E || !E.is.length) return;
+    var E = _ccLsOn();
+    if (k === 'ls-rep' && e.type === 'change' && t.value && E) { _ccLsDo(E.is.length ? E.id : E.bar ? E.bar.id : '', { k: 'rep', is: E.is.slice(), b: +t.getAttribute('data-b') || 0, n: +t.getAttribute('data-n') || 1, v: t.value }); return; }
+    if (k !== 'ls-len' || e.type !== 'change' || !t.value || !E || !E.is.length) return;
     _ccLsDo(E.id, { k: 'lens', is: E.is.slice(), b: parseInt(t.value, 10), dot: /\.$/.test(t.value), tri: false });
   }
   // Escape: the paste let go, then the notes chosen; then it is the page's.
@@ -74429,10 +74581,19 @@ var WO = (function() {
           also.push(x.id); var o = _ccPfAs(song, x.id, one); to[w].push(w === 'main' ? _ccPsMain(o, tie, song) : o);
         });
       };
+      // the same bars of the sheet a second time, here and in other parts
+      var again = function(id, one, w, tie, list) {
+        if (tie && tie.d) return one;
+        var A = _ccPfAgain(song, list.filter(function(x) { return ids.indexOf(x.id) < 0 && also.indexOf(x.id) < 0; }), shown.filter(function(x) { return x.id === id; })[0], one);
+        A.also.forEach(function(q) { also.push(q.id); var o = _ccPfAs(song, q.id, one, q); to[w].push(w === 'main' ? _ccPsMain(o, tie, song) : o); });
+        return A.one;
+      };
       ids.forEach(function(id) {
         var X = E.parts[id], w = X.own ? 'book' : whose, one = _ccLiveKeep({ tie: X.tie, ls: true }, L.normPass(Object.assign({}, X.p, { when: when, by: X.p.by || _ccMe() })), song);
-        to[w].push(w === 'main' ? _ccPsMain(one, X.tie, song) : one);
+        one = again(id, one, w, X.tie, []);
         twins(id, X.own, one, w, X.tie);
+        again(id, one, w, X.tie, shown);
+        to[w].push(w === 'main' ? _ccPsMain(one, X.tie, song) : one);
       });
       // saved by somebody else since it was begun here: said, not written over
       var mine = function(id, was) {
@@ -74867,7 +75028,11 @@ var WO = (function() {
       if (!_ccSayPut(song, plan)) return false;
       var shown = _ccLive(song).pass, p0 = shown.filter(function(x) { return x.id === one.id; })[0];
       one = _ccLiveKeep(D, one, song);
+      if (!(D.tie && D.tie.d)) one = _ccPfAgain(song, [], p0, one).one;
       also = _ccPfTwins(shown, p0).filter(function(x) { return !!x.own === !!(p0 && p0.own) && !(D.tie && D.tie.d); }).map(function(x) { var o = _ccPfAs(song, x.id, one); return whose === 'main' ? _ccPsMain(o, D.tie, song) : o; });
+      if (!(D.tie && D.tie.d)) {
+        _ccPfAgain(song, shown.filter(function(x) { return !also.some(function(o) { return o.id === x.id; }); }), p0, one).also.forEach(function(q) { var o = _ccPfAs(song, q.id, one, q); also.push(whose === 'main' ? _ccPsMain(o, D.tie, song) : o); });
+      }
       if (whose === 'main') one = _ccPsMain(one, D.tie, song);
       said = _ccPfAlso(shown, also.map(function(x) { return x.id; }));
       return (whose === 'book' ? _ccOwnWrite(S.base, function(m) { [one].concat(also).forEach(function(o) { m[o.id] = o; }); return m; }, function(ps) { return ps.some(here); })
@@ -77573,7 +77738,7 @@ var WO = (function() {
   // No reading is all right: measured on two songs written out by hand
   // before, a PDF came out at 98 notes in 100, a phone's photograph at 86. It
   // says so, and the correcting is what the sheet music page is for.
-  var _SSCAN_SRC = '/songsheet-reader.js?v=1', _SSCAN_MOST = 24, _SSCAN_LINES = 4, _sscan = null;
+  var _SSCAN_SRC = '/songsheet-reader.js?v=2', _SSCAN_MOST = 24, _SSCAN_LINES = 4, _sscan = null;
   function _sscanOwn(url) { return /\/storage\/v1\/object\/public\//.test(String(url || '')); }
   function _sscanKind(name, type) {
     var n = String(name || '').split(/[?#]/)[0].toLowerCase(), t = String(type || '').toLowerCase();
@@ -77851,12 +78016,19 @@ var WO = (function() {
     return { b: b, f: S.items.length ? btn('read', 'fa-wand-magic-sparkles', 'Read it', 'sbm-btn--primary') : '' };
   }
   function _sscanBars(a, z) { var up = a === 0; a = Math.max(1, a); return z < 1 ? 'the pickup' : (a === z ? 'bar ' + a : 'bars ' + a + '\u2013' + z) + (up ? ' and the pickup' : ''); }
+  // What was done with the sheet's repeats: written out where each time has
+  // its own words, or left as signs, which Play follows.
+  function _sscanRepWords(R) {
+    var kept = R.parts.some(function(p) { return (p.rep || []).length; }), out = R.reps ? 'This sheet has ' + (R.reps === 1 ? 'a repeat' : R.reps + ' repeats') + (R.go ? ' and goes back at \u201c' + escapeHtml(R.go) + '\u201d' : '') : 'This sheet goes back at \u201c' + escapeHtml(R.go) + '\u201d';
+    return out + '. ' + (kept ? 'Where the words are the same each time the repeat signs are kept, and Play follows them.' + (R.go ? ' The rest is written out in the order it is sung.' : '') : 'It is written out below in the order it is sung.');
+  }
   function _sscanCheckHtml(S, btn, note) {
     var R = S.res, L = _ccL(), song = _ccSongOf(S.sid), lib = _ccLib(S.base) || {}, many = function(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); };
     var opt = function(v, w, now) { return '<option value="' + v + '"' + (v === now ? ' selected' : '') + '>' + w + '</option>'; };
     var have = _ccBook(S.base).pass.length, to = _ccBookId() ? S.to : 'main', b = note;
     b += '<p class="ssc-sum"><b>' + many(R.bars, 'bar') + '</b> in ' + many(R.lines.length, 'line') + ' \u00b7 ' + escapeHtml(L.passChordWords ? L.passChordWords(R.key) : R.key) + ' \u00b7 ' + escapeHtml(R.meter) + (R.bpm ? ' \u00b7 ' + R.bpm + ' a minute' : '') + '</p>';
-    b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-list-check" aria-hidden="true"></i><span>' + (R.doubts ? '<b>' + many(R.doubts, 'bar') + '</b> ' + (R.doubts === 1 ? 'was' : 'were') + ' hard to read and ' + (R.doubts === 1 ? 'is' : 'are') + ' marked. ' : '') + 'Look over the rest too: a clean PDF comes out nearly right, a photo needs more putting right. Grace notes, swells, rolled chords and repeat signs are not read yet; add those by hand. Save it, then correct it on the sheet music with each line of the original beside it.</span></p>';
+    b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-list-check" aria-hidden="true"></i><span>' + (R.doubts ? '<b>' + many(R.doubts, 'bar') + '</b> ' + (R.doubts === 1 ? 'was' : 'were') + ' hard to read and ' + (R.doubts === 1 ? 'is' : 'are') + ' marked. ' : '') + 'Look over the rest too: a clean PDF comes out nearly right, a photo needs more putting right. Rolled chords and tremolos are not read yet; add those by hand. Save it, then correct it on the sheet music with each line of the original beside it.</span></p>';
+    if (R.reps || R.go) b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span>' + _sscanRepWords(R) + '</span></p>';
     if (S.noWords) b += '<p class="ssc-note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>' + (S.noWords === 'all' ? 'The words could not be read just now, only the notes.' : 'The words of some lines could not be read just now.') + '</span>' + btn('words', 'fa-rotate-right', 'Try again') + '</p>';
     if (S.skipped.length) b += '<p class="ssc-note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>No music was found on page ' + S.skipped.join(', ') + '.</span></p>';
     var mv = ((_ccSteps(song) - R.step) % 12 + 12) % 12;
@@ -77962,11 +78134,10 @@ var WO = (function() {
     Promise.all([up(), up(), up(), up()]).then(function() {
       ps = R.parts.filter(function(p) { return p.notes.length; }).map(function(q, i) {
         var bar = L.passBar(q.meter), one = { id: L.newId('pass') + i, name: q.name, at: q.at, meter: q.meter, bpm: q.bpm, bars: q.bars, notes: q.notes, marks: [], step: q.step, words: q.words, over: q.over, dyn: q.dyn, by: _ccMe(), when: when, chk: q.chk, said: L.passText(rows, q.at) || '' };
-        if (q.key) one.key = q.key; if (q.pick) one.pick = q.pick;
-        one.orig = q.lines.filter(function(l) { return paths[l.l]; }).map(function(l) {
-          var B = R.lines[l.l].bars, k = B.filter(function(x) { return !/^-/.test(String(x.no)) && x.no >= q.from; }), x = (k.length ? k : B).filter(function(b, j, a) { return !j || a[j - 1].no !== b.no; });
-          return { t: Math.floor(l.t / bar + 0.01) * bar, u: paths[l.l], x: x.map(function(b) { return b.a * 1000; }).concat([(x.length ? B[B.length - 1].b : 1) * 1000]) };
-        });
+        if (q.key) one.key = q.key; if (q.pick) one.pick = q.pick; if (q.rep) one.rep = q.rep;
+        // (where each of its bars is across the line, as the reader found it:
+        // a repeat goes back over a line, or on from the middle of another)
+        one.orig = q.lines.filter(function(l) { return paths[l.l]; }).map(function(l) { return { t: Math.floor(l.t / bar + 0.01) * bar, u: paths[l.l], x: l.x }; });
         return L.normPass(one);
       });
       var there = function(list) { return ps.every(function(p) { return list.some(function(x) { return x.id === p.id && x.notes.length === p.notes.length; }); }); };
@@ -78006,8 +78177,34 @@ var WO = (function() {
     (ps || []).forEach(function(p) { (p.chk || []).forEach(function(k) { var w = _ccPfWhere(p, k.t); if (w && seen[w]) return; if (w) seen[w] = true; out.push({ id: p.id, t: k.t }); }); });
     return out;
   }
-  // Which bar of the songsheet a bar is: the same for every verse sung to it.
-  function _ccPfWhere(p, t) { var o = _ccPfLine(p, t); return o ? o.u + '|' + o.k : ''; }
+  // Which bar of the songsheet a bar is, by its place on the line: the same
+  // for every verse sung to it, and each time a repeat is played.
+  function _ccPfWhere(p, t) { var o = _ccPfLine(p, t); return o ? o.u + '|' + (o.x[o.k] != null ? Math.round(o.x[o.k]) : 'b' + o.k) : ''; }
+  // A repeat written out has the same bars of the sheet again, in this part or
+  // another: a bar put right (p0: the part before) is put right in each that
+  // was the same. Answers the part itself, and the others: { one, also: [{ id,
+  // notes, ts }] }, ts the bars put right there.
+  function _ccPfAgain(song, ps, p0, one) {
+    var out = { one: one, also: [] }; if (!p0 || !p0.orig || p0.bars !== one.bars || p0.meter !== one.meter || (p0.pick || 0) !== (one.pick || 0) || p0.step !== one.step) return out;
+    var bar = _ccL().passBar(one.meter), fixed = {}, b;
+    var of = function(p, i) { return p.notes.filter(function(n) { return n.s > i * bar - 0.01 && n.s < (i + 1) * bar - 0.01; }).map(function(n) { return Object.assign({}, n, { s: +(n.s - i * bar).toFixed(3) }); }); }, sig = function(l) { return JSON.stringify(l); };
+    for (b = 0; b < one.bars; b++) { var was = of(p0, b), now = of(one, b), w = _ccPfWhere(p0, b * bar); if (w && sig(was) !== sig(now) && !fixed[w]) fixed[w] = { was: sig(was), now: now }; }
+    if (!Object.keys(fixed).length) return out;
+    var put = function(p, self) {
+      var ts = [], notes = p.notes;
+      for (var i = 0; i < p.bars; i++) {
+        var F = fixed[_ccPfWhere(p, i * bar)]; if (!F || sig(of(p, i)) !== F.was || (self && sig(of(one, i)) !== F.was)) continue;
+        notes = notes.filter(function(n) { return !(n.s > i * bar - 0.01 && n.s < (i + 1) * bar - 0.01); }).concat(F.now.map(function(n) { return Object.assign({}, n, { s: n.s + i * bar }); })); ts.push(i * bar);
+      }
+      return ts.length ? { notes: notes, ts: ts } : null;
+    };
+    var mine = put(one, true); if (mine) out.one = _ccPfOff(_ccL().normPass(Object.assign({}, one, { notes: mine.notes })), mine.ts);
+    ps.forEach(function(x) {
+      if (x.id === one.id || !x.orig || x.meter !== one.meter || !!x.own !== !!p0.own) return;
+      var is = _ccPfAs(song, x.id, { step: one.step }), got = put(is); if (got) out.also.push({ id: x.id, notes: got.notes, ts: got.ts });
+    });
+    return out;
+  }
   // The parts beside it that are the same music, note for note, off the same
   // lines of the sheet: a hymn's other verses. What is put right in one is
   // put right in them, which nobody wants to do four times.
@@ -78016,10 +78213,13 @@ var WO = (function() {
     return is ? (ps || []).filter(function(x) { return x.id !== p.id && x.orig && sig(x) === is; }) : [];
   }
   function _ccPfAlso(ps, ids) { return ids.length ? ' Changed in ' + ps.filter(function(p) { return ids.indexOf(p.id) > -1; }).map(function(p) { return String(p.name).replace(/\s*\(bars? [^)]*\)$/i, ''); }).join(', ') + ' too, which ' + (ids.length === 1 ? 'has' : 'have') + ' the same music.' : ''; }
-  // One of them as the part changed is now: its notes, not its words.
-  function _ccPfAs(song, id, one) {
+  // One of them as the part changed is now: its notes, not its words. (got:
+  // only these bars of it; neither: as it is, moved to where the other is.)
+  function _ccPfAs(song, id, one, got) {
     var x = _ccBook(_sbBaseSongId(song)).pass.filter(function(p) { return p.id === id; })[0], steps = one.step;
     x = Object.assign({}, _ccPsShown(x, steps, _ccL().passKey(_ccPsKeyOf(x, song, steps))), { step: steps }); delete x.own;
+    if (!one.notes) return _ccL().normPass(x);
+    if (got) return _ccPfOff(_ccL().normPass(Object.assign(x, { notes: got.notes, when: one.when })), got.ts);
     var o = Object.assign(x, { notes: one.notes, marks: one.marks, bpm: one.bpm, when: one.when }); if (one.dyn) o.dyn = one.dyn; else delete o.dyn; if (one.chk) o.chk = one.chk; else delete o.chk;
     return _ccL().normPass(o);
   }
@@ -189723,6 +189923,8 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-st-dy { font: italic 700 15px/1 Georgia, serif; fill: #1c1a16; }
 .cc-st-dw { font: italic 12px/1 Georgia, serif; fill: #1c1a16; }
 .cc-st-hp { fill: none; stroke: #1c1a16; stroke-width: 1; stroke-linecap: round; }
+.cc-st-en { fill: none; stroke: #1c1a16; stroke-width: 1; }
+.cc-st-ew { font: 600 10.5px/1 Georgia, serif; fill: #1c1a16; }
 .cc-st-te text { font: 700 11.5px/1 Georgia, serif; fill: #1c1a16; }
 .cc-st-te ellipse, .cc-st-te path { fill: #1c1a16; stroke: #1c1a16; stroke-width: 1.2; }
 .cc-st-ch.is-sel, .cc-st-dy.is-sel, .cc-st-dw.is-sel { fill: #04756f; }

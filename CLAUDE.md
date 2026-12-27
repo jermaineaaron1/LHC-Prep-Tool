@@ -13827,17 +13827,67 @@ the anon key -- verify as `postgres`, not as the app.
       `template.sbSheet` ({ all: 1 } or { <song>: 1 | 0 }, merged name by
       name). Drawings need the words, so Draw brings them up; Edit opens the
       sheet music.
-    - Not read, and the window says so: grace notes, swells, rolled chords,
-      repeats and endings (written once, in the order printed). A photograph
+    - Not read, and the window says so: rolled chords and tremolos (grace
+      notes, swells and repeats are since gotcha 225). A photograph
       taken at a slant, or of a screen, may find no lines at all. About eight
       seconds a page on a desk, more on a phone.
     - Testing in the preview: there is no `/api`, and the worker's path is the
       main checkout's: wrap `window.Worker` to point `/songsheet-reader.js` at
       the worktree's `public/`.
     `tools/songsheet-read-harness.js` (the reader, its desk, the route's rows;
-    45 checks) with 22 cases of its own in `tools/songsheet-read-mutations.js`,
-    and `tools/songsheet-scan-harness.js` (the app; 73 checks) with 31 in
+    63 checks) with 34 cases of its own in `tools/songsheet-read-mutations.js`,
+    and `tools/songsheet-scan-harness.js` (the app; 83 checks) with 38 in
     `tools/mutation-test.js`.
+
+225. **Repeats are kept as signs where every time is the same, written out
+    where it is not; and Play follows them.** From the operator (2026-12-27):
+    "Add the grace notes, crescendos and repeat signs to the scan too". Grace
+    notes and swells the notes could already hold (`g`, `dyn`); a repeat they
+    could not.
+    - **`rep` on a passage**: `{ t, k: 'from' }`, `{ t, k: 'back', n }` (n only
+      past twice), `{ t, e, k: 'end', w: '1.' }`, always on bar lines, in
+      sixteenths as everything is. `normPass` is the only reader. A copy of
+      the app from before this drops them when it saves that song's notes.
+    - **The order is `passOrder(p, from)`** and nothing else: stretches `{ a,
+      b, n }` that `passEvents` and `passSecs` go through, so each note is
+      sounded and lit each time (`r`: which stretch). Back to an upbeat, it is
+      struck in the last bar's silent end, as it is printed.
+    - **The bar lines are abcjs's own** (`|:`, `:|`, `::`, written by
+      `passWriter` for every voice alike); **the brackets are the page's
+      layer** (`repEnds`, a row over the chord names, `S.v`), or they sat in
+      the names. A sign that opens a line of music comes after its clef, and
+      `_ccStGeo` must not count it as a bar line: every bar after it was one
+      out.
+    - **By hand**: a bar or notes chosen on the page have a Repeat list
+      (`_ccLsRepHtml`, `passOp` `rep`: round them, begin, end, 1st to 3rd
+      ending, or all of it off, `repOf`), and Erase takes one sign (`repAt`).
+      Bars put in or taken out move the signs (`repShift`): a new bar at a
+      repeat's end is after it.
+    - **The reader** finds the dots by the bar line (`repeats`), the brackets
+      (`endings`, numbered by the file's text or the AI's, else in order), and
+      by their words D.C., D.S., To Coda, Fine, with the segno and coda signs
+      (`roads`, `segno`); `plan` makes them one way round, `play` the bars in
+      that order. `parts` lays the song's sections on THAT. A repeat whose
+      times have words of their own, or that the songbook has written out
+      twice, is written out; one with one line of words or none is signed
+      (`signed`); D.C. and D.S. are always written out.
+    - **So a bar of the sheet may be in the notes several times**, and where a
+      bar is goes by its place on the line (`_ccPfWhere`), not by counting from
+      where the part begins. It is looked at once in Check, and put right once:
+      `_ccPfAgain` carries it to every time that was the same, in this part
+      and the others.
+    - **A small head, a stem, no staff-line in the way** is a grace note
+      (`graces`); it goes to the note after it, never into the bar's count.
+      Two thin lines that meet at one end are a swell (`hairs`), over the end
+      of a line too. Measured on the two songs written out by hand: 60 of 65
+      grace notes at their pitch, all 20 swells and both repeats, one grace
+      note that was not there; the ordinary notes as they were.
+    - The upbeat a piece opens with may be one quaver (`shorter`): it was
+      written as a whole bar, and every bar number after it was one out.
+    - The reader's address has a version (`_SSCAN_SRC`, `?v=2`): raise it with
+      every change to the reader, or a device may go on with the old one.
+    `tools/repeats-harness.js` (62 checks) with 22 mutation cases; the page's
+    list and Erase are section 14b of `tools/sheet-music-lasso-harness.js`.
 
 ## Quick Commands for Claude Code
 
