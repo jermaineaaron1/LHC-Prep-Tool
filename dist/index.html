@@ -77665,6 +77665,15 @@ var WO = (function() {
     k.c.width = k.c.height = 0;
     return { g: g, w: w, h: h };
   }
+  // A loudness mark as a music font has it: in letters, as Finale's do (P is
+  // mp there, F mf), or by the common code for such signs; '' for any other.
+  function _sscanLoud(s, font) {
+    s = String(s || '').trim();
+    var code = { 0xE520: 'p', 0xE522: 'f', 0xE52A: 'ppp', 0xE52B: 'pp', 0xE52C: 'mp', 0xE52D: 'mf', 0xE52F: 'ff', 0xE530: 'fff', 0xE539: 'sfz' }[s.length === 1 ? s.charCodeAt(0) : 0];
+    if (code) return code;
+    if (/^(ppp|pp|p|mp|mf|f|ff|fff|sfz|sf|fp)$/.test(s)) return s;
+    return /Maestro|Engraver|Petrucci/i.test(font) && !/Extras/i.test(font) ? { P: 'mp', F: 'mf' }[s] || '' : '';
+  }
   // The words of a PDF's page, where they stand on its picture (pure but for
   // the page's fonts): the pieces of one word put together again, and the
   // notes themselves, letters of a music font, left out.
@@ -77676,9 +77685,13 @@ var WO = (function() {
       var m = [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
       var h = Math.sqrt(m[2] * m[2] + m[3] * m[3]), f = String(fontOf(it.fontName) || ''), w = (it.width || 0) * k;
       if (!s.trim()) { last = null; return; }
-      if (!h || Math.abs(m[1]) > 0.3 * h || (/Emmentaler|Engraver|Maestro|Opus|Petrucci|Bravura|Sonata|Leland|Gonville|Feta|MScore|Inkpen|Reprise|Helsinki|Broadway|November|Finale/i.test(f) && !/Text|Chord/.test(f))) { last = null; return; }
+      if (!h || Math.abs(m[1]) > 0.3 * h) { last = null; return; }
+      if (/Emmentaler|Engraver|Maestro|Opus|Petrucci|Bravura|Sonata|Leland|Gonville|Feta|MScore|Inkpen|Reprise|Helsinki|Broadway|November|Finale/i.test(f) && !/Text|Chord/.test(f)) {
+        // of a music font only how loud it is: p, mf...
+        last = null; s = _sscanLoud(s, f); if (s) T.push({ s: s, x: m[4], y: m[5], w: Math.max(w, 0.5 * h), h: 0.62 * h, it: true }); return;
+      }
       if (last && Math.abs(last.y - m[5]) < 0.06 * h && Math.abs(last.h - h) < 0.06 * h && m[4] - (last.x + last.w) < 0.1 * h && m[4] - (last.x + last.w) > -0.25 * h && !/\s$/.test(last.s) && !/^\s/.test(s)) { last.s += s; last.w = m[4] + w - last.x; return; }
-      T.push(last = { s: s, x: m[4], y: m[5], w: w, h: h, it: /ital|obli/i.test(f) });
+      T.push(last = { s: s, x: m[4], y: m[5], w: w, h: h, it: /ital|obli/i.test(f) || /[-,]It\b/.test(f) });
     });
     // a picture of a sheet in a PDF has no words but a scanner's own name
     return T.map(function(t) { return t.s; }).join('').replace(/scanned (by|with) \S+/ig, '').replace(/[^\p{L}]/gu, '').length >= 12 ? T : [];
@@ -77843,7 +77856,7 @@ var WO = (function() {
     var opt = function(v, w, now) { return '<option value="' + v + '"' + (v === now ? ' selected' : '') + '>' + w + '</option>'; };
     var have = _ccBook(S.base).pass.length, to = _ccBookId() ? S.to : 'main', b = note;
     b += '<p class="ssc-sum"><b>' + many(R.bars, 'bar') + '</b> in ' + many(R.lines.length, 'line') + ' \u00b7 ' + escapeHtml(L.passChordWords ? L.passChordWords(R.key) : R.key) + ' \u00b7 ' + escapeHtml(R.meter) + (R.bpm ? ' \u00b7 ' + R.bpm + ' a minute' : '') + '</p>';
-    b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-list-check" aria-hidden="true"></i><span>' + (R.doubts ? '<b>' + many(R.doubts, 'bar') + '</b> ' + (R.doubts === 1 ? 'was' : 'were') + ' hard to read and ' + (R.doubts === 1 ? 'is' : 'are') + ' marked. ' : '') + 'Look over the rest too: a clean PDF comes out nearly right, a photo needs more putting right. Save it, then correct it on the sheet music with each line of the original beside it.</span></p>';
+    b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-list-check" aria-hidden="true"></i><span>' + (R.doubts ? '<b>' + many(R.doubts, 'bar') + '</b> ' + (R.doubts === 1 ? 'was' : 'were') + ' hard to read and ' + (R.doubts === 1 ? 'is' : 'are') + ' marked. ' : '') + 'Look over the rest too: a clean PDF comes out nearly right, a photo needs more putting right. Grace notes, swells, rolled chords and repeat signs are not read yet; add those by hand. Save it, then correct it on the sheet music with each line of the original beside it.</span></p>';
     if (S.noWords) b += '<p class="ssc-note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>' + (S.noWords === 'all' ? 'The words could not be read just now, only the notes.' : 'The words of some lines could not be read just now.') + '</span>' + btn('words', 'fa-rotate-right', 'Try again') + '</p>';
     if (S.skipped.length) b += '<p class="ssc-note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>No music was found on page ' + S.skipped.join(', ') + '.</span></p>';
     var mv = ((_ccSteps(song) - R.step) % 12 + 12) % 12;

@@ -51,7 +51,7 @@ check('the view modes offer Choir whenever the score can be drawn, not only to s
   // (2026-12-12, gotcha 153: the View cell of the controls card.)
   has(/\(V \? opt\('choir', 'Choir'\) : ''\)/) && !has(/\(hasChoir \? (seg|opt)\('choir', 'Choir'/));
 check('...a song with none is shown its words, every line All, and the way to set them up',
-  has(/if \(!hasChoir && view === 'choir'\) \{\r?\n\s*var seed = V \? V\.fromLyrics\(song\.customLyrics \|\| song\.lyrics \|\| ''\) : \[\];/) &&
+  has(/if \(!hasChoir && view === 'choir' && !showSheet\) \{\r?\n\s*var seed = V \? V\.fromLyrics\(song\.customLyrics \|\| song\.lyrics \|\| ''\) : \[\];/) &&
   has(/onclick="WO\.sbmChoirStart\(\)"><i class="fa-solid fa-wand-magic-sparkles"><\/i>Set up choir parts<\/button>/) &&
   has(/sbmChoirStart: sbmChoirStart,/));
 // The words become the starting arrangement: the real fromLyrics, run.
@@ -81,7 +81,7 @@ check('"Both" is "Chords + Lyrics", a switch against Lyrics Only',
   has(/onclick="WO\.sbmChords\(true\)"><i class="fa-solid fa-music" aria-hidden="true"><\/i>Chords \+ Lyrics'/) &&
   has(/onclick="WO\.sbmChords\(false\)"><i class="fa-regular fa-file-lines" aria-hidden="true"><\/i>Lyrics Only'/) && !has(/seg\('both', 'Both'/));
 check('...it is the words alone: the score shows in Choir and nowhere else',
-  has(/var showLyrics = view !== 'choir';\r?\n\s*var showScore = hasChoir && view === 'choir';/) && !has(/var showScore = hasChoir && view !== 'lyrics';/));
+  has(/var showLyrics = view !== 'choir' && !showSheet;\r?\n\s*var showScore = hasChoir && view === 'choir' && !showSheet;/) && !has(/var showScore = hasChoir && view !== 'lyrics';/));
 check('...a medley\'s following song too (drawn live since 2026-11-24, so its lines record)', has(/if \(hasChoir && view === 'choir'\) \{(?:\r?\n\s*\/\/[^\n]*)*\r?\n\s*var score = _sbChoirBodyHtml\(s, true, !wide\);/));
 
 console.log('\nDeleting a take');

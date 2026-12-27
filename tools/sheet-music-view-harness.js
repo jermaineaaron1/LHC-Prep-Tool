@@ -181,7 +181,7 @@ section('3. words changed in the songbook');
 }
 
 // ---- the page's own functions, over a small songbook
-const FNS = ['_ccScLive', '_ccLsOn', '_ccLsHtml', '_ccLsToolsHtml', '_ccLsEsc', '_ccPsMain', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccLiveSig', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScSize', '_ccScPlayWords', '_ccScPlaySay', '_ccScBars', '_ccSee', '_ccSeeHtml', '_ccScPlay', '_ccPsSave', '_ccPsEdit', '_ccPsAct', '_ccStTap',
+const FNS = ['_ccPfTwins', '_ccPfAs', '_ccPfAlso', '_ccPfOff', '_ccPfList', '_ccPfAny', '_ccPfWhere', '_ccPfLine', '_ccPfHtml', '_ccPfMarksHtml', '_ccScLive', '_ccLsOn', '_ccLsHtml', '_ccLsToolsHtml', '_ccLsEsc', '_ccPsMain', '_ccL', '_ccLive', '_ccLiveOne', '_ccLiveKeep', '_ccLiveSig', '_ccPsShown', '_ccPsKeyOf', '_ccScParts', '_ccScWords', '_ccScOpen', '_ccScHtml', '_ccScSize', '_ccScPlayWords', '_ccScPlaySay', '_ccScBars', '_ccSee', '_ccSeeHtml', '_ccScPlay', '_ccPsSave', '_ccPsEdit', '_ccPsAct', '_ccStTap',
   '_ccScStripHtml', '_ccScBtnHtml', '_ccScArt', '_ccStSeeHtml', '_ccStBarNos', '_ccOwnTag', '_ccPsSpeedHtml', '_ccFs', '_ccFsBind', '_ccScQuiet', '_ccScAt', '_ccScDrawn', '_ccPsSecs', '_ccOrd'];
 const VARS = ['_CC_SC_KEY', '_ccScSzMem', '_ccLiveMem', '_ccFsOn', '_ccFsT', '_CC_CLEF', '_CC_LS_TOOLS'].map(n => { const l = LINES.find(x => new RegExp('^  var ' + n + '\\b').test(x)); return l || ''; }).filter((l, i, a) => a.indexOf(l) === i).join('\n');
 function env(o) {
@@ -373,7 +373,7 @@ section('6. the whole screen');
   const W = env(); W.document.fullscreenElement = {}; W.document.exitFullscreen = function() { left += 100; };
   W.R('_ccFs(true); _ccFs(false)');
   check('a full screen somebody else asked for is left alone', left < 100);
-  const mountS = fnSrc('_ccScMount') || '';
+  const mountS = fnSrc('_ccScA') || '';
   check('too full a line: a bar less in each, shared out evenly again', /A\.fewer = per > 1 \? function\(\) \{ return abc\(Math\.ceil\(n \/ Math\.ceil\(n \/ \(per - 1\)\)\)\); \} : null;/.test(mountS));
   const bar = { classList: E.cls() }, sh = { scrollTop: 300, __y: 200, querySelector: () => bar };
   E.sh = sh;
@@ -401,7 +401,7 @@ section('7. the drawing');
   check('one in the same time as the part before does not say it again', [/\nM:none\n/.test(abc({ on: true }).abc), /\nM:4\/4\n/.test(abc({}).abc), /\nQ:/.test(abc({ on: true }).abc)], [true, true, false]);
   check('as many bars a line as there is room for', [L.passPer('4/4', 4, 1000, [], [], [8, 7, 6, 5, 4, 3, 2, 1]), L.passPer('4/4', 4, 560, [], [], [8, 7, 6, 5, 4, 3, 2, 1]), L.passPer('4/4', 4, 1000, [], [])], [8, 4, 4]);
   const mount = fnSrc('_ccScMount') || '', draw = fnSrc('_ccStDraw') || '', geoF = fnSrc('_ccStGeo') || '';
-  check('a fifth smaller than it was, the bars shared evenly, fewer a line before anything shrinks', [/\(w < 560 \|\| window\.innerHeight < 480 \? 0\.88 : 1\.12\) \* Math\.pow\(1\.12, _ccScSize\(\)\)/.test(mount), /abc\(Math\.ceil\(n \/ Math\.ceil\(n \/ Math\.max\(1, most\)\)\) \|\| 1\)/.test(mount), /while \(out > \(A\.tight \? 1\.05 : 1\.24\) && A\.fewer/.test(draw)], [true, true, true]);
+  check('a fifth smaller than it was, the bars shared evenly, fewer a line before anything shrinks', [/\(w < 560 \|\| window\.innerHeight < 480 \? 0\.88 : 1\.12\) \* Math\.pow\(1\.12, _ccScSize\(\)\)/.test(fnSrc('_ccScK') || ''), /abc\(Math\.ceil\(n \/ Math\.ceil\(n \/ Math\.max\(1, most\)\)\) \|\| 1\)/.test(fnSrc('_ccScA') || ''), /while \(out > \(A\.tight \? 1\.05 : 1\.24\) && A\.fewer/.test(draw)], [true, true, true]);
   check('the tempo only where it changes', [/tempo: !i \|\| ps\[i - 1\]\.bpm !== p\.bpm/.test(mount), /A\.read && !A\.quiet && \(A\.names \|\| A\.ups\)\) geo\.tempo/.test(geoF)], [true, true]);
   check('the songbook changed under it: drawn again', /_ccS\.liveSig && _ccS\.liveSig !== sg\) \{ _ccS\.liveSig = sg; _ccPaint\(\); \}/.test(fnSrc('_ccTick') || ''));
   check('Full screen up by the close, on this page only', [/'<button type="button" class="cc-fsb" onclick="WO\.sbmScoreFull\(\)">/.test(fnSrc('_ccOpenSheet') || ''), /\n\.cc-fsb \{ display: none; \}/.test(SRC), /\n\.cc-score \.cc-fsb \{ display: inline-flex;/.test(SRC), /sbmScoreFull: sbmScoreFull/.test(SRC)], [true, true, true, true]);

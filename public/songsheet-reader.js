@@ -762,7 +762,7 @@
     // look like a bar line; but a bar line has no head at its foot.
     var bars = sy.bars.filter(function (b, z) {
       if (b.dbl || z === sy.bars.length - 1) return true;
-      var no = 0; Q.forEach(function (q, k) { var T = P.strips[sy.staves[k]], x = (b.x + b.xb) / 2 - T.x0; if (q.st.some(function (t) { return Math.abs(t.x - x) < .3 * S && (Math.abs(t.y0 - row(4)) > .4 * S || Math.abs(t.y1 - row(-4)) > .4 * S) && q.hd.some(function (h) { var d = Math.abs(h.x - x) / S; return h.s > .9 && d > .3 && d < .95 && (Math.abs(h.y - t.y0) < .9 * S || Math.abs(h.y - t.y1) < .9 * S); }); })) no++; });
+      var no = 0; Q.forEach(function (q, k) { var T = P.strips[sy.staves[k]], x = (b.x + b.xb) / 2 - T.x0; if (q.st.some(function (t) { return Math.abs(t.x - x) < .3 * S && (Math.abs(t.y0 - row(8)) > .3 * S || Math.abs(t.y1 - row(0)) > .3 * S) && q.hd.some(function (h) { var d = Math.abs(h.x - x) / S; return h.s > .9 && d > .3 && d < .95 && (Math.abs(h.y - t.y0) < .9 * S || Math.abs(h.y - t.y1) < .9 * S); }); })) no++; });
       return no <= Q.length * .5;
     });
     var SY = { staves: [], x0: sy.x0, x1: sy.x1, bars: bars };
