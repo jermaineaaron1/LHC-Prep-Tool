@@ -15,7 +15,8 @@
 //      the row people added joined on, titles, occasions.
 //   4. Finding and grouping: year, bookmarks, words; month, year, occasion.
 //   5. Saving a memory: read before write, another device's photo kept, read
-//      back, photographs taken away again when the save does not land.
+//      back; its files kept first, as the library's items (2026-12-27:
+//      memories-season-harness.js), and no row written for files alone.
 //   6. The page: the panel, the old ribbons under By Occasion, who served,
 //      the view-only link, the order editor's two helpers, the migration.
 //
@@ -59,7 +60,7 @@ function check(label, ok, detail) {
 const tick = () => new Promise(r => setTimeout(r, 15));
 
 const CONSTS = [line(/  var MV_MON = \[[^\n]*\];/), line(/  var MV_MONTH = \[[^\n]*\];/)].join('\n');
-const PURE = ['_mvPad', '_mvShortDate', '_mvOrderIso', '_mvCountsOf', '_mvTitle', '_mvBuild', '_mvFilter', '_mvGroups', '_llSeasonOf'];
+const PURE = ['_mvPad', '_mvShortDate', '_mvOrderIso', '_mvCountsOf', '_mvTitle', '_mvBuild', '_mvFilter', '_mvGroups', '_llSeasonOf', '_mfSeasonYear'];
 let api = null;
 try {
   const bodies = PURE.map(fn);
@@ -190,7 +191,7 @@ try {
 
   // ------------------------------------------------------------ 5. saving
   console.log('\n5. Saving a memory');
-  const SAVE = ['mvSaveEdit', '_mvTodayIso', '_mvPad', '_mvEdErr', '_mvTableGone', 'mvCloseEdit'].map(fn);
+  const SAVE = ['mvSaveEdit', '_mvTodayIso', '_mvPad', '_mvEdErr', '_mvTableGone', 'mvCloseEdit', '_mfAskLabels', '_mfUnlabelled'].map(fn);
   if (SAVE.every(Boolean)) {
     const mk = (opts) => {
       const store = { '2026-11-08': { service_key: '2026-11-08', description: 'old', photos: [
@@ -212,17 +213,21 @@ try {
       const env = {
         document: { getElementById: id => el[id] || null },
         sb: sb, log: log,
-        ed: { key: opts.edKey || '', files: (opts.files || []).map(n => ({ name: n, size: 1000, type: 'image/jpeg' })), drop: opts.drop || [], busy: false },
-        uploadToSupabase: (f, folder) => { log.uploads.push(folder + '/' + f.name); return Promise.resolve({ url: 'https://x/' + f.name, path: folder + '/' + f.name }); },
+        ed: { key: opts.edKey || '', files: (opts.files || []).map(n => ({ name: n, size: 1000, type: 'image/jpeg', _label: opts.noLabel ? ' ' : 'A label' })), drop: opts.drop || [], busy: false, box: 'mvEdPhotos' },
+        // The library's own keeping of each file (_mfKeepOne, its harness).
+        _mfKeep: st => st.files.reduce((p, f) => p.then(() => {
+          log.uploads.push(f.name);
+          if (opts.failFile === f.name) throw new Error(f.name + ' could not be uploaded');
+          f._kept = true;
+        }), Promise.resolve()),
         deleteFromSupabase: p => log.deleted.push(p),
         showToast: m => log.toasts.push(m),
-        _mvShrink: f => Promise.resolve(f),
-        _mvFind: k => k === '2026-11-08' ? { key: k, orderId: 'o-nov8' } : null,
+        _mvFind: k => k === '2026-11-08' ? { key: k, orderId: 'o-nov8', row: { description: 'old' } } : null,
         _mvLoad: () => { log.loaded++; return Promise.resolve(); },
         renderMemories: () => {}
       };
-      const body = 'var document = env.document, uploadToSupabase = env.uploadToSupabase, deleteFromSupabase = env.deleteFromSupabase, showToast = env.showToast,' +
-        ' _mvShrink = env._mvShrink, _mvFind = env._mvFind, _mvLoad = env._mvLoad, renderMemories = env.renderMemories;' +
+      const body = 'var document = env.document, _mfKeep = env._mfKeep, _mvEdPhotos = function() {}, deleteFromSupabase = env.deleteFromSupabase, showToast = env.showToast,' +
+        ' _mvFind = env._mvFind, _mvLoad = env._mvLoad, renderMemories = env.renderMemories;' +
         ' var _mvSb = function() { return env.sb; }; var _mvEd = env.ed, _mvMissing = !!env.missing, _mv = { open: "" };' +
         ' var URL = { revokeObjectURL: function() {} };\n' + SAVE.join('\n') +
         '\nreturn { save: mvSaveEdit, state: function() { return { ed: _mvEd, open: _mv.open, missing: _mvMissing }; } };';
@@ -234,20 +239,30 @@ try {
     t.m.save(); for (let i = 0; i < 6; i++) await tick();
     const w = t.log.writes[0] || {};
     check('one write, after reading the row as it is now', t.log.writes.length === 1 && t.log.reads >= 2);
-    check('another device\'s photograph is kept; the one removed here goes; the new one is added',
-      JSON.stringify((w.photos || []).map(p => p.path)) === JSON.stringify(['memories/2026-11-08/theirs.jpg', 'memories/2026-11-08/new.jpg']),
+    check('another device\'s photograph is kept; the one removed here goes; a file added is the library\'s, not the row\'s',
+      JSON.stringify((w.photos || []).map(p => p.path)) === JSON.stringify(['memories/2026-11-08/theirs.jpg']) && t.log.uploads.join() === 'new.jpg',
       JSON.stringify(w.photos));
-    check('the photograph goes under memories/<service>/', t.log.uploads[0] === 'memories/2026-11-08/new.jpg', t.log.uploads[0]);
     check('the row names its order and the words; no title means the day\'s name', w.order_id === 'o-nov8' && w.description === 'Mission Sunday' && w.title === null);
     check('the removed photograph\'s file is deleted only once the save is read back', JSON.stringify(t.log.deleted) === JSON.stringify(['memories/2026-11-08/mine.jpg']));
     check('saved: told so, closed, the page read again on that memory', t.log.toasts.length === 1 && t.log.closed && t.log.loaded === 1 && t.m.state().open === '2026-11-08');
 
-    t = mk({ edKey: '2026-11-08', files: ['new.jpg'], failWrite: true });
+    t = mk({ edKey: '2026-11-08', files: ['new.jpg'], desc: 'old' });
     t.m.save(); for (let i = 0; i < 6; i++) await tick();
-    check('a write refused: the photograph just uploaded is taken away again, nothing else deleted',
-      JSON.stringify(t.log.deleted) === JSON.stringify(['memories/2026-11-08/new.jpg']) && !t.log.closed);
-    check('...the window stays open with the reason, and Save works again',
-      t.el.mvEdErr.hidden === false && /refused/.test(t.el.mvEdErr.textContent) && t.el.mvEdSave.disabled === false && t.m.state().ed.busy === false);
+    check('only files added: they are kept and no row is written over the words', t.log.uploads.length === 1 && t.log.writes.length === 0 && t.log.closed);
+
+    t = mk({ edKey: '2026-11-08', files: ['a.jpg', 'b.jpg'], noLabel: true });
+    t.m.save(); await tick();
+    check('a file with no label: nothing is sent, and it is asked for', t.log.uploads.length === 0 && t.log.writes.length === 0 && /2 of them still need a label/.test(t.el.mvEdErr.textContent) && !t.m.state().ed.busy);
+
+    t = mk({ edKey: '2026-11-08', files: ['a.jpg', 'b.jpg', 'c.jpg'], failFile: 'b.jpg' });
+    t.m.save(); for (let i = 0; i < 6; i++) await tick();
+    check('a file that fails: the words are not written, the one kept before it leaves the list, the rest wait to be tried again',
+      t.log.writes.length === 0 && t.m.state().ed.files.map(f => f.name).join() === 'b.jpg,c.jpg' && /b\.jpg could not/.test(t.el.mvEdErr.textContent) && !t.log.closed);
+
+    t = mk({ edKey: '2026-11-08', failWrite: true });
+    t.m.save(); for (let i = 0; i < 6; i++) await tick();
+    check('a write refused: the window stays open with the reason, and Save works again',
+      !t.log.closed && t.el.mvEdErr.hidden === false && /refused/.test(t.el.mvEdErr.textContent) && t.el.mvEdSave.disabled === false && t.m.state().ed.busy === false);
 
     t = mk({ edKey: '2026-11-08', dropWrite: true });
     t.m.save(); for (let i = 0; i < 6; i++) await tick();
@@ -281,9 +296,6 @@ try {
     /_lfLink\('mem:' \+ m\.key\)/.test(fn('_mvShareModel')));
   check('the order editor lends a day\'s occasion and an order\'s stored sections',
     /occasionFor: _svlOccasionFor, sectionsOf: _woSectionsOf,/.test(SRC) && /orderStructures\[/.test(fn('_woSectionsOf')));
-  const filed = fn('_mvFiled');
-  check('photographs filed under a once-a-year service\'s year folder are its own; never an ordinary Sunday\'s',
-    /\/\^ordinary-\/\.test\(m\.occasion\)\) return \[\];/.test(filed) && /String\(f\.name\) === m\.year/.test(filed));
   check('a photograph is made smaller on the device before it is uploaded', /1600 \/ Math\.max\(w, h, 1\)/.test(fn('_mvShrink')) && /'image\/jpeg', 0\.82/.test(fn('_mvShrink')));
   check('an order\'s counts are kept on the device by when it was last edited', /c\.at !== String\(o\.lastEdited \|\| ''\)/.test(fn('_mvCountsFor')));
   const mig = fs.existsSync(MIGRATION) ? fs.readFileSync(MIGRATION, 'utf8') : '';

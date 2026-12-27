@@ -548,7 +548,9 @@ than a bash heredoc, which quietly eats a level of backslashes.
   the date Use in the service plan, Export PDF / Word (the Builder's own
   exporter) and Share readings. The date bar carries the liturgical day, a
   band under it the season and altar colour, the lectionary's year beside
-  it. The imports are under Import.
+  it. The imports are under Import. At the foot,
+  **Sources**: the lectionary's document and the Prayer of the Day's, opened
+  there, and the years before in an Archive, kept until somebody deletes one.
 - **Services** (`#liturgyServicesPanel`, `openServices`; nav key still
   `all-services`) is every service as a card with its picture -- the
   church's own photo when one is filed with it, else drawn artwork -- and
@@ -615,8 +617,10 @@ than a bash heredoc, which quietly eats a level of backslashes.
   the date, a few words (or the Gospel), and what it held -- photos, songs,
   liturgy, projection slides, who led and preached -- from its order and
   the roster. Years down the left (along the top on a phone), All /
-  Timeline / By Year / By Occasion, search, bookmarks (this device), and
-  **Add Memory**: a description and photographs for one service. View
+  Timeline / By Year / By Occasion / By Season, search, bookmarks (this
+  device), and **Add Memory**: a description, and pictures, videos and
+  documents, each with a label and of that service or of every service of
+  its season (gotcha 227). View
   Memory is the service whole: photographs (full size, swiped), the order of
   service, songs in sung order, readings, everyone the roster had serving,
   that year's notes, and the way into its Liturgy Builder and Songbook;
@@ -13920,6 +13924,50 @@ the anon key -- verify as `postgres`, not as the app.
       letters fit (`rest`): with "To Coda" lost, a song's way back was cut short.
     Section 5 of `tools/songsheet-read-harness.js`, on words drawn as ink and
     told in the wrong place.
+
+227. **A memory's pictures are the library's files; which service one is of is
+    a tag, and the years before keep their lectionary.** From the operator
+    (2026-12-27), on three marked-up screenshots: memories "by season", a
+    picture "to either just the individual or to all" of a season, labels
+    "written by the user"; what is uploaded in Memories shown in a service's
+    Files Repository "and vice versa"; and the sources "for Lectionary and
+    Prayer of the Day ... For future years, archive these".
+    - **One store** (`liturgy_items`), read by both pages, nothing copied.
+      `service_memories.photos` had no rows; it is still shown and no longer
+      written. An item is filed under its service and year folder as ever, and
+      a TAG says more (no migration): `svc:<service key>` one service,
+      `season:<season>:<year>` every service of the season; neither is the
+      folder's year, as before -- and never an ordinary Sunday's
+      (`_mfInMemory`). A season's is filed under one of its services and drawn
+      on the others' pages too (`_mfElsewhere`, `LL_SEASON_OCCS`).
+    - **Christmas runs into January**: its year is the December's
+      (`_mfSeasonYear`), and 27 December, filed under Traditional, is
+      Christmas's by its day or its date (`m.inSeason`; `m.season` stays the
+      day's own word, which the drawn covers use).
+    - **A label is the item's title, and is asked for** before anything goes
+      up (`_mfAskLabels`): Add Memory, a season's Add pictures, Photos & Files'
+      +, a ribbon's add and the green + on Memories. One still called by its
+      file's name says Add a label (`_mfNoLabel`). A liturgy's document and a
+      slide deck still go straight in under their own names: the year and the
+      Sunday are read from them.
+    - `_mfKeepOne` writes the row and reads it back in one request, and takes
+      the file out of storage when the row did not land. The memory's own row
+      is written only for words, never for files alone.
+    - **An album** (`_mvAlbums`, key `alb:<service>:<year>`) is pictures kept
+      under a service and a year with no service here (Maundy Thursday 2015).
+      It has no date: anything reading `m.iso` must allow for ''.
+    - **Sources** (`_srcRead`): lectionaries are `lectionary_sources` rows;
+      the prayers' documents are worked out from `day_prayers.source_url`. A
+      document's church year is the one MOST of its dates are in (the 2025-26
+      one runs to 27 December 2026). The newest of this church year and of
+      any to come is in use (`_srcSort`); the rest are the Archive, by
+      themselves as the year turns. `getLatest(iso)` is the newest that HAS
+      the date, so a past service's marks and Reset stay with its own year's.
+      An import asks about the one it replaces (Keep it / Delete it). Deleting
+      leaves readings and prayers as they are, and the file while another row
+      names it.
+    `tools/memories-season-harness.js` checks it (77 checks), with 36 mutation
+    cases, and `tools/liturgy-memories-harness.js` the save, with 3.
 
 ## Quick Commands for Claude Code
 

@@ -598,7 +598,7 @@ try {
   })());
   check('a service\'s banner 10px shorter: 2 + 2 off its padding, 6 off its tabs; the double-tap tip is the list\'s own title (2026-12-05)',
     /margin: -6px -6px 0; padding: 16px 22px 18px;/.test(SRC) && /\.pl-tab \{[^}]*min-height: 48px;/.test(SRC) && /\.pl-hero \{ margin: 0 -16px; padding: 12px 16px 14px;/.test(SRC) &&
-    /'<ul class="sp-docs svp-rows" title="' \+ _lfE\(tip\) \+ '">' \+ rowsHtml \+ '<\/ul>'\s*: '<p class="lf-muted sp-none svp-none">'/.test(res12) && !/class="sp-tip"/.test(res12));
+    /'<ul class="sp-docs svp-rows" title="' \+ _lfE\(tip\) \+ '">' \+ rowsHtml \+ '<\/ul>'\s*: tiles \? '' : '<p class="lf-muted sp-none svp-none">'/.test(res12) && !/class="sp-tip"/.test(res12));
 
   // ------------------------------------------------------------ 14. the liturgy's readings
   // From the operator (2026-11-16): "what if the readings differ from the
@@ -1256,7 +1256,7 @@ try {
     /year: 'this', from: from \|\| 'services'/.test(fn('openService')) && /_sp\.res = t;\s*renderService\(\);/.test(fn('spResTab')) && !/_sp\.year = 'this'/.test(fn('spResTab')));
   check('...a year typed as this year is This Year; a year with nothing in it falls back to it',
     /if \(_sp\.year === thisY\) _sp\.year = 'this';/.test(res22) && /if \(_sp\.year && _sp\.year !== 'this' && !years\[_sp\.year\]\) _sp\.year = 'this';/.test(res22) &&
-    /var sel = _sp\.year === 'this' \? thisY : _sp\.year;/.test(res22) && /return !sel \|\| \(_spYearOf\(it, occ\.id\) \|\| '—'\) === sel;/.test(res22));
+    /var sel = _sp\.year === 'this' \? thisY : _sp\.year;/.test(res22) && /return !sel \|\| \(yearOf\(it\) \|\| '—'\) === sel;/.test(res22));
   check('...This Year holds the Active Liturgy in the Liturgy Library card; every year its files in the Files Repository; the two cards side by side on a wide desk',
     /chips \+ \(_sp\.year === 'this' \? _spMakeHtml\(d, orderId\) \+ _spSunNavHtml\(d\) : ''\) \+ '<\/section>'/.test(res22) && !/_spReadyHtml/.test(res22) && /return libCard \+ filesCard;/.test(res22) &&
     !/sp-lib__side|sp-lib__main/.test(tab22) &&
@@ -1868,7 +1868,7 @@ try {
   const row30 = fn('_spDocRow'), go30 = fn('spGoUse');
   check('a document\'s row, concise: its name; its kind, year (a chip that moves it) and when it was added; ⋯ for preview, rename, year and share',
     /class="sp-ychip" data-id="' \+ id \+ '" onclick="LiturgyModule\.spYearMenu\(this, this\.dataset\.id\)"/.test(row30) && /class="sp-doc2__more"[^>]*onclick="LiturgyModule\.spDocMenu\(this, this\.dataset\.id\)"/.test(row30) &&
-    /item\('preview', 'fa-eye', 'Preview'\) \+ item\('rename', 'fa-pen', 'Rename'\) \+ item\('year', 'fa-folder', 'Change its year'\) \+ item\('share', 'fa-share-nodes', 'Share'\)/.test(fn('spDocMenu')) &&
+    /item\('preview', 'fa-eye', 'Preview'\) \+ \(_spKind\(it\) === 'files' \? item\('label', 'fa-tag', 'Label and service'\) : item\('rename', 'fa-pen', 'Rename'\)\) \+ item\('year', 'fa-folder', 'Change its year'\) \+ item\('share', 'fa-share-nodes', 'Share'\)/.test(fn('spDocMenu')) &&
     !/aria-label="Preview" title="Preview"/.test(row30) && !/sp-yearbtn" data-id/.test(row30));
   check('...Convert, or Converted and Use; once used, where (as This Year\'s card) and Use for another service',
     /var uses = conv\.length \? _spUsesFor\(conv\.map\(function\(r\) \{ return r\.id; \}\)\) : \[\];/.test(row30) &&
@@ -2222,9 +2222,9 @@ try {
   // concise", after the readings' cards were.
   console.log('\n38. The Prayer of the Day\'s card, concise');
   const pcard = fn('_dayPrayerCard');
-  check('its title and four icons are one row, then the prayer, then where it came from',
+  check('its title and four icons are one row, then the prayer; where it came from is under Sources (2026-12-27)',
     /'<div class="ll-prayer__hd">' \+/.test(pcard) && /'<div class="ll-prayer__acts">' \+ acts \+ '<\/div>' \+/.test(pcard) &&
-    pcard.indexOf('ll-prayer__hd') < pcard.indexOf("body +") && /\(src \? '<div class="ll-prayer__meta">' \+ src \+ '<\/div>' : ''\)/.test(pcard));
+    pcard.indexOf('ll-prayer__hd') < pcard.indexOf("body +") && !/ll-prayer__meta|lit-day-prayer__src/.test(pcard));
   check('...Copy, Use in plan, Share and Edit (Type the prayer when there is none) are icons that say what they do',
     /class="ll-prayer__ib" title="' \+ title \+ '" aria-label="' \+ label \+ '"/.test(pcard) &&
     /btn\('fa-regular fa-copy', 'Copy', 'Copy the prayer',[^\n]*llCopyPrayer/.test(pcard) &&
@@ -2233,7 +2233,7 @@ try {
     /btn\('fa-solid fa-pen', 'Edit the prayer'/.test(pcard) && /btn\('fa-solid fa-plus', 'Type the prayer'/.test(pcard) &&
     !/lit-day-prayer__btn/.test(pcard));
   check('...the "Goes into this date\'s order" line is the prayer\'s title, not a line of its own',
-    !/lit-day-prayer__where/.test(pcard) && /<p class="lit-day-prayer__text" title="Goes into this date/.test(pcard));
+    !/lit-day-prayer__where/.test(pcard) && /<p class="lit-day-prayer__text" title="' \+ escapeHtml\(from\) \+ 'Goes into this date/.test(pcard));
   check('...one column on every screen: a 32px icon, the old icon column and divider gone',
     /\.ll-prayer\.lit-day-prayer \{ display: flex; flex-direction: column; gap: 6px;/.test(SRC) &&
     /\.ll-prayer__icon \{ width: 32px; height: 32px;/.test(SRC) && !/\.ll-prayer__main/.test(SRC) &&
