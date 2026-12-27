@@ -606,7 +606,7 @@ check('the plain Word document: Times New Roman 14 (28 half points) on 277, no G
   /sz = Math\.round\(28 \* sc\), C = _lbdDocxOvCols\(m, 14 \* sc\)/.test(fn('_lbdDocxOv')));
 check('the Songbook\'s print: Times New Roman 14 on 1.73, kept as v 3; yesterday\'s 16pt on 1.8 read as today\'s',
   /var _SB_FONT_DEFAULT = \{ family: "'Times New Roman',serif", size: '1\.1667rem', lineHeight: '1\.73', padding: '34px 50px 50px', v: 3 \};/.test(SRC) &&
-  /was2\(s\.size, \['1\.333rem'\]\)/.test(fn('_sbFontSettingsFrom')) && /was2\(String\(s\.lineHeight\), \['1\.8'\]\)/.test(fn('_sbFontSettingsFrom')) && /id="sbFontSizePtInput"[^>]*value="14"/.test(SRC));
+  /was2\(s\.size, \['1\.333rem'\]\)/.test(fn('_sbFontSettingsFrom')) && /was2\(String\(s\.lineHeight\), \['1\.8'\]\)/.test(fn('_sbFontSettingsFrom')) && /function _sbPrintPt\(\) \{ return Math\.round\(parseFloat\(_sbFontSettings\.size\) \* 12 \* 2\) \/ 2 \|\| 14; \}/.test(SRC));
 check('the Songbook in Word: 14pt, its floor, a point less after a line (words under chords 3pt, words alone 1pt)',
   /_SB_FIT_SIZES = \[28\];/.test(SRC) && /after: l\.k === 'chord' \? 0 : 3 \}/.test(fn('_sbWordFace')) && /before: 0, after: 1 \}; \}/.test(fn('_sbWordFace')) &&
   /st\('SbLine', 'Words under chords', '<w:spacing w:after="60" w:line="240" w:lineRule="auto"\/>', '<w:color w:val="111111"\/>' \+ sz\(28\)\)/.test(fn('_sbDocxStyles')) &&

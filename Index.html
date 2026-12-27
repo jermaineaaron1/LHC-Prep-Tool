@@ -46030,10 +46030,13 @@ var SBQ_LECT_SOURCES = {
     return fallback;
   },
 
-  // The newest import. The Readings header shows this one.
-  getLatest: function() {
+  // The newest import; given a date, the newest that has it, so a service of a
+  // year gone by is still held against its own year's document once the next
+  // year's is in (2026-12-27).
+  getLatest: function(iso) {
     var sb = SBQ_LECT_SOURCES._sb();
     if (!sb) return Promise.resolve(null);
+    if (iso) return SBQ_LECT_SOURCES.list().then(function(l) { return SBQ_LECT_SOURCES._pick(l, iso); });
     return Promise.resolve(
       sb.from('lectionary_sources').select('*').order('uploaded_at', { ascending: false }).limit(1)
     ).then(function(r) {
@@ -46052,6 +46055,11 @@ var SBQ_LECT_SOURCES = {
       if (r.error) throw new Error(r.error.message);
       return (r.data || []).map(SBQ_LECT_SOURCES._fromRow);
     }).catch(function(e) { return SBQ_LECT_SOURCES._soften(e, []); });
+  },
+
+  _pick: function(list, iso) {
+    var day = String(iso || '').slice(0, 10);
+    return (list || []).filter(function(s) { return s && s.readings && (s.readings[iso] || s.readings[day]); })[0] || (list || [])[0] || null;
   },
 
   // Returns the saved record, or null if it could not be filed. The caller
@@ -46243,6 +46251,49 @@ var SBQ_PRAYERS = {
         var want = rows.filter(function(x) { return x.service_key === row.service_key; })[0];
         return want && String(row.prayer || '') === want.prayer;
       }).length;
+    });
+  },
+
+  // The documents the prayers came from, the newest first: { name, url, at,
+  // dates }. day_prayers holds each prayer's, so a document is its rows.
+  sources: function() {
+    var sb = SBQ_PRAYERS._sb();
+    if (!sb) return Promise.resolve([]);
+    var rows = [];
+    var page = function(from) {
+      return Promise.resolve(sb.from('day_prayers').select('service_key,source_file,source_url,updated_at').not('source_url', 'is', null)
+        .order('service_key', { ascending: true }).range(from, from + 999)).then(function(r) {
+        if (r.error) throw new Error(r.error.message);
+        rows = rows.concat(r.data || []);
+        return (r.data || []).length < 1000 ? rows : page(from + 1000);
+      });
+    };
+    return page(0).then(function(all) {
+      var by = {}, out = [];
+      all.forEach(function(r) {
+        var u = String(r.source_url || '');
+        if (!u) return;
+        if (!by[u]) { by[u] = { name: r.source_file || 'Prayers of the Day', url: u, at: '', dates: [] }; out.push(by[u]); }
+        by[u].dates.push(String(r.service_key).slice(0, 10));
+        // When it was uploaded is in its stored name; else when last written.
+        var t = /\/(\d{13})_/.exec(u);
+        by[u].at = t ? new Date(+t[1]).toISOString() : (String(r.updated_at || '') > by[u].at ? String(r.updated_at || '') : by[u].at);
+      });
+      return out.sort(function(a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+    }).catch(function(e) { return SBQ_PRAYERS._soften(e, []); });
+  },
+  // A document let go of: its prayers stay, with its name, and no longer point
+  // to the file. Read back; answers how many still do.
+  dropSource: function(url) {
+    var sb = SBQ_PRAYERS._sb();
+    if (!sb || !url) return Promise.reject(new Error('Supabase not ready'));
+    return Promise.resolve(sb.from('day_prayers').update({ source_url: null }).eq('source_url', url)).then(function(r) {
+      if (r.error) throw new Error(r.error.message);
+      return sb.from('day_prayers').select('service_key').eq('source_url', url);
+    }).then(function(r) {
+      if (r.error) throw new Error(r.error.message);
+      Object.keys(SBQ_PRAYERS._cache).forEach(function(k) { var c = SBQ_PRAYERS._cache[k]; if (c && c.row && c.row.sourceUrl === url) delete SBQ_PRAYERS._cache[k]; });
+      return (r.data || []).length;
     });
   },
 
@@ -132976,7 +133027,7 @@ var LiturgyModule = (function() {
         ordersP,
         // The lectionary's readings for the date: the original where the
         // liturgy names none (_spFollowData).
-        (typeof SBQ_LECT_SOURCES !== 'undefined' ? SBQ_LECT_SOURCES.getLatest() : Promise.resolve(null)).catch(function() { return null; })
+        (typeof SBQ_LECT_SOURCES !== 'undefined' ? SBQ_LECT_SOURCES.getLatest(next.key) : Promise.resolve(null)).catch(function() { return null; })
       ]).then(function(r2) {
         if (tok !== _spTok || _spData !== d || d.next !== next) return;
         d.reads = (r2[0] || {})[next.key] || (r2[0] || {})[next.key.slice(0, 10)] || {};
@@ -135260,7 +135311,10 @@ var LiturgyModule = (function() {
     '<path d="M120 40 h16 v16 h-16z" fill="currentColor" opacity=".8"/>' +
     '<path d="M58 56 l6 -16 l6 16z M68 56 l7 -20 l7 20z M138 56 l6 -15 l6 15z M148 56 l5 -12 l5 12z" fill="currentColor" opacity=".75"/></svg>';
   function _spResHtml(occ, d, orderId) {
-    var mine = liturgyItems.filter(function(i) { return i && i.occasionId === occ.id; });
+    // Its own, and those of a whole season it is in (_mfElsewhere), which are
+    // filed under another of the season's services.
+    var mine = liturgyItems.filter(function(i) { return i && (i.occasionId === occ.id || _mfElsewhere(i, occ.id)); });
+    var yearOf = function(it) { return it.occasionId === occ.id ? _spYearOf(it, occ.id) : _mfYearOf(it); };
     var groups = { lcd: [], liturgy: [], files: [], links: [] };
     mine.forEach(function(i) { groups[_spKind(i)].push(i); });
     var tab = groups[_sp.res] ? _sp.res : 'liturgy';
@@ -135270,7 +135324,7 @@ var LiturgyModule = (function() {
     // is 'this', a year, '—' (no year) or '' (all). A chip takes a row
     // dropped on it.
     var thisY = _spThisYear(d), years = {};
-    mine.forEach(function(it) { if (_spKind(it) !== 'lcd') years[_spYearOf(it, occ.id) || '—'] = true; });
+    mine.forEach(function(it) { if (_spKind(it) !== 'lcd') years[yearOf(it) || '—'] = true; });
     _spYearFolders(occ.id).forEach(function(f) { years[f.name] = true; });
     if (_sp.year === thisY) _sp.year = 'this';
     if (_sp.year && _sp.year !== 'this' && !years[_sp.year]) _sp.year = 'this';
@@ -135314,8 +135368,13 @@ var LiturgyModule = (function() {
               (deck ? 'Slide deck' : n + ' slide' + (n === 1 ? '' : 's')) + (it.projectable ? ' · in the LCD picker' : '') + '</span></button>';
         }).join('') + '</div>' : '<p class="lf-muted svp-none">No liturgy texts or slide decks kept for this service yet.</p>') + '</div>';
     } else {
-      var shown = list.filter(function(it) { return !sel || (_spYearOf(it, occ.id) || '—') === sel; })
-        .sort(function(a, b) { return String(_spYearOf(b, occ.id)).localeCompare(String(_spYearOf(a, occ.id))) || String(a.title || '').localeCompare(String(b.title || '')); });
+      var shown = list.filter(function(it) { return !sel || (yearOf(it) || '—') === sel; })
+        .sort(function(a, b) { return String(yearOf(b)).localeCompare(String(yearOf(a))) || String(a.title || '').localeCompare(String(b.title || '')); });
+      // Pictures and videos as pictures, the way Memories shows them -- the
+      // same ones (2026-12-27, the operator, on this box: "Memories according
+      // to year"); the other files as rows.
+      var media = tab === 'files' ? shown.filter(function(it) { return _mfKindOf(it) !== 'doc'; }) : [];
+      if (media.length) shown = shown.filter(function(it) { return _mfKindOf(it) === 'doc'; });
       // A Liturgy App File saved from the Builder, with no document, is a row
       // of the list too (2026-11-17: a document says it was converted and
       // where it is used).
@@ -135323,8 +135382,11 @@ var LiturgyModule = (function() {
         var m = /^doc:(.+)$/.exec(String(r.made_from || ''));
         return (!m || !getItem(m[1])) && (!sel || String(r.year || '—') === sel);
       }) : [];
-      var count = shown.length + apps.length;
-      var rowsHtml = shown.map(function(it) { return _spDocRow(it, occ.id, tab); }).join('') + apps.map(function(r) { return _spAppRow(r, occ.id); }).join('');
+      var count = shown.length + apps.length + media.length;
+      var tiles = media.length ? '<div class="mf-tiles">' + media.map(function(it) {
+        return _mfTile(_mfPhoto(it), 'data-id="' + _lfE(it.id) + '" onclick="LiturgyModule.lfOpen(this.dataset.id)"', true);
+      }).join('') + '</div>' : '';
+      var rowsHtml = shown.map(function(it) { return _spDocRow(it, tab === 'files' && it.occasionId ? it.occasionId : occ.id, tab); }).join('') + apps.map(function(r) { return _spAppRow(r, occ.id); }).join('');
       // A row opens its preview on a double-click or a double tap
       // (_spBindOpen), as its Preview does in one press: said by the list's
       // own title, not a line under it (2026-12-05: "less wordy").
@@ -135334,12 +135396,14 @@ var LiturgyModule = (function() {
       var label = sel === '' ? 'All years' : sel === '—' ? 'No year' : (_sp.year === 'this' ? 'This Year · ' : '') + sel + (letter(sel) ? ' ' + letter(sel) : '');
       var lit = tab === 'liturgy';
       var up = { liturgy: '<button type="button" class="svp-up" data-y="' + _lfE(upY) + '" onclick="LiturgyModule.spUpload(\'liturgy\', this.dataset.y)" aria-label="Upload liturgy documents" title="Upload a liturgy document (Word, PDF or Excel)' + (upY ? ' into ' + _lfE(upY) : '') + '"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>',
-                 files: '<button type="button" class="svp-up" onclick="LiturgyModule.spUpload(\'\')" aria-label="Upload files" title="Upload photos, videos or other files"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>',
+                 files: '<button type="button" class="svp-up" data-y="' + _lfE(upY) + '" onclick="LiturgyModule.spUpload(\'files\', this.dataset.y)" aria-label="Add pictures, videos or documents" title="Add pictures, videos or documents, each with a label"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>',
                  links: '<button type="button" class="svp-up" onclick="LiturgyModule.spAddLink()" aria-label="Add a link" title="Add a link"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>' }[tab];
       box = '<div class="svp-box' + (lit ? ' svp-box--drop' : '') + '"' + (lit ? ' data-year="' + _lfE(upY) + '" ondragover="LiturgyModule.spDocsOver(event, this)" ondragleave="LiturgyModule.spDocsLeave(event, this)" ondrop="LiturgyModule.spDocsDrop(event, this)"' : '') + '>' +
         '<div class="svp-box__hd"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><b>' + _lfE(label) + '</b><span>' + count + ' file' + (count === 1 ? '' : 's') + '</span>' + up + '</div>' +
-        (rowsHtml ? '<ul class="sp-docs svp-rows" title="' + _lfE(tip) + '">' + rowsHtml + '</ul>' 
-          : '<p class="lf-muted sp-none svp-none">' + (lit ? 'No documents uploaded (PDF, Word, Google Docs, etc.)'
+        (tab === 'files' ? '<div class="mf-memhd"><b>Memories' + (upY ? ' · ' + _lfE(upY) : '') + '</b><button type="button" class="lf-link" data-y="' + _lfE(upY) + '" onclick="LiturgyModule.mvSee(this.dataset.y)">Open in Memories <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button></div>' + tiles : '') +
+        (rowsHtml ? '<ul class="sp-docs svp-rows" title="' + _lfE(tip) + '">' + rowsHtml + '</ul>'
+          : tiles ? '' : '<p class="lf-muted sp-none svp-none">' + (lit ? 'No documents uploaded (PDF, Word, Google Docs, etc.)'
+              : tab === 'files' ? 'No pictures, videos or documents' + (sel && sel !== '—' ? ' for ' + _lfE(sel) : '') + ' yet. What is added here shows in Memories, and what is added there shows here.'
               : 'Nothing else filed for this service' + (sel && sel !== '—' ? ' under ' + _lfE(sel) : '') + '.') + '</p>') +
         (lit ? '<p class="svp-drop"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>Drop files here to add them' + (upY ? ' to ' + _lfE(upY) : '') + '</p>' : '') + '</div>';
     }
@@ -135409,7 +135473,9 @@ var LiturgyModule = (function() {
     var yc = y ? _llCycleFor(occId, y) : '';
     var size = it.fileSize > 0 ? formatFileSize(it.fileSize) : '';
     var meta = '<small>' + _lfE(k.label) + ' · <button type="button" class="sp-ychip" data-id="' + id + '" onclick="LiturgyModule.spYearMenu(this, this.dataset.id)" aria-haspopup="menu" title="Change its year">' +
-        _lfE(y || 'No year') + '<i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>' + (yc ? ' · ' + _lfE(yc) : '') + '</small>';
+        _lfE(y || 'No year') + '<i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>' + (yc ? ' · ' + _lfE(yc) : '') + '</small>' +
+      (tab === 'files' ? '<button type="button" class="mf-lab" data-id="' + id + '" onclick="LiturgyModule.mfEdit(this.dataset.id)" title="Its label, and which service it is of"><i class="fa-solid fa-tag" aria-hidden="true"></i>' +
+        _lfE(_mfNoLabel(it) ? 'Add a label' : _mfScopeWords(_mfScope(it), it.occasionId, _mfYearOf(it))) + '</button>' : '');
     var state = conv.length
       ? '<button type="button" class="lf-btn sp-btn-sm sp-convd" data-id="' + id + '" onclick="LiturgyModule.spConvMenu(this, this.dataset.id)" aria-haspopup="menu" title="Converted to a Liturgy App File">' +
           '<i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>Converted</span><i class="fa-solid fa-caret-down sp-yearbtn__c" aria-hidden="true"></i></button>' +
@@ -135511,7 +135577,7 @@ var LiturgyModule = (function() {
       return '<button type="button" role="menuitem" data-act="' + act + '" onclick="LiturgyModule.spDocAct(this)"><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + _lfE(label) + '</button>';
     };
     _spFloat(btn, 'spDocMenu', it
-      ? item('preview', 'fa-eye', 'Preview') + item('rename', 'fa-pen', 'Rename') + item('year', 'fa-folder', 'Change its year') + item('share', 'fa-share-nodes', 'Share')
+      ? item('preview', 'fa-eye', 'Preview') + (_spKind(it) === 'files' ? item('label', 'fa-tag', 'Label and service') : item('rename', 'fa-pen', 'Rename')) + item('year', 'fa-folder', 'Change its year') + item('share', 'fa-share-nodes', 'Share')
       : item('apreview', 'fa-eye', 'Preview') + item('days', 'fa-calendar-check', LL_SUNDAYS[_sp.occ] ? 'Sundays & year' : 'Year') + item('ashare', 'fa-share-nodes', 'Share') + item('adel', 'fa-trash-can', 'Delete'), id);
   }
   function spDocAct(b) {
@@ -135520,6 +135586,7 @@ var LiturgyModule = (function() {
     if (!id) return;
     if (act === 'preview') lfOpen(id);
     else if (act === 'rename') spRename(id);
+    else if (act === 'label') mfEdit(id);
     else if (act === 'share') lfShareItem(id);
     else if (act === 'year') {
       // Its year menu, from the row's own year chip.
@@ -136534,9 +136601,9 @@ var LiturgyModule = (function() {
   function spUpload(mode, year) {
     var f = document.getElementById('spDocFile');
     if (!f || !_sp.occ) return;
-    _spUpMode = mode === 'liturgy' ? 'liturgy' : '';
+    _spUpMode = mode === 'liturgy' || mode === 'files' ? mode : '';
     _spUpYear = _spYearIn(year);
-    f.accept = _spUpMode ? '.docx,.doc,.pdf,.xlsx,.xls' : '';
+    f.accept = _spUpMode === 'liturgy' ? '.docx,.doc,.pdf,.xlsx,.xls' : '';
     f.click();
   }
   // Files dragged from the desktop onto a year's Uploaded documents: only
@@ -136569,6 +136636,9 @@ var LiturgyModule = (function() {
   function fabAdd() {
     var p = document.getElementById('liturgyServicePanel');
     if (p && p.style.display !== 'none' && _sp.occ) { spUpload(''); return; }
+    // On Memories, a memory: its window asks for each file's label.
+    var mp = document.getElementById('liturgyMemoriesPanel');
+    if (mp && mp.style.display !== 'none') { mvAdd(); return; }
     openQuickAddModal(null, null);
   }
   function spUploadDoc(input) {
@@ -136587,6 +136657,15 @@ var LiturgyModule = (function() {
       if (bad.length) showToast((bad.length === 1 ? bad[0].name + ' is not' : bad.length + ' files are not') + ' a Word, PDF or Excel liturgy, so ' + (bad.length === 1 ? 'it was' : 'they were') + ' left out.', 'error');
       files = files.filter(function(f) { return bad.indexOf(f) === -1; });
       if (!files.length) return;
+    } else {
+      // A liturgy's document and a slide deck go in as they always did, by
+      // their own names; a picture, a video or any other file is asked for its
+      // label and which service it is of (2026-12-27).
+      var mem = files.filter(function(f) { return !SP_DECK_EXT.test(f.name) && (mode === 'files' || !(SP_DOC_EXT.test(f.name) && SP_LIT_WORDS.test(_mfNameOf(f.name)))); });
+      if (mem.length) _mfAddOpen(_mfCtxFor(occ, yearDef || (_spData && _spThisYear(_spData)) || new Date().getFullYear()), mem);
+      files = files.filter(function(f) { return mem.indexOf(f) === -1; });
+      if (!files.length) return;
+      mode = '';
     }
     showToast(files.length === 1 ? 'Uploading ' + files[0].name + '…' : 'Uploading ' + files.length + ' files…', 'info');
     files.reduce(function(chain, file) {
@@ -139924,9 +140003,11 @@ var LiturgyModule = (function() {
     if (req) { try { var r = req.call(v); if (r && r.catch) r.catch(function() {}); } catch (e) {} }
   }
 
-  function lfOpen(id, svl) {
+  // doc: a document that is not one of the library's (a lectionary, the
+  // prayers): shown the same way, to read and download only.
+  function lfOpen(id, svl, doc) {
     lfCloseViewer();
-    var item = svl ? null : getItem(id);
+    var item = doc || (svl ? null : getItem(id));
     var row = svl ? _lfSvlFind(id) : null;
     if (!item && !row) return;
     var k = _lfKind(item || row);
@@ -139935,6 +140016,8 @@ var LiturgyModule = (function() {
     var occ = occId ? getOccasionById(occId) : null;
     var yr = item ? (item.occasionFolderId ? _lfYearName(occId, item.occasionFolderId) : '') : (row.year ? String(row.year) : '');
     var sub = [k.label, occ && occ.label, yr].filter(Boolean).join(' · ');
+    if (doc) sub = doc.sub || k.label;
+    else if (item && _spKind(item) === 'files' && _mfScope(item).kind) sub = [k.label, _mfScopeWords(_mfScope(item), occId, yr)].join(' · ');
     var body, acts = '';
     var idAttr = ' data-id="' + _lfE(id) + '"';
     if (row) {
@@ -139952,10 +140035,11 @@ var LiturgyModule = (function() {
       var dl = _lfDownloadUrl(item);
       acts = (item.fileUrl ? '<a class="lf-btn" href="' + _lfE(item.fileUrl) + '" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i><span>Open</span></a>' : '') +
         (dl ? '<a class="lf-btn" href="' + _lfE(dl) + '"><i class="fa-solid fa-download" aria-hidden="true"></i><span>Download</span></a>' : '') +
-        '<button type="button" class="lf-btn"' + idAttr + ' onclick="LiturgyModule.lfEdit(this.dataset.id)"><i class="fa-solid fa-pen" aria-hidden="true"></i><span>Rename</span></button>' +
-        _lfLiturgyMoveBtn(item);
+        (doc ? '' : _spKind(item) === 'files' ? '<button type="button" class="lf-btn"' + idAttr + ' onclick="LiturgyModule.mfEdit(this.dataset.id)"><i class="fa-solid fa-tag" aria-hidden="true"></i><span>' + (_mfNoLabel(item) ? 'Add a label' : 'Label and service') + '</span></button>'
+          : '<button type="button" class="lf-btn"' + idAttr + ' onclick="LiturgyModule.lfEdit(this.dataset.id)"><i class="fa-solid fa-pen" aria-hidden="true"></i><span>Rename</span></button>') +
+        (doc ? '' : _lfLiturgyMoveBtn(item));
     }
-    if (item) {
+    if (item && !doc) {
       acts += _lfYearPick(item) + '<label class="lf-move"><span>Move to</span><select' + idAttr + ' onchange="LiturgyModule.lfMove(this.dataset.id, this.value)">' +
         '<option value="">Choose a service…</option>' +
         OCCASIONS.filter(function(o) { return o.id !== item.occasionId; }).map(function(o) {
@@ -139974,7 +140058,7 @@ var LiturgyModule = (function() {
         '<div class="lf-vw__body' + (!row && k.group !== 'text' ? ' lf-vw__body--media' : '') + '">' + body + '</div>' +
         '<button type="button" class="lf-vw__exitfull" onclick="LiturgyModule.lfFull()" aria-label="Leave full screen"><i class="fa-solid fa-compress" aria-hidden="true"></i><span>Exit full screen</span></button>' +
         '<div class="lf-vw__ft">' +
-          '<button type="button" class="lf-btn lf-btn--wa"' + idAttr + ' data-svl="' + (row ? '1' : '') + '" onclick="LiturgyModule.lfShareItem(this.dataset.id, this.dataset.svl)"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i><span>Share</span></button>' +
+          (doc ? '' : '<button type="button" class="lf-btn lf-btn--wa"' + idAttr + ' data-svl="' + (row ? '1' : '') + '" onclick="LiturgyModule.lfShareItem(this.dataset.id, this.dataset.svl)"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i><span>Share</span></button>') +
           acts + '</div>' +
       '</div>';
     // A double tap opens this on the second tap, and the click that follows
@@ -140072,7 +140156,7 @@ var LiturgyModule = (function() {
   function lfMove(id, occId) {
     if (!occId) return;
     var occ = getOccasionById(occId);
-    updateItem(id, { occasionId: occId, occasionFolderId: null });
+    updateItem(id, Object.assign({ occasionId: occId, occasionFolderId: null }, _mfScope(getItem(id)).kind ? { tags: _mfTags(getItem(id).tags, '') } : {}));
     lfCloseViewer();
     _lfRefreshSoon();
     showToast('Moved to ' + (occ ? occ.label : 'that service'), 'success');
@@ -141044,11 +141128,9 @@ var LiturgyModule = (function() {
   function _dayPrayerCard(key, row, several) {
     var k = escapeHtml(key);
     var evening = several && /\|pm$/.test(key) ? ' <span class="lit-day-prayer__when">Evening service</span>' : '';
-    var src = row
-      ? (row.sourceFile
-          ? '<span class="lit-day-prayer__src" title="Imported from this document"><i class="fa-solid fa-file-lines"></i>' + escapeHtml(row.sourceFile) + '</span>'
-          : '<span class="lit-day-prayer__src"><i class="fa-solid fa-pen"></i>typed here</span>')
-      : '';
+    // Where it came from is under Sources, at the foot (2026-12-27); a
+    // prayer typed here says so on the words.
+    var from = row ? (row.sourceFile ? 'From ' + row.sourceFile + '. ' : 'Typed here. ') : '';
     var body;
     if (SBQ_PRAYERS._missing) {
       body = '<p class="lit-day-prayer__none">The prayers table is not in the database yet. Run <code>migrations/2026-11-13_day_prayers.sql</code> in the Supabase SQL editor, then import your document.</p>';
@@ -141058,7 +141140,7 @@ var LiturgyModule = (function() {
       // Where the prayer goes is said on the words, not under them: the card
       // keeps the prayer and where it came from (2026-11-17, "make the prayer
       // of the day card more concise").
-      body = '<p class="lit-day-prayer__text" title="Goes into this date\u2019s order (Liturgy Builder and LCD) and the bulletin">' + escapeHtml(row.prayer) + '</p>';
+      body = '<p class="lit-day-prayer__text" title="' + escapeHtml(from) + 'Goes into this date\u2019s order (Liturgy Builder and LCD) and the bulletin">' + escapeHtml(row.prayer) + '</p>';
     }
     // Copy, Use in plan, Share and Edit are icons in the card's top row, as on
     // a reading's card; each says what it does in its title and aria-label.
@@ -141077,7 +141159,6 @@ var LiturgyModule = (function() {
         '<div class="ll-prayer__acts">' + acts + '</div>' +
       '</div>' +
       body +
-      (src ? '<div class="ll-prayer__meta">' + src + '</div>' : '') +
     '</div>';
   }
 
@@ -141397,6 +141478,7 @@ var LiturgyModule = (function() {
       renderReadingSlots();
       _lfPrayers = null; _lfSunday = null;
       if (_lfShown()) { _lfLoadPrayers(); _lfLoadSunday(); }
+      if (saved) _srcAskOld('pray');
       if (typeof showToast !== 'function') return;
       if (saved < picked.length) {
         showToast('Saved ' + saved + ' of ' + picked.length + ' prayers. The rest did not read back — try the import again.', 'error');
@@ -141760,6 +141842,7 @@ var LiturgyModule = (function() {
       closeLectionaryImportModal();
       reloadReadings();
       _renderLectionarySourceChip();
+      if (src) _srcAskOld('lect');
       if (typeof showToast === 'function') {
         if (failed.length) {
           showToast('Saved ' + saved + ', but ' + failed.length + ' could not be saved: ' + failed.slice(0, 3).join(', '), 'error');
@@ -141787,7 +141870,7 @@ var LiturgyModule = (function() {
   // deliberately NOT automatic and never runs over a whole year at once: it
   // asks, per service, naming what will change.
   function _lectSourceFor(iso) {
-    return SBQ_LECT_SOURCES.getLatest().then(function(src) {
+    return SBQ_LECT_SOURCES.getLatest(iso).then(function(src) {
       if (!src || !src.readings || !src.readings[iso]) return null;
       return { src: src, slots: src.readings[iso] };
     });
@@ -141881,41 +141964,147 @@ var LiturgyModule = (function() {
   // marks below come from comparing against the snapshot the import kept.
   var _lectSourceForDate = null;   // { src, slots } for _currentReadingDate
 
+  // Lectionary and Prayer of the Day, each on its own line, opened here; and
+  // under them the documents of the years before (2026-12-27, the operator:
+  // "organise the sources below for Lectionary and Prayer of the Day and allow
+  // the user to click to view the docs. For future years, archive these
+  // sources and give the option to the user to keep it or delete it").
+  var _srcTok = 0, _srcDocs = {}, _srcOpen = false;
+  // The church year a document is of (pure): the one most of its dates are in
+  // -- the 2025-26 lectionary runs on to 27 December 2026.
+  function _srcYear(dates) {
+    var n = {}, best = null;
+    (dates || []).forEach(function(d) { var y = _llChurchYear(d); if (y != null) { n[y] = (n[y] || 0) + 1; if (best == null || n[y] > n[best]) best = y; } });
+    return best == null ? null : +best;
+  }
+  function _srcYearWords(y) { return y == null ? '' : y + '–' + String(y + 1).slice(2) + ' · ' + _llCycle((y + 1) + '-06-01'); }
+  // The documents of one kind, newest first, sorted into the ones in use --
+  // the newest of this church year, and of any to come -- and the archive
+  // (pure).
+  function _srcSort(list, today) {
+    var now = _llChurchYear(today), have = {}, use = [], old = [];
+    (list || []).slice().sort(function(a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; }).forEach(function(d) {
+      var y = _srcYear(d.dates);
+      if (y != null && y >= now && !have[y]) { have[y] = true; use.push(d); } else old.push(d);
+    });
+    return { use: use, old: old };
+  }
+  // The document for a date (pure): the newest that has it, else the newest
+  // of its church year, else none.
+  function _srcFor(list, iso) {
+    var day = String(iso || '').slice(0, 10), y = _llChurchYear(day);
+    var by = (list || []).slice().sort(function(a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+    return by.filter(function(d) { return d.dates.indexOf(day) !== -1; })[0] || by.filter(function(d) { return _srcYear(d.dates) === y; })[0] || null;
+  }
+  function _srcRead() {
+    return Promise.all([SBQ_LECT_SOURCES.list(), typeof SBQ_PRAYERS !== 'undefined' ? SBQ_PRAYERS.sources() : []]).then(function(r) {
+      var lect = (r[0] || []).map(function(x) {
+        return { id: x.id, kind: 'lect', name: x.fileName, url: x.fileUrl, at: String(x.uploadedAt || ''), rec: x,
+                 dates: (x.serviceDates.length ? x.serviceDates : Object.keys(x.readings || {})).map(function(d) { return String(d).slice(0, 10); }) };
+      });
+      var pray = (r[1] || []).map(function(x) { return { id: x.url, kind: 'pray', name: x.name, url: x.url, at: x.at, dates: x.dates }; });
+      _srcDocs = {};
+      lect.concat(pray).forEach(function(d) { _srcDocs[d.kind + ':' + d.id] = d; });
+      return { lect: lect, pray: pray };
+    });
+  }
+  function _srcChip(d) {
+    var n = d.dates.length, pdf = /\.pdf(\?|$)/i.test(d.url || d.name);
+    return '<button type="button" class="lect-source-chip" data-k="' + _lfE(d.kind + ':' + d.id) + '" onclick="LiturgyModule.srcView(this.dataset.k)" title="' + _lfE('Open ' + d.name) + '">' +
+      '<i class="fa-solid ' + (pdf ? 'fa-file-pdf' : 'fa-file-lines') + '" aria-hidden="true"></i>' +
+      '<span class="lect-source-name">' + _lfE(d.name) + '</span>' +
+      '<small>' + (n ? n + ' service' + (n === 1 ? '' : 's') + ' \u00b7 ' : '') + _lfE(_lectPrettyDate(String(d.at).slice(0, 10))) + '</small></button>';
+  }
   function _renderLectionarySourceChip() {
     var host = document.getElementById('lectionarySourceChip');
     if (!host) return;
-    SBQ_LECT_SOURCES.getLatest().then(function(src) {
-      if (!src) {
-        _lectSourceForDate = null;
-        host.innerHTML = ''; host.style.display = 'none';
-        return;
-      }
-      var iso = _currentReadingDate;
-      var slots = (src.readings || {})[iso] || null;
-      _lectSourceForDate = slots ? { src: src, slots: slots } : null;
-
-      var n = (src.serviceDates || []).length;
-      // Does this document even cover the service on screen? A year-long
-      // lectionary does not cover the year after it, and saying "Source:"
-      // over readings it never supplied would be a quiet lie.
-      var covers = !!slots;
+    var iso = _currentReadingDate, tok = ++_srcTok, dayView = _readingViewMode === 'day';
+    Promise.all([_srcRead(), dayView && typeof SBQ_PRAYERS !== 'undefined' ? SBQ_PRAYERS.get(iso).catch(function() { return null; }) : null]).then(function(r) {
+      if (tok !== _srcTok) return;
+      var docs = r[0], row = r[1];
+      var L = _srcFor(docs.lect, iso), rec = L && L.rec, slots = rec ? (rec.readings || {})[iso] || null : null;
+      _lectSourceForDate = slots ? { src: rec, slots: slots } : null;
+      var note = function(t) { return '<span class="lect-source-note">' + t + '</span>'; };
+      var none = function(what, imp) {
+        return '<span class="src__none">No ' + what + ' for ' + _lfE(_srcYearWords(_llChurchYear(iso)) || 'this year') + ' yet.</span> <button type="button" class="lf-link" onclick="LiturgyModule.' + imp + '()">Import one</button>';
+      };
+      // Does it cover the service on screen? A document does not cover what
+      // it has no entry for, and saying so beats a quiet lie.
+      var lectHtml = L ? _srcChip(L) + (dayView && !slots ? note('does not cover this service') : '') : none('lectionary', 'openLectionaryImportModal');
+      var P = row && row.sourceUrl ? _srcDocs['pray:' + row.sourceUrl] : null, year = _srcFor(docs.pray, iso);
+      var prayHtml = P ? _srcChip(P)
+        // Taken from a liturgy when it was used (Use), by that liturgy's name.
+        : row && row.sourceFile ? '<button type="button" class="lect-source-chip" data-n="' + _lfE(row.sourceFile) + '" onclick="LiturgyModule.srcLiturgy(this.dataset.n)" title="' + _lfE('Open ' + row.sourceFile) + '"><i class="fa-solid fa-book-bible" aria-hidden="true"></i><span class="lect-source-name">' + _lfE(row.sourceFile) + '</span></button>'
+        : row ? '<span class="src__plain"><i class="fa-solid fa-pen" aria-hidden="true"></i>Typed here for this service</span>'
+        : year ? _srcChip(year) + (dayView ? note('does not cover this service') : '') : none('prayers', 'openPrayerImportModal');
+      var today = _todayISO(), old = _srcSort(docs.lect, today).old.concat(_srcSort(docs.pray, today).old);
       host.style.display = '';
-      host.innerHTML =
-        '<div class="lect-source-row">' +
-          '<span class="lect-source-label">Source</span>' +
-          '<a class="lect-source-chip" href="' + escapeHtml(src.fileUrl) + '" target="_blank" rel="noopener noreferrer" ' +
-          'title="Open the document these readings were imported from">' +
-            '<i class="fa-solid fa-file-pdf" aria-hidden="true"></i>' +
-            '<span class="lect-source-name">' + escapeHtml(src.fileName) + '</span>' +
-            '<small>' + (n ? n + ' service' + (n === 1 ? '' : 's') + ' \u00b7 ' : '') +
-              _lectPrettyDate(String(src.uploadedAt).slice(0, 10)) + '</small>' +
-          '</a>' +
-          (covers ? '' :
-            '<span class="lect-source-note" title="This document has no entry for the service on screen">' +
-              'does not cover this service</span>') +
-        '</div>';
+      host.innerHTML = '<h3 class="lect-source-label src__t">Sources</h3><dl class="src__list">' +
+          '<dt>Lectionary</dt><dd>' + lectHtml + '</dd><dt>Prayer of the Day</dt><dd>' + prayHtml + '</dd></dl>' +
+        (old.length ? '<details class="src__old"' + (_srcOpen ? ' open' : '') + ' ontoggle="LiturgyModule.srcFold(this.open)"><summary><i class="fa-solid fa-box-archive" aria-hidden="true"></i>Archive <small>' + old.length + '</small></summary>' +
+          '<ul>' + old.map(function(d) {
+            return '<li><span class="src__w"><b>' + (d.kind === 'lect' ? 'Lectionary' : 'Prayer of the Day') + '</b><small>' + _lfE(_srcYearWords(_srcYear(d.dates))) + '</small></span>' + _srcChip(d) +
+              '<button type="button" class="src__del" data-k="' + _lfE(d.kind + ':' + d.id) + '" onclick="LiturgyModule.srcDelete(this.dataset.k)" aria-label="' + _lfE('Delete ' + d.name) + '"><i class="fa-solid fa-trash-can" aria-hidden="true"></i>Delete</button></li>';
+          }).join('') + '</ul><p>Kept here until you delete them. Deleting one leaves its readings and prayers as they are.</p></details>' : '');
       // The marks live on the cards, which are drawn separately.
       _markReadingsAgainstSource();
+    });
+  }
+  function srcFold(open) { _srcOpen = !!open; }
+  // Opened here, in the library's own preview window.
+  function srcView(k) {
+    var d = _srcDocs[k];
+    if (!d) return;
+    lfOpen('', false, { title: d.name, fileName: decodeURIComponent(String(d.url).split('?')[0].split('/').pop() || '') || d.name, fileUrl: d.url, storageProvider: 'supabase', storagePath: 'x',
+      sub: (d.kind === 'lect' ? 'Lectionary' : 'Prayer of the Day') + (_srcYear(d.dates) != null ? ' \u00b7 ' + _srcYearWords(_srcYear(d.dates)) : '') });
+  }
+  // A prayer that came with a liturgy: its document, else the Liturgy App File.
+  function srcLiturgy(name) {
+    var sb = SBQ_LITURGY._sb(), cols = 'id,title,year,order_type,updated_at,occasion_id,made_from';
+    var gone = function() { showToast('“' + name + '” is not in the Liturgy Library any more.', 'info'); };
+    if (!sb) return;
+    Promise.resolve(sb.from('service_liturgies').select(cols).eq('title', name).order('updated_at', { ascending: false }).limit(1)).then(function(r) {
+      var row = r && !r.error && r.data && r.data[0];
+      if (!row) { gone(); return; }
+      var doc = /^doc:(.+)$/.exec(String(row.made_from || ''));
+      if (doc && getItem(doc[1])) { lfOpen(doc[1]); return; }
+      return Promise.resolve(sb.from('service_liturgies').select(cols).eq('occasion_id', row.occasion_id)).then(function(all) {
+        _lfSvlRows[row.occasion_id] = (all && all.data) || [row];
+        lfOpen(row.id, true);
+      });
+    }).catch(gone);
+  }
+  function srcDelete(k) {
+    var d = _srcDocs[k];
+    if (!d) return;
+    window.lhcAskDelete({ title: 'Delete this document?', detail: d.name, detailIcon: 'fa-file-lines',
+      message: d.kind === 'lect' ? 'The readings on the Roster stay as they are. Its dates can no longer be reset to what it says. This cannot be undone.'
+        : 'Its prayers stay as they are. This cannot be undone.' }).then(function(ok) { if (ok) _srcRemove(d); });
+  }
+  // Its row (or its prayers' links to it) first, then its file, unless
+  // another row still names it.
+  function _srcRemove(d) {
+    return (d.kind === 'lect' ? SBQ_LECT_SOURCES.remove(d.id).then(function(done) { if (!done) throw new Error('the database refused it'); })
+      : SBQ_PRAYERS.dropSource(d.url).then(function(left) { if (left) throw new Error(left + ' prayers still point to it'); })).then(_srcRead).then(function(docs) {
+      if (docs.lect.concat(docs.pray).some(function(x) { return x.kind === d.kind && x.id === d.id; })) throw new Error('it is still there');
+      var used = docs.lect.concat(docs.pray).some(function(x) { return x.url === d.url; });
+      var path = used ? '' : _storagePathsIn([d.url])[0];
+      if (path) deleteFromSupabase(path);
+      _renderLectionarySourceChip();
+      showToast('Deleted “' + d.name + '”', 'success');
+    }).catch(function(e) { showToast('Could not delete it: ' + ((e && e.message) || e), 'error'); });
+  }
+  // A new year's document is in: the one before is in the archive now. Keep
+  // it, or delete it?
+  function _srcAskOld(kind) {
+    return _srcRead().then(function(docs) {
+      var old = _srcSort(docs[kind], _todayISO()).old;
+      if (!old.length) return;
+      _srcOpen = true;
+      _renderLectionarySourceChip();
+      var d = old[0], what = kind === 'lect' ? 'lectionary' : 'prayers';
+      return window.lhcAskToast({ title: 'Keep the older ' + what + ' in the archive?', detail: d.name, message: (_srcYearWords(_srcYear(d.dates)) || 'An earlier import') + '. It is kept under Sources, Archive, unless you delete it.',
+        icon: 'fa-box-archive', okLabel: 'Delete it', cancelLabel: 'Keep it' }).then(function(del) { if (del) return _srcRemove(d); });
     });
   }
 
@@ -144048,6 +144237,8 @@ var LiturgyModule = (function() {
     renderMemories();
     _mvLoad().then(renderMemories);
     loadMemories();
+    // The year folders its files are kept in (read once, as the library does).
+    if (!_lfFoldersAsked) { _lfFoldersAsked = true; loadOccFolders().then(renderMemories); }
   }
 
   // Supabase is the authority. localStorage is its synced mirror and is what
@@ -144390,7 +144581,12 @@ var LiturgyModule = (function() {
 
   // The same quick-add the service page uses, aimed at a service without
   // having to open it first.
-  function addMemoryDoc(occId)  { openQuickAddModal(null, null, 'season', occId); setQAType('file'); }
+  // A file for a service from its ribbon: the same window as the service's
+  // page, with its label and which service it is of (2026-12-27).
+  function addMemoryDoc(occId) {
+    var y = _mv.year || String(new Date().getFullYear()), f = _memYear[occId] ? _spYearIn(_memYearLabel(occId, _memYear[occId])) : '';
+    _mfAddOpen(_mfCtxFor(occId, f || y), []);
+  }
   function addMemoryLink(occId) { openQuickAddModal(null, null, 'season', occId); setQAType('link'); }
 
   // The page before the design, kept whole under By Occasion: every
@@ -144478,8 +144674,8 @@ var LiturgyModule = (function() {
   // that was reachable stops being so (the notes in unnamed folders are
   // reachable nowhere else, gotcha 6).
   // ════════════════════════════════════════════════════════════════════
-  var _mv = { view: 'all', year: '', q: '', marks: false, open: '' };
-  try { var _mvV = localStorage.getItem('lhc_mem_view'); if (/^(all|timeline|year|occasion)$/.test(_mvV || '')) _mv.view = _mvV; } catch (e) {}
+  var _mv = { view: 'all', year: '', season: '', q: '', marks: false, open: '' };
+  try { var _mvV = localStorage.getItem('lhc_mem_view'); if (/^(all|timeline|year|occasion|season)$/.test(_mvV || '')) _mv.view = _mvV; } catch (e) {}
   var _mvData = null;        // { list: [memory], at: ms }
   var _mvLoading = null;
   var _mvMissing = false;    // service_memories not created yet
@@ -144610,6 +144806,10 @@ var LiturgyModule = (function() {
       var kind = m.type || (/contemp/i.test(m.serviceType) ? 'contemporary' : 'traditional');
       m.occasion = r.occasion_id || (src.occFor ? src.occFor(m.day, kind) : '');
       m.season = _llSeasonOf(m.day);
+      // The season it is grouped under: by the date where the Roster names no
+      // day. m.season stays the day's own word for it (its drawn picture).
+      m.inSeason = m.season || (src.seasonFor ? src.seasonFor(m.iso) : '');
+      m.seasonYear = _mfSeasonYear(m.inSeason, m.iso);
       m.description = String(r.description || '').trim();
       m.photos = Array.isArray(r.photos) ? r.photos.filter(function(p) { return p && p.url; }) : [];
       m.title = _mvTitle(m, src.occLabel);
@@ -144642,13 +144842,31 @@ var LiturgyModule = (function() {
     var groups = [], by = {};
     (list || []).forEach(function(m) {
       var k, t;
-      if (view === 'timeline') { k = m.iso.slice(0, 7); t = MV_MONTH[+m.iso.slice(5, 7) - 1] + ' ' + m.year; }
+      if (view === 'timeline') {
+        // An album has a year and no date: after that year's months.
+        k = m.album ? m.year + '-00' : m.iso.slice(0, 7);
+        t = m.album ? 'Also kept from ' + m.year : MV_MONTH[+m.iso.slice(5, 7) - 1] + ' ' + m.year;
+      }
       else if (view === 'year') { k = m.year; t = m.year; }
       else { t = (occLabel && m.occasion ? occLabel(m.occasion) : '') || ''; k = t ? m.occasion : ''; t = t || 'Other services'; }
       if (!by[k]) { by[k] = { key: k, title: t, items: [] }; groups.push(by[k]); }
       by[k].items.push(m);
     });
     return groups;
+  }
+  // By Season (pure): the church year in its own order, Advent first, each
+  // season's years newest first; services in no season after them.
+  function _mvSeasons(list, seasons) {
+    return (seasons || []).concat([{ key: '', label: 'Other services', icon: 'fa-church', ink: '#475569', bg: '#eef1f5' }]).map(function(s) {
+      var items = (list || []).filter(function(m) { return (m.inSeason || '') === s.key; }), years = [], by = {};
+      items.forEach(function(m) {
+        var y = m.seasonYear || m.year;
+        if (!by[y]) { by[y] = { year: y, items: [] }; years.push(by[y]); }
+        by[y].items.push(m);
+      });
+      return { key: s.key, label: s.label, icon: s.icon, ink: s.ink, bg: s.bg, count: items.length,
+               years: years.sort(function(a, b) { return a.year < b.year ? 1 : a.year > b.year ? -1 : 0; }) };
+    }).filter(function(g) { return g.count; });
   }
 
   // ── Reading it ───────────────────────────────────────────────────────
@@ -144723,6 +144941,7 @@ var LiturgyModule = (function() {
       src.today = today;
       src.occFor = (window.WO && WO.occasionFor) ? WO.occasionFor : null;
       src.occLabel = function(id) { var o = getOccasionById(id); return o ? o.label : ''; };
+      src.seasonFor = _mfSeasonAt;
       _mvData = { list: _mvBuild(src), at: Date.now() };
       return _mvData;
     }).catch(function(e) {
@@ -144733,7 +144952,7 @@ var LiturgyModule = (function() {
     return _mvLoading;
   }
   function _mvFind(key) {
-    return ((_mvData && _mvData.list) || []).filter(function(m) { return m.key === key; })[0] || null;
+    return (_mvAll() || []).filter(function(m) { return m.key === key; })[0] || null;
   }
   function _mvLoadOrder(id) {
     if (typeof SBQ === 'undefined' || !SBQ.loadOrder) { _mvOrders[id] = { failed: true }; return; }
@@ -144747,22 +144966,538 @@ var LiturgyModule = (function() {
     });
   }
 
-  // Photographs filed with a once-a-year service under that year's folder
-  // are that service's too. Not an ordinary Sunday's: its folder is every
-  // Sunday of the year.
-  function _mvFiled(m) {
-    if (!m.occasion || /^ordinary-/.test(m.occasion)) return [];
-    var ids = (occFolders[m.occasion] || []).filter(function(f) { return String(f.name) === m.year; })
-      .map(function(f) { return f.id; });
-    if (!ids.length) return [];
-    return (liturgyItems || []).filter(function(i) {
-      return i && i.occasionId === m.occasion && ids.indexOf(i.occasionFolderId) !== -1 &&
-        i.fileUrl && String(i.fileUrl).indexOf('data:') !== 0 && _memIsPicture(i);
-    }).map(function(i) { return { url: i.fileUrl, name: i.title || i.fileName || '', itemId: i.id }; });
+  // ── Pictures, videos and documents: one store, two pages (2026-12-27) ──
+  //
+  // From the operator, on the Memories page and a service's Files
+  // Repository: "organise memories by season. If the user uploads a picture,
+  // they can choose that the picture belongs to a particular service or the
+  // services in that season (e.g. if choosing the 1st or 2nd etc of Advent,
+  // the picture can be selected to either just the individual or to all).
+  // Ensure the pictures and documents have labels ... written by the user";
+  // and "the pictures/videos uploaded through memories for any type of
+  // service will also be shown here and vice versa in the memories folder
+  // per the year folder".
+  //
+  // So there is ONE store, the library's own items (liturgy_items), and both
+  // pages read it: nothing is copied from one to the other, so nothing can
+  // disagree. An item is filed under its service and year folder as ever;
+  // which service it is of is one more TAG (no migration):
+  //   'svc:<service key>'          one service ('2026-11-29', '...|pm')
+  //   'season:<season>:<year>'     every service of that season that year
+  //   neither                      the service's year folder, as before: a
+  //                                once-a-year service's, or a season's, own
+  // Its label is its title. (service_memories.photos, where Memories kept
+  // photographs until now, was empty on this day; one saved there by a copy
+  // of the app not refreshed yet still shows, _mvOwnPhotos.)
+  function _mfKindOf(it) {
+    var s = String((it && it.fileName) || '') + ' ' + String((it && it.fileUrl) || '').split('?')[0];
+    if (/\.(png|jpe?g|gif|webp|avif|heic|heif)(\s|$)/i.test(s)) return 'pic';
+    if (/\.(mp4|mov|m4v|webm)(\s|$)/i.test(s)) return 'vid';
+    return 'doc';
   }
-  function _mvPhotos(m) {
-    return (m.photos || []).map(function(p) { return { url: p.url, name: p.name || '', path: p.path || '', own: true }; })
-      .concat(_mvFiled(m));
+  // The library's files that are nobody's liturgy, LCD material or link: the
+  // Photos & Files of the service pages, and what Memories shows.
+  function _mfAll() {
+    return (liturgyItems || []).filter(function(i) {
+      return i && i.fileUrl && String(i.fileUrl).indexOf('data:') !== 0 && _spKind(i) === 'files';
+    });
+  }
+  // What an item says it is of (pure).
+  function _mfScope(it) {
+    var tags = (it && Array.isArray(it.tags)) ? it.tags : [], m;
+    for (var i = 0; i < tags.length; i++) {
+      if ((m = /^svc:(\d{4}-\d{2}-\d{2}(?:\|pm)?)$/.exec(String(tags[i])))) return { kind: 'svc', key: m[1], val: m[0] };
+      if ((m = /^season:([a-z]+):(\d{4})$/.exec(String(tags[i])))) return { kind: 'season', season: m[1], year: m[2], val: m[0] };
+    }
+    return { kind: '', val: '' };
+  }
+  // The tags with another scope in place of the one there (pure).
+  function _mfTags(tags, val) {
+    return (Array.isArray(tags) ? tags : []).filter(function(t) { return !/^(svc|season):/.test(String(t)); }).concat(val ? [val] : []);
+  }
+  // The year a season is called by (pure): Christmas runs into January, and
+  // 3 January 2027 is Christmas 2026's.
+  function _mfSeasonYear(season, iso) {
+    var y = parseInt(String(iso || '').slice(0, 4), 10);
+    if (!(y > 0)) return '';
+    return String(season === 'christmas' && String(iso).slice(5, 7) === '01' ? y - 1 : y);
+  }
+  // The season a service's page is of, by the Church Year's own list.
+  function _mfSeasonOfOcc(occId) {
+    return Object.keys(LL_SEASON_OCCS).filter(function(k) { return LL_SEASON_OCCS[k].indexOf(occId) !== -1; })[0] || '';
+  }
+  // The season a date is in, for a service nobody named the day of.
+  function _mfSeasonAt(iso) {
+    var p = String(iso || '').slice(0, 10).split('-');
+    if (p.length !== 3 || typeof lhcSeasonOn !== 'function') return '';
+    var s = lhcSeasonOn(new Date(+p[0], +p[1] - 1, +p[2])), k = (s && s.key) || '';
+    return k === 'trinity' ? 'pentecost' : k === 'christking' || k === 'reformation' ? 'ordinary' : k;
+  }
+  // The year an item is kept under: its folder's, its name's, or its scope's.
+  function _mfYearOf(it) {
+    var sc = _mfScope(it);
+    return _spYearOf(it, it && it.occasionId) || (sc.kind === 'svc' ? sc.key.slice(0, 4) : sc.kind === 'season' ? sc.year : '');
+  }
+  // Whether a memory has an item (pure; year, the item's): one of its own,
+  // one of its whole season's, or one filed under its service and year with
+  // no service chosen. Not an ordinary Sunday's: that folder is every Sunday
+  // of the year.
+  function _mfInMemory(it, m, year) {
+    if (!it || !m || m.album) return false;
+    var sc = _mfScope(it);
+    if (sc.kind === 'svc') return sc.key === m.key;
+    if (sc.kind === 'season') return !!m.inSeason && sc.season === m.inSeason && sc.year === m.seasonYear;
+    return !!m.occasion && !/^ordinary-/.test(m.occasion) && it.occasionId === m.occasion && String(year) === m.year;
+  }
+  // Whether a service's page has an item that is filed under another: one of
+  // a whole season's is on the page of every service of that season (pure
+  // but for the season list).
+  function _mfElsewhere(it, occId) {
+    if (!it || it.occasionId === occId) return false;
+    var sc = _mfScope(it);
+    return sc.kind === 'season' && (LL_SEASON_OCCS[sc.season] || []).indexOf(occId) !== -1;
+  }
+  // A file's name as words, and whether an item is still called only that
+  // (pure): nobody has written it a label yet.
+  function _mfNameOf(fileName) { return String(fileName || '').replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim(); }
+  function _mfNoLabel(it) {
+    var t = String((it && it.title) || '').trim(), n = _mfNameOf(it && it.fileName);
+    return !t || (!!n && t.toLowerCase() === n.toLowerCase());
+  }
+  // The dates an item can be of: this service's in the year, and the
+  // season's. Each { key, day, occ }.
+  function _mfDates(occId, year, season, seasonYear) {
+    var seen = {}, out = [];
+    var add = function(key, day, occ) {
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      out.push({ key: key, day: day || '', occ: occ });
+    };
+    if (_spData && _spData.occ === occId) (_spData.dates || []).forEach(function(x) { if (x.key.slice(0, 4) === String(year)) add(x.key, x.day, occId); });
+    ((_mvData && _mvData.list) || []).forEach(function(m) {
+      if ((m.occasion === occId && m.year === String(year)) || (season && m.inSeason === season && m.seasonYear === String(seasonYear))) add(m.key, m.day || m.title, m.occasion || occId);
+    });
+    return out.sort(function(a, b) { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; });
+  }
+  // What an item can be said to be of (pure but for the names): each date on
+  // its own, every service of the season, and -- where a service has many
+  // dates and no season of its own says the same -- the year with no one
+  // date. [[value, words]]; cur is kept even when it is none of them.
+  function _mfOptions(ctx, cur) {
+    var dates = ctx.dates || [], occ = getOccasionById(ctx.occ), name = occ ? occ.label : 'this service';
+    var out = dates.map(function(d) { return ['svc:' + d.key, 'Only ' + (d.day || 'the service of') + ', ' + _mvShortDate(d.key) + (/\|pm$/.test(d.key) ? ' (evening)' : '')]; });
+    var s = ctx.season ? _llSeason(ctx.season) : null;
+    if (s && ctx.seasonYear) out.push(['season:' + ctx.season + ':' + ctx.seasonYear, 'Every ' + s.label + ' service, ' + ctx.seasonYear]);
+    var many = /^ordinary-/.test(ctx.occ || '') || !!LL_SUNDAYS[ctx.occ];
+    var alone = s && (LL_SEASON_OCCS[ctx.season] || []).length === 1;      // Advent: every Advent service is all of it
+    if (ctx.year && !ctx.noYear && !(many ? alone : dates.some(function(d) { return d.occ === ctx.occ; }))) out.push(['', name + ' ' + ctx.year + (many ? ', no one date' : '')]);
+    if (cur != null && !out.some(function(o) { return o[0] === cur; })) out.unshift([cur, _mfScopeWords(_mfScope({ tags: [cur] }), ctx.occ, ctx.year)]);
+    return out;
+  }
+  // The service a date is of, in words, where it is known.
+  function _mfDayOf(key) {
+    var m = ((_mvData && _mvData.list) || []).filter(function(x) { return x.key === key; })[0];
+    if (m) return m.day || m.title;
+    var d = ((_spData && _spData.dates) || []).filter(function(x) { return x.key === key; })[0];
+    return d ? d.day : '';
+  }
+  function _mfScopeWords(sc, occId, year) {
+    if (sc.kind === 'svc') { var day = _mfDayOf(sc.key); return (day ? day + ' · ' : '') + _mvShortDate(sc.key); }
+    if (sc.kind === 'season') { var s = _llSeason(sc.season); return 'Every ' + (s ? s.label : sc.season) + ' service ' + sc.year; }
+    var o = getOccasionById(occId);
+    return [o ? o.label : '', year].filter(Boolean).join(' ');
+  }
+  // Which service and year folder an item goes in for the scope chosen
+  // (pure): a date's own service; the season's or the year's, where it was
+  // asked from.
+  function _mfPlace(val, ctx) {
+    var sc = _mfScope({ tags: [val] });
+    if (sc.kind === 'svc') {
+      var d = (ctx.dates || []).filter(function(x) { return x.key === sc.key; })[0];
+      return { occ: (d && d.occ) || ctx.occ, year: sc.key.slice(0, 4) };
+    }
+    return { occ: ctx.occ, year: sc.kind === 'season' ? sc.year : String(ctx.year || '') };
+  }
+  // What files added to a service and a year can be of, starting on the date
+  // chosen on its page, else its latest one gone by, else the year.
+  function _mfCtxFor(occId, year) {
+    var dates = _mfDates(occId, year, '', ''), today = _mvTodayIso();
+    var past = dates.filter(function(x) { return x.key.slice(0, 10) <= today; });
+    var at = dates.filter(function(x) { return _sp.occ === occId && x.key === _sp.at; })[0] || past[past.length - 1];
+    return { occ: occId, year: String(year), season: _mfSeasonOfOcc(occId), seasonYear: String(year), dates: dates, def: at ? 'svc:' + at.key : '' };
+  }
+  function _mfFolder(occId, year) {
+    var have = _spYearFolders(occId).filter(function(f) { return f.name === String(year); })[0];
+    if (have) return Promise.resolve(have);
+    return ensureOccYearFolder(occId, year).then(function(f) { _spKeepFolder(occId, f); return f; });
+  }
+
+  // ── The files being added, each with its label and what it is of ───────
+  // One list for Add Memory and for a service's page: a small picture, the
+  // label (asked for, never the file's name), and which service. ctx holds
+  // what they can be of (_mfOptions); st.def the one a file starts on.
+  var _mfAd = null;                       // the service page's window
+  function _mfState() { return _mfAd || _mvEd; }
+  function _mfRowsHtml(st) {
+    var files = st.files || [], opts = _mfOptions(st.ctx || {});
+    var vals = opts.map(function(o) { return o[0]; });
+    if (vals.indexOf(st.def) === -1) st.def = vals[vals.length - 1] || '';
+    var sel = function(i, cur) {
+      var v = cur != null && vals.indexOf(cur) !== -1 ? cur : st.def;
+      return '<select data-i="' + i + '" aria-label="Which service it is of" onchange="LiturgyModule.mfBelongs(+this.dataset.i, this.value)">' + opts.map(function(o) {
+        return '<option value="' + _lfE(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + _lfE(o[1]) + '</option>';
+      }).join('') + '</select>';
+    };
+    var all = files.length > 1 ? '<li class="mf-row mf-row--all"><span class="mf-th" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span>' +
+      '<span class="mf-f"><input type="text" maxlength="120" value="' + _lfE(st.allLabel || '') + '" placeholder="One label for all ' + files.length + '" aria-label="One label for all of them" oninput="LiturgyModule.mfLabel(-1, this.value)">' +
+        sel(-1, st.allScope) + '</span></li>' : '';
+    return '<ul class="mf-rows">' + all + files.map(function(f, i) {
+      var k = _mfKindOf({ fileName: f.name });
+      var th = k === 'pic' ? '<img src="' + _lfE(f._mvUrl || '') + '" alt="">' : '<i class="fa-solid ' + (k === 'vid' ? 'fa-film' : 'fa-file-lines') + '" aria-hidden="true"></i>';
+      return '<li class="mf-row' + (f._need ? ' is-need' : '') + '"><span class="mf-th" title="' + _lfE(f.name || '') + '">' + th + '</span>' +
+        '<span class="mf-f"><input type="text" maxlength="120" data-i="' + i + '" value="' + _lfE(f._label || '') + '" placeholder="Label, e.g. Lighting the first candle" aria-label="' + _lfE('Label for ' + (f.name || 'this file')) + '" oninput="LiturgyModule.mfLabel(+this.dataset.i, this.value)">' +
+          sel(i, f._scope) + '</span>' +
+        '<button type="button" class="mf-x" data-i="' + i + '" onclick="LiturgyModule.mvDropNew(+this.dataset.i)" aria-label="' + _lfE('Do not add ' + (f.name || 'this file')) + '">&times;</button></li>';
+    }).join('') + '</ul>';
+  }
+  // i of -1 is the row for all of them. Typing never redraws the list: the
+  // others' boxes are written in place.
+  function mfLabel(i, v) {
+    var st = _mfState();
+    if (!st) return;
+    var box = document.getElementById(st.box), at = function(n) { return box && box.querySelector('.mf-f input[data-i="' + n + '"]'); };
+    var put = function(f, n) {
+      f._label = v;
+      if (String(v).trim() && f._need) { f._need = false; var el = at(n), li = el && el.closest('.mf-row'); if (li) li.classList.remove('is-need'); }
+    };
+    // Every label written: the line that asked for them goes.
+    var done = function() { if (!st.files.some(function(f) { return f._need; })) { if (st === _mfAd) _mfAddErr(''); else _mvEdErr(''); } };
+    if (i >= 0) { if (st.files[i]) put(st.files[i], i); done(); return; }
+    var was = st.allLabel || '';
+    st.allLabel = v;
+    // Not over a label somebody wrote for one of them.
+    st.files.forEach(function(f, n) {
+      if (f._label && f._label !== was) return;
+      put(f, n);
+      var el = at(n);
+      if (el) el.value = v;
+    });
+    done();
+  }
+  function mfBelongs(i, v) {
+    var st = _mfState();
+    if (!st) return;
+    if (i >= 0) { if (st.files[i]) st.files[i]._scope = v; return; }
+    st.allScope = v;
+    st.files.forEach(function(f) { f._scope = v; });
+    var box = document.getElementById(st.box);
+    if (box) box.querySelectorAll('.mf-f select').forEach(function(s) { s.value = v; });
+  }
+  // Every file needs its label before anything is sent (pure but for the
+  // marks): the first without one, or -1.
+  function _mfUnlabelled(files) {
+    var first = -1;
+    (files || []).forEach(function(f, i) { f._need = !String(f._label || '').trim(); if (f._need && first === -1) first = i; });
+    return first;
+  }
+  function _mfAskLabels(st) {
+    var i = _mfUnlabelled(st.files);
+    if (i === -1) return '';
+    var box = document.getElementById(st.box);
+    if (box) {
+      box.querySelectorAll('.mf-row:not(.mf-row--all)').forEach(function(li, n) { li.classList.toggle('is-need', !!(st.files[n] && st.files[n]._need)); });
+      var el = box.querySelector('.mf-f input[data-i="' + i + '"]');
+      if (el) el.focus();
+    }
+    var n = st.files.filter(function(f) { return f._need; }).length;
+    return n === 1 ? 'Give it a label first: a few words on what it shows.' : n + ' of them still need a label: a few words on what each shows.';
+  }
+  // Files chosen on the device into the list; what is too large is said and
+  // left out (a picture is made smaller first, so it never is).
+  function _mfTake(st, list) {
+    var bad = '';
+    Array.prototype.forEach.call(list || [], function(f) {
+      if (st.files.length >= 30) { bad = bad || 'Thirty at a time is the most; add the rest after.'; return; }
+      var why = _mfKindOf({ fileName: f.name }) === 'pic' ? '' : _plFileProblem(f);
+      if (why) { bad = why; return; }
+      try { f._mvUrl = URL.createObjectURL(f); } catch (e) {}
+      if (st.allLabel) f._label = st.allLabel;
+      if (st.allScope != null) f._scope = st.allScope;
+      st.files.push(f);
+    });
+    return bad;
+  }
+
+  // One file kept: made smaller when it is a picture, uploaded, its row
+  // written AND read back in one request; a row the database did not keep
+  // takes its file out again.
+  function _mfKeepOne(f, ctx, def) {
+    var sb = _mvSb(), val = f._scope != null ? f._scope : def, at = _mfPlace(val, ctx), kind = _mfKindOf({ fileName: f.name }), up = null;
+    if (!sb) return Promise.reject(new Error('Not connected to the database.'));
+    return _mfFolder(at.occ, at.year).then(function(folder) {
+      return (kind === 'pic' ? _mvShrink(f) : Promise.resolve(f)).then(function(small) {
+        var why = _plFileProblem(small);
+        if (why) throw new Error(why);
+        return uploadToSupabase(small, 'memories/' + String(at.occ).replace(/[^0-9a-z-]/gi, '_') + '/' + at.year).then(function(r) {
+          if (!r || r.error || !r.url) throw new Error((f.name || 'A file') + ' could not be uploaded: ' + ((r && r.error) || 'no address came back'));
+          up = r;
+          var item = { id: generateId(), title: String(f._label || '').trim(), type: kind === 'doc' ? 'documents' : 'media', content: '[Document: ' + (f.name || 'file') + ']',
+            tags: _mfTags(['uploaded', 'document'].concat(kind === 'doc' ? ['not-liturgy'] : []), val),
+            fileName: small.name || f.name || 'file', fileType: small.type || f.type || '', fileSize: small.size || f.size || null, fileUrl: r.url, storagePath: r.path, storageProvider: 'supabase',
+            occasionId: at.occ, occasionFolderId: folder ? folder.id : null, generalFolder: null, created: Date.now(), modified: Date.now() };
+          return Promise.resolve(sb.from('liturgy_items').upsert([SBQ_LITURGY._itemToRow(item)], { onConflict: 'id' }).select('id,title')).then(function(w) {
+            var got = w && !w.error && w.data && w.data[0];
+            if (!got || got.title !== item.title) throw new Error('“' + item.title + '” was not saved: ' + ((w && w.error && w.error.message) || 'the database did not keep it'));
+            liturgyItems.unshift(item);
+            _litNoteItems([item]);
+            f._kept = true;
+            return item;
+          });
+        });
+      });
+    }).catch(function(e) {
+      if (up && up.path) { try { deleteFromSupabase(up.path); } catch (x) {} }
+      throw e;
+    });
+  }
+  // All of them, one after another. One that fails stops the rest; those kept
+  // before it stay kept (f._kept), and the caller's list drops them.
+  function _mfKeep(st, onStep) {
+    var kept = [], n = st.files.length;
+    return st.files.slice().reduce(function(chain, f, i) {
+      return chain.then(function() {
+        if (onStep) onStep(i + 1, n);
+        return _mfKeepOne(f, st.ctx || {}, st.def).then(function(it) { kept.push(it); });
+      });
+    }, Promise.resolve()).then(function() { return kept; });
+  }
+  function _mfRefresh() {
+    updateCategoryCounts();
+    var p = document.getElementById('liturgyMemoriesPanel');
+    if (p && p.style.display !== 'none') renderMemories();
+    _lfRefreshSoon();
+  }
+
+  // ── The window a service's page (and a season) adds them in ────────────
+  function _mfAddOpen(ctx, files) {
+    _mfAddClose();
+    var occ = getOccasionById(ctx.occ), s = ctx.whole && ctx.season ? _llSeason(ctx.season) : null;
+    _mfAd = { ctx: ctx, files: [], box: 'mfAdRows', def: ctx.def, busy: false };
+    var bad = _mfTake(_mfAd, files);
+    var el = document.createElement('div');
+    el.id = 'mfAdd'; el.className = 'mv-ed';
+    el.innerHTML = '<div class="mv-ed__card" role="dialog" aria-modal="true" aria-labelledby="mfAdT">' +
+        '<div class="mv-ed__hd"><h2 id="mfAdT">Add to ' + _lfE((s ? s.label : occ ? occ.label : 'this service') + ' ' + (s ? ctx.seasonYear : ctx.year || '')) + '</h2>' +
+          '<button type="button" class="lf-vw__x" onclick="LiturgyModule.mfAddClose()" aria-label="Close">&times;</button></div>' +
+        '<div id="mfAdRows"></div>' +
+        '<button type="button" class="lf-btn mf-more" onclick="document.getElementById(\'mfAdFile\').click()"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Pictures, videos or documents</span></button>' +
+        '<input id="mfAdFile" type="file" multiple hidden onchange="LiturgyModule.mfAddPick(this)">' +
+        '<p id="mfAdErr" class="mv-ed__err" role="alert"' + (bad ? '' : ' hidden') + '>' + _lfE(bad) + '</p>' +
+        '<div class="mv-ed__acts"><button type="button" class="lf-btn" onclick="LiturgyModule.mfAddClose()">Cancel</button>' +
+          '<button type="button" id="mfAdSave" class="lf-btn lf-btn--primary" onclick="LiturgyModule.mfAddSave()">Save</button></div></div>';
+    el.addEventListener('keydown', function(e) { if (e.key === 'Escape') { e.preventDefault(); _mfAddClose(); } });
+    document.body.appendChild(el);
+    _mfAddDraw();
+    var first = el.querySelector('.mf-f input');
+    if (first) first.focus(); else { var pick = document.getElementById('mfAdFile'); if (pick) pick.click(); }
+  }
+  function _mfAddDraw() {
+    var b = document.getElementById('mfAdRows'), s = document.getElementById('mfAdSave');
+    if (b && _mfAd) b.innerHTML = _mfRowsHtml(_mfAd);
+    if (s && _mfAd) s.disabled = !_mfAd.files.length;
+  }
+  function _mfAddErr(msg) { var e = document.getElementById('mfAdErr'); if (e) { e.textContent = msg || ''; e.hidden = !msg; } }
+  function mfAddPick(input) {
+    if (!_mfAd || !input) return;
+    var bad = _mfTake(_mfAd, input.files);
+    input.value = '';
+    _mfAddDraw();
+    _mfAddErr(bad);
+  }
+  function _mfAddClose() {
+    if (_mfAd) _mfAd.files.forEach(function(f) { try { if (f._mvUrl) URL.revokeObjectURL(f._mvUrl); } catch (e) {} });
+    var el = document.getElementById('mfAdd');
+    if (el) el.remove();
+    _mfAd = null;
+  }
+  function mfAddClose() { if (!(_mfAd && _mfAd.busy)) _mfAddClose(); }
+  function mfAddSave() {
+    var st = _mfAd, btn = document.getElementById('mfAdSave');
+    if (!st || st.busy || !st.files.length) return;
+    var ask = _mfAskLabels(st);
+    _mfAddErr(ask);
+    if (ask) return;
+    st.busy = true;
+    if (btn) btn.disabled = true;
+    _mfKeep(st, function(i, n) { if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ' + i + ' of ' + n + '…'; }).then(function(kept) {
+      var last = kept[kept.length - 1];
+      _mfAddClose();
+      if (last && _sp.occ === last.occasionId) { _sp.res = _spKind(last); _sp.year = _mfYearOf(last) || ''; }
+      _mfRefresh();
+      showToast(kept.length === 1 ? '“' + last.title + '” added' : kept.length + ' added', 'success');
+    }, function(e) {
+      st.busy = false;
+      st.files = st.files.filter(function(f) { return !f._kept; });
+      _mfAddDraw();
+      if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
+      _mfAddErr((e && e.message) || String(e));
+      _mfRefresh();
+    });
+  }
+
+  // ── One item: its label, and which service it is of ────────────────────
+  var _mfEd = null;
+  function mfEdit(id) {
+    var it = getItem(id);
+    if (!it) return;
+    mfEditClose(); mvLightClose(); lfCloseViewer();
+    var sc = _mfScope(it), year = _mfYearOf(it), m = sc.kind === 'svc' ? ((_mvData && _mvData.list) || []).filter(function(x) { return x.key === sc.key; })[0] : null;
+    var season = sc.kind === 'season' ? sc.season : m ? m.inSeason : _mfSeasonOfOcc(it.occasionId);
+    var sy = sc.kind === 'season' ? sc.year : m ? m.seasonYear : year;
+    var ctx = { occ: it.occasionId, year: year, season: season, seasonYear: sy, dates: _mfDates(it.occasionId, year, season, sy) };
+    _mfEd = { id: id, ctx: ctx, was: sc.val };
+    var el = document.createElement('div');
+    el.id = 'mfEdit'; el.className = 'mv-ed';
+    el.innerHTML = '<div class="mv-ed__card mf-ed" role="dialog" aria-modal="true" aria-labelledby="mfEdT">' +
+        '<div class="mv-ed__hd"><h2 id="mfEdT">' + (_mfKindOf(it) === 'pic' ? 'This picture' : _mfKindOf(it) === 'vid' ? 'This video' : 'This document') + '</h2>' +
+          '<button type="button" class="lf-vw__x" onclick="LiturgyModule.mfEditClose()" aria-label="Close">&times;</button></div>' +
+        '<label class="mv-ed__lbl">Label<input id="mfEdLabel" type="text" maxlength="120" value="' + _lfE(_mfNoLabel(it) ? '' : it.title) + '" placeholder="What it shows"></label>' +
+        '<label class="mv-ed__lbl">Belongs to<select id="mfEdScope">' + _mfOptions(ctx, sc.val).map(function(o) {
+          return '<option value="' + _lfE(o[0]) + '"' + (o[0] === sc.val ? ' selected' : '') + '>' + _lfE(o[1]) + '</option>';
+        }).join('') + '</select></label>' +
+        '<p id="mfEdErr" class="mv-ed__err" role="alert" hidden></p>' +
+        '<div class="mv-ed__acts"><button type="button" class="lf-btn lf-btn--danger mf-del" onclick="LiturgyModule.mfDelete()"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span>Delete</span></button>' +
+          '<button type="button" class="lf-btn" onclick="LiturgyModule.mfEditClose()">Cancel</button>' +
+          '<button type="button" id="mfEdSave" class="lf-btn lf-btn--primary" onclick="LiturgyModule.mfEditSave()">Save</button></div></div>';
+    el.addEventListener('click', function(e) { if (e.target === el) mfEditClose(); });
+    el.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') { e.preventDefault(); mfEditClose(); }
+      else if (e.key === 'Enter' && e.target.id === 'mfEdLabel') { e.preventDefault(); mfEditSave(); }
+    });
+    document.body.appendChild(el);
+    var f = document.getElementById('mfEdLabel');
+    if (f) { f.focus(); f.select(); }
+  }
+  function mfEditClose() { var el = document.getElementById('mfEdit'); if (el) el.remove(); _mfEd = null; }
+  function mfEditSave() {
+    var ed = _mfEd, it = ed && getItem(ed.id), sb = _mvSb(), btn = document.getElementById('mfEdSave');
+    if (!it || ed.busy) return;
+    var say = function(msg) { var e = document.getElementById('mfEdErr'); if (e) { e.textContent = msg || ''; e.hidden = !msg; } };
+    var label = String((document.getElementById('mfEdLabel') || {}).value || '').trim(), val = String((document.getElementById('mfEdScope') || {}).value || '');
+    if (!label) { say('Give it a label: a few words on what it shows.'); return; }
+    if (!sb) { say('Not connected to the database.'); return; }
+    ed.busy = true;
+    if (btn) btn.disabled = true;
+    var moved = val !== ed.was, at = _mfPlace(val, ed.ctx);
+    // Of another service or year now: into that one's folder.
+    (moved && at.occ && at.year ? _mfFolder(at.occ, at.year) : Promise.resolve(null)).then(function(folder) {
+      var next = Object.assign({}, it, { title: label, tags: _mfTags(it.tags, val), modified: Date.now() }, folder ? { occasionId: at.occ, occasionFolderId: folder.id } : {});
+      var row = SBQ_LITURGY._itemToRow(next);
+      return Promise.resolve(sb.from('liturgy_items').update({ title: row.title, tags: row.tags, occasion_id: row.occasion_id, occasion_folder_id: row.occasion_folder_id, last_modified: row.last_modified }).eq('id', it.id).select('id,title')).then(function(w) {
+        if (!w || w.error || !w.data || !w.data[0] || w.data[0].title !== label) throw new Error('It was not saved: ' + ((w && w.error && w.error.message) || 'the database did not keep it'));
+        var i = liturgyItems.findIndex(function(x) { return x.id === it.id; });
+        if (i !== -1) { liturgyItems[i] = next; _litNoteItems([next]); }
+        mfEditClose();
+        _mfRefresh();
+        showToast('Saved: ' + label, 'success');
+      });
+    }).catch(function(e) {
+      ed.busy = false;
+      if (btn) btn.disabled = false;
+      say((e && e.message) || String(e));
+    });
+  }
+  function mfDelete() {
+    var it = _mfEd && getItem(_mfEd.id);
+    if (!it) return;
+    window.lhcAskDelete({ title: 'Delete this?', detail: it.title || it.fileName, detailIcon: _mfKindOf(it) === 'doc' ? 'fa-file-lines' : 'fa-image',
+      message: 'It goes from Memories and from the service’s files, for everyone. This cannot be undone.' }).then(function(ok) {
+      if (!ok || !getItem(it.id)) return;
+      mfEditClose();
+      deleteItem(it.id);
+      _mfRefresh();
+      showToast('Deleted', 'success');
+    });
+  }
+
+  // ── Drawn ──────────────────────────────────────────────────────────────
+  // A picture or a video as a tile with its label under it. open: what a
+  // press does. where: say which service it is of.
+  function _mfTile(ph, open, where) {
+    var name = ph.label || ph.name || 'Untitled';
+    var pic = ph.kind === 'vid'
+      ? '<video src="' + _lfE(ph.url) + '#t=0.5" preload="metadata" muted playsinline tabindex="-1"></video><i class="fa-solid fa-play mf-play" aria-hidden="true"></i>'
+      : '<img src="' + _lfE(ph.url) + '" alt="" loading="lazy">';
+    var cap = (ph.itemId && !ph.label ? '<button type="button" class="mf-lab" data-id="' + _lfE(ph.itemId) + '" onclick="LiturgyModule.mfEdit(this.dataset.id)"><i class="fa-solid fa-tag" aria-hidden="true"></i>Add a label</button>'
+        : '<b>' + _lfE(ph.label || ph.name || '') + '</b>') + (where && ph.where ? '<small>' + _lfE(ph.where) + '</small>' : '');
+    return '<figure class="mf-tile"' + (ph.itemId ? ' data-id="' + _lfE(ph.itemId) + '"' : '') + '><button type="button" class="mv-photo" ' + open + ' aria-label="' + _lfE((ph.kind === 'vid' ? 'Play ' : 'Open ') + name) + '">' + pic + '</button>' +
+      (ph.itemId ? '<button type="button" class="mf-pen" data-id="' + _lfE(ph.itemId) + '" onclick="LiturgyModule.mfEdit(this.dataset.id)" aria-label="' + _lfE('Label and service of ' + name) + '" title="Its label, and which service it is of"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>' : '') +
+      '<figcaption>' + cap + '</figcaption></figure>';
+  }
+  function _mfPhoto(it) {
+    var sc = _mfScope(it);
+    return { url: it.fileUrl, name: it.fileName || '', label: _mfNoLabel(it) ? '' : it.title, itemId: it.id, kind: _mfKindOf(it), scope: sc.kind,
+             where: _mfScopeWords(sc, it.occasionId, _mfYearOf(it)) };
+  }
+  // A document as a row: opened in the library's own window.
+  function _mfDocRow(it) {
+    var k = _lfKind(it), none = _mfNoLabel(it);
+    return '<li class="mf-doc"><button type="button" class="mf-doc__main" data-id="' + _lfE(it.id) + '" onclick="LiturgyModule.lfOpen(this.dataset.id)">' + _lfBadge(k) +
+      '<span><b>' + _lfE(it.title || it.fileName || 'Untitled') + '</b><small>' + _lfE([k.label, _mfScopeWords(_mfScope(it), it.occasionId, _mfYearOf(it))].filter(Boolean).join(' · ')) + '</small></span></button>' +
+      '<button type="button" class="svp-ic" data-id="' + _lfE(it.id) + '" onclick="LiturgyModule.mfEdit(this.dataset.id)" aria-label="' + _lfE((none ? 'Add a label to ' : 'Label and service of ') + (it.title || it.fileName || 'this file')) + '" title="' + (none ? 'Add a label' : 'Its label, and which service it is of') + '"><i class="fa-solid ' + (none ? 'fa-tag' : 'fa-pen') + '" aria-hidden="true"></i></button></li>';
+  }
+
+  // Everything a memory has, its own first, then its season's.
+  function _mfOf(m) {
+    var list = _mfAll();
+    list = m.album ? list.filter(function(it) { return (m.ids || []).indexOf(it.id) !== -1; })
+      : list.filter(function(it) { return _mfInMemory(it, m, _mfYearOf(it)); });
+    var own = function(it) { return _mfScope(it).kind === 'season' ? 1 : 0; };
+    return list.sort(function(a, b) { return own(a) - own(b) || (a.created || 0) - (b.created || 0); });
+  }
+  // Photographs in the memory's own row (service_memories.photos).
+  function _mvOwnPhotos(m) {
+    return (m.photos || []).map(function(p) { return { url: p.url, name: p.name || '', label: p.label || '', path: p.path || '', own: true, kind: 'pic' }; });
+  }
+  // Its pictures and videos; its pictures alone, for a cover; its documents.
+  function _mvMedia(m) { return _mvOwnPhotos(m).concat(_mfOf(m).filter(function(it) { return _mfKindOf(it) !== 'doc'; }).map(_mfPhoto)); }
+  function _mvPhotos(m) { return _mvMedia(m).filter(function(p) { return p.kind === 'pic'; }); }
+  function _mvDocs(m) { return _mfOf(m).filter(function(it) { return _mfKindOf(it) === 'doc'; }); }
+  function _mvMediaWords(m) {
+    var med = _mvMedia(m), v = med.filter(function(p) { return p.kind === 'vid'; }).length, p = med.length - v, d = _mvDocs(m).length;
+    return [p || !(v || d) ? p + ' picture' + (p === 1 ? '' : 's') : '', v ? v + ' video' + (v === 1 ? '' : 's') : '', d ? d + ' document' + (d === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
+  }
+  // Pictures and videos filed under a service and a year that no memory here
+  // has -- Maundy Thursday 2015, from before the app kept its orders -- are an
+  // album of that service and year (pure but for its lookups, h). One of a
+  // service still to come waits for it.
+  function _mvAlbums(list, items, h) {
+    var by = {}, out = [], loose = (items || []).filter(function(it) {
+      if (!it.occasionId) return false;
+      var sc = _mfScope(it), y = h.yearOf(it);
+      if (!/^\d{4}$/.test(y) || (sc.kind === 'svc' && sc.key.slice(0, 10) > h.today)) return false;
+      return !(list || []).some(function(m) { return _mfInMemory(it, m, y); });
+    });
+    var keyOf = function(it) { return 'alb:' + it.occasionId + ':' + h.yearOf(it); };
+    loose.forEach(function(it) {
+      var k = keyOf(it);
+      if (by[k] || _mfKindOf(it) === 'doc') return;
+      var y = h.yearOf(it), s = h.seasonOf(it.occasionId);
+      by[k] = { key: k, album: true, iso: '', pm: false, year: y, occasion: it.occasionId, title: (h.labelOf(it.occasionId) || 'Service') + ' ' + y, day: '', color: '',
+                season: s, inSeason: s, seasonYear: y, type: '', orderId: '', orderTitle: '', row: null, counts: null, people: {}, reads: {}, photos: [], description: '', ids: [] };
+      out.push(by[k]);
+    });
+    loose.forEach(function(it) { var a = by[keyOf(it)]; if (a) a.ids.push(it.id); });
+    return out;
+  }
+  // The memories and the albums, the newest first, an album after its year's
+  // services.
+  function _mvAll() {
+    if (!_mvData) return null;
+    var alb = _mvAlbums(_mvData.list, _mfAll(), { today: _mvTodayIso(), yearOf: _mfYearOf, seasonOf: _mfSeasonOfOcc,
+      labelOf: function(id) { var o = getOccasionById(id); return o ? o.label : ''; } });
+    var at = function(m) { return m.album ? m.year + '-00' : m.key; };
+    return alb.length ? _mvData.list.concat(alb).sort(function(a, b) { return at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0; }) : _mvData.list;
   }
   var MV_TONE = { green: '#2f5d3a', white: '#8a6a1f', gold: '#8a6a1f', purple: '#5b2a86', violet: '#5b2a86',
                   red: '#8c2a24', scarlet: '#8c2a24', black: '#374151', blue: '#1e4f8a', rose: '#a3446b' };
@@ -144770,7 +145505,9 @@ var LiturgyModule = (function() {
     return MV_TONE[String(m.color || '').toLowerCase()] || (m.season === 'ordinary' ? MV_TONE.green : '#21456b');
   }
   function _mvArt(m, cls) {
-    var ph = _mvPhotos(m)[0];
+    // Its own picture, not one every service of the season has: four Advent
+    // Sundays under one picture cannot be told apart.
+    var ph = _mvPhotos(m).filter(function(x) { return x.scope !== 'season'; })[0];
     if (ph) return '<span class="ll-art ll-art--photo ' + (cls || '') + '"><img src="' + _lfE(ph.url) + '" alt="" loading="lazy"></span>';
     var c = LL_ART[String(m.color || '').toLowerCase()] || (m.season === 'ordinary' ? LL_ART.green : ['#475569', '#94a3b8']);
     var s = _llSeason(m.season), occ = m.occasion ? getOccasionById(m.occasion) : null;
@@ -144779,6 +145516,7 @@ var LiturgyModule = (function() {
       '<span class="ll-art__arch"></span><i class="fa-solid ' + _lfE(icon) + '"></i></span>';
   }
   function _mvDate(m) {
+    if (m.album) return 'Kept under ' + m.year;
     return _mvShortDate(m.iso) + (m.pm ? ' (evening)' : '') +
       (m.day && m.title.indexOf(m.day) === -1 ? ' · ' + m.day : '');
   }
@@ -144805,11 +145543,21 @@ var LiturgyModule = (function() {
   function mvSet(k, v) {
     if (k === 'view') { _mv.view = v; try { localStorage.setItem('lhc_mem_view', v); } catch (e) {} }
     else if (k === 'year') { _mv.year = v || ''; _mv.marks = false; }
+    else if (k === 'season') _mv.season = v || '';
     else if (k === 'marks') { _mv.marks = !!v; _mv.year = ''; }
     else if (k === 'q') { _mv.q = String(v || ''); _memSearch = _mv.q.trim().toLowerCase(); }
     renderMemories();
   }
-  function mvClear() { _mv.year = ''; _mv.marks = false; _mv.q = ''; _memSearch = ''; renderMemories(); }
+  // From a service's page: Memories, on its season and the year shown.
+  function mvSee(year) {
+    var s = _mfSeasonOfOcc(_sp.occ);
+    _mv.view = s ? 'season' : 'occasion';
+    _mv.season = s; _mv.year = _spYearIn(year); _mv.marks = false; _mv.q = ''; _memSearch = '';
+    openMemories();
+    var p = document.getElementById('liturgyMemoriesPanel');
+    if (p && p.scrollIntoView) p.scrollIntoView({ block: 'start' });
+  }
+  function mvClear() { _mv.year = ''; _mv.season = ''; _mv.marks = false; _mv.q = ''; _memSearch = ''; renderMemories(); }
   function mvOpen(key) {
     _mv.open = key || '';
     renderMemories();
@@ -144820,13 +145568,13 @@ var LiturgyModule = (function() {
 
   // ── The page ─────────────────────────────────────────────────────────
   function _mvCard(m, marks) {
-    var c = m.counts, ph = _mvPhotos(m).length, mark = marks.indexOf(m.key) !== -1;
-    var lines = [['fa-regular fa-images', ph + ' photo' + (ph === 1 ? '' : 's')]];
+    var c = m.counts, mark = marks.indexOf(m.key) !== -1;
+    var lines = [['fa-regular fa-images', _mvMediaWords(m)]];
     if (c) {
       lines.push(['fa-solid fa-music', c.songs + ' song' + (c.songs === 1 ? '' : 's')]);
       lines.push(['fa-regular fa-file-lines', 'Liturgy: ' + [_mvTypeLabel(m), c.parts ? c.parts + ' part' + (c.parts === 1 ? '' : 's') : ''].filter(Boolean).join(' · ')]);
       lines.push(['fa-solid fa-display', c.slides + ' projection slide' + (c.slides === 1 ? '' : 's')]);
-    } else if (!m.orderId) {
+    } else if (!m.orderId && !m.album) {
       lines.push(['fa-regular fa-file-lines', 'No order kept for this service']);
     }
     var who = _mvWho(m);
@@ -144850,15 +145598,16 @@ var LiturgyModule = (function() {
       '</div></article>';
   }
   function _mvRow(m) {
-    var c = m.counts, ph = _mvPhotos(m).length, bits = [];
+    var c = m.counts, ph = _mvMedia(m).length + _mvDocs(m).length, bits = [];
     if (m.day && m.title.indexOf(m.day) === -1) bits.push(m.day);
     if (c) bits.push(c.songs + ' song' + (c.songs === 1 ? '' : 's'), c.slides + ' slide' + (c.slides === 1 ? '' : 's'));
-    if (ph) bits.push(ph + ' photo' + (ph === 1 ? '' : 's'));
+    if (ph) bits.push(_mvMediaWords(m));
     return '<li class="mv-tl__row" style="--mv-tone:' + _mvTone(m) + '">' +
-      '<span class="mv-tl__date" aria-hidden="true"><b>' + (+m.iso.slice(8, 10)) + '</b><small>' + MV_MON[+m.iso.slice(5, 7) - 1] + '</small></span>' +
+      '<span class="mv-tl__date" aria-hidden="true">' + (m.album ? '<small>' + _lfE(m.year) + '</small>'
+        : '<b>' + (+m.iso.slice(8, 10)) + '</b><small>' + MV_MON[+m.iso.slice(5, 7) - 1] + '</small>') + '</span>' +
       '<button type="button" class="mv-tl__main" data-key="' + _lfE(m.key) + '" onclick="LiturgyModule.mvOpen(this.dataset.key)">' +
         _mvArt(m, 'mv-tl__art') +
-        '<span class="mv-tl__text"><b>' + _lfE(m.title) + '</b><small>' + _lfE(_mvShortDate(m.iso) + (bits.length ? ' · ' + bits.join(' · ') : '')) + '</small>' +
+        '<span class="mv-tl__text"><b>' + _lfE(m.title) + '</b><small>' + _lfE([m.album ? '' : _mvShortDate(m.iso)].concat(bits).filter(Boolean).join(' · ')) + '</small>' +
           (m.description ? '<em>' + _lfE(m.description) + '</em>' : '') + '</span>' +
         '<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button></li>';
   }
@@ -144867,24 +145616,26 @@ var LiturgyModule = (function() {
     if (!p) return;
     if (_mv.open) { _mvRenderOne(p); return; }
     var keepQ = document.activeElement && document.activeElement.id === 'mvSearch';
-    var marks = _mvMarks(), all = _mvData ? _mvData.list : null;
+    var marks = _mvMarks(), all = _mvAll();
     var years = {};
     (all || []).forEach(function(m) { years[m.year] = (years[m.year] || 0) + 1; });
     if (all && _mv.year && !years[_mv.year]) _mv.year = '';
     var yearList = Object.keys(years).sort().reverse();
     var shown = all ? _mvFilter(all, _mv, marks) : [];
     var occLabel = function(id) { var o = getOccasionById(id); return o ? o.label : ''; };
-    var nYears = yearList.length;
+    var nYears = yearList.length, nSvc = (all || []).filter(function(m) { return !m.album; }).length;
     var laurel = !all ? '' : (nYears >= 2 ? nYears + ' years of worship memories'
-      : all.length + ' service' + (all.length === 1 ? '' : 's') + ' remembered');
+      : nSvc + ' service' + (nSvc === 1 ? '' : 's') + ' remembered');
     var pics = [];
-    (all || []).some(function(m) { _mvPhotos(m).slice(0, 2).forEach(function(x) { if (pics.length < 3) pics.push(x.url); }); return pics.length >= 3; });
-    var views = [['all', 'fa-table-cells-large', 'All Memories'], ['timeline', 'fa-bars-staggered', 'Timeline'],
-                 ['year', 'fa-calendar-days', 'By Year'], ['occasion', 'fa-tag', 'By Occasion']];
+    (all || []).some(function(m) { _mvPhotos(m).slice(0, 2).forEach(function(x) { if (pics.length < 3 && pics.indexOf(x.url) === -1) pics.push(x.url); }); return pics.length >= 3; });
+    var views = [['all', 'fa-table-cells-large', 'All Memories', 'Every past service, the newest first'], ['timeline', 'fa-bars-staggered', 'Timeline', 'Every past service, a month at a time'],
+                 ['year', 'fa-calendar-days', 'By Year', 'Every past service, a year at a time'],
+                 ['occasion', 'fa-tag', 'By Occasion', 'By the kind of service: Christmas Eve, Good Friday, Traditional, Contemporary, a funeral…'],
+                 ['season', 'fa-leaf', 'By Season', 'By the season of the church year: Advent, Christmas, Lent, Easter…']];
     var bar = '<div class="mv-bar">' +
         '<div class="mv-views" role="group" aria-label="Show memories">' + views.map(function(v) {
           var on = _mv.view === v[0];
-          return '<button type="button" class="mv-view' + (on ? ' is-on' : '') + '" aria-pressed="' + on + '" onclick="LiturgyModule.mvSet(\'view\', \'' + v[0] + '\')">' +
+          return '<button type="button" class="mv-view' + (on ? ' is-on' : '') + '" aria-pressed="' + on + '" title="' + _lfE(v[3]) + '" onclick="LiturgyModule.mvSet(\'view\', \'' + v[0] + '\')">' +
             '<i class="fa-solid ' + v[1] + '" aria-hidden="true"></i>' + v[2] + '</button>';
         }).join('') + '</div>' +
         '<label class="mv-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="sr-only">Search memories</span>' +
@@ -144909,8 +145660,11 @@ var LiturgyModule = (function() {
         '<p>Every service that has happened appears here by itself, with its songs, liturgy and slides. Add Memory gives one a few words and photographs.</p></div>';
     } else if (!shown.length) {
       content = '<p class="lf-empty mv-none">No memory matches. <button type="button" class="lf-link" onclick="LiturgyModule.mvClear()">Show them all</button></p>';
+    } else if (_mv.view === 'season') {
+      content = _mvSeasonsHtml(_mvSeasons(shown, LL_SEASONS), marks);
     } else {
-      content = _mvGroups(shown, _mv.view, occLabel).map(function(g) {
+      content = (_mv.view === 'occasion' ? '<p class="mv-note">Each kind of service on its own, whatever its year: Christmas Eve, Good Friday, Advent Sundays, Traditional, Contemporary, funerals and the rest.</p>' : '') +
+        _mvGroups(shown, _mv.view, occLabel).map(function(g) {
         var inner = _mv.view === 'timeline'
           ? '<ol class="mv-tl">' + g.items.map(_mvRow).join('') + '</ol>'
           : '<div class="mv-grid">' + g.items.map(function(m) { return _mvCard(m, marks); }).join('') + '</div>';
@@ -144939,6 +145693,39 @@ var LiturgyModule = (function() {
       var box = document.getElementById('mvSearch');
       if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
     }
+  }
+
+  // By Season: a chip a season, then each season's years. What belongs to
+  // every service of a season is a strip over its services, with its + .
+  function _mvSeasonsHtml(groups, marks) {
+    if (_mv.season && !groups.some(function(g) { return g.key === _mv.season; })) _mv.season = '';
+    var chip = function(key, label, icon, n) {
+      var on = (_mv.season || '') === key;
+      return '<button type="button" class="mv-seachip' + (on ? ' is-on' : '') + '" aria-pressed="' + on + '" data-s="' + _lfE(key) + '" onclick="LiturgyModule.mvSet(\'season\', this.dataset.s)">' +
+        (icon ? '<i class="fa-solid ' + icon + '" aria-hidden="true"></i>' : '') + _lfE(label) + (n ? ' <small>' + n + '</small>' : '') + '</button>';
+    };
+    var chips = '<div class="mv-seachips" role="group" aria-label="Season">' + chip('', 'Every season', '', 0) +
+      groups.filter(function(g) { return g.key; }).map(function(g) { return chip(g.key, g.label, g.icon, g.count); }).join('') + '</div>';
+    return chips + groups.filter(function(g) { return !_mv.season || g.key === _mv.season; }).map(function(g) {
+      return '<section class="mv-sea" style="--sea-ink:' + g.ink + ';--sea-bg:' + g.bg + '"><h2 class="mv-sea__hd font-cinzel"><i class="fa-solid ' + g.icon + '" aria-hidden="true"></i>' + _lfE(g.label) + '<small>' + g.count + '</small></h2>' +
+        g.years.map(function(y) {
+          var all = g.key ? _mfAll().filter(function(it) { var sc = _mfScope(it); return sc.kind === 'season' && sc.season === g.key && sc.year === y.year; }) : [];
+          var pics = all.filter(function(it) { return _mfKindOf(it) !== 'doc'; }), docs = all.filter(function(it) { return _mfKindOf(it) === 'doc'; });
+          return '<div class="mv-sea__yr"><h3>' + _lfE(y.year) + '</h3>' + (g.key ? '<div class="mv-sea__all"><p><b>For every ' + _lfE(g.label) + ' service</b>' +
+              '<button type="button" class="lf-link" data-s="' + _lfE(g.key) + '" data-y="' + _lfE(y.year) + '" onclick="LiturgyModule.mvAddSeason(this.dataset.s, this.dataset.y)"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add pictures</button></p>' +
+              (pics.length ? '<div class="mf-tiles mf-tiles--s">' + pics.map(function(it) { return _mfTile(_mfPhoto(it), 'data-id="' + _lfE(it.id) + '" onclick="LiturgyModule.lfOpen(this.dataset.id)"', false); }).join('') + '</div>' : '') +
+              (docs.length ? '<ul class="mf-docs">' + docs.map(_mfDocRow).join('') + '</ul>' : '') + '</div>' : '') +
+            '<div class="mv-grid">' + y.items.map(function(m) { return _mvCard(m, marks); }).join('') + '</div></div>';
+        }).join('') + '</section>';
+    }).join('');
+  }
+  // Pictures for a whole season, from its strip.
+  function mvAddSeason(season, year) {
+    var dates = ((_mvData && _mvData.list) || []).filter(function(m) { return m.inSeason === season && m.seasonYear === String(year); });
+    var occ = (LL_SEASON_OCCS[season] || []).filter(function(id) { return !!getOccasionById(id); })[0] || (dates[0] && dates[0].occasion);
+    if (!occ) return;
+    _mfAddOpen({ occ: occ, year: String(year), season: season, seasonYear: String(year), whole: true, noYear: true, def: 'season:' + season + ':' + year,
+      dates: dates.map(function(m) { return { key: m.key, day: m.day || m.title, occ: m.occasion || occ }; }).reverse() }, []);
   }
 
   // ── One memory ───────────────────────────────────────────────────────
@@ -144978,37 +145765,41 @@ var LiturgyModule = (function() {
     if (!m) { _mv.open = ''; renderMemories(); return; }
     if (m.orderId && _mvOrders[m.orderId] === undefined) _mvLoadOrder(m.orderId);
     var od = m.orderId ? _mvOrders[m.orderId] : null;
-    var photos = _mvPhotos(m), mark = _mvMarks().indexOf(m.key) !== -1, s = _llSeason(m.season);
+    var photos = _mvMedia(m), docs = _mvDocs(m), mark = _mvMarks().indexOf(m.key) !== -1, s = _llSeason(m.inSeason);
     var keyAttr = ' data-key="' + _lfE(m.key) + '"';
     var pills = [];
     if (m.day && m.title.indexOf(m.day) === -1) pills.push('<span class="mv-pill">' + _lfE(m.day) + '</span>');
     if (m.color) pills.push('<span class="mv-pill">' + _lfDot(m.color) + _lfE(m.color) + '</span>');
     if (s) pills.push('<span class="mv-pill"><i class="fa-solid ' + s.icon + '" aria-hidden="true"></i>' + _lfE(s.label) + '</span>');
     if (m.type) pills.push('<span class="mv-pill">' + _lfE(_mvTypeLabel(m)) + ' service</span>');
-    var cyc = _llCycle(m.iso);
+    var cyc = m.album ? '' : _llCycle(m.iso);
     if (cyc) pills.push('<span class="mv-pill">' + _lfE(cyc) + '</span>');
-    var acts = '<button type="button" class="lf-btn lf-btn--primary mv-tone-btn"' + keyAttr + ' onclick="LiturgyModule.mvEdit(this.dataset.key, true)"><i class="fa-solid fa-camera" aria-hidden="true"></i><span>Add photos</span></button>' +
-      '<button type="button" class="lf-btn"' + keyAttr + ' onclick="LiturgyModule.mvEdit(this.dataset.key)"><i class="fa-solid fa-pen" aria-hidden="true"></i><span>Edit</span></button>' +
-      '<button type="button" class="lf-btn lf-btn--wa"' + keyAttr + ' onclick="LiturgyModule.mvShare(this.dataset.key)"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i><span>Share</span></button>' +
+    var acts = '<button type="button" class="lf-btn lf-btn--primary mv-tone-btn"' + keyAttr + ' onclick="LiturgyModule.mvEdit(this.dataset.key, true)"><i class="fa-solid fa-camera" aria-hidden="true"></i><span>Add pictures</span></button>' +
+      (m.album ? '' : '<button type="button" class="lf-btn"' + keyAttr + ' onclick="LiturgyModule.mvEdit(this.dataset.key)"><i class="fa-solid fa-pen" aria-hidden="true"></i><span>Edit</span></button>' +
+      '<button type="button" class="lf-btn lf-btn--wa"' + keyAttr + ' onclick="LiturgyModule.mvShare(this.dataset.key)"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i><span>Share</span></button>') +
       (m.orderId ? '<button type="button" class="lf-btn" data-id="' + _lfE(m.orderId) + '" onclick="LiturgyModule.mvOpenOrder(this.dataset.id)"><i class="fa-solid fa-list-ol" aria-hidden="true"></i><span>Liturgy Builder</span></button>' +
         '<button type="button" class="lf-btn" data-id="' + _lfE(m.orderId) + '" onclick="LiturgyModule.mvOpenSongbook(this.dataset.id)"><i class="fa-solid fa-book" aria-hidden="true"></i><span>Songbook</span></button>' : '') +
       '<button type="button" class="lf-btn mv-mark-btn' + (mark ? ' is-on' : '') + '" aria-pressed="' + mark + '"' + keyAttr + ' onclick="LiturgyModule.mvMark(this.dataset.key)">' +
         '<i class="fa-' + (mark ? 'solid' : 'regular') + ' fa-bookmark" aria-hidden="true"></i><span>' + (mark ? 'Bookmarked' : 'Bookmark') + '</span></button>';
     var hero = '<section class="mv-hero" style="--mv-tone:' + _mvTone(m) + '">' + _mvArt(m, 'mv-hero__art') +
       '<div class="mv-hero__text"><h1 class="font-cinzel">' + _lfE(m.title) + '</h1>' +
-        '<p class="mv-hero__when"><i class="fa-regular fa-calendar" aria-hidden="true"></i>' + _lfE(_lfLongDate(m.key)) + '</p>' +
+        '<p class="mv-hero__when"><i class="fa-regular fa-calendar" aria-hidden="true"></i>' + _lfE(m.album ? _mvDate(m) : _lfLongDate(m.key)) + '</p>' +
         (pills.length ? '<div class="mv-pills">' + pills.join('') + '</div>' : '') +
-        (m.description ? '<p class="mv-hero__desc">' + _lfE(m.description) + '</p>'
+        (m.album ? '' : m.description ? '<p class="mv-hero__desc">' + _lfE(m.description) + '</p>'
           : '<p class="mv-hero__desc mv-hero__desc--none">No description yet. <button type="button" class="lf-link"' + keyAttr + ' onclick="LiturgyModule.mvEdit(this.dataset.key)">Add a few words</button></p>') +
         '<div class="mv-hero__acts">' + acts + '</div></div></section>';
 
     var phHtml = photos.length
-      ? '<div class="mv-photos">' + photos.map(function(ph, i) {
-          return '<button type="button" class="mv-photo"' + keyAttr + ' data-i="' + i + '" onclick="LiturgyModule.mvPhoto(this.dataset.key, +this.dataset.i)" aria-label="Photograph ' + (i + 1) + ' of ' + photos.length + '">' +
-            '<img src="' + _lfE(ph.url) + '" alt="" loading="lazy"></button>';
+      ? '<div class="mf-tiles">' + photos.map(function(ph, i) {
+          return _mfTile(ph, keyAttr + ' data-i="' + i + '" onclick="LiturgyModule.mvPhoto(this.dataset.key, +this.dataset.i)"', ph.scope === 'season');
         }).join('') +
         '<button type="button" class="mv-photo mv-photo--add"' + keyAttr + ' onclick="LiturgyModule.mvEdit(this.dataset.key, true)"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Add</span></button></div>'
-      : '<p class="lf-muted">No photographs yet. <button type="button" class="lf-link"' + keyAttr + ' onclick="LiturgyModule.mvEdit(this.dataset.key, true)">Add some</button></p>';
+      : '<p class="lf-muted">None yet. <button type="button" class="lf-link"' + keyAttr + ' onclick="LiturgyModule.mvEdit(this.dataset.key, true)">Add some</button></p>';
+    var filesHtml = _mvBox('fa-images', 'Pictures and videos', phHtml, '<span class="mv-count">' + photos.length + '</span>') +
+      (docs.length ? _mvBox('fa-folder-open', 'Documents', '<ul class="mf-docs">' + docs.map(_mfDocRow).join('') + '</ul>', '<span class="mv-count">' + docs.length + '</span>') : '');
+    var back = '<div class="mv-back"><button type="button" class="lf-back lf-back--solo" onclick="LiturgyModule.mvBack()"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>All memories</button></div>';
+    // An album: pictures kept under a service and year with no service here.
+    if (m.album) { p.innerHTML = '<div class="ll mv mv--one">' + _llHead('memories') + back + hero + filesHtml + '</div>'; return; }
 
     var svc;
     if (!m.orderId) svc = '<p class="lf-muted">No order of service was kept for this date.</p>';
@@ -145054,10 +145845,7 @@ var LiturgyModule = (function() {
       });
     var notesHtml = notes.length ? notes.map(_memNoteCard).join('') : '';
 
-    p.innerHTML = '<div class="ll mv mv--one">' + _llHead('memories') +
-      '<div class="mv-back"><button type="button" class="lf-back lf-back--solo" onclick="LiturgyModule.mvBack()"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>All memories</button></div>' +
-      hero +
-      _mvBox('fa-images', 'Photographs', phHtml, '<span class="mv-count">' + photos.length + '</span>') +
+    p.innerHTML = '<div class="ll mv mv--one">' + _llHead('memories') + back + hero + filesHtml +
       '<div class="mv-cols"><div class="mv-col">' +
         _mvBox('fa-list-ol', 'Order of service', svc) +
       '</div><div class="mv-col">' +
@@ -145080,7 +145868,7 @@ var LiturgyModule = (function() {
   var _mvLb = null;
   function mvPhoto(key, i) {
     var m = _mvFind(key);
-    var list = m ? _mvPhotos(m) : [];
+    var list = m ? _mvMedia(m) : [];
     if (!list.length) return;
     _mvLb = { list: list, i: Math.max(0, Math.min(+i || 0, list.length - 1)), title: m.title, x0: null };
     _mvLbDraw();
@@ -145112,9 +145900,10 @@ var LiturgyModule = (function() {
       document.addEventListener('keydown', _mvLbKey);
     }
     var ph = _mvLb.list[_mvLb.i], n = _mvLb.list.length;
-    el.innerHTML = '<figure class="mv-lb__fig"><img src="' + _lfE(ph.url) + '" alt="">' +
-        '<figcaption>' + _lfE(_mvLb.title) + (n > 1 ? ' · ' + (_mvLb.i + 1) + ' of ' + n : '') +
-        ' · <a href="' + _lfE(ph.url) + '" target="_blank" rel="noopener">Open the full photo</a></figcaption></figure>' +
+    el.innerHTML = '<figure class="mv-lb__fig">' + (ph.kind === 'vid' ? '<video src="' + _lfE(ph.url) + '" controls playsinline autoplay></video>' : '<img src="' + _lfE(ph.url) + '" alt="' + _lfE(ph.label || '') + '">') +
+        '<figcaption>' + (ph.label ? '<b>' + _lfE(ph.label) + '</b>' : '') + '<span>' + _lfE(_mvLb.title) + (n > 1 ? ' · ' + (_mvLb.i + 1) + ' of ' + n : '') +
+        ' · <a href="' + _lfE(ph.url) + '" target="_blank" rel="noopener">Open the full ' + (ph.kind === 'vid' ? 'video' : 'picture') + '</a></span>' +
+        (ph.itemId ? '<button type="button" class="mv-lb__edit" data-id="' + _lfE(ph.itemId) + '" onclick="LiturgyModule.mfEdit(this.dataset.id)"><i class="fa-solid fa-pen" aria-hidden="true"></i>' + (ph.label ? 'Label and service' : 'Add a label') + '</button>' : '') + '</figcaption></figure>' +
       '<button type="button" class="mv-lb__x" onclick="LiturgyModule.mvLightClose()" aria-label="Close">&times;</button>' +
       (n > 1 ? '<button type="button" class="mv-lb__nav mv-lb__nav--prev" onclick="LiturgyModule.mvLightStep(-1)" aria-label="Previous photograph"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>' +
                '<button type="button" class="mv-lb__nav mv-lb__nav--next" onclick="LiturgyModule.mvLightStep(1)" aria-label="Next photograph"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>' : '');
@@ -145142,10 +145931,30 @@ var LiturgyModule = (function() {
   var _mvEd = null;
   function mvAdd() { _mvEditOpen('', false); }
   function mvEdit(key, pick) { _mvEditOpen(key || '', !!pick); }
+  // What files added to a service can be of: that service, or every service
+  // of its season (_mfOptions). A date with no memory yet is known by the
+  // Roster's own name for it, if it has one.
+  function _mvEdCtx(key) {
+    var m = key ? ((_mvData && _mvData.list) || []).filter(function(x) { return x.key === key; })[0] : null;
+    var iso = String(key || '').slice(0, 10);
+    if (!m && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+      var nm = SBQ_READINGS.rosterDayName ? SBQ_READINGS.rosterDayName(key) : null, day = (nm && nm.day) || '', s = _llSeasonOf(day) || _mfSeasonAt(iso);
+      m = { key: key, year: iso.slice(0, 4), day: day, title: day, inSeason: s, seasonYear: _mfSeasonYear(s, iso), occasion: (window.WO && WO.occasionFor) ? WO.occasionFor(day, 'traditional') : '' };
+    }
+    if (!m) return { occ: '', year: '', dates: [], noYear: true };
+    var occ = m.occasion || 'ordinary-traditional';
+    return { occ: occ, year: m.year, season: m.inSeason, seasonYear: m.seasonYear, noYear: true, dates: [{ key: m.key, day: m.day || m.title, occ: occ }] };
+  }
   function _mvEditOpen(key, pick) {
     mvCloseEdit();
     var m = key ? _mvFind(key) : null;
-    _mvEd = { key: key, files: [], drop: [], busy: false };
+    // An album has no service of its own to describe: its files only.
+    if (m && m.album) {
+      var sea = _mfSeasonOfOcc(m.occasion);
+      _mfAddOpen({ occ: m.occasion, year: m.year, season: sea, seasonYear: m.year, dates: [], def: '' }, []);
+      return;
+    }
+    _mvEd = { key: key, files: [], drop: [], busy: false, box: 'mvEdPhotos', ctx: _mvEdCtx(key), def: '' };
     var list = (_mvData && _mvData.list) || [];
     var today = _mvTodayIso();
     var opts = list.map(function(x) {
@@ -145168,9 +145977,9 @@ var LiturgyModule = (function() {
           '<input id="mvEdTitle" type="text" maxlength="120" value="' + _lfE((m && m.row && m.row.title) || '') + '" placeholder="' + _lfE(m ? m.title : 'e.g. Christmas Eve 2025') + '"></label>' +
         '<label class="mv-ed__lbl">What happened, and what is worth remembering' +
           '<textarea id="mvEdDesc" rows="4" maxlength="2000">' + _lfE((m && m.description) || '') + '</textarea></label>' +
-        '<div class="mv-ed__lbl">Photographs</div>' +
-        '<div id="mvEdPhotos" class="mv-ed__photos"></div>' +
-        '<input id="mvEdFile" type="file" accept="image/*" multiple hidden onchange="LiturgyModule.mvPickPhotos(this)">' +
+        '<div class="mv-ed__lbl">Pictures, videos and documents <small>(each needs a label, and is of this service or of its whole season)</small></div>' +
+        '<div id="mvEdPhotos"></div>' +
+        '<input id="mvEdFile" type="file" multiple hidden onchange="LiturgyModule.mvPickPhotos(this)">' +
         '<p id="mvEdErr" class="mv-ed__err" role="alert" hidden></p>' +
         '<div class="mv-ed__acts"><button type="button" class="lf-btn" onclick="LiturgyModule.mvCloseEdit()">Cancel</button>' +
           '<button type="button" id="mvEdSave" class="lf-btn lf-btn--primary" onclick="LiturgyModule.mvSaveEdit()"' + (_mvMissing ? ' disabled' : '') + '>Save memory</button></div>' +
@@ -145185,7 +145994,12 @@ var LiturgyModule = (function() {
   }
   function mvEdKeyChanged(v) {
     var d = document.getElementById('mvEdDate');
-    if (d) { d.hidden = v !== '__date'; if (v === '__date') d.focus(); }
+    if (d) {
+      d.hidden = v !== '__date';
+      if (v === '__date') { d.onchange = function() { if (_mvEd) { _mvEd.ctx = _mvEdCtx(d.value); _mvEdPhotos(); } }; d.focus(); }
+    }
+    if (_mvEd) _mvEd.ctx = _mvEdCtx(v === '__date' ? (d && d.value) || '' : v);
+    if (_mvEd && v === '__date') { _mvEd.key = ''; _mvEdPhotos(); }
     if (_mvEd && v !== '__date') {
       var m = _mvFind(v);
       _mvEd.key = v || '';
@@ -145198,37 +146012,34 @@ var LiturgyModule = (function() {
   function _mvEdPhotos() {
     var box = document.getElementById('mvEdPhotos');
     if (!box || !_mvEd) return;
+    _mvEd.def = (_mvEd.ctx && _mvEd.ctx.dates[0]) ? 'svc:' + _mvEd.ctx.dates[0].key : '';
     var m = _mvEd.key && _mvEd.key !== '__date' ? _mvFind(_mvEd.key) : null;
     var kept = ((m && m.photos) || []).filter(function(p) { return _mvEd.drop.indexOf(p.path || p.url) === -1; });
-    box.innerHTML = kept.map(function(p) {
+    // Photographs of the memory's own row (from before 2026-12-27) come off
+    // here; everything else is changed where it is shown.
+    box.innerHTML = (kept.length ? '<div class="mv-ed__photos">' + kept.map(function(p) {
       return '<span class="mv-ed__ph"><img src="' + _lfE(p.url) + '" alt=""><button type="button" data-id="' + _lfE(p.path || p.url) + '" ' +
         'onclick="LiturgyModule.mvDropPhoto(this.dataset.id)" aria-label="Remove this photograph">&times;</button></span>';
-    }).join('') + _mvEd.files.map(function(f, i) {
-      return '<span class="mv-ed__ph mv-ed__ph--new"><img src="' + _lfE(f._mvUrl || '') + '" alt=""><button type="button" data-i="' + i + '" ' +
-        'onclick="LiturgyModule.mvDropNew(+this.dataset.i)" aria-label="Do not add this photograph">&times;</button></span>';
-    }).join('') +
-      '<button type="button" class="mv-ed__ph mv-ed__ph--add" onclick="document.getElementById(\'mvEdFile\').click()">' +
-        '<i class="fa-solid fa-camera" aria-hidden="true"></i><span>Add photos</span></button>';
+    }).join('') + '</div>' : '') + (_mvEd.files.length ? _mfRowsHtml(_mvEd) : '') +
+      '<button type="button" class="lf-btn mf-more" onclick="document.getElementById(\'mvEdFile\').click()">' +
+        '<i class="fa-solid fa-camera" aria-hidden="true"></i><span>' + (_mvEd.files.length ? 'Add more' : 'Add pictures, videos or documents') + '</span></button>';
   }
   function mvPickPhotos(input) {
     if (!_mvEd || !input || !input.files) return;
-    var added = 0;
-    Array.prototype.forEach.call(input.files, function(f) {
-      if (!/^image\//.test(f.type || '') && !/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name || '')) return;
-      if (_mvEd.files.length >= 30) return;
-      try { f._mvUrl = URL.createObjectURL(f); } catch (e) {}
-      _mvEd.files.push(f);
-      added++;
-    });
+    var bad = _mfTake(_mvEd, input.files);
     input.value = '';
-    if (!added && input.files && input.files.length) _mvEdErr('Only photographs can be added here.');
     _mvEdPhotos();
+    _mvEdErr(bad);
+    var box = document.getElementById('mvEdPhotos'), first = box && box.querySelector('.mf-f input');
+    if (first && _mvEd.files.length) first.focus();
   }
+  // One not to be added after all, here or in the service page's window.
   function mvDropNew(i) {
-    if (!_mvEd) return;
-    var f = _mvEd.files.splice(i, 1)[0];
+    var st = _mfState();
+    if (!st || st.busy) return;
+    var f = st.files.splice(i, 1)[0];
     try { if (f && f._mvUrl) URL.revokeObjectURL(f._mvUrl); } catch (e) {}
-    _mvEdPhotos();
+    if (st === _mfAd) _mfAddDraw(); else _mvEdPhotos();
   }
   function mvDropPhoto(id) {
     if (!_mvEd || !id) return;
@@ -145290,62 +146101,60 @@ var LiturgyModule = (function() {
     if (key.slice(0, 10) > _mvTodayIso()) { _mvEdErr('That service has not happened yet.'); return; }
     var title = String((document.getElementById('mvEdTitle') || {}).value || '').trim();
     var desc = String((document.getElementById('mvEdDesc') || {}).value || '').trim();
-    var m = _mvFind(key), ed = _mvEd, btn = document.getElementById('mvEdSave');
+    var m = _mvFind(key), ed = _mvEd, btn = document.getElementById('mvEdSave'), nFiles = ed.files.length;
+    var ask = nFiles ? _mfAskLabels(ed) : '';
+    if (ask) { _mvEdErr(ask); return; }
+    // The memory's own row only for what is written in it: words, a title, a
+    // photograph taken out of it, or a date that has no memory yet.
+    var was0 = (m && m.row) || {};
+    var needRow = !m || !nFiles || ed.drop.length > 0 || title !== String(was0.title || '').trim() || desc !== String(was0.description || '').trim();
     ed.busy = true;
     _mvEdErr('');
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Saving…'; }
-    var folder = 'memories/' + key.replace(/[^0-9a-z-]/gi, '_');
-    var uploaded = [];
-    var chain = Promise.resolve();
-    ed.files.forEach(function(f, i) {
-      chain = chain.then(function() {
-        if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Photo ' + (i + 1) + ' of ' + ed.files.length + '…';
-        return _mvShrink(f);
-      }).then(function(small) {
-        if (small.size > 15 * 1024 * 1024) throw new Error((f.name || 'A photograph') + ' is too large to add.');
-        return uploadToSupabase(small, folder);
-      }).then(function(r) {
-        if (!r || r.error || !r.url) throw new Error('A photograph could not be uploaded: ' + ((r && r.error) || 'no address came back'));
-        uploaded.push({ url: r.url, path: r.path, name: f.name || '', at: new Date().toISOString() });
-      });
-    });
+    // The files first, each a library item: this service's page has them too.
+    var chain = nFiles ? _mfKeep(ed, function(i, n) {
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ' + i + ' of ' + n + '…';
+    }) : Promise.resolve([]);
     chain.then(function() {
+      ed.files = [];
+      if (!needRow) return null;
       if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Saving…';
-      // Read again just before writing: another device may have added a
-      // photograph since this page loaded, and the row is written whole.
-      return sb.from('service_memories').select('*').eq('service_key', key);
-    }).then(function(r) {
-      if (r.error) throw new Error(r.error.message);
-      var was = (r.data && r.data[0]) || {};
-      var photos = (Array.isArray(was.photos) ? was.photos : []).filter(function(p) {
-        return p && ed.drop.indexOf(p.path || p.url) === -1;
-      }).concat(uploaded);
-      var row = { service_key: key, order_id: was.order_id || (m && m.orderId) || null, occasion_id: was.occasion_id || null,
-                  title: title || null, description: desc || null, photos: photos, updated_at: new Date().toISOString() };
-      return sb.from('service_memories').upsert([row], { onConflict: 'service_key' }).then(function(w) {
-        if (w.error) throw new Error(w.error.message);
-        return sb.from('service_memories').select('*').eq('service_key', key);
-      }).then(function(back) {
-        var got = back && back.data && back.data[0];
-        if (back.error || !got || String(got.description || '') !== String(desc || '') ||
-            (Array.isArray(got.photos) ? got.photos.length : 0) !== photos.length) {
-          throw new Error('The memory did not save. Please try again.');
-        }
-        var dropped = (Array.isArray(was.photos) ? was.photos : []).filter(function(p) {
-          return p && p.path && ed.drop.indexOf(p.path) !== -1;
+      // Read again just before writing: another device may have added to it
+      // since this page loaded, and the row is written whole.
+      return Promise.resolve(sb.from('service_memories').select('*').eq('service_key', key)).then(function(r) {
+        if (r.error) throw new Error(r.error.message);
+        var was = (r.data && r.data[0]) || {};
+        var photos = (Array.isArray(was.photos) ? was.photos : []).filter(function(p) {
+          return p && ed.drop.indexOf(p.path || p.url) === -1;
         });
-        dropped.forEach(function(p) { try { deleteFromSupabase(p.path); } catch (e) {} });
-        return got;
+        var row = { service_key: key, order_id: was.order_id || (m && m.orderId) || null, occasion_id: was.occasion_id || null,
+                    title: title || null, description: desc || null, photos: photos, updated_at: new Date().toISOString() };
+        return sb.from('service_memories').upsert([row], { onConflict: 'service_key' }).then(function(w) {
+          if (w.error) throw new Error(w.error.message);
+          return sb.from('service_memories').select('*').eq('service_key', key);
+        }).then(function(back) {
+          var got = back && back.data && back.data[0];
+          if (back.error || !got || String(got.description || '') !== String(desc || '') ||
+              (Array.isArray(got.photos) ? got.photos.length : 0) !== photos.length) {
+            throw new Error('The memory did not save. Please try again.');
+          }
+          var dropped = (Array.isArray(was.photos) ? was.photos : []).filter(function(p) {
+            return p && p.path && ed.drop.indexOf(p.path) !== -1;
+          });
+          dropped.forEach(function(p) { try { deleteFromSupabase(p.path); } catch (e) {} });
+          return got;
+        });
       });
     }).then(function() {
       mvCloseEdit();
-      showToast(uploaded.length ? 'Memory saved, with ' + uploaded.length + ' photo' + (uploaded.length === 1 ? '' : 's') : 'Memory saved', 'success');
+      showToast(nFiles ? 'Memory saved, with ' + nFiles + ' file' + (nFiles === 1 ? '' : 's') : 'Memory saved', 'success');
       _mv.open = key;
       return _mvLoad(true).then(renderMemories);
     }).catch(function(e) {
-      // Photographs uploaded for a save that did not land are taken away
-      // again, or they would sit in storage that nothing points to.
-      uploaded.forEach(function(p) { try { deleteFromSupabase(p.path); } catch (x) {} });
+      // A file whose row did not land has been taken out of storage again
+      // (_mfKeepOne); the ones kept before it are kept, and leave the list.
+      ed.files = ed.files.filter(function(f) { return !f._kept; });
+      _mvEdPhotos();
       if (_mvTableGone(e)) _mvMissing = true;
       ed.busy = false;
       if (btn) { btn.disabled = false; btn.textContent = 'Save memory'; }
@@ -145356,33 +146165,38 @@ var LiturgyModule = (function() {
   // ── Sharing one ──────────────────────────────────────────────────────
   function _mvShareModel(m) {
     var link = _lfLink('mem:' + m.key), when = _lfLongDate(m.key);
-    var titles = (m.counts && m.counts.titles) || [], ph = _mvPhotos(m).length;
+    var titles = (m.counts && m.counts.titles) || [], ph = _mvMedia(m).length;
     var reads = SBQ_READINGS.SLOTS.map(function(sl) { var r = (m.reads || {})[sl.role]; return r ? sl.label + ': ' + r : ''; }).filter(Boolean);
     var head = '*' + m.title + '*\n' + when + (m.day && m.title.indexOf(m.day) === -1 ? ' · ' + m.day : '');
-    var tail = ph ? 'The ' + ph + ' photograph' + (ph === 1 ? '' : 's') + ' and more: ' : 'In the Liturgy Library: ';
+    var tail = ph ? 'The ' + ph + ' picture' + (ph === 1 ? '' : 's') + ' and more: ' : 'In the Liturgy Library: ';
     return {
       title: m.title, sub: when, link: link,
       words: head + (m.description ? '\n\n' + m.description : '') +
         (titles.length ? '\n\n*Songs*\n' + titles.map(function(t, i) { return (i + 1) + '. ' + t; }).join('\n') : '') +
         (reads.length ? '\n\n*Readings*\n' + reads.join('\n') : '') + '\n\n' + tail + link,
-      linkText: head + '\n' + (ph ? ph + ' photograph' + (ph === 1 ? '' : 's') + ', the songs and the readings: ' : 'The songs and the readings: ') + link
+      linkText: head + '\n' + (ph ? ph + ' picture' + (ph === 1 ? '' : 's') + ', the songs and the readings: ' : 'The songs and the readings: ') + link
     };
   }
   function mvShare(key) { var m = _mvFind(key); if (m) _lfShareOpen(_mvShareModel(m)); }
   // The view-only page a shared memory opens (`?lib=mem:<key>`).
   function _mvSharedOpen(key, head, body, fail) {
-    _mvLoad().then(function() {
+    // Its pictures are library items: read here if the page has none yet.
+    var itemsP = (liturgyItems || []).length ? Promise.resolve() : SBQ_LITURGY.loadItems().then(function(l) { if (!(liturgyItems || []).length) liturgyItems = l || []; }, function() {});
+    var foldP = Object.keys(occFolders || {}).length ? Promise.resolve() : loadOccFolders();
+    Promise.all([_mvLoad(), itemsP, foldP]).then(function() {
       var m = _mvFind(key);
       if (!m) return fail();
       head(m.title, _lfLongDate(m.key) + (m.day && m.title.indexOf(m.day) === -1 ? ' · ' + m.day : ''));
-      var photos = _mvPhotos(m), titles = (m.counts && m.counts.titles) || [];
+      var photos = _mvMedia(m), titles = (m.counts && m.counts.titles) || [];
       var reads = SBQ_READINGS.SLOTS.map(function(sl) {
         var r = (m.reads || {})[sl.role];
         return r ? '<li><small>' + _lfE(sl.label) + '</small><span>' + _lfE(r) + '</span></li>' : '';
       }).join('');
       body((m.description ? '<p class="mv-v__desc">' + _lfE(m.description) + '</p>' : '') +
-        (photos.length ? '<div class="mv-photos mv-photos--v">' + photos.map(function(ph) {
-          return '<a class="mv-photo" href="' + _lfE(ph.url) + '" target="_blank" rel="noopener"><img src="' + _lfE(ph.url) + '" alt="" loading="lazy"></a>';
+        (photos.length ? '<div class="mf-tiles mv-photos--v">' + photos.map(function(ph) {
+          return '<figure class="mf-tile">' + (ph.kind === 'vid' ? '<video class="mv-photo" src="' + _lfE(ph.url) + '#t=0.5" controls playsinline preload="metadata"></video>'
+            : '<a class="mv-photo" href="' + _lfE(ph.url) + '" target="_blank" rel="noopener"><img src="' + _lfE(ph.url) + '" alt="' + _lfE(ph.label || '') + '" loading="lazy"></a>') +
+            (ph.label ? '<figcaption><b>' + _lfE(ph.label) + '</b></figcaption>' : '') + '</figure>';
         }).join('') + '</div>' : '') +
         (titles.length ? '<section class="mv-v__box"><h2>Songs</h2><ol class="mv-songs">' + titles.map(function(t) { return '<li>' + _lfE(t) + '</li>'; }).join('') + '</ol></section>' : '') +
         (reads ? '<section class="mv-v__box"><h2>Readings</h2><ul class="mv-reads">' + reads + '</ul></section>' : '') ||
@@ -145916,6 +146730,8 @@ var LiturgyModule = (function() {
     mvSet: mvSet, mvClear: mvClear, mvOpen: mvOpen, mvBack: mvBack, mvMark: mvMark, mvAdd: mvAdd, mvEdit: mvEdit,
     mvEdKeyChanged: mvEdKeyChanged, mvPickPhotos: mvPickPhotos, mvDropNew: mvDropNew, mvDropPhoto: mvDropPhoto,
     mvCloseEdit: mvCloseEdit, mvSaveEdit: mvSaveEdit, mvPhoto: mvPhoto, mvLightStep: mvLightStep, mvLightClose: mvLightClose,
+    mvAddSeason: mvAddSeason, mvSee: mvSee, mfLabel: mfLabel, mfBelongs: mfBelongs, mfAddPick: mfAddPick, mfAddSave: mfAddSave, mfAddClose: mfAddClose,
+    mfEdit: mfEdit, mfEditSave: mfEditSave, mfEditClose: mfEditClose, mfDelete: mfDelete, srcView: srcView, srcLiturgy: srcLiturgy, srcDelete: srcDelete, srcFold: srcFold,
     mvShare: mvShare, mvOpenOrder: mvOpenOrder, mvOpenSongbook: mvOpenSongbook,
     openService: openService, renderService: renderService, spBack: spBack, spEdit: spEdit, spReady: spReady, spAddMenu: spAddMenu,
     spAddMenuClose: _spAddMenuClose, spUpload: spUpload, fabAdd: fabAdd, spPreviewReady: spPreviewReady, plSongMore: plSongMore, plSongNew: plSongNew,
@@ -153193,9 +154009,36 @@ function filterLiturgyItems() {
   /* As a footer under the readings: ruled off, pushed right, out of the way
      of the references themselves. */
   .lect-source-foot { margin-top: 15px; padding-top: 11px; border-top: 1px solid rgba(15,23,42,0.08); }
-  .lect-source-foot .lect-source-row { justify-content: flex-end; margin: 0; }
+  /* Sources: a line for the lectionary, a line for the prayers, and the
+     years before folded under them (2026-12-27). */
+  .src__t { margin: 0 0 8px; }
+  .src__list { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; margin: 0; }
+  .src__list dt, .src__w b { font: 700 0.86rem 'Poppins', sans-serif; color: #1f2933; }
+  .src__list dd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 0.86rem; }
+  .src__plain { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; color: #44403c; }
+  .src__none { color: #57534e; }
+  .lect-source-foot .lect-source-chip { margin: 0; min-height: 38px; font-family: inherit; font-size: 0.82rem; cursor: pointer; }
+  .lect-source-foot .lect-source-chip:focus-visible, .src__del:focus-visible, .src__old summary:focus-visible { outline: 2px solid #188e44; outline-offset: 2px; }
+  .src__old { margin-top: 12px; border: 1px solid #e4dcc9; border-radius: 12px; background: #fffdf8; }
+  .src__old summary { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 14px; font: 600 0.86rem 'Poppins', sans-serif; color: #44403c; cursor: pointer; list-style: none; }
+  .src__old summary::-webkit-details-marker { display: none; }
+  .src__old summary::after { content: '\203A'; margin-left: auto; font-size: 1.2rem; transform: rotate(90deg); }
+  .src__old[open] summary::after { transform: rotate(-90deg); }
+  .src__old summary small { padding: 1px 8px; border-radius: 999px; background: #efe6d3; }
+  .src__old ul { list-style: none; margin: 0; padding: 0 14px; }
+  .src__old li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-top: 1px solid #efe6d3; }
+  .src__w { display: flex; flex-direction: column; min-width: 150px; }
+  .src__w small { color: #6b6250; font-size: 0.78rem; }
+  .src__del { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; margin-left: auto; padding: 0 14px; border: 1px solid #e3c4c0; border-radius: 10px; background: #fff; color: #b91c1c; font: 600 0.82rem 'Poppins', sans-serif; cursor: pointer; }
+  .src__del:hover { background: #fdf1f0; }
+  .src__old p { margin: 0; padding: 8px 14px 12px; color: #6b6250; font-size: 0.8rem; }
   @media (max-width: 640px) {
-    .lect-source-foot .lect-source-row { justify-content: flex-start; }
+    .src__list { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .src__list dd + dt { margin-top: 8px; }
+    /* the document's whole name, on as many lines as it takes */
+    .lect-source-foot .lect-source-chip { flex-wrap: wrap; gap: 2px 8px; padding: 8px 14px; border-radius: 14px; text-align: left; }
+    .lect-source-foot .lect-source-name { flex: 1 1 0; white-space: normal; overflow-wrap: anywhere; }
+    .lect-source-foot .lect-source-chip small { flex: 1 0 100%; padding-left: 22px; }
   }
   .lect-source-label {
     font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
@@ -154183,7 +155026,7 @@ function filterLiturgyItems() {
   .mv-view i { color: var(--ll-soft); }
   .mv-view.is-on { background: var(--ll-green); border-color: var(--ll-green); color: #fff; }
   .mv-view.is-on i { color: #fff; }
-  .mv-search { position: relative; display: flex; align-items: center; flex: 1 1 220px; max-width: 340px; margin-left: auto; }
+  .mv-search { position: relative; display: flex; align-items: center; flex: 1 1 150px; max-width: 340px; margin-left: auto; }
   .mv-search i { position: absolute; left: 14px; color: #8a7a66; pointer-events: none; }
   .mv-search input { width: 100%; min-height: 42px; padding: 0 14px 0 38px; border-radius: 999px; border: 1px solid var(--ll-line); background: #fff;
     font: 0.92rem 'Lato', sans-serif; color: var(--ll-ink); }
@@ -154261,7 +155104,7 @@ function filterLiturgyItems() {
   .mv-back { margin: 0 0 12px; }
   .mv-hero { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 22px; align-items: stretch; margin: 0 0 18px;
     padding: 14px; border-radius: 18px; background: #fffdf8; border: 1px solid var(--ll-line); box-shadow: 0 8px 22px rgba(60, 40, 10, 0.08); }
-  .mv-hero__art { min-height: 240px; border-radius: 12px; }
+  .mv-hero__art { min-height: 240px; max-height: 360px; border-radius: 12px; }
   .mv-hero__art i { font-size: 3.4rem; }
   .mv-hero__text { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 6px 4px; }
   .mv-hero__text h1 { margin: 0; font-size: 1.7rem; line-height: 1.2; color: var(--ll-ink); }
@@ -154285,6 +155128,67 @@ function filterLiturgyItems() {
     border: 2px dashed #dccdb2; color: var(--ll-soft); font: 600 0.82rem 'Poppins', sans-serif; cursor: pointer; }
   .mv-photo--add i { font-size: 1.3rem; color: var(--ll-gold); }
   .mv-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 16px; align-items: start; }
+  .mv-note { margin: 0 0 14px; color: var(--ll-soft); font-size: 0.9rem; }
+  /* Pictures and videos with their labels, in Memories and on a service's
+     page alike (2026-12-27). */
+  .mf-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; align-items: start; }
+  .mf-tiles--s { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .mf-tile { position: relative; margin: 0; min-width: 0; }
+  .mf-tile .mv-photo { width: 100%; }
+  .mf-tile .mv-photo video, video.mv-photo { width: 100%; height: 100%; object-fit: cover; display: block; background: #1d1a14; pointer-events: none; }
+  video.mv-photo { pointer-events: auto; object-fit: contain; }
+  .mf-play { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; }
+  .mf-pen { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.92); color: #3d3226; font-size: 0.78rem; cursor: pointer; opacity: 0; }
+  .mf-tile:hover .mf-pen, .mf-pen:focus-visible { opacity: 1; }
+  @media (hover: none) { .mf-pen { opacity: 1; width: 36px; height: 36px; } }
+  .mf-tile figcaption { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 2px 0; }
+  .mf-tile figcaption b { font: 600 0.86rem/1.35 'Poppins', sans-serif; color: #2a2118; overflow-wrap: anywhere; }
+  .mf-tile figcaption small { font-size: 0.78rem; line-height: 1.35; color: #6b5c49; }
+  .mf-lab { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 0 10px; border: 1px solid #dccdb2; border-radius: 999px; background: #fbf6ec; color: #6d4d12; font: 600 0.76rem 'Poppins', sans-serif; text-align: left; cursor: pointer; }
+  .mf-lab:hover { background: #f6ecd8; }
+  .mf-docs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .mf-doc { display: flex; align-items: center; gap: 8px; }
+  .mf-doc__main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 12px 6px 8px; border: 1px solid var(--ll-line, #ecdfc6); border-radius: 12px; background: #fff; color: #2a2118; text-align: left; cursor: pointer; }
+  .mf-doc__main:hover { border-color: #d9c7a6; }
+  .mf-doc__main > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+  .mf-doc__main b { font: 600 0.92rem/1.3 'Poppins', sans-serif; overflow-wrap: anywhere; }
+  .mf-doc__main small { color: #6b5c49; font-size: 0.8rem; }
+  .mf-memhd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 12px 14px 0; font: 700 0.92rem 'Poppins', sans-serif; color: #1d1a14; }
+  .svp-box .mf-tiles { padding: 10px 14px 14px; }
+  .svp-box .mf-lab { margin-top: 4px; }
+  /* By Season */
+  .mv-seachips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+  .mv-seachip { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px; border: 1px solid var(--ll-line); border-radius: 999px; background: #fff; color: var(--ll-ink); font: 600 0.84rem 'Poppins', sans-serif; cursor: pointer; }
+  .mv-seachip small { font-size: 0.76rem; color: #6b5c49; }
+  .mv-seachip.is-on { background: var(--ll-green); border-color: var(--ll-green); color: #fff; }
+  .mv-seachip.is-on small { color: #d8eadf; }
+  .mv-sea { margin: 0 0 30px; }
+  .mv-sea__hd { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 10px 16px; border-radius: 12px; background: var(--sea-bg); color: var(--sea-ink); font-size: 1.2rem; }
+  .mv-sea__hd small { margin-left: auto; font: 600 0.84rem 'Poppins', sans-serif; }
+  .mv-sea__yr { margin: 0 0 22px; }
+  .mv-sea__yr > h3 { margin: 0 0 8px; font: 700 1.05rem 'Poppins', sans-serif; color: var(--ll-ink); }
+  .mv-sea__all { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--ll-line); border-radius: 12px; background: #fffdf8; }
+  .mv-sea__all p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; font-size: 0.9rem; color: var(--ll-ink); }
+  .mv-sea__all .mf-tiles, .mv-sea__all .mf-docs { margin-top: 10px; }
+  /* The files being added: a picture, its label, which service */
+  .mf-rows { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .mf-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px; border: 1px solid #e3d6bf; border-radius: 12px; background: #fff; }
+  .mf-row--all { background: #fbf6ec; }
+  .mf-row.is-need { border-color: #c2410c; box-shadow: 0 0 0 2px #fde3d3; }
+  .mf-th { flex: 0 0 72px; display: grid; place-items: center; height: 72px; border-radius: 8px; overflow: hidden; background: #efe6d6; color: #6d4d12; font-size: 1.4rem; }
+  .mf-row--all .mf-th { background: none; }
+  .mf-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mf-f { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .mf-f input, .mf-f select { width: 100%; box-sizing: border-box; min-height: 42px; padding: 8px 10px; border: 1px solid #d8cdb8; border-radius: 9px; background: #fff; font: 400 16px 'Lato', sans-serif; color: #2a2118; }
+  .mf-f select { font-size: 0.9rem; color: #4b4034; }
+  .mf-x { flex: 0 0 auto; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: #6b5c49; font-size: 1.3rem; line-height: 1; cursor: pointer; }
+  .mf-x:hover { background: #f3ead8; }
+  .mf-more { margin-top: 10px; }
+  .mf-ed .mf-del { margin-right: auto; }
+  .mv-lb__fig figcaption { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .mv-lb__fig figcaption b { font: 600 1.05rem 'Poppins', sans-serif; color: #fff; }
+  .mv-lb__fig video { flex: 1; min-height: 0; max-width: 100%; border-radius: 6px; background: #000; }
+  .mv-lb__edit { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 999px; background: none; color: #fff; font: 600 0.84rem 'Poppins', sans-serif; cursor: pointer; }
   .mv-outline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
   .mv-outline > li > b { display: block; font: 700 0.9rem 'Poppins', sans-serif; color: var(--ll-ink); }
   .mv-outline ul { list-style: none; margin: 4px 0 0; padding: 0 0 0 4px; display: flex; flex-direction: column; gap: 3px; }
@@ -154371,6 +155275,10 @@ function filterLiturgyItems() {
     .mv-hero__text h1 { font-size: 1.35rem; }
     .mv-hero__acts .lf-btn { flex: 1 1 auto; }
     .mv-photos { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .mf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mv-seachips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 14px; padding: 0 16px 2px; scrollbar-width: none; }
+    .mv-seachips::-webkit-scrollbar { display: none; }
+    .mv-seachip { flex-shrink: 0; }
     .mv-lb__fig { padding: 60px 8px 16px; }
     .mv-lb__nav { top: auto; bottom: 14px; margin-top: 0; }
   }

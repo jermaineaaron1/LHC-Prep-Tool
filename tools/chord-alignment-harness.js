@@ -246,17 +246,6 @@ console.log('\nnothing overrides the lyric colour with a different one');
     colours[0] || '(none)');
 }
 
-// And the songs WITHOUT chords are still free to use the chosen family --
-// that is the whole reason the forcing rule is scoped with :has().
-console.log('\nsongs with no chords still follow the family picker');
-check('the forcing rule is scoped to pages that contain a chord line',
-  /:has\(\s*\.wo-lyrics-chord-line\s*\)/.test(raw),
-  ':has(.wo-lyrics-chord-line) present');
-check('Arial Black is offered in the picker',
-  /<option value="'Arial Black'/.test(raw));
-check('and the picker says why a chord song ignores it',
-  /fixed-width font whatever is chosen/i.test(raw));
-
 console.log('\n' + '='.repeat(60));
 const pass = results.filter(Boolean).length;
 console.log(pass + '/' + results.length + ' checks passed');

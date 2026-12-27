@@ -236,12 +236,9 @@ check('  and different text differently', S.hash('abc') === S.hash('abd'), false
     /\.sbm-input--block \{ width: 100%; \}/.test(raw), true);
 
   console.log('\nand the app is never framed inside itself');
-  // sbBuildProxyUrl built "<this app's own URL>?proxy=<the site>". Under
-  // Apps Script that was a server that fetched the page; on Vercel it is
-  // THIS APP, so the panel loaded a second songbook inside itself. Every
-  // caller is `sbBuildProxyUrl(u) || <the embed it already had>`.
-  check('the proxy no longer builds an address',
-    /function sbBuildProxyUrl\(\) \{ return null; \}/.test(raw), true);
+  // An address for another site's page was once built on this app's own
+  // (?proxy=...), and loaded a second songbook inside itself.
+  check('no proxy address is built any more', /function sbBuildProxyUrl|sbBuildProxyUrl\([a-z]/.test(raw), false);
   check('  and nothing points an iframe at our own origin',
     /window\.location\.origin \+ window\.location\.pathname;[\s\S]{0,120}\?proxy=/.test(raw), false);
 
@@ -253,7 +250,7 @@ check('  and different text differently', S.hash('abc') === S.hash('abd'), false
   // A panel across the words mid-verse is the one place this must not
   // barge in.
   check('the projector is told, not covered',
-    /if \(!force && \(_sbLiveFullscreen \|\| _sbmPageView \|\| _sbvFs\.on\)\) \{/.test(raw), true);
+    /if \(!force && \(_sbvFs\.on\)\) \{/.test(raw), true);
   check('  with a way to open it when ready',
     /actionLabel: 'Open',/.test(raw), true);
   // A URL is somebody else's text and may hold a quote.

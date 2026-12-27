@@ -108,8 +108,8 @@ const sf = fn('sbmFont');
 check('choosing one keeps it on this device, not in the songbook (lhc_sbm_font), and redraws', /localStorage\.setItem\('lhc_sbm_font', f\.id\)/.test(sf) &&
   /localStorage\.removeItem\('lhc_sbm_font'\)/.test(sf) && /_sbmRender\(\);/.test(sf) && !/sbAutoSave|template/.test(sf));
 check('...and says, for a font for words, that each chord sits over its letter', /', for the words; each chord sits over its letter'/.test(sf));
-check('Reset Layout gives its place to the font, and is still in More', !/onclick="WO\.sbmReset\(\)"><i class="fa-solid fa-text-height"><\/i>Reset Layout/.test(SRC) &&
-  /_sbvFontOptions\(\) \+ '<\/select><\/label>'/.test(fn('_sbvControlsHtml')) && has(/\['fa-arrows-rotate', 'Reset this song’s layout', 'WO\.sbmCloseSheet\(\);WO\.sbmReset\(\)', /));
+check('the font stands where Reset Layout was, which went with the pages it reset (2026-12-28)', !/onclick="WO\.sbmReset\(\)"><i class="fa-solid fa-text-height"><\/i>Reset Layout/.test(SRC) &&
+  /_sbvFontOptions\(\) \+ '<\/select><\/label>'/.test(fn('_sbvControlsHtml')) && !has(/WO\.sbmReset\(\)/));
 check('the reading view\'s lyrics take the words\' face; the chord grid, the choir score\'s and a phone\'s choir words read the variables',
   // (2026-12-12, gotcha 153: the words in the chosen face, else Source Serif, the chords placed over them.)
   (SRC.match(/style="' \+ _sbvLyricsStyle\(\)/g) || []).length === 2 && /return f\.fam \|\| _SBV_SERIF;/.test(fn('_sbvWordsFont')) &&
@@ -120,12 +120,7 @@ check('the reading view\'s lyrics take the words\' face; the chord grid, the cho
   has(/font-family: var\(--sbm-grid-font, var\(--sbm-font-mono\)\); font-weight: 700; color: var\(--sbm-chord\);/));
 check('...set on the songbook\'s modal at every render, a web font fetched the first time', /m\.style\.setProperty\('--sbm-words-font', f\.fam\)/.test(fn('_sbmFontApply')) &&
   /if \(f\.mono\) m\.style\.setProperty\('--sbm-grid-font', f\.fam\); else m\.style\.removeProperty\('--sbm-grid-font'\);/.test(fn('_sbmFontApply')) &&
-  // (after the notepad's guard: nothing runs while the sheet is typed on)
-  /\{ _sbNp\.renderAfter = true; return; \}\r?\n    _sbmFontApply\(\);/.test(fn('_sbmRender')) && /https:\/\/fonts\.googleapis\.com\/css2\?family=' \+ f\.g/.test(fn('_sbmFontLoad')));
-const bk = fn('_sbFsBuildPages');
-check('Book Mode\'s pages take the same: the words\' face, and the grid\'s for the chord lines',
-  /'\.sp-lyrics-wrap\{font-family:' \+ _sbmFontWords\(\) \+ ';/.test(bk) && /'\.sp-lyrics-wrap \.wo-lyrics-chord-line\{font-family:' \+ _sbmFontGrid\(\) \+ ';/.test(bk) &&
-  !/_sbFontSettings\.family/.test(bk));
+  /^\s*function _sbmRender\(\) \{\r?\n    _sbmFontApply\(\);/.test(fn('_sbmRender')) && /https:\/\/fonts\.googleapis\.com\/css2\?family=' \+ f\.g/.test(fn('_sbmFontLoad')));
 check('the picker is reachable', has(/    sbmFont: sbmFont,/));
 
 // ------------------------------------------------------------ 3. the master copy
