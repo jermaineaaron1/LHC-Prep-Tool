@@ -757,12 +757,20 @@
 
   // ---------- one line of music ----------
   function readSystem(P, sy, first) {
-    var SY = { staves: [], x0: sy.x0, x1: sy.x1, bars: sy.bars };
+    var Q = sy.staves.map(function (i) { var T = P.strips[i]; return { st: stems(T), hd: heads(T, 0, T.w) }; });
+    // The stems of one chord, in line on every staff and as tall as the staff,
+    // look like a bar line; but a bar line has no head at its foot.
+    var bars = sy.bars.filter(function (b, z) {
+      if (b.dbl || z === sy.bars.length - 1) return true;
+      var no = 0; Q.forEach(function (q, k) { var T = P.strips[sy.staves[k]], x = (b.x + b.xb) / 2 - T.x0; if (q.st.some(function (t) { return Math.abs(t.x - x) < .3 * S && (Math.abs(t.y0 - row(4)) > .4 * S || Math.abs(t.y1 - row(-4)) > .4 * S) && q.hd.some(function (h) { var d = Math.abs(h.x - x) / S; return h.s > .9 && d > .3 && d < .95 && (Math.abs(h.y - t.y0) < .9 * S || Math.abs(h.y - t.y1) < .9 * S); }); })) no++; });
+      return no <= Q.length * .5;
+    });
+    var SY = { staves: [], x0: sy.x0, x1: sy.x1, bars: bars };
     sy.staves.forEach(function (i, k) {
-      var T = P.strips[i], x0 = sy.x0 - T.x0, bx = sy.bars.map(function (b) { return b.x - T.x0; });
-      var cl = clef(T, x0, x0 + 5.5 * S), ks = signs(T, cl.t, cl.x2 || x0 + 3 * S, bx[0]), st = stems(T), hd = heads(T, 0, T.w);
+      var T = P.strips[i], x0 = sy.x0 - T.x0, bx = bars.map(function (b) { return b.x - T.x0; });
+      var cl = clef(T, x0, x0 + 5.5 * S), ks = signs(T, cl.t, cl.x2 || x0 + 3 * S, bx[0]), st = Q[k].st, hd = Q[k].hd;
       // After a double bar the key may be another.
-      var turns = []; sy.bars.forEach(function (b, z) { if (z === sy.bars.length - 1) return; var x = b.xb - T.x0 + 3, q = signs(T, cl.t, x, Math.min(x + 9 * S, bx[z + 1])); if (q.n && q.s / Math.abs(q.n) > .62 && (b.dbl || Math.abs(q.n) > 1)) turns.push({ bar: z + 1, n: q.n, x: x, x2: q.x }); });
+      var turns = []; bars.forEach(function (b, z) { if (z === bars.length - 1) return; var x = b.xb - T.x0 + 3, q = signs(T, cl.t, x, Math.min(x + 9 * S, bx[z + 1])); if (q.n && q.s / Math.abs(q.n) > .62 && (b.dbl || Math.abs(q.n) > 1)) turns.push({ bar: z + 1, n: q.n, x: x, x2: q.x }); });
       var tx = Math.round((ks.n ? ks.x : cl.x2 || x0) - .2 * S), tm = timesig(T, tx, Math.round(tx + 6 * S)); if (tm && tm.s <= .62) tm = null;
       SY.staves.push({ time: tm, turns: turns, i: i, T: T, x0: x0, bx: bx, clef: cl, signs: ks, stems: st, hd: hd, paired: !!(sy.pairs[k] || sy.pairs[k - 1]) });
     });
@@ -1256,7 +1264,7 @@
       [after, 0].forEach(function (from, again) { if (got) return; streams.forEach(function (B, v) { var f = 0; while (f < B.length && B[f].t < from - .01) f++; var r = find(a, B, f); if (r.share > .5 && (!got || r.share > got.share + (v === use ? -.04 : .04))) { got = { share: r.share, v: v, t0: B[r.a].t, t1: B[r.b].t }; } }); if (got && again) got.again = true; });
       if (!got) return;
       // Its first words may be sung into the bar before it.
-      var b0 = barAt(got.t0), lead = got.t0 - M[b0].t; if (lead >= M[b0].bar * .5 && b0 < M.length - 1 && got.t1 >= M[b0 + 1].t) b0++;
+      var b0 = barAt(got.t0), lead = got.t0 - M[b0].t; if (!M[b0].pick && lead >= M[b0].bar * .5 && b0 < M.length - 1 && got.t1 >= M[b0 + 1].t) b0++;
       P.push({ at: sec.at, name: sec.name, v: got.v, a: b0, b: barAt(got.t1), share: got.share }); use = got.v; after = got.t1 + .5;
     });
     // To the next one's start; what comes before them all is the intro.
@@ -1264,24 +1272,79 @@
     P.forEach(function (p) { var nx = starts.filter(function (s) { return s > p.a; })[0]; if (nx > p.b) p.b = nx - 1; else p.b = Math.max(p.b, p.a); });
     var first = P.length ? starts[0] : 0; if (first > 0) P.unshift({ at: (o.intro || ''), name: 'Intro', v: 0, a: 0, b: first - 1 });
     if (!P.length) P.push({ at: '', name: 'Whole sheet', v: 0, a: 0, b: M.length - 1 });
+    // Bars i to j, verse v, as a passage.
+    function cut(i, j, v) {
+      var t0 = M[i].t, t1 = M[j].t + M[j].bar, inn = function (x) { return x.t >= t0 - .01 && x.t < t1 - .01; }, mv = function (x) { return Object.assign({}, x, { t: x.t - t0 }); };
+      var q = { meter: M[i].meter, bpm: bpm || o.bpm || 80, bars: j - i + 1, step: step,
+        notes: N.filter(function (n) { return n.s >= t0 - .01 && n.s < t1 - .01; }).map(function (n) { var x = { m: n.m, s: n.s - t0, d: Math.min(n.d, t1 - n.s), h: n.h }; if (n.r) x.r = n.r; return x; }),
+        words: (W[v] || []).filter(inn).map(mv), over: O.filter(inn).map(mv), dyn: Y.filter(inn).map(mv) };
+      if (M[i].pick) q.pick = M[i].pick;
+      if (M[i].key !== home || !mine) q.key = keyName(M[i].key, minor);
+      q.k = keyName(M[i].key, minor);
+      return q;
+    }
+    // Bars read with trouble: what was seen in them does not add up to a bar,
+    // or only with a good deal left out. Nearly every one of them has
+    // something wrong in it; of the rest, one in six.
+    var bad = {}; D.bars.forEach(function (B) { var H = hands(B.SY, o.part); H.forEach(function (h) { if (h >= 0 && B.staves[h].r.c > .8) bad[B.m] = true; }); });
+    // ...and one that came out short, with no other half to it.
+    M.forEach(function (p, i) { var len = p.L.reduce(function (a, B) { return a + B.len / 6; }, 0); if (i && i < M.length - 1 && len < p.bar - .1) bad[i] = true; });
     // One time signature and one key a part, and no more than it can hold.
     var out = [];
     P.forEach(function (p) {
       var i = p.a, z = 0; while (i <= p.b) {
         var j = i; while (j < p.b && M[j + 1].meter === M[i].meter && M[j + 1].key === M[i].key && j - i < 47) j++;
-        var t0 = M[i].t, t1 = M[j].t + M[j].bar, inn = function (x) { return x.t >= t0 - .01 && x.t < t1 - .01; }, mv = function (x) { return Object.assign({}, x, { t: x.t - t0 }); };
-        var q = { name: p.name + (z ? ' (' + (z + 1) + ')' : ''), at: p.at, meter: M[i].meter, bpm: bpm || o.bpm || 80, bars: j - i + 1, from: M[i].no, to: M[j].no, v: p.v,
-          notes: N.filter(function (n) { return n.s >= t0 - .01 && n.s < t1 - .01; }).map(function (n) { var x = { m: n.m, s: n.s - t0, d: Math.min(n.d, t1 - n.s), h: n.h }; if (n.r) x.r = n.r; return x; }),
-          words: W[p.v].filter(inn).map(mv), over: O.filter(inn).map(mv), dyn: Y.filter(inn).map(mv), step: step };
-        if (M[i].pick) q.pick = M[i].pick;
-        if (M[i].key !== home || !mine) q.key = keyName(M[i].key, minor);
-        q.D = D.bars.filter(function (B) { return B.m >= i && B.m <= j; }); out.push(q); z++; i = j + 1;
+        var q = cut(i, j, p.v), t0 = M[i].t; q.name = p.name + (z ? ' (' + (z + 1) + ')' : ''); q.at = p.at; q.from = M[i].no; q.to = M[j].no;
+        q.chk = []; for (var c = i; c <= j; c++) if (bad[c]) q.chk.push({ t: M[c].t - t0 });
+        // the lines of the sheet it was read from, each from where in it
+        q.lines = []; D.sys.forEach(function (SY, l) { var L = D.bars.filter(function (B) { return B.SY === SY && B.m >= i && B.m <= j; }); if (L.length) q.lines.push({ t: Math.max(0, L[0].at - t0), l: l }); });
+        out.push(q); z++; i = j + 1;
       }
     });
-    return { parts: out, bars: M.length, key: keyName(home, minor), signs: home, step: step, bpm: bpm, verses: V, meter: M[Math.min(1, M.length - 1)].meter, found: P.filter(function (p) { return p.share; }).length };
+    // The sheet line by line, to look at beside what was read.
+    var lines = D.sys.map(function (SY, l) {
+      var L = D.bars.filter(function (B) { return B.SY === SY; }), c = SY.crop || { x0: SY.x0, w: SY.x1 - SY.x0 };
+      if (!L.length) return { page: SY.page, bars: [] };
+      var a = L[0].m, b = L[L.length - 1].m, q = cut(a, b, 0), t0 = M[a].t; if (a === b && L[0].off) q.pick = 0;
+      return { page: SY.page, from: M[a].no, to: M[b].no, p: q, bars: L.map(function (B) { var u = B.b ? SY.bars[B.b - 1].xb : SY.x0, z = SY.bars[B.b].x; return { t: B.at - t0, no: B.no, bad: !!bad[B.m], a: (u - c.x0) / c.w, b: (z - c.x0) / c.w }; }) };
+    });
+    return { parts: out, lines: lines, doubts: Object.keys(bad).length, tune: D.sys.some(function (SY) { return SY.staves.length > 2 && SY.staves.some(function (q) { return q.paired; }); }), sung: V > 1 || W[0].length > 0, bars: M.length, key: keyName(home, minor), signs: home, step: step, bpm: bpm, verses: V, meter: M[Math.min(1, M.length - 1)].meter, found: P.filter(function (p) { return p.share; }).length };
   }
 
-  var api = { S: S, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf };
+  // ---------- a desk to work at ----------
+  // One scan from its first page to its parts, asked for a step at a time: in
+  // a worker, so the page stays alive while it reads, or on the page itself
+  // where there is no worker to be had.
+  //   page  { gray, w, h, text } -> { lines, crops: [{ g, w, h }], words }
+  //   words { page, rows: a list of rows a line }
+  //   write { part, key, secs, words, bpm } -> parts()
+  function desk() {
+    var pages = [], D = null, told = false;
+    return function (q) {
+      if (q.act === 'hello') return {};
+      if (q.act === 'page') {
+        var pg = page(new Uint8Array(q.gray), q.w, q.h); pages.push(pg); D = null;
+        // a page with no lines of music on it: a cover, a page of words
+        if (!pg) return { lines: 0, words: true, crops: [] };
+        if (q.text && q.text.length) pg.text = q.text;
+        return { lines: pg.systems.length, words: !!pg.text, crops: pg.systems.map(function (SY, i) { var c = crop(pg, i); return { g: c.g, w: c.w, h: c.h }; }) };
+      }
+      if (q.act === 'words') { if (pages[q.page] && !pages[q.page].text) pages[q.page].read = q.rows; return {}; }
+      if (q.act === 'write') { if (!D) { D = score(pages); told = false; } if (!told) { text(D, pages); told = true; } return parts(D, q.o || {}); }
+      throw new Error('not a step');
+    };
+  }
+
+  var api = { S: S, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf, desk: desk };
   root.LhcSongsheet = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  // In a worker: { id, act, ... } in, { id, ok } or { id, err } out.
+  if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) {
+    var work = desk();
+    root.onmessage = function (e) {
+      var q = e.data || {}, out;
+      try { out = { id: q.id, ok: work(q) }; } catch (err) { root.postMessage({ id: q.id, err: String((err && err.message) || err) }); return; }
+      root.postMessage(out, ((out.ok && out.ok.crops) || []).map(function (c) { return c.g.buffer; }));
+    };
+  }
 })(typeof self !== 'undefined' ? self : globalThis);
