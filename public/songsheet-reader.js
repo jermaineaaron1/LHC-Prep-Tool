@@ -305,9 +305,11 @@
     for (x = 0; x < at.length; x++) if (at[x] > 0 && at[x] >= Math.max.apply(null, at.slice(Math.max(0, x - 5), x + 6))) { if (!peaks.length || x - peaks[peaks.length - 1].x > 5) peaks.push({ x: x, s: at[x] }); }
     // (The stroke down the left edge joins them all, so it says nothing.)
     var inner = peaks.filter(function (p) { return p.x > 2.5 * S; });
-    inner.forEach(function (p) { gap[p.x].forEach(function (v, i) { if (v > .85) joins[i]++; }); });
+    var lone = inner.filter(function (p, i) { return !i || p.x - inner[i - 1].x > 1.3 * S; });
+    lone.forEach(function (p) { gap[p.x].forEach(function (v, i) { if (v > .85) joins[i]++; }); });
     var most = Math.max.apply(null, joins.concat([0]));
-    sy.pairs = joins.map(function (v) { return v > 0 && v >= most * .5; });
+    // (One at the end that does, where the rest do not, is a hymn's.)
+    sy.pairs = joins.map(function (v) { return v > 0 && v >= most * .5 && v * 3 >= lone.length; });
     var P2 = inner.filter(function (p) { return sy.pairs.every(function (j, i) { return !j || gap[p.x][i] > .85; }); }).map(function (p) { return { x: p.x + x0, s: p.s }; });
     // Two close together are one double bar.
     var B = [];
@@ -504,7 +506,10 @@
     d8: [0, -393, 'c4 0 13 0 17 0c34 2 49 8 58 17c63 22 67 27 69 34c70 38 70 48 69 52c66 63 60 73 48 85l44 89l48 91c67 103 77 121 77 140c76 149 74 157 69 165c63 173 55 180 45 185c22 196-9 196-33 185c-53 175-65 157-64 138c-63 125-57 115-41 99c-34 93-34 93-35 92c-40 89-47 82-50 77c-60 63-62 46-54 31c-45 14-25 2 0 0zm20 9c14 8 5 7 2 8c-2 9-6 10-9 12c-11 14-16 19-18 21c-24 33-23 46-15 54c-12 57-10 58 10 70c22 77 33 82 33 83c34 83 41 75 46 69c48 64 52 57 53 53c54 50 54 48 54 43c54 38 53 35 52 31c47 20 35 12 20 9zm1 113l-23 99c-24 99-26 101-28 103c-44 117-50 129-49 142c-48 163-31 179-7 184c-3 185-2 185 5 185c13 185 15 184 21 181c33 176 40 163 39 150c39 142 34 134 28 129c26 128 14 121 1 113z'],
     d7: [0, -393, 'c3-1 6 0 7 2c8 3 8 4 8 7c8 10 8 11 9 12c9 14 11 15 12 15c12 15 14 14 15 13c27-3 48-5 67 7c69 9 72 11 74 13c80 18 84 21 90 21c99 21 110 17 118 10c119 9 121 6 123 4c124 2 126 0 127 0c129-1 132 0 133 3c134 5 134 6 130 12c127 15 123 22 120 27c89 73 74 108 70 143c69 147 69 152 69 159c69 171 69 173 71 184c72 190 72 190 72 192c71 193 69 194 68 194c67 194 64 194 61 192c50 189 46 189 39 189c32 189 29 189 19 192c12 194 10 195 9 194c7 193 6 192 6 190c6 188 14 171 22 156c36 128 57 96 87 53c90 50 92 47 92 47c92 47 90 48 88 48c81 52 75 53 68 53c58 54 53 51 45 44c32 32 21 29 15 34c12 36 10 41 9 45c8 48 8 50 8 71c8 92 7 93 7 94c5 97 0 97-2 94c-3 93-3 92-3 48c-3 4-3 3-2 2c-2 1-1 0 0 0z'],
     d9: [0, -393, 'c5 0 17 0 21 1c27 2 33 5 39 8c58 21 71 50 74 85c76 118 68 149 50 170c37 186 19 194 0 193c-16 192-30 187-39 178c-47 172-51 163-50 153c-50 146-48 141-43 137c-39 134-37 132-33 130c-30 129-29 129-25 129c-21 129-20 129-17 130c-14 132-11 134-8 137c-3 141 0 147 0 153c0 156 0 157-2 158c-2 159-4 161-5 162c-7 163-9 165-10 166c-12 166-13 168-14 169c-15 170-15 171-15 173c-15 175-15 176-14 178c-11 183-4 185 4 185c11 185 15 183 20 179c30 170 34 151 32 110l32 101l28 103c18 106 12 107 1 106c-18 105-31 99-41 90c-47 83-51 75-53 65c-54 62-54 60-54 53c-54 46-54 45-53 41c-51 31-47 23-41 17c-39 15-37 13-36 12c-27 5-15 2 0 0zm15 9c12 8 8 8 5 8c-5 10-12 17-14 31c-15 39-15 56-15 67c-13 89-7 98 8 98c22 99 29 92 31 76c32 69 32 37 31 30c29 17 25 10 15 9z'],
-    d1: [0, -394, 'c1-1 3 0 9 2c19 7 22 7 32 2c35 1 37 0 38 0c39 0 40 2 41 3c42 5 42 7 42 80c42 130 42 155 42 158c43 162 44 166 46 170c50 180 58 185 67 186c71 187 72 187 72 190c72 192 72 192 71 193c70 194 70 194 65 194c60 194 56 194 38 191c26 189 15 189 3 191c-15 194-18 194-24 194c-29 194-29 194-30 193c-31 192-31 192-31 190c-31 187-30 187-26 186c-16 185-9 180-4 170c-3 166-2 162-1 158c0 155 0 137 0 102c0 52 0 50-1 49c-2 47-3 46-6 46c-8 46-8 46-9 46c-9 47-15 59-21 74c-27 89-33 101-33 102c-34 104-36 105-38 105c-41 105-43 103-43 100c-43 99-1 2 0 0z']
+    d1: [0, -394, 'c1-1 3 0 9 2c19 7 22 7 32 2c35 1 37 0 38 0c39 0 40 2 41 3c42 5 42 7 42 80c42 130 42 155 42 158c43 162 44 166 46 170c50 180 58 185 67 186c71 187 72 187 72 190c72 192 72 192 71 193c70 194 70 194 65 194c60 194 56 194 38 191c26 189 15 189 3 191c-15 194-18 194-24 194c-29 194-29 194-30 193c-31 192-31 192-31 190c-31 187-30 187-26 186c-16 185-9 180-4 170c-3 166-2 162-1 158c0 155 0 137 0 102c0 52 0 50-1 49c-2 47-3 46-6 46c-8 46-8 46-9 46c-9 47-15 59-21 74c-27 89-33 101-33 102c-34 104-36 105-38 105c-41 105-43 103-43 100c-43 99-1 2 0 0z'],
+    // (These two about their own middle.)
+    segno: [-48, -145, 'c10-1 21 0 30 5c45 13 56 27 60 45c61 51 61 61 60 65c58 70 55 75 51 77c47 79 41 79 36 79c25 76 19 67 19 54c20 50 21 47 22 43c24 38 28 35 32 33c33 32 34 32 34 31c34 31 34 29 33 28c31 22 26 17 21 14c6 7-10 12-17 26c-20 33-21 40-20 50c-16 74 0 95 31 116c37 120 47 126 48 126c48 126 65 98 86 63l123 0l134 0l145 0l144 0c142 3 65 135 65 135c65 135 68 137 71 139c105 158 127 178 137 199c152 229 144 264 119 281c110 286 102 289 91 290c65 291 42 272 36 244c35 239 35 229 36 225c38 219 41 214 45 213c49 211 55 210 60 211c71 213 77 223 77 235c76 240 75 243 74 247c72 251 68 255 64 257c63 257 62 258 62 258c62 259 62 260 63 261c65 267 70 273 75 275c90 283 106 278 113 264c116 257 117 249 116 240c112 215 96 194 65 174c59 170 49 164 48 164c48 164 31 192 11 227l-26 290l-38 290l-49 290l-48 289c-46 286 31 155 31 154c31 154 28 153 25 151c-9 132-31 112-41 91c-53 67-51 39-35 20c-26 9-14 2 0 0zm113 117c113 117 115 117 117 117c121 117 124 119 126 123c127 125 127 130 126 133c125 135 123 137 121 138c119 139 118 139 116 139c113 139 113 139 111 138c107 136 105 132 105 128c105 123 108 119 113 117zm-23 151c-22 151-21 151-19 151c-15 151-12 153-10 157c-9 159-9 164-10 166c-11 169-13 170-15 171c-17 172-17 172-20 172c-22 172-23 172-25 171c-29 170-31 166-31 162c-31 157-28 153-23 151z'],
+    coda: [-3, -134, 'c2-2 5-1 7 2c8 3 8 4 8 21l8 39l10 39c15 39 22 42 28 45c50 57 64 87 67 124c67 127 67 130 67 130c67 130 75 130 85 130c104 130 104 130 105 132c106 134 106 136 105 138c104 140 104 140 85 140c75 140 67 140 67 141c67 141 67 143 67 146c64 187 47 218 22 228c19 230 13 231 10 231l8 231l8 249c8 266 8 267 7 269c5 272 0 272-2 269c-2 267-2 266-2 249l-2 231l-5 231c-10 231-17 228-22 225c-44 213-59 183-62 146c-62 143-62 141-62 141c-62 140-70 140-79 140c-99 140-98 140-100 138c-101 136-101 134-100 132c-98 130-99 130-79 130c-70 130-62 130-62 130c-62 130-62 127-62 124c-58 84-42 52-17 42c-14 41-8 39-5 39l-2 39l-2 21c-2 1-2 2 0 0zm-2 89c-2 51-2 49-3 49c-4 49-10 51-12 51c-23 58-29 72-32 97c-33 104-33 117-33 125l-33 130l-18 130l-2 130l-2 89zm13 50c12 50 10 49 9 49l8 49l8 89l8 130l23 130l39 130l39 120c38 89 34 72 27 60c23 55 18 51 13 50zm-2 181l-2 140l-18 140l-33 140l-33 151c-33 163-33 170-31 178c-28 204-19 218-4 221l-2 221l-2 181zm39 151l39 140l23 140l8 140l8 181l8 221l9 221c24 218 34 204 37 178c38 170 38 163 39 151z']
   };
   var RAST = {};
   function raster(name, k) {
@@ -660,16 +665,138 @@
     });
   }
   // A dot: a small black spot with white all round it, to the right.
+  function spot(T, X, Y) {
+    var inn = 0, n = 0, out = 0, m = 0;
+    for (var j = -2; j <= 2; j++) for (var i = -2; i <= 2; i++) if (i * i + j * j <= 5) { inn += at(T, X + i, Y + j); n++; }
+    for (var a = 0; a < 16; a++) { var u = X + Math.cos(a * Math.PI / 8) * .44 * S, v = Y + Math.sin(a * Math.PI / 8) * .44 * S; out += at(T, u, v); m++; }
+    return inn / n - 1.1 * out / Math.max(1, m);
+  }
   function dot(T0, x, y) {
-    var T = bare(T0);
-    var best = 0;
-    for (var dx = Math.round(.85 * S); dx <= 1.9 * S; dx++) for (var dy = -3; dy <= 3; dy++) {
-      var X = x + dx, Y = y + dy, inn = 0, n = 0, out = 0, m = 0;
-      for (var j = -2; j <= 2; j++) for (var i = -2; i <= 2; i++) if (i * i + j * j <= 5) { inn += at(T, X + i, Y + j); n++; }
-      for (var a = 0; a < 16; a++) { var u = X + Math.cos(a * Math.PI / 8) * .44 * S, v = Y + Math.sin(a * Math.PI / 8) * .44 * S; out += at(T, u, v); m++; }
-      var s = inn / n - 1.1 * out / Math.max(1, m); if (s > best) best = s;
+    var T = bare(T0), best = 0;
+    for (var dx = Math.round(.85 * S); dx <= 1.9 * S; dx++) {
+      // (Not a repeat's.)
+      if (T0.rep && T0.rep.some(function (r) { return Math.abs(r - x - dx) < .4 * S; })) continue;
+      for (var dy = -3; dy <= 3; dy++) best = Math.max(best, spot(T, x + dx, y + dy));
     }
     return best;
+  }
+
+  // ---------- repeats ----------
+  // Two dots about the middle line, close by a bar line, on every staff, and
+  // the line a thick one: played again. Before it, from the last such sign the
+  // other way about; after it, from here.
+  function repeats(P, sy, bars) {
+    bars.forEach(function (b) {
+      if (b.open) return;
+      var thick = 0, L = [0, 0], X = [[], []];
+      sy.staves.forEach(function (i) {
+        var T = P.strips[i], B = bare(T), a = Math.round(b.x - T.x0), z = Math.round(b.xb - T.x0), n = 0;
+        for (var x = a - S; x <= z + S; x++) { var m = 0, k = 0; [1, 3, 5, 7].forEach(function (p) { for (var j = -3; j <= 3; j++) { m += at(T, x, row(p) + j); k++; } }); if (m / k > .55) n++; }
+        thick += n / sy.staves.length;
+        [-1, 1].forEach(function (sd, o) {
+          var best = 0, bx = 0; for (var d = Math.round(.35 * S); d <= 1.7 * S; d++) { var x = sd < 0 ? a - d : z + d, u = 0, v = 0; for (var dy = -2; dy <= 2; dy++) { u = Math.max(u, spot(B, x, row(3) + dy)); v = Math.max(v, spot(B, x, row(5) + dy)); } if (Math.min(u, v) > best) { best = Math.min(u, v); bx = x; } }
+          L[o] += best / sy.staves.length; X[o].push(bx);
+        });
+      });
+      ['shut', 'from'].forEach(function (w, o) { if (o && b.xb > sy.x1 - 2 * S) return; if (L[o] > (thick > .4 * S ? .42 : .72)) { b[w] = L[o]; sy.staves.forEach(function (i, k) { (P.strips[i].rep = P.strips[i].rep || []).push(X[o][k]); }); } });
+      b.thick = thick / S;
+    });
+  }
+  // The brackets over the bars that are another ending each time: a level line
+  // with its left end turned down. { x, x2, y, cont: goes on from the line
+  // before, on: runs to the end of this one }.
+  function endings(P, SY, over) {
+    var st = SY.staves[0].T.st, up = 13, x; if (over) for (x = SY.x0; x < SY.x1; x += 4 * S) { var a = st.at(x), b = over.at(x); up = Math.min(up, (a.y - b.y - 5.2 * b.g) / a.g); }
+    if (up < 3) return []; var R = room(P, SY, 0, up); if (!R) return [];
+    var out = [];
+    threads(R).forEach(function (t) {
+      if (t.e > .7 || Math.abs(t.m) > .02 || t.x1 - t.x0 < 3 * S) return;
+      function hook(x) { var best = 0; for (var d = -4; d <= 4; d++) { var y = t.at(x), on = 0, n = 0, ov = 0; for (var j = Math.round(.2 * S); j <= .8 * S; j++) { n++; if (at(R, x + d, y + j) > .36) on++; } for (j = Math.round(.35 * S); j <= .8 * S; j++) if (at(R, x + d, y - j) > .4) ov++; best = Math.max(best, on / n - ov / n); } return best > .75; }
+      // Two of them end to end are one line with a hook on the way.
+      var cut = [t.x0]; SY.bars.forEach(function (b) { var x = b.xb - R.x0; if (x < t.x0 + 2 * S || x > t.x1 - 1.5 * S) return; for (var d = -1.2 * S; d <= 1.2 * S; d += 4) if (hook(x + d)) { cut.push(x + d); return; } });
+      cut.forEach(function (x0, i) {
+        var h = i > 0 || hook(x0), x1 = cut[i + 1] || t.x1, near = SY.bars.some(function (b) { return Math.abs(b.xb - R.x0 - x0) < 1.6 * S; });
+        if (!(h && (near || x0 < 12 * S)) && !(x0 < 12 * S && x1 - x0 > 3 * S)) return;
+        out.push({ x: R.x0 + x0, x2: R.x0 + x1, y: (t.at(x0) - R.h) / S, cont: !h, on: x1 > R.w - 1.6 * S && !hook(x1) });
+      });
+    });
+    return out.sort(function (a, b) { return a.x - b.x; });
+  }
+  // ---------- grace notes ----------
+  // A small black head with a short stem up from its right, just before a note
+  // of the usual size: white all round but for the stem, its flag and the
+  // stroke through them. (A flat has its upright on the left, a natural and a
+  // sharp on both sides, a rest none.)
+  var SMALL = shape(.41 * S, .28 * S, TILT, function (q) { return q <= .9; }), BIG = shape(.62 * S, .44 * S, TILT, function (q) { return q > .8 && q <= 1.04; });
+  var SL = box(-.84, -.62, -.12, .22), SR = box(.62, .84, -.1, .3), SO = box(-.5, -.08, -.8, -.56), SU = box(-.32, .36, .5, .72);
+  function smallHead(T, x, y) {
+    var inn = mean(T, x, y, SMALL); if (inn < .6) return 0;
+    var out = [SL, SR, SO, SU].map(function (b) { return mean(T, x, y, b, true); }), s = inn - .35 * Math.max(out[0], out[1]) - .3 * out[2] - .3 * out[3] - .5 * Math.max(0, mean(T, x, y, BIG, true) - .45);
+    return s;
+  }
+  // The stem of one: how much of it is there, and how far up it goes.
+  function smallStem(T, x, y) {
+    var best = { on: 0 };
+    for (var dx = Math.round(.24 * S); dx <= .56 * S; dx++) {
+      var on = 0, n = 0, clear = 0, m = 0;
+      for (var k = Math.round(.3 * S); k <= 1.65 * S; k++) { n++; if (Math.max(at(T, x + dx, y - k), at(T, x + dx + 1, y - k), at(T, x + dx - 1, y - k)) > .36) on++; if (k > .6 * S && !onLine(y - k)) { m++; if (at(T, x + dx - .34 * S, y - k) > .45) clear++; } }
+      var v = on / n - .5 * clear / Math.max(1, m); if (v > best.on) best = { on: v, dx: dx };
+    }
+    if (best.on < .6) return null;
+    var top = 0; for (var j = Math.round(1.6 * S); j <= 4 * S; j++) { if (Math.max(at(T, x + best.dx, y - j), at(T, x + best.dx + 1, y - j), at(T, x + best.dx - 1, y - j)) > .36) top = j; else break; }
+    best.len = top / S; return best;
+  }
+  // The sign before a grace note is as small as it is and always as far off,
+  // so it is looked for there and nowhere else, and on the staff without its
+  // lines: between two of them a small flat looks like a sharp.
+  var BY = { flat: -1.2, sharp: -.9, nat: -1.22 };
+  function smallSign(T0, g) {
+    var B = bare(T0), T = { d: B.d, w: B.w, h: B.h, free: true }, L = [];
+    ['flat', 'sharp', 'nat'].forEach(function (n) {
+      var b = { t: n, s: 0 }; [.56, .62, .68].forEach(function (k) { var R = raster(n, k); for (var dx = -.28; dx <= .281; dx += .0625) for (var dy = -2; dy <= 2; dy++) { var x = Math.round(g.x + (BY[n] + dx) * S), s = like(T, R, x, row(g.p) + dy); if (s > b.s) { b.s = s; b.x = x; } } }); L.push(b);
+    });
+    // Then by its upright strokes: a flat has one, up on the left; a natural
+    // one down on the right as well; a sharp both, each both ways.
+    function up(xa, xb, ya, yb) { var m = 0; for (var x = Math.round(g.x + xa * S); x <= g.x + xb * S; x++) { var v = 0, n = 0; for (var y = Math.round(ya * S); y <= yb * S; y++) { if (onLine(row(g.p) + y)) continue; n++; v += at(T0, x, row(g.p) + y); } if (n) m = Math.max(m, v / n); } return m; }
+    var ul = up(-1.36, -1.06, -.95, -.45), ur = up(-1, -.74, -.86, -.44), dr = up(-1, -.74, .52, .86);
+    if (ur < .42 && (dr < .3 || dr < .6 * ul)) return L[0].s > .4 && ul > .13 ? L[0] : null;
+    var o = L[1].s + (ur > .3 ? .05 : -.05) > L[2].s ? L[1] : L[2]; return o.s > .45 ? o : null;
+  }
+  // Is it a piece of something else that is known by its shape: a rest's
+  // foot, a sharp, a flat or a natural of the usual size?
+  function otherly(T, g) {
+    var a = g.x - .84 * S, b = g.x + .84 * S, i;
+    for (i = -1; i <= 1; i++) if (seek(T, 'r4', [.92, 1.05], Math.round(a), Math.round(b), row(Math.round((g.p - 2) / 2) * 2 + 2 * i), 1, 2).s > .6) return true;
+    return ['sharp', 'nat', 'flat'].some(function (n) { for (var q = -3; q <= 3; q++) if (seek(T, n, [.9, 1.05], Math.round(a), Math.round(b), row(g.p + q), 1, 2).s > (n === 'flat' ? .74 : .66)) return true; return false; });
+  }
+  function graces(T, cs, bx, from) {
+    var out = [];
+    cs.forEach(function (c) {
+      if (c.whole ? c.s < .7 : sure(c) < .72) return;
+      var left = Math.min.apply(null, c.heads.map(function (h) { return h.x; })), lo = Math.max(from || 0, left - 5 * S);
+      cs.forEach(function (q) { if (q !== c && !(q.whole ? q.s < .7 : sure(q) < .72) && q.hx < left - .9 * S) lo = Math.max(lo, Math.max.apply(null, q.heads.map(function (h) { return h.x; })) + .9 * S); });
+      bx.forEach(function (b) { if (b < left) lo = Math.max(lo, b + .5 * S); });
+      var L = [], a = c.heads[0].p - 7, b = c.heads[c.heads.length - 1].p + 7;
+      for (var p = a; p <= b; p++) for (var x = Math.round(lo); x <= left - .95 * S; x++) for (var dy = -1; dy <= 1; dy++) {
+        var y = row(p) + dy; if (T.d[y * T.w + x] < .5) continue;
+        var s = smallHead(T, x, y); if (s < .42) continue;
+        var st = smallStem(T, x, y); if (!st || st.len < 1.7 || st.len > 2.8) continue;
+        L.push({ p: p, x: x, y: y, s: s + .2 * st.on - .02 * Math.abs(dy), len: st.len, sx: x + st.dx });
+      }
+      L.sort(function (m, n) { return n.s - m.s; });
+      var K = []; L.forEach(function (g) { if (g.s > .815 && K.length < 4 && !K.some(function (k) { return Math.abs(k.x - g.x) < .8 * S; })) K.push(g); });
+      K = K.filter(function (g) { return g.s > .95 || !otherly(T, g); });
+      // each beside the next: the last of them just before the note itself
+      K.sort(function (m, n) { return n.x - m.x; });
+      var at0 = left, keep = []; K.forEach(function (g) { if (at0 - g.x < (keep.length ? 2 : 3.6) * S) { keep.push(g); at0 = g.x; } });
+      if (!keep.length) return;
+      // a sign of its own, as small as it is
+      keep.forEach(function (g) {
+        var a = smallSign(T, g); if (a) { g.acc = a.t; g.accS = a.s; } g.x0 = a ? a.x - .3 * S : g.x - .5 * S;
+      });
+      c.gr = keep.reverse(); out = out.concat(keep);
+    });
+    return out;
   }
   // How sure a note is: heads as black (or as ringed) as heads are, on a stem
   // as long as stems are. A sharp or a natural has upright strokes too, and
@@ -686,6 +813,7 @@
       var left = Math.min.apply(null, c.heads.map(function (h) { return h.x; })), lim = left - 3.8 * S;
       cs.forEach(function (q) { if (q !== c && q.q > .8 && q.hx < left - .9 * S) lim = Math.max(lim, Math.max.apply(null, q.heads.map(function (h) { return h.x; })) + .6 * S); });
       bx.forEach(function (b) { if (b < left) lim = Math.max(lim, b + 3); });
+      if (c.gr) lim = Math.max(lim, c.gr[c.gr.length - 1].x + .5 * S);
       if (left - lim > S) c.heads.forEach(function (h) {
         ['sharp', 'flat', 'nat'].forEach(function (n) {
           for (var to = left - .5 * S, z = 0; z < 2; z++) { var q = seek(T, n, [.9, 1.05], lim, to, row(h.p), 2, 2); if (q.s < .5) break; q = seek(T, n, [q.k], q.x - 2, q.x + q.w + 2, row(h.p), 2, 1); all.push({ p: h.p, t: n, s: q.s, x: q.x, w: q.w, h: h, c: c }); to = q.x + 2; if (to - lim < S) break; }
@@ -755,6 +883,63 @@
     return K;
   }
 
+  // ---------- growing louder, dying away ----------
+  // The room over the top staff (0), between two (1...) or under the last, as
+  // a picture of its own: level, whatever the staves do either side of it.
+  function room(P, SY, g, up) {
+    var st = SY.staves.map(function (s) { return s.T.st; }), a = st[g - 1], b = st[g], x0 = Math.round(SY.x0), W = Math.round(SY.x1 - SY.x0) + 1, X, H = 0, n = 0;
+    function top(x) { var q; if (a) { q = a.at(x); return q.y + 4.2 * q.g; } q = b.at(x); return q.y - (up || 8) * q.g; }
+    function end(x) { var q; if (b) { q = b.at(x); return q.y - .2 * q.g; } q = a.at(x); return q.y + 12 * q.g; }
+    for (X = 0; X < W; X += 16) { H += end(x0 + X) - top(x0 + X); n++; } H = Math.round(H / n); if (H < 2 * S) return null;
+    var d = new Float32Array(W * H);
+    for (X = 0; X < W; X++) { var t = top(x0 + X), k = (end(x0 + X) - t) / H; for (var y = 0; y < H; y++) d[y * W + X] = Math.min(1, sample(P.d, P.w, P.h, x0 + X, t + y * k) / P.ink); }
+    return { d: d, w: W, h: H, x0: x0 };
+  }
+  // Thin strokes going across, straight and nearly level, followed from left
+  // to right over what crosses them: { x0, x1, at(x) }.
+  function threads(R) {
+    var on = [], done = [], most = .44 * S, w = R.w, h = R.h;
+    for (var x = 0; x < w; x++) {
+      var run = 0, L = [];
+      for (var y = 0; y <= h; y++) { var v = y < h ? R.d[y * w + x] : 0; if (v > .36) run++; else { if (run && run <= most) { var a = 0, b = 0; for (var j = y - run - 1; j <= y; j++) { var q = j >= 0 && j < h ? R.d[j * w + x] : 0; a += q * j; b += q; } L.push(a / b); } run = 0; } }
+      on.forEach(function (t) { t.want = t.n < 6 ? t.y : t.y + t.m * (x - t.x); t.got = -1; });
+      L.forEach(function (c) { var best = null; on.forEach(function (t) { var d = Math.abs(c - t.want); if (t.got < 0 && d < 1.5 + .04 * (x - t.x) && (!best || d < best.d)) best = { d: d, t: t }; }); if (best) best.t.got = c; else on.push({ x0: x, x: x, y: c, m: 0, n: 1, P: [x, c], got: c, want: c }); });
+      on = on.filter(function (t) {
+        if (t.got >= 0) { if (t.x < x) { t.P.push(x, t.got); t.n++; t.x = x; t.y = t.got; if (t.n > 5) { var k = Math.min(t.n - 1, 24), i = t.P.length - 2, m = (t.P[i + 1] - t.P[i + 1 - 2 * k]) / (t.P[i] - t.P[i - 2 * k]); t.m = Math.max(-.3, Math.min(.3, m)); } } return true; }
+        if (x - t.x < .9 * S) return true; done.push(t); return false;
+      });
+    }
+    return done.concat(on).filter(function (t) { return t.x - t.x0 > 1.3 * S && t.n > .72 * (t.x - t.x0); }).map(function (t) {
+      var n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, i; for (i = 0; i < t.P.length; i += 2) { n++; sx += t.P[i]; sy += t.P[i + 1]; sxx += t.P[i] * t.P[i]; sxy += t.P[i] * t.P[i + 1]; }
+      var m = (n * sxy - sx * sy) / (n * sxx - sx * sx), c = (sy - m * sx) / n, e = 0; for (i = 0; i < t.P.length; i += 2) { var d = t.P[i + 1] - m * t.P[i] - c; e += d * d; }
+      return { x0: t.x0, x1: t.x, m: m, c: c, e: Math.sqrt(e / n), at: function (x) { return m * x + c; } };
+    }).filter(function (t) { return Math.abs(t.m) < .24; });
+  }
+  // Two of them that meet at one end and stand open at the other.
+  function hairs(P, SY) {
+    var out = [];
+    for (var g = 0; g <= SY.staves.length; g++) {
+      var R = room(P, SY, g); if (!R) continue; var L = threads(R).filter(function (t) { return t.e < .8; }), K = [];
+      L.forEach(function (a) { L.forEach(function (b) {
+        if (a === b) return; var x0 = Math.max(a.x0, b.x0), x1 = Math.min(a.x1, b.x1), lap = x1 - x0; if (lap < .34 * Math.max(a.x1 - a.x0, b.x1 - b.x0) || lap < 1.2 * S) return;
+        var gl = b.at(x0) - a.at(x0), gr = b.at(x1) - a.at(x1); if (gl < 0 || gr < 0) return;
+        var up = gr > gl, wide = Math.max(gl, gr) / S, thin = Math.min(gl, gr) / S; if (wide < .45 || wide > 2.4 || thin > .6 * wide) return;
+        // Both lean, one each way; the open ends are one over the other.
+        var ma = up ? -a.m : a.m, mb = up ? b.m : -b.m; if (ma < -.004 || mb < -.004 || Math.max(ma, mb) > 6 * Math.min(ma, mb) + .02) return;
+        if (Math.abs(up ? a.x1 - b.x1 : a.x0 - b.x0) > 1.3 * S) return;
+        var meet = x0 - gl / ((gr - gl) / lap), open = up ? Math.max(a.x1, b.x1) : Math.min(a.x0, b.x0), len = Math.abs(meet - open) / S;
+        // (Nothing is there past where they were lost sight of: they did not
+        // meet, the line of music ended.)
+        var cut = up ? meet < -.5 * S : meet > R.w + .5 * S; if (cut) { meet = up ? Math.min(x0, S) : Math.max(x1, R.w - S); len = Math.abs(meet - open) / S; }
+        if (len < 2.1 || len < 2.1 * wide || len > 70) return;
+        K.push({ g: g, w: up ? '<' : '>', x: R.x0 + Math.min(meet, open), x2: R.x0 + Math.max(meet, open), cut: cut, s: lap / S - 6 * (a.e + b.e) / S, y: (a.at(x0) + b.at(x0)) / 2, wide: wide });
+      }); });
+      K.sort(function (a, b) { return b.s - a.s; });
+      K.forEach(function (k) { if (!out.some(function (o) { return o.g === g && Math.min(o.x2, k.x2) - Math.max(o.x, k.x) > .3 * Math.min(o.x2 - o.x, k.x2 - k.x) && Math.abs(o.y - k.y) < 2.5 * S; })) out.push(k); });
+    }
+    return out.sort(function (a, b) { return a.x - b.x; });
+  }
+
   // ---------- one line of music ----------
   function readSystem(P, sy, first) {
     // Where the page is known to have letters (a PDF's words, "mf"), what
@@ -763,11 +948,18 @@
     var Q = sy.staves.map(function (i) { var T = P.strips[i]; return { st: stems(T), hd: heads(T, 0, T.w).filter(function (h) { return !letter(T, h); }) }; });
     // The stems of one chord, in line on every staff and as tall as the staff,
     // look like a bar line; but a bar line has no head at its foot.
-    var bars = sy.bars.filter(function (b, z) {
-      if (b.dbl || z === sy.bars.length - 1) return true;
-      var no = 0; Q.forEach(function (q, k) { var T = P.strips[sy.staves[k]], x = (b.x + b.xb) / 2 - T.x0; if (q.st.some(function (t) { return Math.abs(t.x - x) < .3 * S && (Math.abs(t.y0 - row(8)) > .3 * S || Math.abs(t.y1 - row(0)) > .3 * S) && q.hd.some(function (h) { var d = Math.abs(h.x - x) / S; return h.s > .9 && d > .3 && d < .95 && (Math.abs(h.y - t.y0) < .9 * S || Math.abs(h.y - t.y1) < .9 * S); }); })) no++; });
-      return no <= Q.length * .5;
+    var stemmy = sy.bars.map(function (b, z) {
+      if (b.dbl || z === sy.bars.length - 1) return [0, 0];
+      var no = [0, 0]; Q.forEach(function (q, k) { var T = P.strips[sy.staves[k]], x = (b.x + b.xb) / 2 - T.x0, best = 0; q.st.forEach(function (t) { if (Math.abs(t.x - x) < .3 * S && (Math.abs(t.y0 - row(8)) > .3 * S || Math.abs(t.y1 - row(0)) > .3 * S)) q.hd.forEach(function (h) { var d = Math.abs(h.x - x) / S; if (d > .3 && d < .95 && (Math.abs(h.y - t.y0) < .9 * S || Math.abs(h.y - t.y1) < .9 * S)) best = Math.max(best, h.s + (h.t === 'h' ? .3 : 0)); }); }); if (best > .9) no[0]++; if (best > .76) no[1]++; });
+      return no;
     });
+    var bars = sy.bars.filter(function (b, z) {
+      if (stemmy[z][0] > Q.length * .5) return false;
+      // No bar is so narrow that one could stand so close by the last: of the
+      // two, the one with heads on it is a stem.
+      return ![z - 1, z + 1].some(function (i) { var p = sy.bars[i]; return p && (i < z ? b.x - p.xb : p.x - b.xb) < 3 * S && (stemmy[z][1] > stemmy[i][1] && stemmy[z][1] >= Q.length * .5); });
+    });
+    repeats(P, sy, bars);
     var SY = { staves: [], x0: sy.x0, x1: sy.x1, bars: bars };
     sy.staves.forEach(function (i, k) {
       var T = P.strips[i], x0 = sy.x0 - T.x0, bx = bars.map(function (b) { return b.x - T.x0; });
@@ -784,8 +976,10 @@
       var T = s.T, from = (s.signs.n ? s.signs.x : s.clef.x2 || s.x0) + .3 * S;
       if (s.time && SY.staves.filter(function (q) { return q.time && q.time.t === s.time.t; }).length > SY.staves.length * .5) from = Math.max(from, s.time.x2);
       var cs = chords(T, s.stems, s.hd.filter(function (h) { return h.x > from && !s.turns.some(function (q) { return SY.staves.filter(function (z) { return z.turns.some(function (w) { return w.bar === q.bar && w.n === q.n; }); }).length >= SY.staves.length * .5 && h.x > q.x - 4 && h.x < q.x2 + 4; }); }), s.bx.concat([s.x0]));
+      var gr = graces(T, cs, s.bx, from), small = function (x, p) { return gr.some(function (g) { return Math.abs(g.x - x) < .7 * S && Math.abs(g.p - p) < 3; }); };
+      if (gr.length) cs = cs.filter(function (c) { return !c.heads.every(function (h) { return small(h.x, h.p); }); });
       cs = accidentals(T, cs, s.bx);
-      s.rs = rests(T, cs, s.bx, Math.round(from));
+      s.rs = rests(T, cs, s.bx, Math.round(from)).filter(function (r) { return !gr.some(function (g) { return r.x + r.w > g.x0 && r.x < g.x + .6 * S && Math.abs(4 + r.sh - g.p) < 6; }); });
       cs = cs.filter(function (c) { return c.q > (c.heads.length > 1 || c.hollow ? .6 : .67) && !s.rs.some(function (r) { return Math.abs(r.hx - c.hx) < S && restly(r, c); }); });
       s.clefs = [{ x: -1, t: s.clef.t }].concat(clefs(T, cs, from));
       // A small clef is no note and no rest.
@@ -796,7 +990,7 @@
     // A first bar with nothing in it is no bar: the strokes of a key or a time
     // signature, one over the other on every staff.
     if (SY.bars.length > 2 && SY.staves.every(function (s) { return !s.cs.some(function (c) { return c.bar === 0; }) && !s.rs.some(function (r) { return r.bar === 0; }); })) {
-      SY.bars = SY.bars.slice(1);
+      if (SY.bars[0].from) SY.from = SY.bars[0].from; SY.bars = SY.bars.slice(1);
       SY.staves.forEach(function (s) { s.bx = s.bx.slice(1); s.turns = s.turns.filter(function (q) { return q.bar > 1; }); s.turns.forEach(function (q) { q.bar--; }); s.cs.concat(s.rs).forEach(function (e) { e.bar--; }); });
     }
   }
@@ -913,7 +1107,7 @@
   function page(gray, w, h, words) {
     var P = open(gray, w, h); if (!P || !P.staves.length) return null;
     if (words && words.length) P.said = tokens(P, words).map(function (t) { return [t.x - .1 * S, t.y - .8 * t.h, t.x2 + .1 * S, t.y + .3 * t.h]; });
-    var out = { P: P, systems: systems(P).map(function (sy) { var SY = readSystem(P, sy); read1(P, SY); return SY; }) };
+    var last = null, out = { P: P, systems: systems(P).map(function (sy) { var SY = readSystem(P, sy); read1(P, SY); SY.hairs = hairs(P, SY); SY.ends = endings(P, SY, last); last = SY.staves[SY.staves.length - 1].T.st; return SY; }) };
     return out;
   }
   var METERS = { 96: '4/4', 72: '3/4', 144: '12/8', 48: '2/4', 108: '9/8', 36: '3/8', 120: '5/4', 192: '4/2', 84: '7/8' };
@@ -955,11 +1149,12 @@
   }
   // A bar shorter than the rest: before the first one, before a double bar or
   // at the end of a line, the other part of it after. Every staff runs out
-  // at the same place, and nothing has to be bent to make it so.
-  function shorter(SY, b, BL, st) {
+  // at the same place, and nothing has to be bent to make it so. (first: the
+  // piece begins with it, and a quaver may be all there is of it.)
+  function shorter(SY, b, BL, st, first) {
     function mean1(L) { var c = 0, n = 0; L.forEach(function (q) { if (q.ev.length) { c += q.r.c; n++; } }); return n ? c / n : 9; }
     var full = mean1(st), best = null; if (full < .8) return null;
-    for (var t = 24; t < BL; t += 12) { var L = solveBar(SY, b, t), c = mean1(L) + (t % 24 ? .1 : 0); if (!best || c < best.c - .01) best = { c: c, len: t, st: L }; }
+    for (var t = first ? 12 : 24; t < BL; t += 12) { var L = solveBar(SY, b, t), c = mean1(L) + (t % 24 ? .1 : 0); if (!best || c < best.c - .01) best = { c: c, len: t, st: L }; }
     return best && best.c < full - .7 && best.c < .7 ? best : null;
   }
   function score(pages) {
@@ -973,7 +1168,7 @@
       SY.bars.forEach(function (bar, b) {
         var st = solveBar(SY, b, SY.run.BL); if (bar.open && b && (bar.x - SY.bars[b - 1].xb) < .4 * (SY.bars[b - 1].x - (b > 1 ? SY.bars[b - 2].xb : SY.x0)) || bar.open && !st.some(function (q) { return q.ev.length; })) return;
         if (!b) now = SY.key; if (SY.keys[b] != null) now = SY.keys[b];
-        var B = { SY: SY, b: b, BL: SY.run.BL, meter: SY.run.meter, key: now, staves: st, len: SY.run.BL, off: 0 }, sh = shorter(SY, b, B.BL, st);
+        var B = { SY: SY, b: b, BL: SY.run.BL, meter: SY.run.meter, key: now, staves: st, len: SY.run.BL, off: 0 }, sh = shorter(SY, b, B.BL, st, !out.length);
         if (sh) { B.len = sh.len; B.staves = sh.st; }
         out.push(B);
       });
@@ -986,7 +1181,12 @@
         var said = {}, cl; B.notes = B.notes || [];
         L.forEach(function (n) {
           cl = 'G'; q.s.clefs.forEach(function (c) { if (c.x < n.e.hx) cl = c.t; });
-          n.e.heads.forEach(function (h) { var step = h.p + (cl === 'F' ? 18 : 30); if (h.acc) said[step] = h.acc === 'sharp' ? 1 : h.acc === 'flat' ? -1 : 0; var a = said[step] != null ? said[step] : keyAlt(B.key, step); B.notes.push({ q: q, st: B.SY.staves.indexOf(q.s), e: n.e, h: h, step: step, alt: a, m: pitch(h.p, cl, a), t: n.t, d: n.d, v: n.v }); });
+          n.e.heads.forEach(function (h) { var step = h.p + (cl === 'F' ? 18 : 30); if (h.acc) said[step] = h.acc === 'sharp' ? 1 : h.acc === 'flat' ? -1 : 0; var a = said[step] != null ? said[step] : keyAlt(B.key, step); B.notes.push({ q: q, st: B.SY.staves.indexOf(q.s), e: n.e, h: h, step: step, alt: a, m: pitch(h.p, cl, a), t: n.t, d: n.d, v: n.v, B: B }); });
+          // Its grace notes go to the head they lead to: the nearest one.
+          if (n.e.gr && !n.e.gr.done) {
+            n.e.gr.done = true; var mine = B.notes.filter(function (z) { return z.e === n.e; }), end = n.e.gr[n.e.gr.length - 1], to = mine.sort(function (y, z) { return Math.abs(y.h.p - end.p) - Math.abs(z.h.p - end.p); })[0];
+            if (to) to.g = n.e.gr.map(function (g) { var st = g.p + (cl === 'F' ? 18 : 30); return pitch(g.p, cl, g.acc ? g.acc === 'sharp' ? 1 : g.acc === 'flat' ? -1 : 0 : said[st] != null && !(st === to.step && to.h.acc) ? said[st] : keyAlt(B.key, st)); });
+          }
         });
       });
     });
@@ -1008,6 +1208,17 @@
       by.forEach(function (g) {
         var m = g.L.reduce(function (a, n) { return a + n.arc; }, 0) / g.L.length, cross = g.L[0].t + g.L[0].d >= B.len, all = g.L.length > 1 && m > .62;
         g.L.forEach(function (n) { if (all ? n.arc > .3 : n.arc > (cross ? .85 : g.L.length > 1 ? .8 : .72)) { n.tie = n.next; n.next.held = n; if (!n.next.h.acc) n.next.m = n.m; } });
+      });
+    });
+    // Growing and dying away: from when to when. One that runs to the end of a
+    // line goes on where the next begins.
+    var DD = { bars: out };
+    sys.forEach(function (SY, i) {
+      var at = placer(DD, SY); (SY.hairs || []).forEach(function (h) { if (h.on) return; var a = at.when(h.x, true), b = at.till(h.x2); if (a) { h.B = a.B; h.t = a.t; } if (b) { h.E = b.B; h.e = b.t; } });
+      var N = sys[i + 1]; if (!N) return;
+      SY.hairs.forEach(function (h) {
+        if (h.x2 < SY.x1 - 3 * S || !N.hairs) return; var up = h.w === '<', q = N.hairs.filter(function (z) { return z.g === h.g && z.w === h.w && !z.on && z.x < N.x0 + 12 * S; })[0]; if (!q || (up ? h.wide > q.wide : h.wide < q.wide)) return;
+        var b = placer(DD, N).till(q.x2); if (b) { h.E = b.B; h.e = b.t; q.on = h; }
       });
     });
     // Their numbers, and where in its bar a short one stands.
@@ -1084,6 +1295,16 @@
     var out = new Array(n).fill(-1); i = n; j = m; while (i > 0) { if (F[i][j] === 1) { out[i - 1] = j - 1; i--; j--; } else if (F[i][j] === 0 && j) j--; else i--; }
     return out;
   }
+  // Where to go from here: "D.S. al Coda", "To Coda", "Fine"...
+  var ROAD = /^(d\.? ?[sc]\.?|dal|da|segno|capo|al|to|coda|fine)[.,]?$/i;
+  function roads(SY, g, L) {
+    var at = [], line = ''; L.forEach(function (t) { at.push(line.length); line += t.s + ' '; });
+    function find(re, k, al) { var m = re.exec(line); if (!m) return; var a = m.index + m[0].search(/\S/), z = a + m[0].trim().length, i = 0, j = 0; at.forEach(function (c, n) { if (c <= a) i = n; if (c < z) j = n; }); SY.roads.push({ k: k, al: al, g: g, x: L[i].x, x2: L[j].x2 }); }
+    var al = /\bal(?:la)?\s+(coda|fine)\b/i.exec(line); al = al ? al[1].toLowerCase() : null;
+    find(/(^|\s)d\. ?s\.?(?=\s)|\bdal\s+segno/i, 'ds', al); find(/(^|\s)d\. ?c\.?(?=\s)|\bda\s+capo/i, 'dc', al);
+    find(/\bto\s+coda\b/i, 'to'); if (!/\b(al|alla|to)\s+coda\b/i.test(line)) find(/(^|\s)coda(?=\s)/i, 'coda');
+    line = line.replace(/\bal\s+fine\b/gi, function (m) { return m.replace(/./g, '_'); }); find(/(^|\s)fine\.?(?=\s)/i, 'fine');
+  }
   // One line of music as a picture, level and on white, with what is written
   // over and under it: for the words of a photograph, which are read apart.
   function crop(pg, si) {
@@ -1095,14 +1316,42 @@
   // Rows of words somebody else read off such a picture ({ kind, y, verse,
   // pieces: [{ w, x }] }, in thousandths of it) as rows of ours.
   function heard(SY, R, belongs) {
-    var c = SY.crop; SY.ai = true;
+    var c = SY.crop; SY.ai = true; SY.nums = [];
     (R || []).forEach(function (r) {
       var y = c.y0 + (+r.y || 0) / 1000 * c.h, h = 1.7 * S, L = (r.pieces || []).filter(function (q) { return q && q.w; }).map(function (q) { var x = c.x0 + (+q.x || 0) / 1000 * c.w, w = String(q.w).length * .45 * h; return { s: plain(q.w).trim(), x: x - w / 2, x2: x + w / 2, y: y, h: h }; }).filter(function (t) { return t.s; }); if (!L.length) return;
       var g = belongs({ x: (SY.x0 + SY.x1) / 2, y: y }); if (g < 0) { for (var k = 1; k < 9 && g < 0; k++) { g = belongs({ x: (SY.x0 + SY.x1) / 2, y: y + k * S * .5 }); if (g < 0) g = belongs({ x: (SY.x0 + SY.x1) / 2, y: y - k * S * .5 }); } if (g < 0) return; }
       if (r.kind === 'chords') L.forEach(function (t) { t.s = t.s.replace(/\s+/g, ''); if (CHORD.test(t.s)) SY.names.push({ g: g, x: t.x, x2: t.x2, h: h, w: t.s, ai: true }); });
-      else if (r.kind === 'playing') L.forEach(function (t) { var b = /=\s*(?:c\.?|ca\.?)?\s*(\d{2,3})\b/.exec(t.s); if (b && g === 0) SY.bpm = +b[1]; else if (LOUD.test(t.s) || PLAYED.test(t.s) && t.s.length < 24) SY.played.push({ g: g, x: t.x, x2: t.x2, w: t.s, words: !LOUD.test(t.s), ai: true }); });
+      else if (r.kind === 'playing') roads(SY, g, L), L.forEach(function (t) { if (/^\d(?:\s*[.,&-]\s*\d)*\.?$/.test(t.s)) { SY.nums.push(t); return; } var b = /=\s*(?:c\.?|ca\.?)?\s*(\d{2,3})\b/.exec(t.s); if (b && g === 0) SY.bpm = +b[1]; else if (LOUD.test(t.s) || PLAYED.test(t.s) && t.s.length < 24) SY.played.push({ g: g, x: t.x, x2: t.x2, w: t.s, words: !LOUD.test(t.s), ai: true }); });
       else if (g > 0) { if (r.verse && !/^\d+[.)]?$/.test(L[0].s)) L.unshift({ s: String(r.verse).replace(/\D+$/, '') + '.', x: L[0].x - 2 * S, x2: L[0].x - S, y: y, h: h }); SY.lyr.push({ g: g, y: y, h: h, L: L, ai: true }); }
     });
+  }
+  // Where on a line of music something is, in time. cols: every moment there is
+  // a note or a rest at, on one staff or any, across the page.
+  function placer(D, SY) {
+    var bars = D.bars.filter(function (B) { return B.SY === SY; });
+    function cols(which) { var C = []; bars.forEach(function (B) { B.staves.forEach(function (q, k) { if (which != null && k !== which) return; q.r.v.forEach(function (v) { v.ev.forEach(function (e, i) { if (v.r.on[i] == null) return; var X = e.hx + q.s.T.x0, z = C.filter(function (c) { return c.B === B && c.t === v.r.on[i]; })[0]; if (z) { if (!e.rest && z.rest) { z.x = X; z.rest = false; } } else C.push({ B: B, t: v.r.on[i], x: X, rest: !!e.rest }); }); }); }); }); return C.sort(function (a, b) { return a.x - b.x; }); }
+    var any = cols(null);
+    function left(B) { return B.b ? SY.bars[B.b - 1].xb : SY.x0; }
+    // Over and between: at the note it stands over, or the beat.
+    function when(x, sign) {
+      var B = bars.filter(function (b) { return x > left(b) - .8 * S && x <= SY.bars[b.b].x + .2 * S; }).pop(); if (!B) return null;
+      var C = any.filter(function (c) { return c.B === B; }), best = null; C.forEach(function (c) { var d = Math.abs(c.x - x); if (!best || d < best.d) best = { d: d, t: c.t }; }); if (!C.length) return { B: B, t: 0 };
+      if (best.d < (sign ? .8 : 1.5) * S || x < C[0].x) return { B: B, t: x < C[0].x && best.d >= 1.5 * S ? 0 : best.t };
+      var a = null, b = null; C.forEach(function (c) { if (c.x <= x) a = c; else if (!b) b = c; }); var xb = SY.bars[B.b].x, t = a.t + ((b ? b.t : B.len) - a.t) * (x - a.x) / ((b ? b.x : xb) - a.x);
+      // (A sign begins on any half of a beat, a word on the beat.)
+      return { B: B, t: Math.max(a.t, Math.min(B.len - 12, Math.round(t / (sign ? 12 : 24)) * (sign ? 12 : 24))) };
+    }
+    // Where a sign that goes on until x ends: at the note it runs up to, or
+    // with its bar.
+    function till(x) {
+      var B = bars.filter(function (b) { return x > left(b) - .2 * S && x <= SY.bars[b.b].x + .8 * S; })[0]; if (!B) return null;
+      var C = any.filter(function (c) { return c.B === B; }), a = null, b = null; C.forEach(function (c) { if (c.x <= x + .3 * S) a = c; else if (!b) b = c; });
+      if (!a) return { B: B, t: 0 }; var bx = b ? b.x : SY.bars[B.b].x, bt = b ? b.t : B.len;
+      if (bx - x < 2.2 * S || !(bx > a.x)) return { B: B, t: bt };
+      if (x - a.x < .6 * S && a.t) return { B: B, t: a.t };
+      return { B: B, t: Math.max(a.t + 6, Math.min(bt, Math.round((a.t + (bt - a.t) * (x - a.x) / (bx - a.x)) / 12) * 12)) };
+    }
+    return { cols: cols, any: any, when: when, till: till, bars: bars };
   }
   function text(D, pages) {
     pages.forEach(function (pg, pi) {
@@ -1110,17 +1359,24 @@
       var P = pg.P, all = pg.text ? tokens(P, pg.text) : [], S0 = pg.systems;
       S0.forEach(function (SY, si) {
         var bars = D.bars.filter(function (B) { return B.SY === SY; }), st = SY.staves.map(function (s) { return s.T.st; }), prev = si ? S0[si - 1] : null, next = S0[si + 1];
-        SY.lyr = []; SY.names = []; SY.played = [];
+        SY.lyr = []; SY.names = []; SY.played = []; SY.roads = [];
         function yOf(k, x, line) { var a = st[k].at(x); return a.y + line * a.g; }
         function belongs(t) {
           for (var k = 0; k < st.length; k++) { var top = yOf(k, t.x, 0), bot = yOf(k, t.x, 4); if (t.y < top + .3 * S) { if (!k) { var up = prev ? (prev.staves[prev.staves.length - 1].T.st.at(t.x).y + 4 * S + top) / 2 : top - 12 * S; return t.y > Math.min(up, top - 6 * S) && t.y > top - 13 * S ? 0 : -1; } return k; } if (t.y < bot + .4 * S) return -1; }
           var b2 = yOf(st.length - 1, t.x, 4), dn = next ? (next.staves[0].T.st.at(t.x).y + b2) / 2 + 1 : b2 + 10 * S; return t.y < dn && t.y < b2 + 12 * S ? st.length : -1;
         }
-        if (pg.read) { if (SY.crop) heard(SY, pg.read[si], belongs); return; }
+        if (pg.read) {
+          if (!SY.crop) return; heard(SY, pg.read[si], belongs);
+          // (Its places are rough, so the numbers go to the brackets in order.)
+          var bk = SY.ends.filter(function (e) { return !e.cont; }), nb = SY.nums.sort(function (a, b) { return a.x - b.x; }); if (bk.length === nb.length) bk.forEach(function (e, i) { e.no = nb[i].s.match(/\d/g).map(Number); });
+          return;
+        }
         var gaps = {}; all.forEach(function (t) { var g = belongs(t); if (g >= 0 && t.x2 > SY.x0 + .5 * S && t.x < SY.x1 + S) (gaps[g] = gaps[g] || []).push(t); });
         Object.keys(gaps).forEach(function (g) {
           g = +g; var R = rows(gaps[g]);
+          if (g === 0) SY.ends.forEach(function (e) { var a = st[0].at(e.x), t = gaps[0].filter(function (t) { return /^\d/.test(t.s) && t.x > e.x - .6 * S && t.x < e.x + 2.6 * S && Math.abs(t.y - (a.y + (e.y + 1.3) * a.g)) < 1.7 * S; })[0]; if (t) e.no = (t.s.match(/\d/g) || []).map(Number); });
           R.forEach(function (r) {
+            roads(SY, g, r.L);
             var line = r.L.map(function (t) { return t.s; }).join(' '), nm = maybe(r) ? names(P, r, SY.key) : { L: r.L }, ok = nm.L.filter(function (t) { return CHORD.test(t.s) && t.s.length < 16; }).length;
             // How it is played: known words, or p and f by themselves.
             var rest = [], pl = null;
@@ -1145,13 +1401,12 @@
     D.sys.forEach(function (SY) {
       if (!SY.rows) return;
       var bars = D.bars.filter(function (B) { return B.SY === SY; }), P = pages[SY.page].P;
-      function cols(which) { var C = []; bars.forEach(function (B) { B.staves.forEach(function (q, k) { if (which != null && k !== which) return; q.r.v.forEach(function (v) { v.ev.forEach(function (e, i) { if (v.r.on[i] == null) return; var X = e.hx + q.s.T.x0, z = C.filter(function (c) { return c.B === B && c.t === v.r.on[i]; })[0]; if (z) { if (!e.rest && z.rest) { z.x = X; z.rest = false; } } else C.push({ B: B, t: v.r.on[i], x: X, rest: !!e.rest }); }); }); }); }); return C.sort(function (a, b) { return a.x - b.x; }); }
-      var sung = cols(SY.sung).filter(function (c) { return !c.rest; }), any = cols(null);
+      var cols = placer(D, SY).cols, sung = cols(SY.sung).filter(function (c) { return !c.rest; }), any = cols(null);
       SY.rows.forEach(function (r) {
         var L = [], no = null;
         r.L.forEach(function (t) {
-          var p = L[L.length - 1], s = t.s; var m = !L.length && /^(\d+(?:[-,]\d+)*)[.)]?$/.exec(s); if (m) { no = m[1]; return; }
-          m = !L.length && /^(\d+(?:[-,]\d+)*)[.)](.+)$/.exec(s); if (m) { no = m[1]; t = { s: m[2], x: t.x + (t.x2 - t.x) * .3, x2: t.x2, y: t.y, h: t.h }; s = m[2]; }
+          var p = L[L.length - 1], s = t.s; var m = !L.length && /^\(?(\d+(?:[-,]\d+)*)[.)]{0,2}$/.exec(s); if (m) { no = m[1]; return; }
+          m = !L.length && /^\(?(\d+(?:[-,]\d+)*)(?:\.\)|[.)])(.+)$/.exec(s); if (m) { no = m[1]; t = { s: m[2], x: t.x + (t.x2 - t.x) * .3, x2: t.x2, y: t.y, h: t.h }; s = m[2]; }
           if (/^[-_.]+$/.test(s)) { if (p && /^-+$/.test(s)) p.hy = true; return; }
           s = s.replace(/_+$/, ''); var hy = /[a-z']-$/i.test(s); s = s.replace(/-$/, ''); if (!s) return;
           if (/^-/.test(s)) { if (p) p.hy = true; s = s.replace(/^-+/, ''); }
@@ -1176,14 +1431,7 @@
         var at = fit(r.T, sung, dist);
         r.words = r.T.map(function (t, i) { var c = at[i] >= 0 ? sung[at[i]] : null; if (!c || Math.abs((t.x + t.x2) / 2 - c.x) > 3.2 * S && Math.abs(t.x - c.x) > 3.2 * S) c = null; return { w: t.s + (t.hy ? '-' : ''), B: c && c.B, t: c && c.t }; });
       });
-      // Over and between: at the note it stands over, or the beat.
-      function when(x) {
-        var B = bars.filter(function (b) { var i = SY.bars.indexOf(SY.bars[b.b]), l = i ? SY.bars[i - 1].xb : SY.x0; return x > l - .8 * S && x <= SY.bars[i].x + .2 * S; }).pop(); if (!B) return null;
-        var C = any.filter(function (c) { return c.B === B; }), best = null; C.forEach(function (c) { var d = Math.abs(c.x - x); if (!best || d < best.d) best = { d: d, t: c.t }; }); if (!C.length) return { B: B, t: 0 };
-        if (best.d < 1.5 * S || x < C[0].x) return { B: B, t: x < C[0].x && best.d >= 1.5 * S ? 0 : best.t };
-        var a = null, b = null; C.forEach(function (c) { if (c.x <= x) a = c; else if (!b) b = c; }); var xb = SY.bars[B.b].x, t = a.t + ((b ? b.t : B.len) - a.t) * (x - a.x) / ((b ? b.x : xb) - a.x);
-        return { B: B, t: Math.max(a.t, Math.min(B.len - 12, Math.round(t / 24) * 24)) };
-      }
+      var when = placer(D, SY).when;
       SY.names.forEach(function (n) {
         var a = when(n.ai ? (n.x + n.x2) / 2 : n.x + .55 * S); if (a) { n.B = a.B; n.t = a.t; }
       });
@@ -1218,70 +1466,198 @@
     }
     best.share = n ? best.v / 2 / n : 0; return best;
   }
+  // ...the first time it is sung: another later may be a letter liker.
+  function soonest(a, B, from) {
+    var r = find(a, B, from); if (r.share <= .5) return r;
+    for (var g = 0; g < 9; g++) { var q = r.a - from > a.length * .5 ? find(a, B.slice(0, r.a), from) : null; if (!q || q.share < Math.max(.5, r.share - .13)) break; r = q; }
+    return r;
+  }
+  // ---------- the order it is played in ----------
+  // The sign a "D.S." goes back to, by its shape, over the staff where a bar
+  // begins: the one most like it.
+  function segno(D, pages, before) {
+    var best = null;
+    D.sys.forEach(function (SY) {
+      var L = D.bars.filter(function (B) { return B.SY === SY && B.i <= before; }); if (!L.length) return;
+      var st = SY.staves[0].T.st, R = room(pages[SY.page].P, SY, 0, 9); if (!R) return; R.free = true;
+      L.forEach(function (B) {
+        var x = (B.b ? SY.bars[B.b - 1].xb : SY.x0) - R.x0;
+        [.7, .8, .9, 1, 1.1].forEach(function (k) { var Z = raster('segno', k); for (var X = Math.max(0, Math.round(x - 3 * S)); X <= x + (B.b ? 4.6 : 9) * S; X += 2) for (var y = Math.round(1.2 * S); y < R.h - S; y += 2) { if (at(R, X, y) < .3) continue; var s = likely(R, Z, X, y, best ? best.s : .5); if (s > (best ? best.s : .5)) best = { s: s, B: B }; } });
+      });
+    });
+    return best && best.B;
+  }
+  // What is written once and played again, marked on the bars: B.from and
+  // B.shut (a repeat begins, ends), B.end (the bracket it is under), B.rp (the
+  // repeat it is in: { a, backs, z, ends, times, verses: a line of words for
+  // each time }); and D.go, the way round by "D.S. al Coda".
+  function plan(D, pages) {
+    var L = D.bars, last = null, open = null, R = D.reps = [], out = 0, i, k;
+    function left(B) { return B.b ? B.SY.bars[B.b - 1].xb : B.SY.x0; }
+    function right(B) { return B.SY.bars[B.b].x; }
+    L.forEach(function (B, i) { B.i = i; B.rp = B.end = null; var p = L[i - 1], bar = B.SY.bars[B.b]; B.from = B.b ? !!B.SY.bars[B.b - 1].from : !!(B.SY.from || p && p.SY.bars[p.b].from); B.shut = !!bar.shut; });
+    D.sys.forEach(function (SY) {
+      var mine = L.filter(function (B) { return B.SY === SY; });
+      SY.ends.forEach(function (e) {
+        // (one that opens a line begins after its clef and key)
+        var bs = mine.filter(function (B) { return (left(B) > e.x - 1.7 * S || !B.b && e.x - left(B) < 12 * S && e.x < right(B) - 2 * S) && left(B) < e.x2 - S; }), K = null;
+        if (e.cont) { if (!open) return; K = open; bs = mine.filter(function (B) { return left(B) < e.x2 - S && (!B.end || B.end === K); }); } else if (bs.length) K = { no: e.no && e.no.length ? e.no : null, bars: [] };
+        if (!K) return; bs.forEach(function (B) { if (!B.end) { B.end = K; K.bars.push(B); } }); open = e.on ? K : null;
+      });
+      if (!SY.ends.length) open = null;
+    });
+    // Two brackets side by side are a repeat, whether or not its dots were seen.
+    L.forEach(function (B, i) { var n = L[i + 1]; if (B.end && n && n.end && n.end !== B.end && !B.shut) B.shut = true; });
+    function rowsAt(B) { return (B.SY.rows || []).filter(function (r) { return r.words && r.words.some(function (w) { return w.B === B; }); }).length; }
+    var a = 0;
+    for (i = 0; i < L.length; i++) {
+      if (L[i].from) a = i; if (!L[i].shut) continue;
+      var r = { a: a, backs: [i], ends: [], z: i, rows: 0 };
+      if (L[i].end) { r.ends.push(L[i].end); while (L[r.z + 1] && L[r.z + 1].end && r.ends.indexOf(L[r.z + 1].end) < 0) { var e = L[r.z + 1].end; r.ends.push(e); r.z = e.bars[e.bars.length - 1].i; if (L[r.z].shut) r.backs.push(r.z); else break; } }
+      for (k = r.a; k <= r.z; k++) { L[k].rp = r; if (!L[k].end) r.rows = Math.max(r.rows, rowsAt(L[k])); }
+      R.push(r); a = r.z + 1; i = r.z;
+    }
+    L.forEach(function (B) { if (!B.rp) out = Math.max(out, rowsAt(B)); });
+    R.forEach(function (r) {
+      // Brackets nobody numbered: the first time, the second...; under more
+      // verses than brackets, the first is for all but the last.
+      r.ends.forEach(function (e, i) { if (e.no) return; e.no = [i + 1]; if (r.ends.length === 2 && r.rows > 2 && out < 2) { e.no = []; for (var v = i ? r.rows : 1; v <= (i ? r.rows : r.rows - 1); v++) e.no.push(v); } });
+      var most = Math.max.apply(null, [0].concat.apply([0], r.ends.map(function (e) { return e.no; })));
+      r.verses = r.rows > 1 && (out < 2 || most === r.rows); r.times = Math.min(8, Math.max(2, most || (r.verses ? r.rows : 2)));
+    });
+    // The way round.
+    D.go = null; var J = null, to = [], coda = null, fine = [];
+    function under(SY, m) { var mine = L.filter(function (B) { return B.SY === SY; }); return mine.filter(function (b) { return m > left(b); }).pop() || mine[0]; }
+    D.sys.forEach(function (SY, si) {
+      var mine = L.filter(function (B) { return B.SY === SY; }); if (!mine.length) return;
+      (SY.roads || []).forEach(function (q) {
+        var m = (q.x + q.x2) / 2, N = D.sys[si + 1], low = q.g === SY.staves.length && N && N.page === SY.page, B = under(SY, m);
+        if (q.k === 'ds' || q.k === 'dc') J = J || { B: B, k: q.k, al: q.al, or: low ? under(N, m) : null }; else if (q.k === 'to') to.push(low ? under(N, m) : B); else if (q.k === 'fine') fine.push(B);
+        else if (q.k === 'coda') coda = (low ? L.filter(function (b) { return b.SY === N; }) : mine).slice().sort(function (b, c) { return Math.abs(left(b) - q.x) - Math.abs(left(c) - q.x); })[0];
+      });
+    });
+    if (!J) return D;
+    // Written between two lines of music, it is the one's under it or the
+    // other's over it: the one that ends in a double bar, with the coda next.
+    function ends(B) { var b = B.SY.bars[B.b]; return (b.dbl || b.thick > .4 ? 1 : 0) + (coda && coda.i === B.i + 1 ? 2 : 0); }
+    if (J.or && ends(J.or) > ends(J.B)) J.B = J.or;
+    var back = J.k === 'dc' ? L[0] : D.segno || (D.segno = pages && segno(D, pages, J.B.i)); if (!back) return D;
+    var off = J.al === 'coda' ? to.filter(function (B) { return B.i >= back.i && B.i < J.B.i; })[0] : null, on = coda && coda.i > J.B.i ? coda : L[J.B.i + 1], stop = J.al === 'fine' ? fine.filter(function (B) { return B.i >= back.i; })[0] : null;
+    if (J.al === 'coda' && !(off && on) || J.al === 'fine' && !stop) return D;
+    D.go = { at: J.B, to: back, off: off, on: on, stop: stop, words: (J.k === 'ds' ? 'D.S.' : 'D.C.') + (J.al ? ' al ' + (J.al === 'coda' ? 'Coda' : 'Fine') : '') };
+    return D;
+  }
+  // Every bar as it comes: [{ B, v: whose line of words, r, pass, gone: after
+  // the way back }].
+  function play(D) {
+    var L = D.bars, G = D.go, out = [], i = 0, pass = 1, gone = false, cur = null, guard = L.length * 12 + 20;
+    while (i < L.length && guard--) {
+      var B = L[i], r = B.rp; if (r !== cur) { if (cur !== 0) pass = 1; cur = r; }
+      if (B.end && r && B.end.no.indexOf(pass) < 0) { i = B.end.bars[B.end.bars.length - 1].i + 1; continue; }
+      out.push({ B: B, v: r && r.verses ? pass - 1 : null, r: r, pass: pass, gone: gone });
+      if (gone && G.off === B) { i = G.on.i; continue; }
+      if (gone && G.stop === B) break;
+      if (r && !gone && pass < r.times && r.backs.indexOf(i) >= 0) { pass++; i = r.a; continue; }
+      if (G && !gone && G.at === B) { gone = true; i = G.to.i; pass = L[i].rp ? L[i].rp.times : 1; cur = 0; continue; }
+      i++;
+    }
+    return out;
+  }
+
   // D: what was read. o: { part, key (the song's), secs: [{ at, name, text }]
   // in the order sung, words (the song's own, to join syllables by), bpm }.
-  function parts(D, o) {
-    o = o || {}; var M = [], tm = 0, home = null;
-    // One line of time: the bars, halves of one put together.
-    D.bars.forEach(function (B) { var p = M[M.length - 1]; if (!p || p.no !== B.no) { p = { no: B.no, bar: B.BL / 6, meter: B.meter, key: B.key, t: tm, L: [], pick: !M.length && B.off ? B.len / 6 : 0 }; tm += p.bar; M.push(p); } p.L.push(B); B.at = p.t + B.off / 6; B.m = M.length - 1; });
+  function parts(D, o, pages) {
+    o = o || {}; plan(D, pages); var known = {}, V = 1;
+    (o.words || '').toLowerCase().replace(/[^\p{L}\p{N}'\s-]/gu, ' ').split(/[\s-]+/).forEach(function (w) { if (w) known[letters(w)] = true; });
+    // The words by verse: a line of them over all the verses is every verse's.
+    function rowOf(SY, v) {
+      var R = SY.rows || []; if (!R.length) return null;
+      var r = R.filter(function (q) { var m = /^(\d+)(?:[-,](\d+))?/.exec(q.no || ''); return m && v + 1 >= +m[1] && v + 1 <= +(m[2] || m[1]); })[0];
+      return r || (R.some(function (q) { return q.no && /\d/.test(q.no); }) && R.every(function (q) { return q.no; }) ? R[R.length - 1] : R[v] || (R.length === 1 ? R[0] : null));
+    }
+    D.sys.forEach(function (SY) { if (D.bars.some(function (B) { return B.SY === SY && !(B.rp && B.rp.verses); })) V = Math.max(V, (SY.rows || []).length); }); V = Math.min(V, 8);
+    // Bars in some order as one line of time, everything on them in its place:
+    // M the bars (halves of one put together), N notes, W words by verse, O
+    // chord names, Y how it is played, Z repeats as they are signed.
+    function lay(E, whole) {
+      var M = [], tm = 0, X = { M: M, N: [], W: [], O: [], Y: [], Z: [], E: E, bpm: 0 };
+      E.forEach(function (e, i) {
+        var B = e.B, q = E[i - 1], p = M[M.length - 1]; e.off = 0;
+        if (!i && B.len < B.BL && !whole) e.off = B.BL - B.len;
+        else if (q && q.B.len < q.B.BL && !q.off && q.B.len + B.len === B.BL) e.off = q.B.len;
+        if (!i || !e.off) { M.push(p = { no: B.no, bar: B.BL / 6, meter: B.meter, key: B.key, t: tm, L: [], pick: !i && e.off ? B.len / 6 : 0 }); tm += p.bar; }
+        p.L.push(e); e.at = p.t + e.off / 6; e.m = M.length - 1; e.i = i;
+      });
+      E.forEach(function (e, i) {
+        var B = e.B, SY = B.SY, H = hands(SY, o.part);
+        B.notes.forEach(function (n) {
+          var h = H.indexOf(n.st); if (h < 0) return;
+          // Held on from the note before: unless another bar came before this time.
+          if (n.held && (n.held.B === B || E[i - 1] && E[i - 1].B === n.held.B)) return;
+          var s = e.at + n.t / 6, z = s + n.d / 6, q = n, j = i; for (var g = 0; q.tie && g < 40; g++) { q = q.tie; if (q.B !== E[j].B) { if (!E[j + 1] || E[j + 1].B !== q.B) break; j++; } z = E[j].at + (q.t + q.d) / 6; }
+          var one = { m: n.m, s: s, d: z - s, h: h ? 'l' : 'r', r: n.alt - keyAlt(B.key, n.step) }; if (n.g) one.g = n.g; X.N.push(one);
+        });
+        if (SY.bpm && !X.bpm) X.bpm = SY.bpm;
+        (SY.names || []).forEach(function (n) { if (n.B === B) X.O.push({ t: e.at + n.t / 6, w: n.w }); });
+        // The hands' own swells: between their staves, or under them; over
+        // them, when nothing else is printed over them.
+        (SY.hairs || []).forEach(function (h) {
+          if (h.on || h.B !== B || !h.E || !(h.g === H[0] + 1 || H[1] >= 0 && h.g === H[1] + 1 || h.g === 0 && H[0] === 0)) return;
+          var j = i; while (E[j].B !== h.E && E[j + 1] && E[j + 1].B.i === E[j].B.i + 1 && j < i + 9) j++;
+          var t = e.at + h.t / 6, z = E[j].at + (E[j].B === h.E ? h.e : E[j].B.len) / 6; if (z - t < 1 || X.Y.some(function (q) { return q.e && q.w === h.w && q.t < z && t < q.e; })) return; X.Y.push({ t: t, w: h.w, e: z });
+        });
+        (SY.played || []).forEach(function (n) {
+          if (n.B !== B || D.go && n.words && n.w.split(' ').every(function (w) { return ROAD.test(w); })) return; var t = e.at + n.t / 6; if (n.g > H[0] + 1 || X.Y.some(function (q) { return q.w === n.w && Math.abs(q.t - t) < 8; })) return;
+          X.Y.push(n.g === H[0] + 1 && H[1] >= 0 ? { t: t, w: n.w } : { t: t, w: n.w, u: 1 });
+        });
+        // Signed as it is printed, where a sign falls on a bar line.
+        var r = e.sign && e.r; if (!r) return; var full = e.off + B.len === B.BL;
+        if (B.i === r.a && !e.off && (B.from || i)) X.Z.push({ t: e.at, k: 'from' });
+        if (r.backs.indexOf(B.i) >= 0 && full) X.Z.push(r.times > 2 && !r.ends.length ? { t: M[e.m].t + M[e.m].bar, k: 'back', n: r.times } : { t: M[e.m].t + M[e.m].bar, k: 'back' });
+        if (B.end && B.end.bars[0] === B && !e.off) { var y = i; while (E[y + 1] && E[y + 1].B.end === B.end) y++; X.Z.push({ t: e.at, k: 'end', e: M[E[y].m].t + M[E[y].m].bar, w: B.end.no.join(', ') + '.' }); }
+      });
+      // Struck by both hands or two voices at once, a note is one note.
+      var seen = {}; X.N = X.N.filter(function (n) { var k = n.m + ':' + n.s.toFixed(2); if (seen[k]) { seen[k].d = Math.max(seen[k].d, n.d); if (n.g) seen[k].g = n.g; return false; } seen[k] = n; return true; });
+      for (var v = 0; v < V; v++) {
+        var S1 = []; E.forEach(function (e) {
+          var r = rowOf(e.B.SY, e.v != null ? e.v : v); if (!r || !r.words) return;
+          r.words.forEach(function (w, i) { if (w.B !== e.B) return; var nx = r.words[i + 1], s = w.w.trim(); if (nx && !/-$/.test(s) && /[\p{L}']$/u.test(s) && known[letters(s + nx.w)] && !(known[letters(s)] && known[letters(nx.w)])) s += '-'; S1.push({ t: e.at + w.t / 6, w: s }); });
+        });
+        X.W.push(S1);
+      }
+      return X;
+    }
+    var E0 = D.bars.map(function (B) { return { B: B, v: B.rp && B.rp.verses ? 0 : null, r: B.rp, sign: true }; }), X0 = lay(E0), X = lay(play(D)), M = X.M;
     if (!M.length) return { parts: [], bars: 0 };
-    var count = {}; M.forEach(function (p) { count[p.key] = (count[p.key] || 0) + 1; }); home = +M[M.length > 2 ? 1 : 0].key;
+    var count = {}; X0.M.forEach(function (p) { count[p.key] = (count[p.key] || 0) + 1; }); var home = +X0.M[X0.M.length > 2 ? 1 : 0].key, bpm = X0.bpm;
     var mine = signsOf(o.key), minor = !!(mine && mine.minor), step = 0;
     if (mine) { step = ((home - mine.n) * 7 % 12 + 12) % 12; if (step > 6) step -= 12; }
-    var N = [], W = [], O = [], Y = [], bpm = 0;
-    D.bars.forEach(function (B) {
-      var H = hands(B.SY, o.part);
-      B.notes.forEach(function (n) {
-        var h = H.indexOf(n.st); if (h < 0 || n.held) return;
-        var s = B.at + n.t / 6, e = s + n.d / 6, q = n; for (var g = 0; q.tie && g < 40; g++) { q = q.tie; var QB = D.bars.filter(function (b) { return b.notes.indexOf(q) >= 0; })[0]; if (!QB) break; e = QB.at + (q.t + q.d) / 6; }
-        N.push({ m: n.m, s: s, d: e - s, h: h ? 'l' : 'r', r: n.alt - keyAlt(B.key, n.step) });
-      });
-      if (B.SY.bpm && !bpm) bpm = B.SY.bpm;
-    });
-    // Struck by both hands or two voices at once, a note is one note.
-    var seen = {}; N = N.filter(function (n) { var k = n.m + ':' + n.s.toFixed(2); if (seen[k]) { seen[k].d = Math.max(seen[k].d, n.d); return false; } seen[k] = n; return true; });
-    // The words by verse: a line of them over all the verses is every verse's.
-    var V = 1; D.sys.forEach(function (SY) { V = Math.max(V, (SY.rows || []).length); }); V = Math.min(V, 8);
-    var known = {}; (o.words || '').toLowerCase().replace(/[^\p{L}\p{N}'\s-]/gu, ' ').split(/[\s-]+/).forEach(function (w) { if (w) known[letters(w)] = true; });
-    for (var v = 0; v < V; v++) {
-      var S1 = [];
-      D.sys.forEach(function (SY) {
-        var R = SY.rows || []; if (!R.length) return;
-        var r = R.filter(function (q) { var m = /^(\d+)(?:[-,](\d+))?/.exec(q.no || ''); return m && v + 1 >= +m[1] && v + 1 <= +(m[2] || m[1]); })[0];
-        if (!r) r = R.some(function (q) { return q.no && /\d/.test(q.no); }) && R.every(function (q) { return q.no; }) ? R[R.length - 1] : R[v] || (R.length === 1 ? R[0] : null); if (!r) return;
-        r.words.forEach(function (w, i) { if (!w.B) return; var nx = r.words[i + 1], s = w.w.trim(); if (nx && !/-$/.test(s) && /[\p{L}']$/u.test(s) && known[letters(s + nx.w)] && !(known[letters(s)] && known[letters(nx.w)])) s += '-'; S1.push({ t: w.B.at + w.t / 6, w: s }); });
-      });
-      W.push(S1);
-    }
-    D.sys.forEach(function (SY) {
-      (SY.names || []).forEach(function (n) { if (n.B) O.push({ t: n.B.at + n.t / 6, w: n.w }); });
-      (SY.played || []).forEach(function (n) { if (!n.B) return; var H = hands(SY, o.part), t = n.B.at + n.t / 6; if (n.g > H[0] + 1 || Y.some(function (q) { return q.w === n.w && Math.abs(q.t - t) < 8; })) return; Y.push(n.g === H[0] + 1 && H[1] >= 0 ? { t: t, w: n.w } : { t: t, w: n.w, u: 1 }); });
-    });
     // Which bars are which section's.
-    var streams = W.map(function (L) { var B = []; L.forEach(function (w) { letters(w.w).split('').forEach(function (c) { B.push({ c: c, t: w.t }); }); }); return B; });
+    var streams = X.W.map(function (L) { var B = []; L.forEach(function (w) { letters(w.w).split('').forEach(function (c) { B.push({ c: c, t: w.t }); }); }); return B; });
     function barAt(t) { for (var i = M.length - 1; i > 0; i--) if (t >= M[i].t - .01) return i; return 0; }
     var P = [], after = 0, use = 0;
     (o.secs || []).forEach(function (sec) {
       var a = letters(sec.text).split('').slice(0, 900); if (a.length < 8) return; var got = null;
       // On from where the last one ended, if it is there; else a part that is
       // played again.
-      [after, 0].forEach(function (from, again) { if (got) return; streams.forEach(function (B, v) { var f = 0; while (f < B.length && B[f].t < from - .01) f++; var r = find(a, B, f); if (r.share > .5 && (!got || r.share > got.share + (v === use ? -.04 : .04))) { got = { share: r.share, v: v, t0: B[r.a].t, t1: B[r.b].t }; } }); if (got && again) got.again = true; });
+      [after, 0].forEach(function (from, again) { if (got) return; streams.forEach(function (B, v) { var f = 0; while (f < B.length && B[f].t < from - .01) f++; var r = soonest(a, B, f); if (r.share > .5 && (!got || r.share > got.share + (v === use ? -.04 : .04))) { got = { share: r.share, v: v, t0: B[r.a].t, t1: B[r.b].t }; } }); if (got && again) got.again = true; });
       if (!got) return;
       // Its first words may be sung into the bar before it.
       var b0 = barAt(got.t0), lead = got.t0 - M[b0].t; if (!M[b0].pick && lead >= M[b0].bar * .5 && b0 < M.length - 1 && got.t1 >= M[b0 + 1].t) b0++;
-      P.push({ at: sec.at, name: sec.name, v: got.v, a: b0, b: barAt(got.t1), share: got.share }); use = got.v; after = got.t1 + .5;
+      P.push({ at: sec.at, name: sec.name, v: got.v, a: b0, b: barAt(got.t1), share: got.share, t1: got.t1 }); use = got.v; after = got.t1 + .5;
     });
     // To the next one's start; what comes before them all is the intro.
     var starts = P.map(function (p) { return p.a; }).concat([M.length]).sort(function (x, y) { return x - y; });
     P.forEach(function (p) { var nx = starts.filter(function (s) { return s > p.a; })[0]; if (nx > p.b) p.b = nx - 1; else p.b = Math.max(p.b, p.a); });
     var first = P.length ? starts[0] : 0; if (first > 0) P.unshift({ at: (o.intro || ''), name: 'Intro', v: 0, a: 0, b: first - 1 });
     if (!P.length) P.push({ at: '', name: 'Whole sheet', v: 0, a: 0, b: M.length - 1 });
-    // Bars i to j, verse v, as a passage.
-    function cut(i, j, v) {
-      var t0 = M[i].t, t1 = M[j].t + M[j].bar, inn = function (x) { return x.t >= t0 - .01 && x.t < t1 - .01; }, mv = function (x) { return Object.assign({}, x, { t: x.t - t0 }); };
+    // Bars i to j of a line of time, verse v, as a passage.
+    function cut(X, i, j, v) {
+      var M = X.M, t0 = M[i].t, t1 = M[j].t + M[j].bar, inn = function (x) { return x.t >= t0 - .01 && x.t < t1 - .01; }, mv = function (x) { return Object.assign({}, x, { t: x.t - t0 }); };
       var q = { meter: M[i].meter, bpm: bpm || o.bpm || 80, bars: j - i + 1, step: step,
-        notes: N.filter(function (n) { return n.s >= t0 - .01 && n.s < t1 - .01; }).map(function (n) { var x = { m: n.m, s: n.s - t0, d: Math.min(n.d, t1 - n.s), h: n.h }; if (n.r) x.r = n.r; return x; }),
-        words: (W[v] || []).filter(inn).map(mv), over: O.filter(inn).map(mv), dyn: Y.filter(inn).map(mv) };
+        notes: X.N.filter(function (n) { return n.s >= t0 - .01 && n.s < t1 - .01; }).map(function (n) { var x = { m: n.m, s: n.s - t0, d: Math.min(n.d, t1 - n.s), h: n.h }; if (n.r) x.r = n.r; if (n.g) x.g = n.g; return x; }),
+        words: (X.W[v] || []).filter(inn).map(mv), over: X.O.filter(inn).map(mv), dyn: X.Y.filter(inn).map(function (x) { var y = mv(x); if (x.e) y.e = Math.min(x.e, t1) - t0; return y; }) };
+      var Z = X.Z.filter(function (x) { return x.k === 'back' ? x.t > t0 + .01 && x.t < t1 + .01 : inn(x); }).map(function (x) { var y = mv(x); if (x.e) y.e = Math.min(x.e, t1) - t0; return y; }); if (Z.length) q.rep = Z;
       if (M[i].pick) q.pick = M[i].pick;
       if (M[i].key !== home || !mine) q.key = keyName(M[i].key, minor);
       q.k = keyName(M[i].key, minor);
@@ -1290,29 +1666,48 @@
     // Bars read with trouble: what was seen in them does not add up to a bar,
     // or only with a good deal left out. Nearly every one of them has
     // something wrong in it; of the rest, one in six.
-    var bad = {}; D.bars.forEach(function (B) { var H = hands(B.SY, o.part); H.forEach(function (h) { if (h >= 0 && B.staves[h].r.c > .8) bad[B.m] = true; }); });
+    D.bars.forEach(function (B) { var H = hands(B.SY, o.part); B.bad = H.some(function (h) { return h >= 0 && B.staves[h].r.c > .8; }); });
     // ...and one that came out short, with no other half to it.
-    M.forEach(function (p, i) { var len = p.L.reduce(function (a, B) { return a + B.len / 6; }, 0); if (i && i < M.length - 1 && len < p.bar - .1) bad[i] = true; });
+    M.forEach(function (p, i) { var len = p.L.reduce(function (a, e) { return a + e.B.len / 6; }, 0); if (i && i < M.length - 1 && len < p.bar - .1) p.L.forEach(function (e) { e.B.bad = true; }); });
+    function bad(p) { return p.L.some(function (e) { return e.B.bad; }); }
+    // A part that has all of a repeat in it, sung to the same words or to
+    // none, is signed as it is on the sheet; another time's own words, or a
+    // songbook that has both times written out, and it is written out.
+    function signed(p) {
+      var E = X.E.filter(function (e) { return e.m >= p.a && e.m <= p.b; }), any = false;
+      D.reps.forEach(function (r) {
+        var all = X.E.filter(function (e) { return e.r === r && !e.gone; }), i = E.indexOf(all[0]); if (r.verses || i < 0 || E.indexOf(all[all.length - 1]) < 0) return;
+        var two = all.filter(function (e) { return e.pass === 2; })[0]; if (!two || p.t1 != null && p.t1 > two.at - .01) return;
+        if (all.some(function (e) { return e.B.i === r.a && e.off || r.backs.indexOf(e.B.i) >= 0 && e.off + e.B.len !== e.B.BL; })) return;
+        E.splice.apply(E, [i, all.length].concat(D.bars.slice(r.a, r.z + 1).map(function (B) { return { B: B, v: null, r: r, sign: true }; }))); any = true;
+      });
+      if (!any) return null; var Y = lay(E, !M[p.a].pick), m0 = Y.M[0];
+      return Y.M.length > 47 || Y.M.some(function (m) { return m.meter !== m0.meter || m.key !== m0.key; }) ? null : Y;
+    }
     // One time signature and one key a part, and no more than it can hold.
     var out = [];
     P.forEach(function (p) {
-      var i = p.a, z = 0; while (i <= p.b) {
-        var j = i; while (j < p.b && M[j + 1].meter === M[i].meter && M[j + 1].key === M[i].key && j - i < 47) j++;
-        var q = cut(i, j, p.v), t0 = M[i].t; q.name = p.name + (z ? ' (' + (z + 1) + ')' : ''); q.at = p.at; q.from = M[i].no; q.to = M[j].no;
-        q.chk = []; for (var c = i; c <= j; c++) if (bad[c]) q.chk.push({ t: M[c].t - t0 });
-        // the lines of the sheet it was read from, each from where in it
-        q.lines = []; D.sys.forEach(function (SY, l) { var L = D.bars.filter(function (B) { return B.SY === SY && B.m >= i && B.m <= j; }); if (L.length) q.lines.push({ t: Math.max(0, L[0].at - t0), l: l }); });
+      var Y = signed(p), F = Y || X, i = Y ? 0 : p.a, end = Y ? Y.M.length - 1 : p.b, z = 0, M = F.M; while (i <= end) {
+        var j = i; while (j < end && M[j + 1].meter === M[i].meter && M[j + 1].key === M[i].key && j - i < 47) j++;
+        var q = cut(F, i, j, p.v), t0 = M[i].t, nos = M.slice(i, j + 1).map(function (m) { return m.no; }); q.name = p.name + (z ? ' (' + (z + 1) + ')' : ''); q.at = p.at; q.from = Math.min.apply(null, nos); q.to = Math.max.apply(null, nos);
+        q.chk = []; for (var c = i; c <= j; c++) if (bad(M[c])) q.chk.push({ t: M[c].t - t0 });
+        // the lines of the sheet it was read from, each from where in it, and
+        // where on that line its bars are (x, in thousandths across)
+        q.lines = []; F.E.forEach(function (e, n) {
+          if (e.m < i || e.m > j) return; var g = q.lines[q.lines.length - 1], was = F.E[n - 1], k = e.B.SY.crop || { x0: e.B.SY.x0, w: e.B.SY.x1 - e.B.SY.x0 }, u = ((e.B.b ? e.B.SY.bars[e.B.b - 1].xb : e.B.SY.x0) - k.x0) / k.w * 1000, w = (e.B.SY.bars[e.B.b].x - k.x0) / k.w * 1000;
+          if (g && was && was.B.SY === e.B.SY && was.B.i === e.B.i - 1) { if (was.m === e.m) g.x[g.x.length - 1] = w; else { g.x[g.x.length - 1] = u; g.x.push(w); } } else q.lines.push({ t: Math.max(0, e.at - t0), l: D.sys.indexOf(e.B.SY), x: [u, w] });
+        });
         out.push(q); z++; i = j + 1;
       }
     });
     // The sheet line by line, to look at beside what was read.
-    var lines = D.sys.map(function (SY, l) {
-      var L = D.bars.filter(function (B) { return B.SY === SY; }), c = SY.crop || { x0: SY.x0, w: SY.x1 - SY.x0 };
+    var lines = D.sys.map(function (SY) {
+      var L = E0.filter(function (e) { return e.B.SY === SY; }), c = SY.crop || { x0: SY.x0, w: SY.x1 - SY.x0 };
       if (!L.length) return { page: SY.page, bars: [] };
-      var a = L[0].m, b = L[L.length - 1].m, q = cut(a, b, 0), t0 = M[a].t; if (a === b && L[0].off) q.pick = 0;
-      return { page: SY.page, from: M[a].no, to: M[b].no, p: q, bars: L.map(function (B) { var u = B.b ? SY.bars[B.b - 1].xb : SY.x0, z = SY.bars[B.b].x; return { t: B.at - t0, no: B.no, bad: !!bad[B.m], a: (u - c.x0) / c.w, b: (z - c.x0) / c.w }; }) };
+      var a = L[0].m, b = L[L.length - 1].m, q = cut(X0, a, b, 0), t0 = X0.M[a].t; if (a === b && L[0].off) q.pick = 0;
+      return { page: SY.page, from: X0.M[a].no, to: X0.M[b].no, p: q, bars: L.map(function (e) { var B = e.B, u = B.b ? SY.bars[B.b - 1].xb : SY.x0, z = SY.bars[B.b].x; return { t: e.at - t0, no: B.no, bad: bad(X0.M[e.m]), a: (u - c.x0) / c.w, b: (z - c.x0) / c.w }; }) };
     });
-    return { parts: out, lines: lines, doubts: Object.keys(bad).length, tune: D.sys.some(function (SY) { return SY.staves.length > 2 && SY.staves.some(function (q) { return q.paired; }); }), sung: V > 1 || W[0].length > 0, bars: M.length, key: keyName(home, minor), signs: home, step: step, bpm: bpm, verses: V, meter: M[Math.min(1, M.length - 1)].meter, found: P.filter(function (p) { return p.share; }).length };
+    return { parts: out, lines: lines, doubts: X0.M.filter(bad).length, tune: D.sys.some(function (SY) { return SY.staves.length > 2 && SY.staves.some(function (q) { return q.paired; }); }), sung: V > 1 || X.W[0].length > 0, bars: X0.M.length, key: keyName(home, minor), signs: home, step: step, bpm: bpm, verses: V, meter: X0.M[Math.min(1, X0.M.length - 1)].meter, found: P.filter(function (p) { return p.share; }).length, reps: D.reps.length, go: D.go ? D.go.words : '' };
   }
 
   // ---------- a desk to work at ----------
@@ -1334,12 +1729,12 @@
         return { lines: pg.systems.length, words: !!pg.text, crops: pg.systems.map(function (SY, i) { var c = crop(pg, i); return { g: c.g, w: c.w, h: c.h }; }) };
       }
       if (q.act === 'words') { if (pages[q.page] && !pages[q.page].text) { pages[q.page].read = q.rows; D = null; } return {}; }
-      if (q.act === 'write') { if (!D) { D = score(pages); told = false; } if (!told) { text(D, pages); told = true; } return parts(D, q.o || {}); }
+      if (q.act === 'write') { if (!D) { D = score(pages); told = false; } if (!told) { text(D, pages); told = true; } return parts(D, q.o || {}, pages); }
       throw new Error('not a step');
     };
   }
 
-  var api = { S: S, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf, desk: desk };
+  var api = { S: S, plan: plan, play: play, repeats: repeats, endings: endings, bare: bare, spot: spot, at: at, room: room, threads: threads, hairs: hairs, graces: graces, smallHead: smallHead, smallStem: smallStem, smallSign: smallSign, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf, desk: desk };
   root.LhcSongsheet = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // In a worker: { id, act, ... } in, { id, ok } or { id, err } out.
