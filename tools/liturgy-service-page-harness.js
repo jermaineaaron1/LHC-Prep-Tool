@@ -215,7 +215,7 @@ try {
   const ot = fn('_spOrderTab');
   check('the Liturgy Order tab is the service\'s library, its documents first; no order of worship, no reader',
     /return '<div class="sp-lib svp">' \+ _spResHtml\(occ, d, orderId\) \+ '<\/div>';/.test(ot) &&
-    /_spMakeHtml\(d, orderId\)/.test(fn('_spResHtml')) && /_spDocRow\(it, occ\.id, tab\)/.test(fn('_spResHtml')) &&
+    /_spMakeHtml\(d, orderId\)/.test(fn('_spResHtml')) && /_spDocRow\(it, tab === 'files' && it\.occasionId \? it\.occasionId : occ\.id, tab\)/.test(fn('_spResHtml')) &&
     !fn('_spParts') && !fn('_spSource') && !fn('spFull') && !/pl-ow|pl-text|_spTexts/.test(ot) && !/contenteditable/.test(ren));
   check('this year\'s liturgy is a way into the Liturgy Builder', /onclick="LiturgyModule\.spEdit\(\)"/.test(fn('_spMakeHtml')) && /_llOpenInBuilder\(id\)/.test(fn('spEdit')));
   // "Double clicking or tapping on the document will preview it."
@@ -282,7 +282,7 @@ try {
   // from a service's page; every Upload there goes straight to the picker.
   check('every upload on a service\'s page goes straight to the file picker, never the old Add window',
     !/lfUpload\(/.test(fn('_spResHtml') + fn('_plSideFiles') + fn('spAddMenu')) && !/lfUpload/.test(SRC.slice(SRC.indexOf('var SP_ADD_ITEMS'), SRC.indexOf('function spAddMenu'))) &&
-    /LiturgyModule\.spUpload\(\\'liturgy\\'\)/.test(SRC) && /f\.accept = _spUpMode \? '\.docx,\.doc,\.pdf,\.xlsx,\.xls' : '';/.test(fn('spUpload')) && /f\.click\(\);/.test(fn('spUpload')) &&
+    /LiturgyModule\.spUpload\(\\'liturgy\\'\)/.test(SRC) && /f\.accept = _spUpMode === 'liturgy' \? '\.docx,\.doc,\.pdf,\.xlsx,\.xls' : '';/.test(fn('spUpload')) && /f\.click\(\);/.test(fn('spUpload')) &&
     /<input id="spDocFile" type="file" multiple hidden onchange="LiturgyModule\.spUploadDoc\(this\)">/.test(ren));
   check('the green + uploads into the service whose page is open, and opens the library\'s Add window anywhere else',
     /<button id="litAddFAB" class="lit-add-fab" onclick="LiturgyModule\.fabAdd\(\)"/.test(SRC) &&
