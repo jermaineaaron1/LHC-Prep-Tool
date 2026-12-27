@@ -757,7 +757,10 @@
 
   // ---------- one line of music ----------
   function readSystem(P, sy, first) {
-    var Q = sy.staves.map(function (i) { var T = P.strips[i]; return { st: stems(T), hd: heads(T, 0, T.w) }; });
+    // Where the page is known to have letters (a PDF's words, "mf"), what
+    // looks a little like a head is a letter.
+    var letter = function (T, h) { if (!P.said || h.s > (h.t === 'w' ? .86 : h.t === 'h' ? .7 : .78)) return false; var q = T.page(h.x, h.y); return P.said.some(function (b) { return q[0] > b[0] && q[0] < b[2] && q[1] > b[1] && q[1] < b[3]; }); };
+    var Q = sy.staves.map(function (i) { var T = P.strips[i]; return { st: stems(T), hd: heads(T, 0, T.w).filter(function (h) { return !letter(T, h); }) }; });
     // The stems of one chord, in line on every staff and as tall as the staff,
     // look like a bar line; but a bar line has no head at its foot.
     var bars = sy.bars.filter(function (b, z) {
@@ -907,8 +910,9 @@
   }
 
   // ---------- the whole of it ----------
-  function page(gray, w, h) {
+  function page(gray, w, h, words) {
     var P = open(gray, w, h); if (!P || !P.staves.length) return null;
+    if (words && words.length) P.said = tokens(P, words).map(function (t) { return [t.x - .1 * S, t.y - .8 * t.h, t.x2 + .1 * S, t.y + .3 * t.h]; });
     var out = { P: P, systems: systems(P).map(function (sy) { var SY = readSystem(P, sy); read1(P, SY); return SY; }) };
     return out;
   }
@@ -1323,7 +1327,7 @@
     return function (q) {
       if (q.act === 'hello') return {};
       if (q.act === 'page') {
-        var pg = page(new Uint8Array(q.gray), q.w, q.h); pages.push(pg); D = null;
+        var pg = page(new Uint8Array(q.gray), q.w, q.h, q.text); pages.push(pg); D = null;
         // a page with no lines of music on it: a cover, a page of words
         if (!pg) return { lines: 0, words: true, crops: [] };
         if (q.text && q.text.length) pg.text = q.text;

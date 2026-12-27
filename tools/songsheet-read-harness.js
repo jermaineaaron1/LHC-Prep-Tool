@@ -95,7 +95,7 @@ function staff(P, st, clef, key, notes, x0, x1, time) {
   });
 }
 const N = (x, p, d, more) => Object.assign({ x, p: [].concat(p), d }, more);
-function sheet() {
+function sheet(blot) {
   const P = page(1240), x0 = 90, x1 = 1410;
   // line one: two bars. In D: steps from the bottom line, E4 is 0
   const a = 130, b = a + 260;
@@ -108,6 +108,8 @@ function sheet() {
   [[a, b, 770], [c, d, 650]].forEach((q) => {
     P.box(x0, q[0], x0 + 3, q[1] + 4 * S); P.box(q[2] - 1.5, q[0], q[2] + 1.5, q[1] + 4 * S); P.box(x1 - 3, q[0], x1, q[1] + 4 * S);
   });
+  // a letter that looks a little like a whole note, in the last bar
+  if (blot) { const y = P.row(c, 5); for (let j = -10; j <= 10; j++) for (let i = -17; i <= 17; i++) if (i * i / 256 + j * j / 81 <= 1 && i * i / 16 + j * j / 36 > 1) P.dot(1270 + i, y + j, 1); }
   const text = [], say = (s, x, y, h, it) => text.push({ s, x: x - s.length * 0.22 * h, y, w: s.length * 0.44 * h, h, it: !!it });
   [['Bright', 330], ['is', 450], ['the', 570], ['mor-', 850], ['ning', 935], ['ov-', 1050], ['er', 1190]].forEach((w) => say(w[0], w[1], a + 4 * S + 70, 30));
   [['Come', 290], ['and', 380], ['walk', 470], ['with', 560], ['me', 740], ['home', 1090]].forEach((w) => say(w[0], w[1], c + 4 * S + 70, 30));
@@ -136,6 +138,14 @@ check('4/4 worked out from it all', D.bars.map(b => b.meter).join(), '4/4,4/4,4/
 check('every word on its note', D.sys.map(y => y.rows.map(r => r.words.map(w => w.w + '@' + w.t / 6).join(' ')).join('|')), ['Bright@0 is@4 the@8 mor-@0 ning@2 ov-@4 er@8', 'Come@0 and@4 walk@8 with@12 me@0 home@8']);
 check('the chord names over it', D.sys.map(y => y.names.map(n => n.w + '@' + n.t / 6).join(' ')), ['D@0 F#m7@0', 'A/C#@0 G@0']);
 check('and how it is played', D.sys.map(y => y.played.map(n => n.w + '@' + n.t / 6).join(' ')), ['', 'rall.@8']);
+
+{
+  const B = sheet(true), last = (words) => { const g = R.page(B.g.slice(), W, B.h, words), d = R.score([g]); return d.bars[3].notes.filter(n => n.st === 0).map(n => n.m).join(' '); };
+  const at = [{ s: 'fine', x: 1245, y: 840, w: 60, h: 60 }];
+  check('a blot that looks a little like a note is one, for all it knows', last(null) !== '62 66 62');
+  check('unless the file says that letters stand there', last(at), '62 66 62');
+  check('a plain note under a word is a note all the same', last(at.concat([{ s: 'me', x: 1070, y: 920, w: 60, h: 60 }])), '62 66 62');
+}
 
 section('2. at its desk, as a worker runs it');
 {

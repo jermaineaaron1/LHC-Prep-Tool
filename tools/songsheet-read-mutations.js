@@ -45,6 +45,8 @@ const CASES = [
   ['reader', 'the tune has the piano in it', "    if (part === 'tune' && (n > 2 || k < 0 || SY.rows && SY.rows.length)) return [SY.sung || 0, -1];\n", ''],
   ['reader', 'which line of the sheet a part is from is lost', "if (L.length) q.lines.push({ t: Math.max(0, L[0].at - t0), l: l });", ""],
   ['reader', 'the sheet\u2019s own key is dropped when the song says none', "if (M[i].key !== home || !mine) q.key = keyName(M[i].key, minor);", "if (M[i].key !== home) q.key = keyName(M[i].key, minor);"],
+  ['reader', 'letters are read as notes', "if (!P.said || h.s > (h.t === 'w' ? .86 : h.t === 'h' ? .7 : .78)) return false;", "return false;"],
+  ['reader', 'a note under a word is a letter', "if (!P.said || h.s > (h.t === 'w' ? .86 : h.t === 'h' ? .7 : .78)) return false;", "if (!P.said) return false;"],
   ['words', 'the lines are taken in the order they come', "const n = Number.isInteger(q.n) ? (q.n as number) - 1 : i;", "const n = i;"],
   ['words', 'a line past the end is an error', "    if (n < 0 || n >= count || !Array.isArray(q.rows)) return;\n", "    if (!Array.isArray(q.rows)) return;\n"],
   ['words', 'a place off the picture is kept', "x: Math.max(0, Math.min(1000, p.x))", "x: p.x"],
