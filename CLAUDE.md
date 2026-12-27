@@ -13789,9 +13789,10 @@ the anon key -- verify as `postgres`, not as the app.
       (`_sscanText`; a word's pieces are put together; a music font's letters
       are left out but for p, mf, f, `_sscanLoud`), and what stands under
       them is not taken for a note (`P.said`). A picture's are asked of
-      `/api/read-sheet-words`, four lines a question, never the notes; the
-      places it gives are stretched and shifted, so the reader finds the
-      stretch that sets the syllables on notes (`text`, `SY.ai`). No answer:
+      `/api/read-sheet-words`, four lines a question, never the notes; where
+      they stand is found by their ink (gotcha 226), and only what is not found
+      there goes by the places it gave, stretched to sit on notes (`text`,
+      `SY.ai`). No answer:
       the notes without words, said, with Try again.
     - **Laid out by the song's own sections** (`parts`): each section's words
       are looked for among those sung, on from where the last ended, else
@@ -13835,7 +13836,7 @@ the anon key -- verify as `postgres`, not as the app.
       main checkout's: wrap `window.Worker` to point `/songsheet-reader.js` at
       the worktree's `public/`.
     `tools/songsheet-read-harness.js` (the reader, its desk, the route's rows;
-    64 checks) with 34 cases of its own in `tools/songsheet-read-mutations.js`,
+    74 checks) with 48 cases of its own in `tools/songsheet-read-mutations.js`,
     and `tools/songsheet-scan-harness.js` (the app; 83 checks) with 38 in
     `tools/mutation-test.js`.
 
@@ -13884,10 +13885,41 @@ the anon key -- verify as `postgres`, not as the app.
       note that was not there; the ordinary notes as they were.
     - The upbeat a piece opens with may be one quaver (`shorter`): it was
       written as a whole bar, and every bar number after it was one out.
-    - The reader's address has a version (`_SSCAN_SRC`, `?v=2`): raise it with
+    - The reader's address has a version (`_SSCAN_SRC`, `?v=3`): raise it with
       every change to the reader, or a device may go on with the old one.
     `tools/repeats-harness.js` (62 checks) with 22 mutation cases; the page's
     list and Erase are section 14b of `tools/sheet-music-lasso-harness.js`.
+
+226. **The AI is believed for what the words of a picture are and their order,
+    never for where they stand.** Found 2026-12-28 scanning a made-up sheet as
+    a picture after #683, two of its words gone. Measured then on sheets whose
+    words are also in their file: 213 of 387 words on the right note, 45 of
+    158 chord names. Its places are up to four staff spaces out, more than a
+    note, one way here and the other there, and its rows a staff too high or
+    low, so no stretch of them can be right. Now 407 of 407 and 154; on a
+    phone's photographs 175 of 184 words (it was 109), the rest in bars whose
+    rhythm was misread.
+    - **`sight` looks for each word in the ink**: the room over, between and
+      under the staves (`room`, the one swells are read in), its pieces of ink
+      (`blobs`; not what hangs from a staff, nor long thin things), the lines
+      they end on (`bases`), and the words laid on them in order by how wide
+      each should be (`seat`, `wide`). Which row of ink a row of words is, over
+      which staff, is told by how it fits, all rows of a line of music at once.
+    - **The order it gives is kept.** Sorted by where it says they are, a long
+      word changed places with the short one after it.
+    - "Glo-ry," told as one word is two. A verse's number is told of every line
+      and printed on the first, so missing it costs next to nothing. A word not found stands between those
+      that were; one with no note under it is kept on its beat (a PDF's too:
+      they were dropped).
+    - **A line's picture is cut in the widest clear band** between it and the
+      next (`clear`), not half way: "To Coda", the numbers of endings and whole
+      rows of chord names were sliced.
+    - How it is played ("rall.") is the least sure: 22 of 40 (it was 3), with
+      where it was told, or that moved as the words by it were (`drift`), to go
+      by. Other things stand on its line, so it is taken or left by how its own
+      letters fit (`rest`): with "To Coda" lost, a song's way back was cut short.
+    Section 5 of `tools/songsheet-read-harness.js`, on words drawn as ink and
+    told in the wrong place.
 
 ## Quick Commands for Claude Code
 

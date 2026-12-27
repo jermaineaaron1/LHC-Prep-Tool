@@ -59,6 +59,20 @@ const CASES = [
   ['reader', 'a quaver alone before the first bar line is a whole bar', "for (var t = first ? 12 : 24;", "for (var t = 24;"],
   ['reader', 'where the bars are on the line is lost', "else { g.x[g.x.length - 1] = u; g.x.push(w); }", ""],
   ['reader', 'the signs of a repeat are taken for dotted notes and nothing else', "['shut', 'from'].forEach(function (w, o) { if", "[].forEach(function (w, o) { if"],
+  ['reader', 'the words of a picture are put where they were said to be', "    sight(P, SY, K, up);\n", ""],
+  ['reader', 'which row of ink a row of words is goes by how high it was said to be', "Math.min(o.c, 1.5 * len) + .12 * Math.min(9, Math.abs(l.y - r.y) / S)", "3 * Math.abs(l.y - r.y) / S"],
+  ['reader', 'letters no larger than a hymnal\u2019s are looked for', "[.45, .57, .7, .85, 1, 1.2, 1.4].forEach(function (k)", "[.45].forEach(function (k)"],
+  ['reader', 'dashes between syllables are letters', "b.dash = b.h < .34 * S && b.w > .2 * S || b.h < .28 * S;", "b.dash = false;"],
+  ['reader', '\u201cGlo-ry\u201d told as one word is one', "if (r.kind === 'lyrics') L = [].concat.apply(", "if (0) L = [].concat.apply("],
+  ['reader', 'a word whose note was not read is dropped', "if (!c && (r.seen || !r.ai)) c = when((t.x + t.x2) / 2); return", "return"],
+  ['reader', 'chord names stay where they were said to be', "var rs = K.filter(function (r) { return r.kind !== 'playing'; })", "var rs = K.filter(function (r) { return r.kind === 'lyrics'; })"],
+  ['reader', 'a line\u2019s picture is cut half way to the next', "if (c < low) { low = c; best = a + Math.round((y + k) / 2); }", ""],
+  ['reader', 'how wide a word is says nothing', "cost = c + 2.4 * Math.abs(lg) + 2.5 * lg * lg + ", "cost = c + "],
+  ['reader', 'a verse\u2019s number that is not printed counts as a word missed', "var gone = i < n && numbered(L[i]) ? .4 : 3.2;", "var gone = 3.2;"],
+  ['reader', 'a short row beside a full one is not looked at', "best < .06 * out[0].n) break;", "best < .3 * out[0].n) break;"],
+  ['reader', 'how it is played is moved as the words were, whatever', "return [x, x + drift(SY, x)]; })", "return [x + drift(SY, x), x + drift(SY, x)]; })"],
+  ['reader', 'one word on a line with other things on it is not found', "to ? .25 : 1.1", "1.1"],
+  ['reader', 'other things on its line count against an instruction', "if (o.cost - o.rest / len < 1.7 &&", "if (o.cost < 1.7 &&"],
   ['words', 'the lines are taken in the order they come', "const n = Number.isInteger(q.n) ? (q.n as number) - 1 : i;", "const n = i;"],
   ['words', 'a line past the end is an error', "    if (n < 0 || n >= count || !Array.isArray(q.rows)) return;\n", "    if (!Array.isArray(q.rows)) return;\n"],
   ['words', 'a place off the picture is kept', "x: Math.max(0, Math.min(1000, p.x))", "x: p.x"],
@@ -76,12 +90,12 @@ const run = (i) => {
   if (n !== 1) { out[i] = ['STALE ', what + ' (anchor found ' + n + ' times)']; return Promise.resolve(); }
   const file = path.join(tmp, i + (which === 'words' ? '.ts' : '.js'));
   fs.writeFileSync(file, src.split(a).join(b));
-  return new Promise((r) => execFile('node', [HARNESS, '--' + which + '=' + file], (e) => { out[i] = e ? ['ok    ', what] : ['MISSED', what]; r(); }));
+  return new Promise((r) => execFile('node', [HARNESS, '--' + which + '=' + file, '--bail'], (e) => { out[i] = e ? ['ok    ', what] : ['MISSED', what]; r(); }));
 };
 (async () => {
   let at = 0;
   const lane = async () => { while (at < CASES.length) await run(at++); };
-  await Promise.all(Array.from({ length: Math.max(2, Math.min(4, os.cpus().length - 1)) }, lane));
+  await Promise.all(Array.from({ length: Math.max(2, Math.min(5, os.cpus().length - 2)) }, lane));
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
   out.forEach((o) => console.log('  ' + o[0] + ' ' + o[1]));
   if (out[0][0] === 'MISSED') console.log('\nCase 0 was missed: the harness is not reading --reader. None of the rest means anything.');

@@ -18,12 +18,15 @@
 //   3. how what was read is laid out in the song's own sections;
 //   4. grace notes, swells, repeats with their endings and the way back by
 //      D.C. and D.S. (2026-12-27), over a second page drawn here;
-//   5. what the words' route makes of an answer.
+//   5. the words of a picture, whose places are given badly: found by their
+//      ink, and no line's picture cut through what is written (2026-12-28);
+//   6. what the words' route makes of an answer.
 // How well it reads real sheets is measured apart, against two songs written
 // out by hand; those are somebody's, and are not in this repository.
 //
 // USAGE
-//   node tools/songsheet-read-harness.js [--reader=path] [--words=path]
+//   node tools/songsheet-read-harness.js [--reader=path] [--words=path] [--bail]
+// --bail stops at the first check that fails: all that the mutations ask of it.
 
 const fs = require('fs');
 const path = require('path');
@@ -37,7 +40,7 @@ function check(label, got, want) {
   if (arguments.length < 3) want = true;
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (ok) { passes++; console.log('  ok   ' + label); }
-  else { failures++; console.log('  FAIL ' + label + '\n         got:  ' + JSON.stringify(got) + '\n         want: ' + JSON.stringify(want)); }
+  else { failures++; console.log('  FAIL ' + label + '\n         got:  ' + JSON.stringify(got) + '\n         want: ' + JSON.stringify(want)); if (process.argv.includes('--bail')) process.exit(1); }
 }
 function section(t) { console.log('\n' + t); }
 function done() { console.log('\n' + (failures ? failures + ' FAILED, ' : '') + passes + ' passed'); process.exit(failures ? 1 : 0); }
@@ -274,7 +277,44 @@ section('4. grace notes, swells, and what is played again');
   check('D.S. al Coda: back to the sign, off at To Coda, on from the Coda', [r.go, r.parts[0].bars, rh(r.parts[0]).split(' ').slice(-6).join(' ')], ['D.S. al Coda', 7, '73 71 69 67 71 73']);
 }
 
-section('5. what the words\u2019 route makes of an answer');
+section('5. the words of a picture');
+// Whoever reads the words of a picture (the AI) says well what they are and
+// badly where: measured over two hundred lines, a note's width out and more,
+// here one way and there the other, and rows a staff too high or too low.
+// Half the words of a scanned sheet stood under the wrong note.
+{
+  // letters as ink: as wide as such letters are, a gap after each
+  const inked = (P, s, x, base, u) => { const w = (c) => /[iljt.,'!|]/.test(c) ? .55 : /[frs-]/.test(c) ? .75 : /[mwMW]/.test(c) ? 1.6 : /[A-Z]/.test(c) ? 1.35 : 1, all = s.split('').reduce((a, c) => a + w(c) * u, 0); let at = x - all / 2; s.split('').forEach((c) => { const b = w(c) * u; if (c === '-') P.box(at + 2, base - .35 * S, at + b - 2, base - .22 * S); else if (/[.,']/.test(c)) P.box(at + 2, base - 3, at + 5, base); else P.box(at + 1, base - (/[A-Zbdfhklt#/0-9]/.test(c) ? 1.05 : .7) * S * Math.max(1, u / 13), at + b - 1 - Math.max(1, u / 6), base); at += b; }); };
+  // (the first verse's hyphens are part of their words, the others stand between them)
+  const dash = (P, x, base) => P.box(x - 5, base - .35 * S, x + 5, base - .2 * S);
+  const A = 170, C = 830, one = [['Morn-', 320], ['ing', 375], ['has', 430], ['come', 485], ['and', 620], ['all', 710], ['the', 800], ['world', 890], ['is', 1040], ['a-', 1130], ['wake', 1220], ['now', 1310]], two = [['Eve-', 320], ['ning', 375], ['falls', 430], ['so', 485], ['rest', 620], ['you', 710], ['qui-', 800], ['et', 890], ['by', 1040], ['the', 1130], ['wa-', 1220], ['ter', 1310]];
+  const low = [['Glo-', 290], ['ry,', 360], ['glo-', 430], ['ry,', 500], ['sing', 640], ['it', 740], ['till', 840], ['the', 930], ['day', 1090], ['oh', 1345]], big = [['Ho-', 290], ['ly', 1090]], names = [['D', 320], ['Bm', 620], ['F#m7', 800], ['A/C#', 1040]];
+  const draw = (P) => { one.forEach(w => inked(P, w[0], w[1], A + 4 * S + 60, 10)); two.forEach((w, i) => { inked(P, w[0].replace(/-$/, ''), w[1], A + 4 * S + 98, 10); if (/-$/.test(w[0])) dash(P, (w[1] + two[i + 1][1]) / 2, A + 4 * S + 98); }); low.forEach((w, i) => { inked(P, w[0].replace(/-$/, ''), w[1], C + 4 * S + 60, 15); if (/-$/.test(w[0])) dash(P, (w[1] + low[i + 1][1]) / 2 + 2, C + 4 * S + 60); }); big.forEach(w => inked(P, w[0].replace(/-$/, ''), w[1], C + 4 * S + 112, 22)); for (let x = 370; x < 1050; x += 75) dash(P, x, C + 4 * S + 108); names.forEach(w => inked(P, w[0], w[1], A - 50, 13)); inked(P, 'To Coda', 1240, 686, 11); inked(P, 'rall.', 372, 686, 11); };
+  const Q = sheet2({ draw }), d = R.desk(), r = d({ act: 'page', gray: Q.g.slice().buffer, w: W, h: Q.h, text: null });
+  // no line's picture cuts through anything, and what stands over the second is in it
+  const dark = (c, y) => { let n = 0; for (let x = 0; x < c.w; x++) if (c.g[y * c.w + x] < 128) n++; return n; }, first = (c) => { let y = 0, n = 0; while (y < c.h && !dark(c, y)) y++; while (y + n < c.h && dark(c, y + n)) n++; return [y, n]; };
+  check('the two pictures are parted where nothing is written', [dark(r.crops[0], r.crops[0].h - 1), dark(r.crops[1], 0)], [0, 0]);
+  check('...so \u201cTo Coda\u201d, high over the second line, is whole, and in its picture', first(r.crops[1])[0] > 3 && first(r.crops[1])[1] >= 15 && first(r.crops[1])[1] <= 19);
+  // told in the wrong place: squeezed, bent, as if they were rows lower, and
+  // each row by something of its own, or what is found would mend the rest
+  const off = (x) => { const q = (x - 60) / 1380; return Math.round(1000 * (.9 * q + .05 + .022 * Math.sin(q * 11))); }, row = (kind, y, L, more) => Object.assign({ kind, y, pieces: L.map(w => ({ w: w[0], x: off(w[1]) + (kind === 'chords' ? 55 : L === big ? -40 : L === joined ? 60 : 0) })) }, more);
+  const joined = [['Glo-ry,', 325], ['glo-ry,', 465]].concat(low.slice(4));
+  d({ act: 'words', page: 0, rows: [[row('chords', 210, names), row('lyrics', 560, one, { verse: '1' }), row('lyrics', 640, two, { verse: '2' })], [{ kind: 'playing', y: 260, pieces: [{ w: 'rall.', x: 220 }] }, row('lyrics', 700, joined, { verse: '1' }), row('lyrics', 780, big, { verse: '2' })]] });
+  const w = d({ act: 'write', o: { part: 'piano', key: 'D', secs: [{ at: 'v#1', name: 'Verse 1', text: 'Morning has come and all the world is awake now' }, { at: 'v#2', name: 'Verse 2', text: 'Evening falls so rest you quiet by the water' }], words: '' } });
+  const say = (p) => p.words.map(k => k.w + '@' + k.t).join(' '), at = (L, t) => L.map((k, i) => k[0] + '@' + t[i]).join(' '), beats = [0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44];
+  check('every word of both verses under its own note', w.parts.slice(0, 2).map(say).map((t, i) => t.split(' ').slice(0, 12).join(' ')), [at(one, beats), at(two, beats)]);
+  check('\u201cGlo-ry\u201d told as one word is two, each on its note', say(w.parts[0]).split(' ').slice(12, 16).join(' '), 'Glo-@48 ry,@52 glo-@56 ry,@60');
+  check('one word in large letters, held over two bars with dashes', say(w.parts[1]).split(' ').slice(12).join(' '), 'Ho-@48 ly@80');
+  check('how it is played, told better than the words are, is not moved as they were', w.parts[0].dyn.filter(k => /^r/.test(k.w)).map(k => k.w + '@' + k.t).join(' '), 'rall.@52');
+  check('a word with no note of its own is kept, on its beat', /oh@9[02]$/.test(say(w.parts[0])));
+  check('the chord names over the notes they stand over', w.parts[0].over.map(k => k.w + '@' + k.t).join(' '), 'D@0 Bm@16 F#m7@24 A/C#@32');
+  // a word that is not on the sheet; another time, one that was not told
+  const told = (L) => { d({ act: 'words', page: 0, rows: [[row('lyrics', 560, L)], []] }); return d({ act: 'write', o: { part: 'piano', key: 'D', secs: [], words: '' } }).parts[0].words.filter(k => k.w !== 'nowhere').map(k => k.w + '@' + k.t).join(' '); };
+  check('one word too many: the others stay where they are', told(one.slice(0, 3).concat([['nowhere', 455]], one.slice(3))), at(one, beats));
+  check('one left out: likewise', told(one.slice(0, 6).concat(one.slice(7))), at(one.slice(0, 6).concat(one.slice(7)), beats.slice(0, 6).concat(beats.slice(7))));
+}
+
+section('6. what the words\u2019 route makes of an answer');
 {
   let ts = null; try { ts = require('typescript'); } catch (e) { try { ts = require(path.join(__dirname, '..', '..', '..', '..', 'node_modules', 'typescript')); } catch (e2) {} }
   const m = { exports: {} };
