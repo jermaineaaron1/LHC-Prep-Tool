@@ -448,9 +448,11 @@
         var tip = dir > 0 ? s.y0 : s.y1, L = [near[0]];
         near.slice(1).forEach(function (h) { if (Math.abs(h.y - tip) > (h.s > .8 ? 1.6 : 2.2) * S) L.push(h); });
         if (Math.abs(near[0].y - tip) < 1.7 * S) return null;
+        var fs = 0, hs = 0; L.forEach(function (h) { if (h.t === 'f') fs += h.s; else hs += h.s; });
+        L = L.filter(function (h) { return (h.t === 'f') === (fs >= hs); });
         L = stacked(T, s, dir, L, tip);
         // One on the far side sits a second from one on the near side.
-        hd.forEach(function (h) { var dx = (s.x - h.x) / S * dir; if (h.t !== 'w' && h.s > .5 && dx < -.3 && dx > -.95 && ledgers(T, h) > .6 && L.some(function (q) { return Math.abs(q.p - h.p) === 1; }) && !L.some(function (q) { return q.p === h.p; })) L.push(h); });
+        hd.forEach(function (h) { var dx = (s.x - h.x) / S * dir; if (h.t !== 'w' && (h.t === 'f') === (fs >= hs) && h.s > .5 && dx < -.3 && dx > -.95 && ledgers(T, h) > .6 && L.some(function (q) { return Math.abs(q.p - h.p) === 1; }) && !L.some(function (q) { return q.p === h.p; })) L.push(h); });
         return { dir: dir, heads: L, s: L.reduce(function (a, h) { return a + h.s; }, 0) / L.length + .12 * L.length, tip: tip };
       }
       var up = side(1), dn = side(-1), c = !up ? dn : !dn ? up : up.s >= dn.s ? up : dn;
@@ -555,25 +557,32 @@
   function signs(T, cl, x, to) {
     var off = cl === 'F' ? -2 : 0, best = { n: 0, s: 0, x: x };
     [['sharp', SHARPS, 1], ['flat', FLATS, -1]].forEach(function (k) {
-      var at = x, n = 0, sum = 0;
-      for (var i = 0; i < 7; i++) { var q = seek(T, k[0], KS, at, Math.min(to, at + (i ? 1.9 : 3) * S), row(k[1][i] + off), 1, 1); if (q.s < .55) break; n++; sum += q.s; at = q.x + q.w * .72; }
+      var at = x, n = 0, sum = 0, last = 0;
+      for (var i = 0; i < 7; i++) { var q = seek(T, k[0], KS, at, Math.min(to, at + (i ? 1.9 : 3) * S), row(k[1][i] + off), 1, 1); if (q.s < (i ? .62 : .55) || i && q.x - last > 1.5 * S) break; last = q.x; n++; sum += q.s; at = q.x + q.w * .72; }
       if (n && sum > best.s) best = { n: n * k[2], s: sum, x: at };
     });
     return best;
   }
+  var KNOWN = ['4/4', '3/4', '2/4', '6/8', '12/8', '9/8', '3/8', '2/2', '3/2', '5/4', '4/2', '7/8', '6/4'];
   function timesig(T, x, to) {
     var best = null;
     ['common', 'cut'].forEach(function (c) { var q = seek(T, c, KS, x, to, row(0), 1, 2); if (q.s > .62 && (!best || q.s > best.s)) best = { t: c === 'cut' ? '2/2' : '4/4', s: q.s, x: q.x, x2: q.x + q.w }; });
     // Set in the upper half of the staff, or two spaces down in the lower.
     function digits(up) {
       var L = [], y = up ? row(0) : row(0) + 2 * S;
-      for (var n = 1; n <= 9; n++) [.92, 1, 1.08].forEach(function (k) { var r = raster('d' + n, k); for (var X = x; X < to - r.w; X++) for (var q = -1; q <= 1; q++) { var s = likely(T, r, X, y + q, .6); if (s > .6) L.push({ n: n, s: s, x: X, w: r.w }); } });
+      for (var n = 1; n <= 9; n++) [.92, 1, 1.08].forEach(function (k) { var r = raster('d' + n, k); for (var X = x; X < to - r.w; X++) for (var q = -3; q <= 3; q++) { var s = likely(T, r, X, y + q, .48); if (s > .48) L.push({ n: n, s: s, x: X, w: r.w }); } });
       L.sort(function (a, b) { return b.s - a.s; }); var K = [];
-      L.forEach(function (d) { if (!K.some(function (e) { return Math.abs(e.x - d.x) < .8 * S; })) K.push(d); });
-      return K.filter(function (d) { return K[0].s - d.s < .22 && Math.abs(d.x - K[0].x) < 2 * S; }).sort(function (a, b) { return a.x - b.x; }).slice(0, 2);
+      L.forEach(function (d) { if (!K.some(function (e) { return e.n === d.n && Math.abs(e.x - d.x) < .8 * S; })) K.push(d); });
+      return K;
     }
-    var a = digits(true), b = digits(false);
-    if (a.length && b.length && Math.abs(a[0].x - b[0].x) < 1.6 * S) { var s = (a[0].s + b[0].s) / 2, N = +a.map(function (d) { return d.n; }).join(''), D = +b.map(function (d) { return d.n; }).join(''); if ([2, 4, 8, 16].indexOf(D) >= 0 && N > 0 && N < 25 && (!best || s > best.s)) best = { t: N + '/' + D, s: s, x: a[0].x, x2: Math.max(a[a.length - 1].x, b[b.length - 1].x) + S * 1.3 }; }
+    var up = digits(true), dn = digits(false);
+    if (up.length && dn.length) KNOWN.forEach(function (t) {
+      var N = t.split('/')[0], D = t.split('/')[1], d = dn.filter(function (q) { return q.n === +D; })[0]; if (!d) return;
+      var A = N.split('').map(function (c) { return up.filter(function (q) { return q.n === +c && Math.abs(q.x - d.x) < 1.6 * S; })[0]; }); if (A.some(function (q) { return !q; })) return;
+      if (A[1] && !(A[1].x - A[0].x > .45 * S && A[1].x - A[0].x < 1.8 * S)) return;
+      // (A second digit seen beside the one makes it the likelier.)
+      var s = (A.reduce(function (m, q) { return m + q.s; }, 0) / A.length + d.s) / 2 + (A[1] ? .05 : 0); if (!best || s > best.s) best = { t: t, s: s, x: Math.min(A[0].x, d.x), x2: Math.max(A[A.length - 1].x, d.x) + 1.3 * S };
+    });
     return best;
   }
   // The staff without its lines, for what is thin: flags, ties, dots.
@@ -748,14 +757,16 @@
     sy.staves.forEach(function (i, k) {
       var T = P.strips[i], x0 = sy.x0 - T.x0, bx = sy.bars.map(function (b) { return b.x - T.x0; });
       var cl = clef(T, x0, x0 + 5.5 * S), ks = signs(T, cl.t, cl.x2 || x0 + 3 * S, bx[0]), st = stems(T), hd = heads(T, 0, T.w);
-      SY.staves.push({ i: i, T: T, x0: x0, bx: bx, clef: cl, signs: ks, stems: st, hd: hd, paired: !!(sy.pairs[k] || sy.pairs[k - 1]) });
+      // After a double bar the key may be another.
+      var turns = []; sy.bars.forEach(function (b, z) { if (z === sy.bars.length - 1) return; var x = b.xb - T.x0 + 3, q = signs(T, cl.t, x, Math.min(x + 9 * S, bx[z + 1])); if (q.n && q.s / Math.abs(q.n) > .62 && (b.dbl || Math.abs(q.n) > 1)) turns.push({ bar: z + 1, n: q.n, x: x, x2: q.x }); });
+      SY.staves.push({ turns: turns, i: i, T: T, x0: x0, bx: bx, clef: cl, signs: ks, stems: st, hd: hd, paired: !!(sy.pairs[k] || sy.pairs[k - 1]) });
     });
     return SY;
   }
   function read1(P, SY) {
     SY.staves.forEach(function (s) {
       var T = s.T, from = (s.signs.n ? s.signs.x : s.clef.x2 || s.x0) + .3 * S;
-      var cs = chords(T, s.stems, s.hd.filter(function (h) { return h.x > from; }), s.bx.concat([s.x0]));
+      var cs = chords(T, s.stems, s.hd.filter(function (h) { return h.x > from && !s.turns.some(function (q) { return SY.staves.filter(function (z) { return z.turns.some(function (w) { return w.bar === q.bar && w.n === q.n; }); }).length >= SY.staves.length * .5 && h.x > q.x - 4 && h.x < q.x2 + 4; }); }), s.bx.concat([s.x0]));
       cs = accidentals(T, cs, s.bx);
       s.rs = rests(T, cs, s.bx, Math.round(from));
       cs = cs.filter(function (c) { return c.q > (c.heads.length > 1 || c.hollow ? .6 : .67) && !s.rs.some(function (r) { return Math.abs(r.hx - c.hx) < S && restly(r, c); }); });
@@ -881,18 +892,18 @@
     var out = { P: P, systems: systems(P).map(function (sy) { var SY = readSystem(P, sy); read1(P, SY); return SY; }) };
     return out;
   }
-  var METERS = { 96: '4/4', 72: '3/4', 144: '12/8', 48: '2/4', 108: '9/8', 36: '3/8', 120: '5/4', 192: '4/2' };
+  var METERS = { 96: '4/4', 72: '3/4', 144: '12/8', 48: '2/4', 108: '9/8', 36: '3/8', 120: '5/4', 192: '4/2', 84: '7/8' };
   function cost(SY, b, BL) { var c = 0, n = 0; SY.staves.forEach(function (s) { var ev = s.cs.filter(function (q) { return q.bar === b; }).concat(s.rs.filter(function (r) { return r.bar === b; })).sort(function (x, y) { return x.hx - y.hx; }); if (!ev.length) return; c += Math.min(4, staffBar(ev, BL, null).c); n++; }); return n ? c / n : 0; }
   function meters(sys) {
     // What is printed after the key, and what the bars themselves add up to,
     // line by line; it seldom changes, so a change has to be worth it.
     var all = Object.keys(METERS).map(Number), prev = null, back = [];
     sys.forEach(function (SY) {
-      var votes = {}; SY.staves.forEach(function (s) { var x = Math.round((s.signs.n ? s.signs.x : s.clef.x2 || s.x0) - .2 * S), t = timesig(s.T, x, Math.round(x + 4.5 * S)); s.time = t; if (t && t.s > .66) votes[t.t] = (votes[t.t] || 0) + t.s; });
+      var votes = {}; SY.staves.forEach(function (s) { var x = Math.round((s.signs.n ? s.signs.x : s.clef.x2 || s.x0) - .2 * S), t = timesig(s.T, x, Math.round(x + 6 * S)); s.time = t; if (t && t.s > .62) votes[t.t] = (votes[t.t] || 0) + t.s; });
       var k = Object.keys(votes).sort(function (a, b) { return votes[b] - votes[a]; })[0];
-      SY.seen = k && votes[k] > SY.staves.length * .4 ? k : null;
+      SY.seen = k && votes[k] > SY.staves.length * .53 ? k : null; SY.sure = k ? votes[k] / SY.staves.length : 0;
       var say = SY.seen && SY.seen.split('/'), sl = say ? Math.round(say[0] * 96 / say[1]) : 0;
-      SY.costs = all.map(function (BL) { var c = 0; SY.bars.forEach(function (_, b) { c += cost(SY, b, BL); }); return c - (BL === sl ? 1 + .4 * SY.bars.length : 0) + (BL === 192 || BL === 36 || BL === 120 ? .5 : 0); });
+      SY.costs = all.map(function (BL) { var c = 0; SY.bars.forEach(function (_, b) { c += cost(SY, b, BL); }); return c - (BL === sl ? (1 + .4 * SY.bars.length) * 1.5 : 0) + (BL === 192 || BL === 36 || BL === 120 || BL === 84 ? .6 : 0); });
       var row = all.map(function (_, i) { var best = { c: prev ? 1e9 : 0, from: -1 }; if (prev) all.forEach(function (_, j) { var c = prev[j].c + (i === j ? 0 : SY.seen ? 1 : 3); if (c < best.c) best = { c: c, from: j }; }); return { c: best.c + SY.costs[i], from: best.from }; });
       back.push(row); prev = row;
     });
@@ -930,12 +941,14 @@
     var sys = []; pages.forEach(function (p, i) { if (p) p.systems.forEach(function (SY) { SY.page = i; sys.push(SY); }); });
     // Every staff of a line shows the same key; the reading most agree on.
     sys.forEach(function (SY) { var v = {}; SY.staves.forEach(function (s) { v[s.signs.n] = (v[s.signs.n] || 0) + 1 + s.signs.s * .01; }); SY.key = +Object.keys(v).sort(function (a, b) { return v[b] - v[a]; })[0] || 0; });
+    sys.forEach(function (SY) { SY.keys = {}; var v = {}; SY.staves.forEach(function (s) { s.turns.forEach(function (q) { var k = q.bar + ':' + q.n; v[k] = (v[k] || 0) + 1; }); }); Object.keys(v).forEach(function (k) { if (v[k] >= SY.staves.length * .5 && +k.split(':')[1] !== SY.key) SY.keys[k.split(':')[0]] = +k.split(':')[1]; }); });
     meters(sys);
-    var out = [];
+    var out = [], now = 0;
     sys.forEach(function (SY) {
       SY.bars.forEach(function (bar, b) {
-        var st = solveBar(SY, b, SY.run.BL); if (bar.open && !st.some(function (q) { return q.ev.length; })) return;
-        var B = { SY: SY, b: b, BL: SY.run.BL, meter: SY.run.meter, key: SY.key, staves: st }; if (!out.length) pickup(SY, B);
+        var st = solveBar(SY, b, SY.run.BL); if (bar.open && b && (bar.x - SY.bars[b - 1].xb) < .4 * (SY.bars[b - 1].x - (b > 1 ? SY.bars[b - 2].xb : SY.x0)) || bar.open && !st.some(function (q) { return q.ev.length; })) return;
+        if (!b) now = SY.key; if (SY.keys[b] != null) now = SY.keys[b];
+        var B = { SY: SY, b: b, BL: SY.run.BL, meter: SY.run.meter, key: now, staves: st }; if (!out.length) pickup(SY, B);
         out.push(B);
       });
     });
@@ -960,13 +973,21 @@
         var T = n.q.s.T, s;
         if (N.SY === B.SY) s = arc(T, n.h.x, n.h.y, m.h.x, m.h.y);
         else { var xe = n.q.s.bx[B.b]; s = Math.max(arc(T, n.h.x, n.h.y, xe + 1.5 * S, n.h.y), arc(T, n.h.x, n.h.y, 2 * xe - n.h.x, n.h.y) * .9); }
-        n.arc = s; if (s > .62) { n.tie = m; m.held = n; if (!m.h.acc) m.m = n.m; }
+        n.arc = s; n.next = m;
+      });
+      // A chord struck again is tied note for note, or not at all: they are
+      // judged together, and one alone has to be the plainer.
+      var by = [];
+      B.notes.forEach(function (n) { if (!n.next) return; var g = by.filter(function (q) { return q.a === n.e && q.b === n.next.e; })[0]; if (!g) by.push(g = { a: n.e, b: n.next.e, L: [] }); g.L.push(n); });
+      by.forEach(function (g) {
+        var m = g.L.reduce(function (a, n) { return a + n.arc; }, 0) / g.L.length, cross = g.L[0].t + g.L[0].d >= B.BL, all = g.L.length > 1 && m > .62;
+        g.L.forEach(function (n) { if (all ? n.arc > .3 : n.arc > (cross ? .85 : g.L.length > 1 ? .8 : .72)) { n.tie = n.next; n.next.held = n; if (!n.next.h.acc) n.next.m = n.m; } });
       });
     });
     return { bars: out, sys: sys };
   }
 
-  var api = { S: S, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, page: page, score: score, solveBar: solveBar };
+  var api = { S: S, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar };
   root.LhcSongsheet = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);
