@@ -73434,10 +73434,13 @@ var WO = (function() {
   // [{ p, name }] or { gap: a section's key, name } where nobody has written.
   function _ccScParts(song, book) {
     var left = book.pass.slice(), out = [];
+    // a songsheet scanned in whole, no section of it known by its words: none
+    // of the song's is missing
+    var whole = left.some(function(p) { return !p.at && (p.orig || p.chk); });
     _ccPsSecs(song).forEach(function(s) {
       var mine = left.filter(function(p) { return p.at === s.key; });
       mine.forEach(function(p) { out.push({ p: p, name: p.name || s.name }); });
-      if (!mine.length) out.push({ gap: s.key, name: s.name });
+      if (!mine.length && !whole) out.push({ gap: s.key, name: s.name });
       left = left.filter(function(p) { return p.at !== s.key; });
     });
     return out.concat(left.map(function(p) { return { p: p, name: p.name || 'A written-out passage' }; }));
@@ -73492,7 +73495,9 @@ var WO = (function() {
       '<span class="cc-tg cc-sc-size" role="group" aria-label="Size of the music"><button type="button" class="cc-tg__b" data-cc-act="ps-size" data-v="-1" aria-label="Smaller music" title="Smaller"' + (sz <= -4 ? ' disabled' : '') + '><i class="fa-solid fa-minus" aria-hidden="true"></i></button><button type="button" class="cc-tg__b" data-cc-act="ps-size" data-v="1" aria-label="Bigger music" title="Bigger"' + (sz >= 6 ? ' disabled' : '') + '><i class="fa-solid fa-plus" aria-hidden="true"></i></button></span>' +
       '<select class="cc-in cc-sc-to" data-cc-in="ps-to" aria-label="Go to a part"><option value="">Go to\u2026</option>' + parts.map(function(x, i) { return '<option value="' + i + '">' + escapeHtml(named(x)) + '</option>'; }).join('') + '</select>' +
       _ccPsSpeedHtml(S.pspeed || 1, 'ps-speed') + _ccOwnTgHtml(S) + tg('ps-parts', !!S.scParts, 'fa-pen', 'Edit parts', 'Change a part\u2019s notes, or play on from it') +
-      '<button type="button" class="cc-btn cc-btn--sm cc-sc-full" data-cc-act="ps-full" aria-label="Full screen, or out of it" title="Full screen"><i class="fa-solid fa-expand" aria-hidden="true"></i><span>Exit full screen</span></button>' + _ccPfHtml(live.pass) + '</div>';
+      '<button type="button" class="cc-btn cc-btn--sm cc-sc-full" data-cc-act="ps-full" aria-label="Full screen, or out of it" title="Full screen"><i class="fa-solid fa-expand" aria-hidden="true"></i><span>Exit full screen</span></button></div>';
+    // the songsheet it was read from is held with the row over the music
+    var pf = _ccPfHtml(live.pass); if (pf) html = '<div class="cc-sc-top">' + html + pf + '</div>';
     html += '<div class="cc-paper"><div class="cc-paper__t"><h2>' + escapeHtml((song && song.title) || 'This song') + '</h2>' + (song && song.artist ? '<p>' + escapeHtml(song.artist) + '</p>' : '') + '</div>';
     html += parts.map(function(x, i) {
       if (!x.p) return '<div class="cc-sc-part is-gap" data-sc-part="' + i + '"><div class="cc-sc-h"><b>' + escapeHtml(x.name) + '</b><small>Not written out yet</small>' + (S.scParts ? '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="pass-new" data-at="' + escapeHtml(x.gap) + '"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i>Write it</button>' : '') + '</div></div>';
@@ -73554,7 +73559,7 @@ var WO = (function() {
   // A part brought to the top of the sheet, under its heading.
   function _ccScGo(q) {
     var el = document.querySelector('#ccRoot ' + q), part = el && el.closest('.cc-sc-part'), sh = part && part.closest('.sbm-sheet'); if (!sh) return;
-    var bar = sh.querySelector('.cc-sc-bar');
+    var bar = sh.querySelector('.cc-sc-top, .cc-sc-bar');
     sh.scrollTop += part.getBoundingClientRect().top - (bar ? bar.getBoundingClientRect().height : 0) - sh.getBoundingClientRect().top - 14;
   }
   // A moment of the music brought into sight, once it is drawn (S.scKeep: {
@@ -73565,13 +73570,13 @@ var WO = (function() {
     var at = (S.scHeld || {})[q.id], geo = at && at.__map, sh = at && at.closest('.sbm-sheet'), ov = at && at.querySelector('.cc-st-ov'), j = 0; if (!geo || !sh || !ov) return;
     S.scKeep = null;
     geo.sys.forEach(function(y, i) { if (geo.at[i].length && geo.at[i][0].t <= q.t + 0.01) j = i; });
-    var r = ov.getBoundingClientRect(), bar = sh.querySelector('.cc-sc-bar');
+    var r = ov.getBoundingClientRect(), bar = sh.querySelector('.cc-sc-top, .cc-sc-bar');
     sh.scrollTop += r.top + (geo.sys[j].top - geo.y0) / geo.H * r.height - sh.getBoundingClientRect().top - Math.max((bar ? bar.offsetHeight : 0) + 10, sh.clientHeight * (q.f || 0));
   }
   // The line at the top of the page.
   function _ccScAt() {
     var S = _ccS, sh = document.querySelector('#sbmSheet .sbm-sheet'), out = null; if (!S || !sh || S.view !== 'score' || sh.scrollTop < 60) return null;
-    var bar = sh.querySelector('.cc-sc-bar'), top = sh.getBoundingClientRect().top + (bar ? bar.offsetHeight : 0);
+    var bar = sh.querySelector('.cc-sc-top, .cc-sc-bar'), top = sh.getBoundingClientRect().top + (bar ? bar.offsetHeight : 0);
     Array.prototype.forEach.call(sh.querySelectorAll('[data-sc-music]'), function(ph) {
       var geo = ph.__map, ov = ph.querySelector('.cc-st-ov'); if (out || !geo || !ov) return;
       var r = ov.getBoundingClientRect();
@@ -73626,7 +73631,7 @@ var WO = (function() {
     // the big button is out of sight up there: a small one in the row
     bar.classList.toggle('is-down', y > 50);
     // the songsheet is held over the music: it stays
-    if (bar.querySelector('[data-pf]')) { bar.classList.remove('is-quiet'); return; }
+    if (bar.closest && bar.closest('.cc-sc-top')) { bar.classList.remove('is-quiet'); return; }
     if (y < 60 || y < was - 6) bar.classList.remove('is-quiet'); else if (y > was + 3) bar.classList.add('is-quiet');
   }
   // ---- notes chosen on the sheet music (2026-12-24) ----
@@ -74088,7 +74093,7 @@ var WO = (function() {
     var x = B || (E.at ? _ccL().readX(geo, X.p, E.at) : null), ys = x ? [geo.sys[x.sys].top - 8, geo.sys[x.sys].foot + 4] : geo.heads.filter(function(k) { return E.is.indexOf(k.i) > -1; }).reduce(function(a, k) { return [Math.min(a[0], k.y - 12), Math.max(a[1], k.y + 12)]; }, [1e9, -1e9]);
     if (ys[1] < ys[0]) return;
     E.look = false;
-    var r = ov.getBoundingClientRect(), at = function(y) { return r.top + (y - geo.y0) / geo.H * r.height; }, bar = sh.querySelector('.cc-sc-bar'), ft = sh.querySelector('.cc-ls'), b = sh.getBoundingClientRect();
+    var r = ov.getBoundingClientRect(), at = function(y) { return r.top + (y - geo.y0) / geo.H * r.height; }, bar = sh.querySelector('.cc-sc-top, .cc-sc-bar'), ft = sh.querySelector('.cc-ls'), b = sh.getBoundingClientRect();
     var top = b.top + (bar && !bar.classList.contains('is-quiet') ? bar.offsetHeight : 0) + 6, low = (ft ? ft.getBoundingClientRect().top : b.bottom) - 6;
     if (at(ys[1]) > low) sh.scrollTop += Math.min(at(ys[1]) - low, Math.max(0, at(ys[0]) - top));
     else if (at(ys[0]) < top) sh.scrollTop -= top - at(ys[0]);
@@ -74331,7 +74336,7 @@ var WO = (function() {
   }
   function _ccLsSaySight(el) {
     var sh = el.closest && el.closest('.sbm-sheet'), r = sh && el.getBoundingClientRect(); if (!r) return;
-    var v = window.visualViewport, ft = sh.querySelector('.cc-ls'), bar = sh.querySelector('.cc-sc-bar'), low = Math.min(ft ? ft.getBoundingClientRect().top : 1e9, v ? v.offsetTop + v.height : 1e9) - 8, top = (bar ? bar.getBoundingClientRect().bottom : sh.getBoundingClientRect().top) + 60;
+    var v = window.visualViewport, ft = sh.querySelector('.cc-ls'), bar = sh.querySelector('.cc-sc-top, .cc-sc-bar'), low = Math.min(ft ? ft.getBoundingClientRect().top : 1e9, v ? v.offsetTop + v.height : 1e9) - 8, top = (bar ? bar.getBoundingClientRect().bottom : sh.getBoundingClientRect().top) + 60;
     if (r.bottom > low) sh.scrollTop += r.bottom - low; else if (r.top < top) sh.scrollTop -= top - r.top;
   }
   function _ccLsSayDrop() { var E = _ccLsOn(), Y = E && E.say; if (!Y) return; E.say = null; if (Y.el.isConnected) Y.el.remove(); _ccLsFoot(); }
@@ -77861,10 +77866,10 @@ var WO = (function() {
   function _sscanEye(S, box) {
     if (S.eye) S.eye.disconnect();
     var draw = function(ph) {
-      var l = S.res.lines[+ph.getAttribute('data-ssc-m')], L = _ccL(); if (!l || ph.__own) return;
+      var i = +ph.getAttribute('data-ssc-m'), l = S.res.lines[i], L = _ccL(); if (!l || ph.__own) return;
       var p = L.normPass(Object.assign({ id: 'l', marks: [], chk: l.bars.filter(function(x) { return x.bad; }) }, l.p)), key = l.p.k || S.res.key, w = ph.clientWidth || 600;
       ph.__own = { view: 'scan', named: {} }; ph.__pid = 'l:';
-      _ccPsDraw(ph, _ccScA(p, key, p.step, w, _ccScK(w), { n: Math.max(0, l.from - 1 + (p.pick ? 1 : 0)), on: false, tempo: false }, '|'));
+      _ccPsDraw(ph, _ccScA(p, key, p.step, w, _ccScK(w), { n: Math.max(0, l.from - 1), on: i > 0 && !!S.res.lines[i - 1].p && S.res.lines[i - 1].p.meter === l.p.meter, tempo: !i && !!S.res.bpm }, '|'));
       _ccStBind(ph, false);
     };
     var phs = box.querySelectorAll('[data-ssc-m]');
@@ -78028,7 +78033,7 @@ var WO = (function() {
     return (o ? '<div class="cc-pf__im"><span><img src="' + escapeHtml(_ccPfUrl(o.u)) + '" alt="The songsheet, the line with ' + said + '">' + marks + '</span></div>' : '<p class="cc-pf__none">There is no picture of the songsheet for this part.</p>') +
       '<div class="cc-pf__r"><b>' + escapeHtml(String(p.name || 'This part').replace(/\s*\(bars? [^)]*\)$/i, '')) + ', ' + said + '</b>' +
       (here ? b('pf-ok', '', 'fa-check', 'It is right', ' cc-pf__ok') : '') + b('pf-step', '-1', 'fa-chevron-left', '', '', false).replace('<button', '<button aria-label="The bar before" title="The bar before"') + b('pf-step', '1', 'fa-chevron-right', '', '', false).replace('<button', '<button aria-label="The next bar" title="The next bar"') +
-      (all.length ? b('pf-next', '', '', 'Next to check <em>' + all.length + '</em>', ' cc-btn--go') : '<span class="cc-pf__done"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Every marked bar is checked</span>') + '</div>';
+      (all.length ? b('pf-next', '', '', 'Next<span class="cc-pf__w"> to check</span> <em>' + all.length + '</em>', ' cc-btn--go') : '<span class="cc-pf__done"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Every marked bar is checked</span>') + '</div>';
   }
   function _ccPfHtml(ps) { return _ccS.pf && _ccPfAny(ps) ? '<div class="cc-pf" data-pf role="region" aria-label="The songsheet">' + _ccPfInner() + '</div>' : ''; }
   // The bars to look at, and the one being looked at, on the music.
@@ -78048,7 +78053,13 @@ var WO = (function() {
     // the same line still: its picture stays, only the marks move
     if (im && old && im.src === was) im.replaceWith(old);
     el.innerHTML = ''; while (t.firstChild) el.appendChild(t.firstChild);
-    Object.keys(S.scHeld || {}).forEach(function(id) { if (ids.indexOf(id) > -1) _ccStReadPaint(S.scHeld[id]); });
+    var ps = _ccScLive(_ccSongOf(S.sid)).pass, n = document.querySelector('#ccRoot [data-cc-act="pf-on"] .cc-pf__n'), left = _ccPfList(ps).length;
+    if (n) { n.textContent = left; n.hidden = !left; }
+    ps.forEach(function(p) {
+      var ph = (S.scHeld || {})[p.id], A = ph && ph.__A; if (!A) return;
+      var gone = JSON.stringify(A.p.chk || []) !== JSON.stringify(p.chk || []); if (!gone && ids.indexOf(p.id) < 0) return;
+      A.p = Object.assign({}, A.p, { chk: p.chk }); _ccStReadPaint(ph);
+    });
   }
   function _ccPfTo(id, t, go) {
     var S = _ccS, was = S.pf && S.pf.id; if (!S.pf || (was === id && S.pf.t === t && !go)) return;
@@ -170812,6 +170823,7 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbm-res__scan i { color: #1f4d3a; }
 .sbm-res__scan small { display: block; font-weight: 500; font-size: 12.5px; line-height: 1.35; opacity: .78; white-space: normal; }
 .sbm-res__notes i { color: #1f4d3a; }
+@media (max-width: 600px) { .is-mid .sbm-res--acts { grid-template-columns: auto minmax(0, 1fr); } .is-mid .sbm-res--acts .sbm-res__acts { grid-column: 1 / -1; justify-content: flex-end; } }
 /* ---- A songsheet scanned into notes (2026-12-26) ---- */
 .ssc { position: fixed; inset: 0; z-index: 3795; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(12, 22, 18, .62); }
 .ssc-card.cc { display: flex; flex-direction: column; gap: 0; width: min(560px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: 0; border-radius: 18px; background: #fbf9f3; color: #1c1a16; box-shadow: 0 24px 60px rgba(0, 0, 0, .4); overflow: hidden; }
@@ -170895,13 +170907,18 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
   .ssc-f .sbm-btn--primary { flex: 1 0 100%; }
 }
 /* the songsheet held over the notes read off it */
-.cc-pf { flex: 1 0 100%; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; border: 1px solid #ddd6c6; border-radius: 12px; background: #fffdf6; }
+.cc-sc-top { position: sticky; top: -10px; z-index: 6; margin: 0 -4px 8px; padding: 0 4px 8px; background: var(--sbm-surface, #fff); box-shadow: 0 8px 10px -10px rgba(0, 0, 0, .35); }
+.cc-score.is-fs .cc-sc-top { top: 0; margin: 0; padding: 0 max(14px, env(safe-area-inset-right, 0px)) 8px max(14px, env(safe-area-inset-left, 0px)); }
+.cc-score.is-fs .cc-sc-top .cc-sc-bar { padding: 6px 0; }
+.cc-sc-top .cc-sc-bar { position: static; margin: 0 -4px; box-shadow: none; }
+.cc-pf { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; border: 1px solid #ddd6c6; border-radius: 12px; background: #fffdf6; }
 .cc-pf__im { max-height: 30vh; overflow: auto; text-align: center; background: #fff; border-radius: 8px; }
 .cc-pf__im span { position: relative; display: inline-block; max-width: 100%; }
 .cc-pf__im img { display: block; max-width: 100%; width: auto; height: auto; max-height: 30vh; }
 .cc-pf__im i { position: absolute; top: 3%; bottom: 3%; border-radius: 4px; background: rgba(245, 170, 30, .18); }
 .cc-pf__im i.is-cur { background: rgba(245, 170, 30, .16); box-shadow: inset 0 0 0 2.5px #c77700; }
 .cc-pf__im i.is-cur.is-ok { background: none; box-shadow: inset 0 0 0 2.5px #1f4d3a; }
+.cc-ls-on .cc-pf__im, .cc-ls-on .cc-pf__im img { max-height: 22vh; }
 .cc-pf__none { margin: 4px 2px; font-size: 13.5px; color: #5d574a; }
 .cc-pf__r { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .cc-pf__r b { flex: 1 1 130px; font-size: 14px; }
@@ -170911,7 +170928,7 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .cc-pf-chk { fill: rgba(245, 170, 30, .17); }
 .cc-pf-cur { fill: rgba(245, 170, 30, .12); stroke: #1f4d3a; stroke-width: 1.8; }
 .cc-pf-chk.cc-pf-cur { stroke: #c77700; }
-@media (max-width: 600px) { .cc-pf__im, .cc-pf__im img { max-height: 24vh; } .cc-pf { padding: 4px 6px 6px; } }
+@media (max-width: 600px) { .cc-pf__im, .cc-pf__im img { max-height: 24vh; } .cc-pf { padding: 4px 6px 6px; } .cc-pf__w { display: none; } .cc-pf__r b { flex-basis: 90px; } }
 /* the sheet in the song view */
 #sbmRoot .sbv-sheet.cc { display: block; }
 .sbv-sh__h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 8px; }

@@ -1329,7 +1329,7 @@
         if (q.text && q.text.length) pg.text = q.text;
         return { lines: pg.systems.length, words: !!pg.text, crops: pg.systems.map(function (SY, i) { var c = crop(pg, i); return { g: c.g, w: c.w, h: c.h }; }) };
       }
-      if (q.act === 'words') { if (pages[q.page] && !pages[q.page].text) pages[q.page].read = q.rows; return {}; }
+      if (q.act === 'words') { if (pages[q.page] && !pages[q.page].text) { pages[q.page].read = q.rows; D = null; } return {}; }
       if (q.act === 'write') { if (!D) { D = score(pages); told = false; } if (!told) { text(D, pages); told = true; } return parts(D, q.o || {}); }
       throw new Error('not a step');
     };
