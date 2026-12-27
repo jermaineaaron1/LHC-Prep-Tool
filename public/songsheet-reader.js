@@ -540,7 +540,7 @@
   function like(T, R, x, y, st) {
     st = st || 1;
     var n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, d = T.d, w = T.w, X0 = Math.round(x) + R.ox, Y0 = Math.round(y) + R.oy;
-    for (var j = st >> 1; j < R.h; j += st) { var Y = Y0 + j; if (Y < 0 || Y >= T.h) continue; var ln = onLine(Y); for (var i = st >> 1; i < R.w; i += st) { var X = X0 + i; if (X < 0 || X >= w) continue; var a = R.a[j * R.w + i], b = d[Y * w + X], q = ln && a < .6 ? .08 : 1; n += q; sa += a * q; sb += b * q; saa += a * a * q; sbb += b * b * q; sab += a * b * q; } }
+    for (var j = st >> 1; j < R.h; j += st) { var Y = Y0 + j; if (Y < 0 || Y >= T.h) continue; var ln = !T.free && onLine(Y); for (var i = st >> 1; i < R.w; i += st) { var X = X0 + i; if (X < 0 || X >= w) continue; var a = R.a[j * R.w + i], b = d[Y * w + X], q = ln && a < .6 ? .08 : 1; n += q; sa += a * q; sb += b * q; saa += a * a * q; sbb += b * b * q; sab += a * b * q; } }
     if (!n) return 0; var va = saa - sa * sa / n, vb = sbb - sb * sb / n; return va > 0 && vb > n * .004 ? (sab - sa * sb / n) / Math.sqrt(va * vb) : 0;
   }
   // The best place for a sign near x..x2 on the step at row y.
@@ -763,13 +763,15 @@
       var cl = clef(T, x0, x0 + 5.5 * S), ks = signs(T, cl.t, cl.x2 || x0 + 3 * S, bx[0]), st = stems(T), hd = heads(T, 0, T.w);
       // After a double bar the key may be another.
       var turns = []; sy.bars.forEach(function (b, z) { if (z === sy.bars.length - 1) return; var x = b.xb - T.x0 + 3, q = signs(T, cl.t, x, Math.min(x + 9 * S, bx[z + 1])); if (q.n && q.s / Math.abs(q.n) > .62 && (b.dbl || Math.abs(q.n) > 1)) turns.push({ bar: z + 1, n: q.n, x: x, x2: q.x }); });
-      SY.staves.push({ turns: turns, i: i, T: T, x0: x0, bx: bx, clef: cl, signs: ks, stems: st, hd: hd, paired: !!(sy.pairs[k] || sy.pairs[k - 1]) });
+      var tx = Math.round((ks.n ? ks.x : cl.x2 || x0) - .2 * S), tm = timesig(T, tx, Math.round(tx + 6 * S)); if (tm && tm.s <= .62) tm = null;
+      SY.staves.push({ time: tm, turns: turns, i: i, T: T, x0: x0, bx: bx, clef: cl, signs: ks, stems: st, hd: hd, paired: !!(sy.pairs[k] || sy.pairs[k - 1]) });
     });
     return SY;
   }
   function read1(P, SY) {
     SY.staves.forEach(function (s) {
       var T = s.T, from = (s.signs.n ? s.signs.x : s.clef.x2 || s.x0) + .3 * S;
+      if (s.time && SY.staves.filter(function (q) { return q.time && q.time.t === s.time.t; }).length > SY.staves.length * .5) from = Math.max(from, s.time.x2);
       var cs = chords(T, s.stems, s.hd.filter(function (h) { return h.x > from && !s.turns.some(function (q) { return SY.staves.filter(function (z) { return z.turns.some(function (w) { return w.bar === q.bar && w.n === q.n; }); }).length >= SY.staves.length * .5 && h.x > q.x - 4 && h.x < q.x2 + 4; }); }), s.bx.concat([s.x0]));
       cs = accidentals(T, cs, s.bx);
       s.rs = rests(T, cs, s.bx, Math.round(from));
@@ -909,7 +911,7 @@
     // line by line; it seldom changes, so a change has to be worth it.
     var all = Object.keys(METERS).map(Number), prev = null, back = [];
     sys.forEach(function (SY) {
-      var votes = {}; SY.staves.forEach(function (s) { var x = Math.round((s.signs.n ? s.signs.x : s.clef.x2 || s.x0) - .2 * S), t = timesig(s.T, x, Math.round(x + 6 * S)); s.time = t; if (t && t.s > .62) votes[t.t] = (votes[t.t] || 0) + t.s; });
+      var votes = {}; SY.staves.forEach(function (s) { var t = s.time; if (t) votes[t.t] = (votes[t.t] || 0) + t.s; });
       var k = Object.keys(votes).sort(function (a, b) { return votes[b] - votes[a]; })[0];
       SY.seen = k && votes[k] > SY.staves.length * .53 ? k : null; SY.sure = k ? votes[k] / SY.staves.length : 0;
       var say = SY.seen && SY.seen.split('/'), sl = say ? Math.round(say[0] * 96 / say[1]) : 0;
@@ -1008,7 +1010,141 @@
     return { bars: out, sys: sys };
   }
 
-  var api = { S: S, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar };
+  // ---------- the words, the chord names and how it is played ----------
+  // T: what is written on a page, as { s, x, y, w, h } in the picture's own
+  // pixels: the text, its left end, its baseline, its width and its size.
+  var PLAYED = /^(rit|rall|ritard|a tempo|cresc|dim|decresc|accel|ten|legato|simile|molto|poco|sub|subito|dolce|espress|freely|slowly|gently|broadly|sempre|solo|tutti|unis|div|fine|d\. ?[cs]\.|to coda|coda)(?![a-z])/i, LOUD = /^(ppp|pp|p|mp|mf|f|ff|fff|sf|sfz|fp)$/;
+  var CHORD = /^\(?[A-G](#|b)?(m|maj|min|M|dim|aug|sus|add|no|[0-9]|\+|-|\u00b0|\u00f8|\u0394|#|b|\(|\)|\/(?=[A-G2-9]))*(\/[A-G](#|b)?)?\)?$/;
+  function plain(s) { return String(s || '').replace(/[\u266f\uE262]/g, '#').replace(/[\u266d\uE260]/g, 'b').replace(/[\u2019\u2018\u0092\uFFFD]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\u00a0/g, ' ').replace(/[\u0000-\u001f\uE000-\uF8FF]/g, ''); }
+  function forward(P, x, y) { var u = x - P.w0 / 2, q = y - P.h0 / 2; return [(u * P.c + q * P.s + P.w0 / 2) * P.k, (-u * P.s + q * P.c + P.h0 / 2) * P.k]; }
+  // Single words, each with its own place, in working pixels.
+  function tokens(P, T) {
+    var L = [];
+    (T || []).forEach(function (t) {
+      var s = plain(t.s); if (!s.trim()) return; var n = s.length, re = /\S+/g, m;
+      while ((m = re.exec(s))) { var a = forward(P, t.x + t.w * m.index / n, t.y), b = forward(P, t.x + t.w * (m.index + m[0].length) / n, t.y); L.push({ s: m[0], x: a[0], x2: b[0], y: a[1], h: t.h * P.k, it: !!t.it }); }
+    });
+    return L;
+  }
+  function rows(L) {
+    // A small figure set high belongs to the letter it is beside (A7).
+    L.forEach(function (t) { var b = L.filter(function (q) { return q !== t && q.h > t.h * 1.12 && t.y < q.y - .15 * q.h && t.y > q.y - 1.1 * q.h && t.x > q.x && t.x - q.x2 < .35 * q.h && t.x - q.x2 > -.3 * q.h; })[0]; if (b) { t.y = b.y; t.sup = true; } });
+    var R = []; L.slice().sort(function (a, b) { return a.y - b.y; }).forEach(function (t) { var r = R[R.length - 1]; if (r && Math.abs(r.y - t.y) < .4 * Math.max(t.h, r.h)) { r.L.push(t); r.y = (r.y * (r.L.length - 1) + t.y) / r.L.length; } else R.push({ y: t.y, h: t.h, L: [t] }); });
+    R.forEach(function (r) { r.L.sort(function (a, b) { return a.x - b.x; }); }); return R;
+  }
+  // A sharp or a flat drawn beside a letter and not written in the text.
+  function drawn(P, x0, x1, y, h) {
+    var T = { d: P.d, w: P.w, h: P.h, free: true }, best = { s: .5, w: '' };
+    [['sharp', '#'], ['flat', 'b']].forEach(function (k) { [.6, .75, .9, 1.05].forEach(function (z) { var R = raster(k[0], Math.round(z * h / (2.8 * S) * 20) / 20); for (var X = x0; X <= x1 - R.w * .35; X++) for (var Y = y - .95 * h; Y <= y - .1 * h; Y += 1) { var s = likely(T, R, X, Y, best.s); if (s > best.s) best = { s: s, w: k[1] }; } }); });
+    return best.w;
+  }
+  // Names set in pieces ("C", a sharp drawn and not written, "m") put together.
+  function names(P, r, key) {
+    var out = [];
+    function end(p, to) { if (/(^|\/)[A-G]$/.test(p.s) && !p.asked) { p.asked = true; p.s += drawn(P, Math.round(p.x2 + .02 * p.h), Math.round(Math.min(to, p.x2 + .95 * p.h)), p.y, p.h); } }
+    r.L.forEach(function (t) {
+      var p = out[out.length - 1], gap = p ? t.x - p.x2 : 9e9;
+      if (p && gap >= .22 * p.h && gap < .85 * p.h && /(^|\/)[A-G]$/.test(p.s) && !/^[A-G]/.test(t.s)) { p.asked = false; end(p, t.x + .1 * p.h); if (/[#b]$/.test(p.s) || t.sup) { p.s += t.s; p.x2 = t.x2; return; } }
+      if (p && gap < .85 * p.h && /\($/.test(p.s) && /^\d/.test(t.s)) { p.s += (/^(4|11)/.test(t.s) ? '#' : 'b') + t.s; p.x2 = t.x2; return; }
+      if (p && (gap < .22 * p.h || t.sup && gap < .4 * p.h)) { p.s += t.s; p.x2 = t.x2; p.asked = false; return; }
+      if (p) end(p, t.x); out.push({ s: t.s, x: t.x, x2: t.x2, y: t.y, h: t.h });
+    });
+    if (out.length) end(out[out.length - 1], 9e9);
+    return { L: out };
+  }
+  // A dash drawn between two syllables, where it is not written as one.
+  function dash(P, a, b) {
+    var y0 = a.y - .55 * a.h, y1 = a.y - .12 * a.h, best = 0;
+    for (var y = y0; y <= y1; y++) { var run = 0, top = 0; for (var x = a.x2 + 1; x < b.x - 1; x++) { if (sample(P.d, P.w, P.h, x, y) > P.ink * .45) { run++; top = Math.max(top, run); } else run = 0; } best = Math.max(best, top); }
+    return best > .14 * a.h && best < 1.1 * a.h + 4 && best < (b.x - a.x2) * .98 + 2;
+  }
+  // Might a row be chord names? Most of it starts as they do.
+  function maybe(r) { var n = r.L.filter(function (t) { return /^\(?[A-G]($|[^a-z]|m|sus|maj|min|dim|aug|add)/.test(t.s) || /^[m(\/\d#b]/.test(t.s) && t.s.length < 8; }).length; return n >= r.L.length * .7; }
+  // Each in order to a place in order, as near as can be.
+  function fit(L, C, near) {
+    var n = L.length, m = C.length, INF = 1e9, D = [], F = [], i, j; if (!n || !m) return [];
+    for (i = 0; i <= n; i++) { D.push(new Float64Array(m + 1).fill(INF)); F.push(new Uint8Array(m + 1)); }
+    for (j = 0; j <= m; j++) D[0][j] = 0;
+    for (i = 1; i <= n; i++) for (j = 0; j <= m; j++) {
+      var a = j ? D[i][j - 1] : INF, b = j ? D[i - 1][j - 1] + near(L[i - 1], C[j - 1]) : INF, c = D[i - 1][j] + 6; // left without
+      D[i][j] = Math.min(a, b, c); F[i][j] = D[i][j] === b ? 1 : D[i][j] === a ? 0 : 2;
+    }
+    var out = new Array(n).fill(-1); i = n; j = m; while (i > 0) { if (F[i][j] === 1) { out[i - 1] = j - 1; i--; j--; } else if (F[i][j] === 0 && j) j--; else i--; }
+    return out;
+  }
+  function text(D, pages) {
+    pages.forEach(function (pg, pi) {
+      if (!pg || !pg.text) return;
+      var P = pg.P, all = tokens(P, pg.text), S0 = pg.systems;
+      S0.forEach(function (SY, si) {
+        var bars = D.bars.filter(function (B) { return B.SY === SY; }), st = SY.staves.map(function (s) { return s.T.st; }), prev = si ? S0[si - 1] : null, next = S0[si + 1];
+        SY.lyr = []; SY.names = []; SY.played = [];
+        function yOf(k, x, line) { var a = st[k].at(x); return a.y + line * a.g; }
+        function belongs(t) {
+          for (var k = 0; k < st.length; k++) { var top = yOf(k, t.x, 0), bot = yOf(k, t.x, 4); if (t.y < top + .3 * S) { if (!k) { var up = prev ? (prev.staves[prev.staves.length - 1].T.st.at(t.x).y + 4 * S + top) / 2 : top - 12 * S; return t.y > Math.min(up, top - 6 * S) && t.y > top - 13 * S ? 0 : -1; } return k; } if (t.y < bot + .4 * S) return -1; }
+          var b2 = yOf(st.length - 1, t.x, 4), dn = next ? (next.staves[0].T.st.at(t.x).y + b2) / 2 + 1 : b2 + 10 * S; return t.y < dn && t.y < b2 + 12 * S ? st.length : -1;
+        }
+        var gaps = {}; all.forEach(function (t) { var g = belongs(t); if (g >= 0 && t.x2 > SY.x0 + .5 * S && t.x < SY.x1 + S) (gaps[g] = gaps[g] || []).push(t); });
+        Object.keys(gaps).forEach(function (g) {
+          g = +g; var R = rows(gaps[g]);
+          R.forEach(function (r) {
+            var line = r.L.map(function (t) { return t.s; }).join(' '), nm = maybe(r) ? names(P, r, SY.key) : { L: r.L }, ok = nm.L.filter(function (t) { return CHORD.test(t.s) && t.s.length < 16; }).length;
+            // How it is played: known words, or p and f by themselves.
+            var rest = [], pl = null;
+            r.L.forEach(function (t, i) { var tail = r.L.slice(i, i + 2).map(function (q) { return q.s; }).join(' '), can = t.it || g === 0 || r.L.length < 4; if (LOUD.test(t.s) && r.L.length < 6) { SY.played.push({ g: g, x: t.x, w: t.s }); pl = null; } else if (can && (PLAYED.test(tail) || PLAYED.test(t.s)) || pl && t.it && t.x - pl.x2 < t.h) { if (pl && t.x - pl.x2 < .8 * t.h) { pl.w += ' ' + t.s; pl.x2 = t.x2; } else SY.played.push(pl = { g: g, x: t.x, x2: t.x2, w: t.s, words: true }); } else { rest.push(t); pl = null; } });
+            var bpm = /=\s*(?:c\.?|ca\.?)?\s*(\d{2,3})\b/.exec(line); if (bpm && g === 0) SY.bpm = +bpm[1];
+            if (ok && ok >= nm.L.length * .7) { nm.L.forEach(function (t) { if (CHORD.test(t.s)) SY.names.push({ g: g, x: t.x, x2: t.x2, h: t.h, w: t.s }); }); return; }
+            if (!rest.length || !/[a-z]{2}|^[AIO]\b/.test(rest.map(function (t) { return t.s; }).join(' ')) || bpm) return;
+            if (g === 0) return; // over the top staff: a title, a tempo, a bar's number
+            SY.lyr.push({ g: g, y: r.y, h: r.h, L: rest });
+          });
+        });
+      });
+      // The words are set in one size: another is a composer's or a printer's.
+      var hs = []; S0.forEach(function (SY) { SY.lyr.forEach(function (r) { r.L.forEach(function () { hs.push(r.h); }); }); }); var big = pct(hs, .5);
+      S0.forEach(function (SY) {
+        SY.lyr = SY.lyr.filter(function (r) { return Math.abs(r.h - big) < .2 * big; });
+        // Under the staff that is sung: the one most lines of words are under.
+        var by = {}; SY.lyr.forEach(function (r) { by[r.g] = (by[r.g] || 0) + r.L.length; }); var g = +Object.keys(by).sort(function (a, b) { return by[b] - by[a]; })[0] || 0;
+        SY.sung = Math.max(0, g - 1); SY.rows = SY.lyr.filter(function (r) { return r.g === g; }).sort(function (a, b) { return a.y - b.y; });
+      });
+    });
+    D.sys.forEach(function (SY) {
+      if (!SY.rows) return;
+      var bars = D.bars.filter(function (B) { return B.SY === SY; }), P = pages[SY.page].P;
+      function cols(which) { var C = []; bars.forEach(function (B) { B.staves.forEach(function (q, k) { if (which != null && k !== which) return; q.r.v.forEach(function (v) { v.ev.forEach(function (e, i) { if (v.r.on[i] == null) return; var X = e.hx + q.s.T.x0, z = C.filter(function (c) { return c.B === B && c.t === v.r.on[i]; })[0]; if (z) { if (!e.rest && z.rest) { z.x = X; z.rest = false; } } else C.push({ B: B, t: v.r.on[i], x: X, rest: !!e.rest }); }); }); }); }); return C.sort(function (a, b) { return a.x - b.x; }); }
+      var sung = cols(SY.sung).filter(function (c) { return !c.rest; }), any = cols(null);
+      SY.rows.forEach(function (r, vi) {
+        var L = [], no = null;
+        r.L.forEach(function (t) {
+          var p = L[L.length - 1], s = t.s; var m = !L.length && /^(\d+(?:[-,]\d+)*)[.)]?$/.exec(s); if (m) { no = m[1]; return; }
+          m = !L.length && /^(\d+(?:[-,]\d+)*)[.)](.+)$/.exec(s); if (m) { no = m[1]; t = { s: m[2], x: t.x + (t.x2 - t.x) * .3, x2: t.x2, y: t.y, h: t.h }; s = m[2]; }
+          if (/^[-_.]+$/.test(s)) { if (p && /^-+$/.test(s)) p.hy = true; return; }
+          s = s.replace(/_+$/, ''); var hy = /[a-z']-$/i.test(s); s = s.replace(/-$/, ''); if (!s) return;
+          if (/^-/.test(s)) { if (p) p.hy = true; s = s.replace(/^-+/, ''); }
+          L.push({ s: s, x: t.x, x2: t.x2, y: t.y, h: t.h, hy: hy });
+        });
+        L.forEach(function (t, i) { if (!t.hy && L[i + 1] && /[a-z']$/i.test(t.s) && /^[a-z']/.test(L[i + 1].s) && dash(P, t, L[i + 1])) t.hy = true; });
+        var at = fit(L, sung, function (t, c) { return Math.min(Math.abs((t.x + t.x2) / 2 - c.x), Math.abs(t.x + .5 * S - c.x) + .15 * S) / S; });
+        r.no = no; r.words = L.map(function (t, i) { var c = at[i] >= 0 ? sung[at[i]] : null; if (!c || Math.abs((t.x + t.x2) / 2 - c.x) > 3.2 * S && Math.abs(t.x - c.x) > 3.2 * S) c = null; return { w: t.s + (t.hy ? '-' : ''), B: c && c.B, t: c && c.t }; });
+      });
+      // Over and between: at the note it stands over, or the beat.
+      function when(x) {
+        var B = bars.filter(function (b) { var i = SY.bars.indexOf(SY.bars[b.b]), l = i ? SY.bars[i - 1].xb : SY.x0; return x > l - .8 * S && x <= SY.bars[i].x + .2 * S; }).pop(); if (!B) return null;
+        var C = any.filter(function (c) { return c.B === B; }), best = null; C.forEach(function (c) { var d = Math.abs(c.x - x); if (!best || d < best.d) best = { d: d, t: c.t }; }); if (!C.length) return { B: B, t: 0 };
+        if (best.d < 1.5 * S || x < C[0].x) return { B: B, t: x < C[0].x && best.d >= 1.5 * S ? 0 : best.t };
+        var a = null, b = null; C.forEach(function (c) { if (c.x <= x) a = c; else if (!b) b = c; }); var xb = SY.bars[B.b].x, t = a.t + ((b ? b.t : B.len) - a.t) * (x - a.x) / ((b ? b.x : xb) - a.x);
+        return { B: B, t: Math.max(a.t, Math.min(B.len - 12, Math.round(t / 24) * 24)) };
+      }
+      SY.names.forEach(function (n) {
+        var a = when(n.x + .55 * S); if (a) { n.B = a.B; n.t = a.t; }
+      });
+      SY.played.forEach(function (n) { var a = when(n.x + (n.words ? .5 : .8) * S); if (a) { n.B = a.B; n.t = a.t; } });
+    });
+    return D;
+  }
+
+  var api = { S: S, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text };
   root.LhcSongsheet = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);
