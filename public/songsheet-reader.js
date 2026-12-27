@@ -305,9 +305,11 @@
     for (x = 0; x < at.length; x++) if (at[x] > 0 && at[x] >= Math.max.apply(null, at.slice(Math.max(0, x - 5), x + 6))) { if (!peaks.length || x - peaks[peaks.length - 1].x > 5) peaks.push({ x: x, s: at[x] }); }
     // (The stroke down the left edge joins them all, so it says nothing.)
     var inner = peaks.filter(function (p) { return p.x > 2.5 * S; });
-    inner.forEach(function (p) { gap[p.x].forEach(function (v, i) { if (v > .85) joins[i]++; }); });
+    var lone = inner.filter(function (p, i) { return !i || p.x - inner[i - 1].x > 1.3 * S; });
+    lone.forEach(function (p) { gap[p.x].forEach(function (v, i) { if (v > .85) joins[i]++; }); });
     var most = Math.max.apply(null, joins.concat([0]));
-    sy.pairs = joins.map(function (v) { return v > 0 && v >= most * .5; });
+    // (One at the end that does, where the rest do not, is a hymn's.)
+    sy.pairs = joins.map(function (v) { return v > 0 && v >= most * .5 && v * 3 >= lone.length; });
     var P2 = inner.filter(function (p) { return sy.pairs.every(function (j, i) { return !j || gap[p.x][i] > .85; }); }).map(function (p) { return { x: p.x + x0, s: p.s }; });
     // Two close together are one double bar.
     var B = [];
@@ -696,7 +698,7 @@
           L[o] += best / sy.staves.length; X[o].push(bx);
         });
       });
-      ['shut', 'from'].forEach(function (w, o) { if (L[o] > (thick > .4 * S ? .42 : .72)) { b[w] = L[o]; sy.staves.forEach(function (i, k) { (P.strips[i].rep = P.strips[i].rep || []).push(X[o][k]); }); } });
+      ['shut', 'from'].forEach(function (w, o) { if (o && b.xb > sy.x1 - 2 * S) return; if (L[o] > (thick > .4 * S ? .42 : .72)) { b[w] = L[o]; sy.staves.forEach(function (i, k) { (P.strips[i].rep = P.strips[i].rep || []).push(X[o][k]); }); } });
       b.thick = thick / S;
     });
   }
@@ -757,8 +759,8 @@
     // one down on the right as well; a sharp both, each both ways.
     function up(xa, xb, ya, yb) { var m = 0; for (var x = Math.round(g.x + xa * S); x <= g.x + xb * S; x++) { var v = 0, n = 0; for (var y = Math.round(ya * S); y <= yb * S; y++) { if (onLine(row(g.p) + y)) continue; n++; v += at(T0, x, row(g.p) + y); } if (n) m = Math.max(m, v / n); } return m; }
     var ul = up(-1.36, -1.06, -.95, -.45), ur = up(-1, -.74, -.86, -.44), dr = up(-1, -.74, .52, .86);
-    if (dr < .3 || dr < .6 * ul) return L[0].s > .4 && ul > .13 ? L[0] : null;
-    var o = ur > .3 ? L[1] : L[2]; return o.s > .45 ? o : null;
+    if (ur < .42 && (dr < .3 || dr < .6 * ul)) return L[0].s > .4 && ul > .13 ? L[0] : null;
+    var o = L[1].s + (ur > .3 ? .05 : -.05) > L[2].s ? L[1] : L[2]; return o.s > .45 ? o : null;
   }
   // Is it a piece of something else that is known by its shape: a rest's
   // foot, a sharp, a flat or a natural of the usual size?
@@ -946,10 +948,16 @@
     var Q = sy.staves.map(function (i) { var T = P.strips[i]; return { st: stems(T), hd: heads(T, 0, T.w).filter(function (h) { return !letter(T, h); }) }; });
     // The stems of one chord, in line on every staff and as tall as the staff,
     // look like a bar line; but a bar line has no head at its foot.
+    var stemmy = sy.bars.map(function (b, z) {
+      if (b.dbl || z === sy.bars.length - 1) return [0, 0];
+      var no = [0, 0]; Q.forEach(function (q, k) { var T = P.strips[sy.staves[k]], x = (b.x + b.xb) / 2 - T.x0, best = 0; q.st.forEach(function (t) { if (Math.abs(t.x - x) < .3 * S && (Math.abs(t.y0 - row(8)) > .3 * S || Math.abs(t.y1 - row(0)) > .3 * S)) q.hd.forEach(function (h) { var d = Math.abs(h.x - x) / S; if (d > .3 && d < .95 && (Math.abs(h.y - t.y0) < .9 * S || Math.abs(h.y - t.y1) < .9 * S)) best = Math.max(best, h.s + (h.t === 'h' ? .3 : 0)); }); }); if (best > .9) no[0]++; if (best > .76) no[1]++; });
+      return no;
+    });
     var bars = sy.bars.filter(function (b, z) {
-      if (b.dbl || z === sy.bars.length - 1) return true;
-      var no = 0; Q.forEach(function (q, k) { var T = P.strips[sy.staves[k]], x = (b.x + b.xb) / 2 - T.x0; if (q.st.some(function (t) { return Math.abs(t.x - x) < .3 * S && (Math.abs(t.y0 - row(8)) > .3 * S || Math.abs(t.y1 - row(0)) > .3 * S) && q.hd.some(function (h) { var d = Math.abs(h.x - x) / S; return h.s > .9 && d > .3 && d < .95 && (Math.abs(h.y - t.y0) < .9 * S || Math.abs(h.y - t.y1) < .9 * S); }); })) no++; });
-      return no <= Q.length * .5;
+      if (stemmy[z][0] > Q.length * .5) return false;
+      // No bar is so narrow that one could stand so close by the last: of the
+      // two, the one with heads on it is a stem.
+      return ![z - 1, z + 1].some(function (i) { var p = sy.bars[i]; return p && (i < z ? b.x - p.xb : p.x - b.xb) < 3 * S && (stemmy[z][1] > stemmy[i][1] && stemmy[z][1] >= Q.length * .5); });
     });
     repeats(P, sy, bars);
     var SY = { staves: [], x0: sy.x0, x1: sy.x1, bars: bars };
@@ -1290,11 +1298,11 @@
   var ROAD = /^(d\.? ?[sc]\.?|dal|da|segno|capo|al|to|coda|fine)[.,]?$/i;
   function roads(SY, g, L) {
     var at = [], line = ''; L.forEach(function (t) { at.push(line.length); line += t.s + ' '; });
-    function find(re, k, al) { var m = re.exec(line); if (!m) return; var a = m.index, z = a + m[0].trim().length, i = 0, j = 0; at.forEach(function (c, n) { if (c <= a) i = n; if (c < z) j = n; }); SY.roads.push({ k: k, al: al, g: g, x: L[i].x, x2: L[j].x2 }); }
+    function find(re, k, al) { var m = re.exec(line); if (!m) return; var a = m.index + m[0].search(/\S/), z = a + m[0].trim().length, i = 0, j = 0; at.forEach(function (c, n) { if (c <= a) i = n; if (c < z) j = n; }); SY.roads.push({ k: k, al: al, g: g, x: L[i].x, x2: L[j].x2 }); }
     var al = /\bal(?:la)?\s+(coda|fine)\b/i.exec(line); al = al ? al[1].toLowerCase() : null;
     find(/(^|\s)d\. ?s\.?(?=\s)|\bdal\s+segno/i, 'ds', al); find(/(^|\s)d\. ?c\.?(?=\s)|\bda\s+capo/i, 'dc', al);
     find(/\bto\s+coda\b/i, 'to'); if (!/\b(al|alla|to)\s+coda\b/i.test(line)) find(/(^|\s)coda(?=\s)/i, 'coda');
-    if (!/\bal\s+fine\b/i.test(line)) find(/(^|\s)fine\.?(?=\s)/i, 'fine');
+    line = line.replace(/\bal\s+fine\b/gi, function (m) { return m.replace(/./g, '_'); }); find(/(^|\s)fine\.?(?=\s)/i, 'fine');
   }
   // One line of music as a picture, level and on white, with what is written
   // over and under it: for the words of a photograph, which are read apart.
@@ -1468,7 +1476,7 @@
       var st = SY.staves[0].T.st, R = room(pages[SY.page].P, SY, 0, 9); if (!R) return; R.free = true;
       L.forEach(function (B) {
         var x = (B.b ? SY.bars[B.b - 1].xb : SY.x0) - R.x0;
-        [.7, .8, .9, 1, 1.1].forEach(function (k) { var Z = raster('segno', k); for (var X = Math.max(0, Math.round(x - 3 * S)); X <= x + (B.b ? 3 : 8) * S; X += 2) for (var y = Math.round(1.2 * S); y < R.h - S; y += 2) { if (at(R, X, y) < .3) continue; var s = likely(R, Z, X, y, best ? best.s : .5); if (s > (best ? best.s : .5)) best = { s: s, B: B }; } });
+        [.7, .8, .9, 1, 1.1].forEach(function (k) { var Z = raster('segno', k); for (var X = Math.max(0, Math.round(x - 3 * S)); X <= x + (B.b ? 4.6 : 9) * S; X += 2) for (var y = Math.round(1.2 * S); y < R.h - S; y += 2) { if (at(R, X, y) < .3) continue; var s = likely(R, Z, X, y, best ? best.s : .5); if (s > (best ? best.s : .5)) best = { s: s, B: B }; } });
       });
     });
     return best && best.B;
