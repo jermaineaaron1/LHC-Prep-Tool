@@ -620,7 +620,7 @@ than a bash heredoc, which quietly eats a level of backslashes.
   Timeline / By Year / By Occasion / By Season, search, bookmarks (this
   device), and **Add Memory**: a description, and pictures, videos and
   documents, each with a label and of that service or of every service of
-  its season (gotcha 227). View
+  its season (gotcha 228). View
   Memory is the service whole: photographs (full size, swiped), the order of
   service, songs in sung order, readings, everyone the roster had serving,
   that year's notes, and the way into its Liturgy Builder and Songbook;
@@ -13925,7 +13925,7 @@ the anon key -- verify as `postgres`, not as the app.
     Section 5 of `tools/songsheet-read-harness.js`, on words drawn as ink and
     told in the wrong place.
 
-227. **A memory's pictures are the library's files; which service one is of is
+228. **A memory's pictures are the library's files; which service one is of is
     a tag, and the years before keep their lectionary.** From the operator
     (2026-12-27), on three marked-up screenshots: memories "by season", a
     picture "to either just the individual or to all" of a season, labels
