@@ -87,10 +87,6 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the tidy-u
   ok = mdEnv(c)('', ['h1', 'g2']);
   check('a song the section does not sing still moves in and makes the medley', ok === true && c.changed === 1 && c.order.find(s => s.id === 'g2').sectionId === 's1');
 
-  console.log('\n3. The A4 pages\' drag across sections says why');
-  check('a drop on a song of another section is refused with the song view\'s own words',
-    /var _da = songOrderSections\.filter[^\n]*dragBase[^\n]*\n\s*var _db = songOrderSections\.filter[^\n]*targetBase[^\n]*\n\s*if \(_da && _db && !_sbmSameSection\(_da, _db\)\) \{ _sbmOtherSectionToast\(\); return; \}\n\s*_sbReorderSongs\(dragBase, targetBase\);/.test(fn('sbInitDrag')));
-
   console.log('\n4. A saved medley\'s song added to a standalone book gets an id of its own');
   const addEnv = (ctx) => new Function('ctx', `
     var _sbStandaloneId = 'sb1', songOrderSections = ctx.order, currentOrderData = {};

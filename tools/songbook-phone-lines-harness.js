@@ -187,7 +187,7 @@ if (D) {
 const swipe = fn('_sbvSwipeBind');
 check('only over the header and the controls card -- never the words', /closest\('\.sbv-head, \.sbv-ctl'\)/.test(swipe));
 check('...only a finger: a mouse drags to select', /e\.pointerType === 'mouse'/.test(swipe));
-check('...and not while drawing or typing', /_sbmDraw \|\| _sbNp/.test(swipe));
+check('...and not while drawing', /_sbmDraw/.test(swipe));
 check('a swipe changes song as the arrows do, and says when there is none', /sbmStep\(d\);/.test(swipe) && /That is the last song/.test(swipe) && /That is the first song/.test(swipe));
 check('...and the click it ends in is not a press', /_sbvSwipeAt && Date\.now\(\) - _sbvSwipeAt < 450/.test(swipe));
 check('the area scrolls up and down but takes the swipe across', /\.sbv-head, ?#sbmRoot \.sbv-ctl \{[^}]*touch-action: pan-y|touch-action: pan-y/.test(css));

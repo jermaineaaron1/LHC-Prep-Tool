@@ -56,7 +56,7 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the choir 
 const tokRe = (SRC.match(/\nvar CHORD_TOKEN_RE = [^\n]*/) || [''])[0];
 const isChord = new Function(tokRe + '\n' + top('lhcChordAscii') + '\n' + top('isChordToken') + '\n' + top('isChordLineGlobal') + '\nreturn isChordLineGlobal;')();
 const XP = new Function(top('transposeChordLinePrint') + '\nreturn transposeChordLinePrint;')();
-const NAMES = ['_sbmPadIndent', '_sbmPadWords', '_sbChNpChords', '_sbCpPartName', '_sbCpSecLine', '_sbCpPrefix', '_sbCpRead', '_sbCpText',
+const NAMES = ['_sbmPadIndent', '_sbmPadWords', '_sbCpPartName', '_sbCpSecLine', '_sbCpPrefix', '_sbCpRead', '_sbCpText',
   '_sbCpChordsToSave', '_sbCpBoxes', '_sbCpNormal', '_sbCpSetPart', '_sbCpHold', '_sbCpAddChords', '_sbCpAddSection', '_sbCpSectionAt', '_sbCpWordsAt'];
 const missing = NAMES.filter(n => !fn(n));
 check('every function this needs is in the source', !missing.length, missing.join(', '));
@@ -268,8 +268,8 @@ check('...or at the section whose pen was pressed', ctx.opened.text.split('\n')[
   check('the tile says Edit, and the score\'s card has the Edit chip, not Overview edit',
     // (2026-12-12, gotcha 153: the Edit tile, and a double-tap on the score; the chips went.)
     !/'Edit Parts' : 'Edit'/.test(SRC) && /<span class="sbv-tile__l">Edit<\/span>/.test(SRC) && !/>Overview edit<\/button>/.test(SRC));
-  check('the printed page\'s Edit parts and the lyrics editor\'s choir redirect: the pad',
-    /sbOverviewFor\(baseSongId, null\)/.test(fn('sbEditChoirParts')) && /_sbOverviewOpen\(_baseId, sid, s\.title \|\| '', null, null, ''\)/.test(fn('sbOpenLyricsEditor')) && !/sbEditChoirParts\(/.test(fn('sbOpenLyricsEditor')));
+  check('the lyrics editor\'s choir redirect: the pad',
+    /_sbOverviewOpen\(_baseId, sid, s\.title \|\| '', null, null, ''\)/.test(fn('sbOpenLyricsEditor')));
   check('a medley\'s following song, in Choir: ITS pad at the moment tapped',
     has('_sbmDblEdit', /card\.classList\.contains\('sbm-card--follow'\)\) \{\n\s*if \(card\.querySelector\('\.sbm-score'\)\) \{ _sbmStopPlayer\(\); _sbOverviewOpen\(_sbBaseSongId\(song\), song\.id, song\.title \|\| '', null, null, anchor\); \}/));
   check('...in lyrics: its words\' editor at the line tapped, anchors stamped first',
@@ -281,8 +281,6 @@ check('...or at the section whose pen was pressed', ctx.opened.text.split('\n')[
     /<div class="sbm-cp__boxes" aria-hidden="true"><\/div>' \+\n\s*'<div class="sbm-cp" contenteditable="true"/.test(SRC) && has('_sbCpPaint', /layer\.innerHTML = _sbCpBoxes/));
   check('+ New part is offered and exported; a question over the pad keeps its own keys',
     /WO\.sbmPadNewPart\(\)/.test(SRC) && /sbmPadNewPart: sbmPadNewPart/.test(SRC) && has('_sbmPadKey', /!_sbmPad\.host\.contains\(ev\.target\)\) return;/));
-  check('Book Mode\'s choir notepad is left as it was (its own format, its own save)',
-    /_sbmPadSaveSong\(N\.base, N\.sid, text, null, N\.openSig, \{ parts: N\.parts, quiet: true,/.test(fn('_sbChNpEnd')) && !/read:/.test(fn('_sbChNpEnd')));
 
   // -------------------------------------------------------------------------
   console.log('\n8. Closing with changes not saved: a toast, not the browser\'s box (2026-11-12)');
@@ -471,7 +469,7 @@ check('...or at the section whose pen was pressed', ctx.opened.text.split('\n')[
   await sc8.E('song_1', V3, C.toSave(C.read(v3Gone.join('\n'), isChord, [], []).chords, v3Shown2, v3Shown2, 0, XP), 'c1');
   check('...their chord line taken away: they go from the song', J(sc8.out.patch) === J({ [KEY3]: '' }) && sc8.out.lyrics === null, J(sc8.out));
   check('every view that draws the score or the pads is handed what is kept',
-    /_sbChoirOnly\(_sbBaseSongId\(song\)\)/.test(fn('_sbChoirBodyHtml')) && /choirOnly: only/.test(fn('_sbOverviewOpenNow')) && /choirOnly: only/.test(fn('_sbChNpOpen')) &&
+    /_sbChoirOnly\(_sbBaseSongId\(song\)\)/.test(fn('_sbChoirBodyHtml')) && /choirOnly: only/.test(fn('_sbOverviewOpenNow')) &&
     /chordIndex\(lyrics \|\| '', isChord \|\| null, o\.choirOnly \|\| null\)/.test(fn('_sbmPadText')) && /chordIndex\(lyrics \|\| '', isChord \|\| null, o\.choirOnly \|\| null\)/.test(fn('_sbCpText')));
   check('kept as a change of those keys alone, laid over what is stored now (another device\'s keys stay)',
     /return _sbRecDsWrite\(base, function\(ds\) \{/.test(fn('_sbChoirOnlySave')) && /Object\.keys\(patch \|\| \{\}\)\.forEach/.test(fn('_sbChoirOnlySave')));

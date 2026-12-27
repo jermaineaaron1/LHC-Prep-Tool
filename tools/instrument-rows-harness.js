@@ -170,6 +170,7 @@ function env() {
     function _ccL() { return window.lhcChords; }
     function _ccBook() { return _ccL().book(stored); }
     function _ccMe() { return 'Ada'; }
+    function _sbvScaleNow() { return 1; }   // the songbook's own size (full screen may be larger)
     function _ccOrd(n) { return n + 'th'; }
     function _ccSteps() { return 2; }
     function _ccRows() { return _ccL().rowsOf(SONG); }
@@ -289,7 +290,7 @@ function wiring() {
   const fit = fnSrc('_sbmFitChordPairs') || '';
   check('the part made room for before the lines are fitted, its chords placed after', /lys\.forEach\(_sbmIrRoom\);\s*lys\.forEach\(_sbmFitChordPairsIn\);\s*lys\.forEach\(_sbmIrPlace\);/.test(fit), true);
   check('a line of words with room and no chords, broken in two, keeps room over its second half', /\(offs\.length && lyr\.__sbmIrRoom\) \? lyr\.__sbmIrRoom : 0\);/.test(fnSrc('_sbvWrap') || ''), true);
-  check('the card\'s watcher leaves the part\'s layer alone', /t\.closest\('canvas\.sbm-marks'\) \|\| t\.closest\('\.sbm-ir'\)/.test(SRC), true);
+  check('the card\'s watcher leaves the part\'s layer alone', /t\.closest\('canvas\.sbm-marks'\) \|\| t\.closest\('\.sbm-ir, \.sbm-pg'\)/.test(SRC), true);
   check('another device\'s chords are drawn', /_ccDecorate\(\);\s*_sbmMarksQueue\(\);/.test(fnSrc('_ccAdopt') || ''), true);
   const place = fnSrc('_sbmIrPlace') || '';
   check('the part on a layer of the card, never among the words', [/card\.appendChild\(layer\)/.test(place), /ly\.appendChild|ly\.insertBefore/.test(place)], [true, false]);
@@ -306,8 +307,8 @@ function wiring() {
   check('...set in one fixed-width face, so a chord typed over a word is over it', /\.ir-ed__sc \{[^}]*font: 15px\/1\.5 'Roboto Mono'/.test(SRC), true);
   // print and Word
   check('the words for paper take the part', /if \(part\) _sbPartInto\(box, song, part, steps\);/.test(fnSrc('_sbBkLyricsHtml') || ''), true);
-  const build = fnSrc('_sbPrintBuildAndOpen') || '';
-  check('print: the part\'s chords with chords shown, never the song\'s own A4 page then', [/var _part = \(_plan\.words && _plan\.chords\) \? _sbPrintPart\(_pv\) : '';/.test(build), /var _asPage = !_part && /.test(build), /var lyricsEl  = _part \? null : \$\('sbLyrics-' \+ song\.id\);/.test(build), /_sbPrintText\(song, _part\)/.test(build), /_sbPrintLineMap\(song, _sbSrcTxt, _part\)/.test(build)], [true, true, true, true, true]);
+  const build = fnSrc('_sbPrintBuild') || '';
+  check('print: the part\'s chords with chords shown, the song\'s own page ends left to the song\'s words', [/var _part = \(_plan\.words && _plan\.chords\) \? _sbPrintPart\(_pv\) : '';/.test(build), /var _own = \(_plan\.words && !_plan\.cols && !_part && /.test(build), /_sbPrintText\(song, _part\)/.test(build), /_sbPrintLineMap\(song, _sbSrcTxt, _part\)/.test(build)], [true, true, true, true]);
   check('...the drawings found by each block\'s own anchor, a line the part put in counted for no block', /var da = el\.getAttribute\('data-anchor'\), am = \/\^l:\(\\d\+\)\$\/\.exec\(da \|\| ''\), i = am \? \+am\[1\] : \(da === '' \? -1 : k\);/.test(fnSrc('_sbPrintLineMap') || ''), true);
   check('Word: the part\'s chords with chords shown, a line the part put in anchored to nothing', [/_sbBkLyricsHtml\(s, plan\.chords \? _sbPrintPart\(pv\) : ''\)/.test(fnSrc('_sbWordModel') || ''), /a = da != null \? \(da \|\| null\) : 'l:' \+ i;/.test(fnSrc('_sbWordBlocksOf') || '')], [true, true]);
   check('the print window\'s line says which part prints', /_sbmIrPartName\(_pp, _sbmIrPrefs\(\)\.capo\) \+ ' part'/.test(fnSrc('_sbPrintPaint') || ''), true);

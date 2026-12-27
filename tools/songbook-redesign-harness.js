@@ -138,7 +138,7 @@ let levels = null;
 try { levels = new Function(fn('_sbvJamLevels') + '\nreturn _sbvJamLevels;')(); } catch (e) {}
 check('the level bars read the room, low to high, 0 to 1', levels && JSON.stringify(levels([0, 0, 200, 200, 100, 100, 0, 0, 400, 400])) === JSON.stringify([0, 1, 0.5, 0, 1]), levels && JSON.stringify(levels([0, 0, 200, 200, 100, 100, 0, 0, 400, 400])));
 check('a failure is said with the sheet shut', /if \(msg && type === 'error' && \(!sh \|\| sh\.style\.display === 'none'\) && typeof showToast === 'function'\) showToast\(msg, 'error'\);/.test(fn('sbShowRecStatus')));
-check('the floating Stop pill stands aside: the tile is the Stop', /body\.sbv-jamming #sbRecFloat \{ display: none !important; \}/.test(css));
+check('the floating Stop pill stands aside: the tile is the Stop', /body\.sbv-jamming:not\(\.sbv-fs-on\) #sbRecFloat \{ display: none !important; \}/.test(css));
 check('a saved take lights Playback', /_sbvPlaybackNew\(\);/.test(fn('_sbvInit')) && /\.sbv-tile--play\.is-new \{ animation: sbvNew/.test(css));
 
 // ------------------------------------------------------------ 5. versions, drawing, More
@@ -151,8 +151,8 @@ check('the draw bar opens the Drawings window', /onclick="WO\.sbmLayers\(\)" tit
 check('the drawing hint points at the Draw tile', /root\.querySelector\('\[data-tile="draw"\]'\)/.test(fn('_sbmCoachDrawAt')));
 check('the take coach says Playback', /Play it back in <b>Playback<\/b>/.test(fn('_sbmCoachTracks')));
 const more = fn('sbmMore');
-check('More starts with share, WhatsApp, undo, redo, refresh and the inbox', /q\('fa-solid fa-share-nodes', 'Share', 'WO\.sbmShare\(\)'/.test(more) && /'WhatsApp'/.test(more) && /'Undo'/.test(more) && /'Redo'/.test(more) && /'Refresh'/.test(more) && /'Inbox'/.test(more));
-check('More has Book Mode and Drawings', /'WO\.sbmCloseSheet\(\);WO\.sbmBookMode\(\)'/.test(more) && /'WO\.sbmLayers\(\)'/.test(more));
+check('More starts with share, WhatsApp, refresh and the inbox; Undo and Redo went with the pages they undid', /q\('fa-solid fa-share-nodes', 'Share', 'WO\.sbmShare\(\)'/.test(more) && /'WhatsApp'/.test(more) && !/'Undo'|'Redo'|sbUndo\(|sbRedo\(/.test(more) && /'Refresh'/.test(more) && /'Inbox'/.test(more));
+check('More has Full screen and Drawings', /'WO\.sbmCloseSheet\(\);WO\.sbmFullScreen\(\)'/.test(more) && /'WO\.sbmLayers\(\)'/.test(more));
 
 // ------------------------------------------------------------ 6. the floater went
 console.log('\n6. The floater and the first-open flash are gone');

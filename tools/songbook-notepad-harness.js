@@ -1,23 +1,17 @@
 'use strict';
-// Harness for the sheet as a notepad (CLAUDE.md gotcha 65).
+// Harness for words typed on where they are: how the lines are read back,
+// and what is stored for them (CLAUDE.md gotchas 65 and 111).
 //
 // WHY THIS EXISTS
-// From the operator (2026-11-06): type straight onto a song's words and
-// chords -- without the Edit window -- and press Enter to keep the changes.
-// In the song view the Type chip turns the lyrics card into a notepad; in
-// Book Mode holding the words does. The whole song at once: Enter saves,
-// Shift+Enter (or the bar's New line, for a phone) starts a line, Esc puts
-// everything back. Its parts, each checked here:
+// It was the Songbook's notepad (2026-11-06), typed on over the song's own
+// sheet. That went with the A4 pages and Book Mode on 2026-12-27; the Liturgy
+// Book's words, typed on in place, are read and stored by the same two
+// functions:
 //   - the lines are read back from what was typed: a block a line, an empty
 //     block an empty line, a line break a line -- not the browser's own
-//     trailing break -- and the instrument strips are not words;
+//     trailing break -- and buttons and strips are not words;
 //   - a line left as it was is stored exactly as it was, though it was shown
-//     in another key; a chord line typed or changed is put back into the
-//     copy's own key;
-//   - nothing redraws the sheet while it is typed on -- a resize, which a
-//     phone's keyboard opening is, once wiped a page being typed on;
-//   - the song is held as every editor holds it, and words changed
-//     underneath are not written over.
+//     in another key, and a chord line changed goes back into the copy's own.
 //
 // USAGE
 //   node tools/songbook-notepad-harness.js                 # ../Index.html
@@ -42,7 +36,6 @@ if (!fs.existsSync(INDEX)) {
 }
 
 const SRC = fs.readFileSync(INDEX, 'utf8').replace(/\r\n/g, '\n');
-const has = re => re.test(SRC);
 const fn = name => { const m = SRC.match(new RegExp('\\n  function ' + name + '\\([^)]*\\) \\{[^]*?\\n  \\}')); return m ? m[0] : ''; };
 
 let passed = 0, failed = 0;
@@ -106,95 +99,6 @@ if (mapSrc) {
     JSON.stringify(M(shown, stored, ['[Verse]', 'E   A', 'F#  B', 'How sweet'], 2)) === JSON.stringify(['[Verse]', 'D   G', 'E   A', 'How sweet']));
   check('in the song\'s own key, a chord line is kept as typed', JSON.stringify(M(['C'], ['C'], ['Dm'], 0)) === JSON.stringify(['Dm']));
 } else check('_sbNpMap exists', false);
-
-console.log('\nEnter keeps it, Esc puts it back');
-const endSrc = fn('_sbNpEnd');
-if (endSrc) {
-  const E = (o) => {
-    const log = { wrote: null, released: 0, toast: '', rebuilt: 0, rendered: 0 };
-    const elx = { removeEventListener() {}, removeAttribute() {}, classList: { remove() {} } };
-    const N = { el: elx, song: { customLyrics: '' }, base: 'b', where: o.where || 'view', shown: o.shown, stored: o.stored, before: o.stored.join('\n'), steps: o.steps || 0, renderAfter: !!o.renderAfter };
-    const env = { _sbNp: N };
-    new Function('env', '_sbNpLines', '_sbmLinesOf', '_sbNpMap', '_sbSetCopyWords', '_sbEditRelease', '_sbEditMayWrite', 'showToast', '_sbBkRebuild', '_sbmRender', '_sbNpBarOff',
-      '_sbNpKey', '_sbNpBeforeInput', '_sbNpPaste', '_sbNpBlur',
-      'var _sbNp = env._sbNp;\n' + endSrc + '\n_sbNpEnd(arguments[15]); env._sbNp = _sbNp;')(
-      env, () => o.typed.slice(), () => (o.now || o.stored).slice(), (sh, st, ty) => (o.mapped || ty).slice(),
-      (s, w) => { log.wrote = w; }, () => { log.released++; }, () => o.may !== false, (m) => { log.toast = m; },
-      () => { log.rebuilt++; }, () => { log.rendered++; }, () => {}, null, null, null, null, o.save !== false);
-    log.cleared = env._sbNp === null;
-    return log;
-  };
-  const S = ['[Verse]', 'C   G', 'Amazing grace'];
-  const same = E({ shown: S, stored: S, typed: S });
-  check('nothing typed: nothing written, the song let go', same.wrote === null && same.released === 1 && same.cleared);
-  const typed = E({ shown: S, stored: S, typed: ['[Verse]', 'C   G', 'Amazing grace!'] });
-  check('typed and Enter: the copy\'s words saved, with Undo, the song let go', typed.wrote === '[Verse]\nC   G\nAmazing grace!' && typed.toast === 'Saved' && typed.released === 1 && typed.rendered === 1);
-  const book = E({ where: 'book', shown: S, stored: S, typed: ['[Verse]', 'C   G', 'Amazing grace!'] });
-  check('...and in Book Mode, the book drawn again at the same page', book.wrote !== null && book.rebuilt === 1);
-  const esc = E({ shown: S, stored: S, typed: ['WIPED'], save: false });
-  check('Esc: nothing written, and the sheet drawn again as it was', esc.wrote === null && esc.released === 1 && esc.rendered === 1);
-  const under = E({ shown: S, stored: S, now: ['[Verse]', 'C   G', 'Amazing love'], typed: ['[Verse]', 'C   G', 'Amazing grace!'] });
-  check('words changed underneath while typing are not written over', under.wrote === null && /changed while you were typing/.test(under.toast));
-  const locked = E({ shown: S, stored: S, typed: ['x'], may: false });
-  check('...nor when another device has the song (what was typed stays, to copy)', locked.wrote === null && locked.released === 0);
-  const respelled = E({ shown: S, stored: S, typed: ['[Verse]', 'C   G', 'Amazing grace '], mapped: S });
-  check('typing that stores the very words it showed writes nothing', respelled.wrote === null);
-  const waited = E({ shown: S, stored: S, typed: S, renderAfter: true });
-  check('a redraw that waited while typing happens when it ends', waited.rendered === 1);
-} else check('_sbNpEnd exists', false);
-const keySrc = fn('_sbNpKey'), biSrc = fn('_sbNpBeforeInput');
-if (keySrc && biSrc) {
-  const K = (ev, N) => {
-    let ended = null;
-    const e = Object.assign({ isComposing: false, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } }, ev);
-    new Function('_sbNp', '_sbNpEnd', keySrc + '\n' + biSrc + '\n(arguments[2] ? _sbNpBeforeInput : _sbNpKey)(arguments[3]);')(N, (s) => { ended = s; }, !!ev.inputType, e);
-    return { ended, prevented: e.prevented, stopped: e.stopped };
-  };
-  const N = () => ({ shift: false, adding: false });
-  const enter = K({ key: 'Enter' }, N());
-  check('Enter saves', enter.ended === true && enter.prevented);
-  const n1 = N(), sh = K({ key: 'Enter', shiftKey: true }, n1), sh2 = K({ inputType: 'insertLineBreak' }, n1);
-  check('Shift+Enter is the browser\'s new line, not a save', sh.ended === null && !sh.prevented && sh2.ended === null && !sh2.prevented);
-  const esc = K({ key: 'Escape' }, N());
-  check('Esc puts it back', esc.ended === false && esc.prevented);
-  const other = K({ key: 'ArrowRight' }, N());
-  check('the songbook\'s and the book\'s own keys stand down while typing', other.stopped && other.ended === null);
-  const ret = K({ inputType: 'insertParagraph' }, N());
-  check('a phone\'s Return, seen only as input, saves', ret.ended === true && ret.prevented);
-  const nl = K({ inputType: 'insertParagraph' }, { shift: false, adding: true });
-  check('...but not the bar\'s New line', nl.ended === null && !nl.prevented);
-} else check('the notepad\'s keys exist', false);
-
-console.log('\nStarting, and nothing redrawn underneath');
-const start = fn('_sbNpStart');
-check('typing refuses words that are not lines, and holds the song as every editor does',
-  /if \(!stored \|\| shown\.length !== stored\.length\) \{/.test(start) && /if \(!_sbEditClaim\(song\)\) return false;/.test(start));
-check('the whole sheet is the notepad; the instrument strips stay buttons',
-  /el\.setAttribute\('contenteditable', 'true'\);/.test(start) && /querySelectorAll\('\.sbm-inst, \.sb-annot-svg'\)[^]*setAttribute\('contenteditable', 'false'\)/.test(start));
-check('the cursor goes where the words were held, else on the first line (not in a strip)',
-  /if \(x != null\) _sbNpCaretAt\(el, x, y\); else lhcCaretToStart\(el\.querySelector\('\[data-anchor\^="l:"\]'\) \|\| el\);/.test(start));
-check('the song view is not redrawn while it is typed on',
-  /function _sbmRender\(\) \{\n(\s*\/\/[^\n]*\n)*\s*if \(_sbNp && _sbNp\.where === 'view' && _sbNp\.el && _sbNp\.el\.isConnected\) \{ _sbNp\.renderAfter = true; return; \}/.test(SRC));
-check('...nor the book\'s page (a resize, which a phone\'s keyboard opening is)',
-  /function _sbFsRenderPage\(\) \{\n(\s*\/\/[^\n]*\n)*\s*if \(_sbNp && _sbNp\.where === 'book' && _sbNp\.el && _sbNp\.el\.isConnected\) \{ _sbNp\.renderAfter = true; return; \}/.test(SRC));
-check('a tap elsewhere keeps it; the bar\'s buttons keep the focus',
-  /_sbNpEnd\(true\);\n\s*\}, 0\);/.test(fn('_sbNpBlur')) && /onpointerdown="event\.preventDefault\(\)" onmousedown="event\.preventDefault\(\)"/.test(fn('_sbNpBar')));
-check('the bar sits above a phone\'s keyboard', /vv\.offsetTop \+ vv\.height/.test(fn('_sbNpPlace')) && /addEventListener\('resize', _sbNpPlace\)/.test(fn('_sbNpBar')));
-
-console.log('\nWhere it starts');
-// The song view's Type chip went on 2026-11-11 (gotcha 86): Edit is where it
-// was, and a double-tap on the words opens the editor there. Book Mode keeps
-// its notepad.
-// (2026-12-12, gotcha 153: Draw and Edit are tiles, side by side.)
-check('the song view: no Type chip any more -- Edit beside Draw',
-  fn('_sbvTilesHtml').indexOf('data-tile="draw"') > -1 && fn('_sbvTilesHtml').indexOf('data-tile="draw"') < fn('_sbvTilesHtml').indexOf('data-tile="edit"') && !/function _sbmTypeChip\(/.test(SRC) && !/function sbmType\(/.test(SRC) &&
-  has(/\n    sbNpNewLine: sbNpNewLine, sbNpSave: sbNpSave, sbNpCancel: sbNpCancel,\n/) && !/sbmType: sbmType/.test(SRC));
-check('...and Edit opens the editor', /data-tile="edit" data-sbm-edit="' \+ escapeHtml\(base\) \+ '" data-icon="fa-pen" onclick="WO\.sbmEdit\(\)"/.test(fn('_sbvTilesHtml')));
-check('Book Mode: holding the words opens the whole song, or says why not (two columns)',
-  /_sbNpStart\(wrap, song, 'book', x, y\);/.test(fn('_sbBkHold')) && /two columns/.test(fn('_sbBkHold')) && /_sbBkHold\(line, x, y\);/.test(fn('_sbBkDown')));
-check('drawing keeps what was being typed first, and the line-transpose bar stands down while typing',
-  // (2026-12-13: Lyrics Only lines are picked too -- to format them -- so no nochords test.)
-  /if \(_sbNp\) _sbNpEnd\(true\);/.test(fn('sbmDraw')) && /sel\.rangeCount \|\| _sbmDraw \|\| _sbNp\) return;/.test(fn('_sbmXpOnSel')));
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 if (EXPECT_BROKEN) {

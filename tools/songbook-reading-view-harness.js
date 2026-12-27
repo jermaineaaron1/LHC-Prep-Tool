@@ -85,7 +85,7 @@ check('no A- / 100% / A+: Share, Undo, Redo and Refresh are the first row of Mor
   !has(/WO\.sbmScale\(/) && !has(/id="sbmPct"/) && !has(/function sbmScale\(/) && !has(/sbm-toolbar__(pct|rule)/) &&
   /q\('fa-solid fa-share-nodes', 'Share', 'WO\.sbmShare\(\)'/.test(fn('sbmMore')) && /'Refresh', 'WO\.sbmCloseSheet\(\);WO\.sbRefresh\(\)'/.test(fn('sbmMore')));
 check('...and a size chosen before is not read back, since nobody could change it now',
-  !has(/getItem\('lhc_sbm_scale'\)/) && has(/root\.style\.setProperty\('--sbm-lyrics-scale', String\(_sbmScale\)\);/));
+  !has(/getItem\('lhc_sbm_scale'\)/) && has(/root\.style\.setProperty\('--sbm-lyrics-scale', String\(_sbvScaleNow\(\)\)\);/) && has(/function _sbvScaleNow\(\) \{ return _sbvFs\.on \? [^:]+ : _sbmScale; \}/));
 
 // --------------------------------------------------------- the key's steps
 console.log('\nThe key\'s two steps');
@@ -167,10 +167,6 @@ else {
   w = world({ steps: 0 });
   w.api.apply({ orderId: 'o1', songs: [{ id: 'a', transposeSteps: 0, richLyrics: '<div>new words</div>' }] });
   check('the words changed elsewhere: drawn again, not announced as a key', w.T.renders === 1 && w.T.toasts.length === 0);
-
-  w = world({ steps: 0, book: true });
-  w.api.apply({ orderId: 'o1', songs: [{ id: 'a', transposeSteps: 2 }] });
-  check('Book Mode open: its pages are built again too', w.T.books === 1 && w.T.renders === 1 && w.T.toasts.length === 1);
 
   w = world({ steps: 0, closed: true });
   w.api.apply({ orderId: 'o1', songs: [{ id: 'a', transposeSteps: 2 }] });
@@ -319,12 +315,12 @@ check('bound once on the song view, at every render', has(/if \(!modal \|\| !roo
 check('a double-click, or two taps close in time and place on a phone',
   /root\.addEventListener\('dblclick', function\(e\) \{ var c = _sbmDblCard\(e\.target\); if \(c\) _sbmDblEdit\(e, c\); \}\);/.test(bind) &&
   /if \(T && now - T\.at < 350 && Math\.hypot\(e\.clientX - T\.x, e\.clientY - T\.y\) < 32\) \{ _sbmTap = null; _sbmDblEdit\(e, _sbmDblCard\(e\.target\)\); \}/.test(bind) &&
-  /if \(held \|\| e\.pointerType !== 'touch' \|\| !d \|\| d\.moved \|\| Date\.now\(\) - d\.at > 400 \|\| _sbmDraw \|\| _sbNp/.test(bind));
+  /if \(held \|\| e\.pointerType !== 'touch' \|\| !d \|\| d\.moved \|\| Date\.now\(\) - d\.at > 400 \|\| _sbmDraw\b/.test(bind));
 check('anywhere on a card of words, but not its chips, a button, a field or an instrument strip',
   /t\.closest\('button, a, input, textarea, select, label, \[contenteditable="true"\], \.sbm-label, \.sbm-inst, \.sbm-xpsel'\)/.test(card) &&
   /return \(card && card\.querySelector\('\.sbm-lyrics, \.sbm-score'\)\) \? card : null;/.test(card));
-check('the editor opens once, however the double-tap arrives, and not over drawing or typing -- at the line tapped',
-  /if \(!card \|\| _sbmDraw \|\| _sbNp \|\| Date\.now\(\) - _sbmDblAt < 600\) return;/.test(dbl) && /sbmEdit\(_sbmTapLine\(card, e\)\);/.test(dbl));
+check('the editor opens once, however the double-tap arrives, and not over drawing -- at the line tapped',
+  /if \(!card \|\| _sbmDraw \|\| Date\.now\(\) - _sbmDblAt < 600\) return;/.test(dbl) && /sbmEdit\(_sbmTapLine\(card, e\)\);/.test(dbl));
 check('the song view no longer edits a choir line where it sits; the printed pages still do',
   has(/if \(window\.lhcVoiceEdit && !page\.closest\('#sbmRoot'\)\) \{/));
 check('...so it no longer offers "+ chords" there, and two taps are not a zoom',
@@ -338,7 +334,7 @@ check('the Draw tile says how else to draw', has(/data-tile="draw" data-sbm-draw
 // device (asked: "First time per device"), a five-second flash to the words.
 console.log('\nOne row of tiles');
 // (2026-12-12, gotcha 153: the mockup's seven tiles. Record is Jam Record,
-// Tracks is Playback, Links is Files / Links; Book Mode is the corner button
+// Tracks is Playback, Links is Files / Links; full screen is the corner button
 // of the words' card and More is the header's ⋯.)
 const tileRow = fn('_sbvTilesHtml');
 const order = ['WO.sbmJam()', 'WO.sbmPractice()', 'WO.sbmVideos()', 'WO.sbmResources()', 'WO.sbmDraw()', 'WO.sbmEdit()', 'WO.sbmVersions()'];
@@ -346,8 +342,8 @@ const at = order.map(k => tileRow.indexOf(k));
 check('Jam Record, Playback, YouTube, Files / Links, Draw, Edit, Save Versions -- in that order, in one row',
   !!tileRow && at.every((p, i) => p > -1 && (i === 0 || p > at[i - 1])), JSON.stringify(at));
 check('...Tracks is called Playback', /<span class="sbv-tile__l">Playback<\/span>/.test(tileRow) && !/>Tracks</.test(tileRow));
-check('...Book Mode is the corner button of the words\' card, More the header\'s ⋯',
-  /class="sbv-book" onclick="WO\.sbmBookMode\(\)"/.test(fn('_sbmRender')) && /onclick="WO\.sbmMore\(\)"/.test(fn('_sbvHeadHtml')) && !/WO\.sbmMore\(\)/.test(tileRow));
+check('...full screen is the corner button of the words\' card, More the header\'s ⋯',
+  /class="sbv-book" onclick="WO\.sbmFullScreen\(\)"/.test(fn('_sbmRender')) && /onclick="WO\.sbmMore\(\)"/.test(fn('_sbvHeadHtml')) && !/WO\.sbmMore\(\)/.test(tileRow));
 const more = fn('sbmMore');
 check('More has Files and links and Browse, where Read in full screen and Edit choir parts were',
   /\['fa-link', 'Files and links', 'WO\.sbmResources\(\)'/.test(more) &&

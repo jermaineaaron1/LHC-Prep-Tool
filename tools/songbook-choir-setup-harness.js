@@ -76,16 +76,14 @@ const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
     check('a copy is found in the book by its id', E.byId('c2') === none && E.byId('') === null && E.byId('nope') === null);
   });
   check('the score is drawn from them', /var chords = window\.lhcVoiceLines\.chordIndex\(\n\s*_sbChoirChordWords\(song\),/.test(fn('_sbChoirBodyHtml')) && !/lib && lib\.lyrics/.test(fn('_sbChoirBodyHtml')));
-  check('Overview edit, Edit Parts\' pad and Book Mode\'s choir notepad read the same words',
+  check('the choir pad and Edit Parts\' pad read the same words',
     /var copy = _sbCopyById\(sid\);\n\s*var lyrics = _sbChoirChordWords\(copy, base\);/.test(fn('_sbOverviewOpenNow')) &&
-    has(/var lyrics = _sbChoirChordWords\(_sbCopyById\(ed\.sid\), ed\.base\);/) &&
-    /var lyrics = _sbChoirChordWords\(song, base\), parts = V\.lanes\(rows\)/.test(fn('_sbChNpOpen')));
-  check('...and write to them: the pad (with its copy), Edit Parts, the notepad\'s Undo',
+    has(/var lyrics = _sbChoirChordWords\(_sbCopyById\(ed\.sid\), ed\.base\);/));
+  check('...and write to them: the pad (with its copy), Edit Parts',
     /function _sbmPadSaveChords\(base, rows, chords, sid\)/.test(LF) && /var lyrics = _sbChoirChordWords\(copy, base\)/.test(fn('_sbmPadSaveChords')) &&
     /_sbChoirChordSave\(copy, base, lyrics\)/.test(fn('_sbmPadSaveChords')) &&
     /_sbmPadSaveChords\(base, _sbVoiceLines\[base\], chords, sid\)/.test(fn('_sbmPadSaveSong')) &&
-    (LF.match(/ed\.pendingChords, ed\.sid\)/g) || []).length === 2 &&
-    /return _sbChoirChordSave\(N\.song, base, N\.lyrics\);/.test(fn('_sbChNpUndo')));
+    (LF.match(/ed\.pendingChords, ed\.sid\)/g) || []).length === 2);
   check('the printed page\'s chord row writes where its page reads (lyricAt counts in those words)',
     /root\.__vlEditChordWords = \(opts && typeof opts\.chordWords === 'function'\) \? opts\.chordWords : null;/.test(LF) &&
     /var cw = \(typeof root\.__vlEditChordWords === 'function'\) \? root\.__vlEditChordWords\(\) : null;/.test(LF) &&

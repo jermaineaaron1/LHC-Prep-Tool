@@ -228,8 +228,8 @@ else {
 const draw = fn('_sbmCoachDraw');
 check('the clock starts with the book, ticking each second, ten of them', /setTimeout\(_sbmCoachClockStart, 0\);/.test(fn('_sbmRender')) &&
   /_sbmCoachClock\.t = setInterval\(_sbmCoachTick, 1000\);/.test(fn('_sbmCoachClockStart')) && /var _SBM_DRAW_HINT_AFTER = 10000;/.test(SRC));
-check('busy means drawing, typing, Book Mode, recording, a sheet, Tracks, a version\'s look or another coach mark',
-  /_sbmDraw \|\| _sbNp \|\| _sbBkOpen\(\) \|\| _sbRecording \|\| \(rs && rs\.style\.display !== 'none'\)/.test(fn('_sbmCoachBusy')) &&
+check('busy means drawing, recording, a sheet, Tracks, a version\'s look or another coach mark',
+  /_sbmDraw \|\| _sbRecording \|\| \(rs && rs\.style\.display !== 'none'\)/.test(fn('_sbmCoachBusy')) &&
   /document\.getElementById\('sbmSheet'\) \|\| document\.getElementById\('sbmPrac'\) \|\| document\.getElementById\('sbvPeek'\)/.test(fn('_sbmCoachBusy')));
 check('no card: the yellow card, its chips and buttons are gone', !/sbm-coach__card/.test(draw) && !/data-act=/.test(draw) && !has(/\.sbm-coach__card--draw/) && !has(/function _sbmCoachArt/));
 // A hold draws since 2026-11-11 (gotcha 86); a double-tap edits.
