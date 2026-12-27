@@ -175,7 +175,7 @@ if (syncFns.every(Boolean)) {
 check('it runs as an order opens, as the Songbook opens and redraws, and as the library reloads',
   has(/\/\/ The library's titles, words and links as the library has them now\r?\n\s*\/\/ \(gotcha 149\)\.\r?\n\s*_woSyncLibLinks\(\);/) &&
   has(/\/\/ Each song's library links as the library has them now\.\r?\n\s*_woSyncLibLinks\(\);/) &&
-  has(/function renderSongbookLive\(\) \{\r?\n(\s*\/\/[^\n]*\r?\n)*\s*_woSyncLibLinks\(\);/) &&
+  has(/function renderSongbookLive\(\) \{\r?\n\s*if \(_sbStillOpening\(\)\) return;[^\n]*\r?\n(\s*\/\/[^\n]*\r?\n)*\s*_woSyncLibLinks\(\);/) &&
   has(/lcdRefreshLibrary: function\(\) \{\r?\n(\s*\/\/[^\n]*\r?\n)*\s*if \(_woSyncLibLinks\(\) && _sbmBookOpen\(\)\) renderSongbookLive\(\);/));
 
 console.log('\nIn the Songbook');

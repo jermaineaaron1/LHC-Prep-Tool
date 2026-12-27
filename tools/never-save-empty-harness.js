@@ -210,7 +210,7 @@ function makeDb(tables, failing) {
   check('  the full save', /if \(_sbStandaloneId\) \{\n\s*if \(_sbStandaloneHeld\(\)\) \{ sbSetSaveStatus\(''\); return; \}/.test(LF));
   check('  the songs\' quick save', /if \(_sbStandaloneHeld\(\)\) \{ sbSetSaveStatus\(null\); return; \}/.test(fn('sbAutoSave') || ''));
   check('  a failed read of the order holds it, a row not made yet does not', /if \(!\/\^Order not found\/\.test\(String\(\(e && e\.message\) \|\| e\)\)\) _sbStandaloneUnread = true;/.test(LF));
-  check('  the list read from this device (the stored one failed) holds it', /_sbListFromDevice = true;\n\s*_doOpen\(sb\);/.test(LF) && /_sbStandaloneUnread = !!_sbListFromDevice;/.test(LF));
+  check('  the list read from this device (the stored one failed) holds it', /if \(sb && mine\(\)\) _sbListFromDevice = true;\n\s*return sb \|\| null;/.test(LF) && /_sbStandaloneUnread = !!_sbListFromDevice;/.test(LF));
 
   console.log('\n6. The Prayer of the Day put back by Remove');
   const unuse = new Function(fn('_spRefKey') + '\n' + fn('_spUnusePlan') + '\nreturn _spUnusePlan;')();

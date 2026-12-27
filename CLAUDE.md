@@ -13948,6 +13948,32 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/songbook-print-pages-harness.js` checks it (67 checks, three
     thousand made-up songs cut), with 33 mutation cases.
 
+230. **A songbook opened from its link waits for the song library.** From
+    a fault found while checking gotcha 227 live, which the operator asked to
+    have fixed (2026-12-28). One of your own songbooks is a list of library
+    songs, and its link opens it about a second after the app starts; on a
+    slow connection the library had not been read, so it said "This songbook
+    is empty" and stayed so. Reproduced with that read held back 12 seconds:
+    empty at 2.7s, and still empty after the songs were in.
+    - **`window.lhcSongsLoad` is the library's read on its way** (set by
+      `loadSongs`, settled either way). `_sbSongsIn()` waits for it, asks once
+      more when it failed (`window.loadSongs`, on the page now: the Songs
+      page's own Try again had called nothing), and answers whether they are
+      in. Anything else that needs the songs waits on it too, never on a
+      timer.
+    - `openSongbookStandalone` shows "Loading songbook..." at once
+      (`_sbWaitSay`), says after 8 seconds that the connection is slow, and
+      opens only with the songs in; else it says so with Try Again.
+      "Songbook not found" is said only when the list was READ.
+    - **While one is on its way nothing else may draw it** (`_sbStillOpening`,
+      in `renderSongbookLive`, `_sbmRender`, Refresh): the library arriving
+      draws any open songbook, and drew this one with no songs.
+    - **Closed, or another one asked for, it is let go of** (`_sbOpenTok`,
+      asked after every read; a service's songbook too): it used to open by
+      itself later. Closed unseen, nothing is saved: there is nothing of it.
+    `tools/songbook-waits-for-songs-harness.js` checks it (36 checks), with
+    18 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
