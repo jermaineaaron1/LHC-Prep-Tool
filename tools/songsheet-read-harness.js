@@ -1,0 +1,224 @@
+'use strict';
+// Regression harness: the songsheet reader and the words' route (2026-12-26).
+//
+// WHY THIS EXISTS
+// The operator: "Where they have a songsheet and they send it to this scanning
+// function and it will write out the music notations and also the lyrics".
+//
+// A note read wrongly is played wrongly by whoever trusts the page, and
+// nothing about it looks wrong. The reader also runs in a worker, where a
+// mistake shows only on somebody's phone: a name used twice in it broke every
+// scan there while every test of it in Node was green.
+//
+// So this checks, by running the shipped code:
+//   1. the reader over a page of music drawn here -- an invented tune, two
+//      hands, sharps, beams, words, chord names -- note for note;
+//   2. the same through its desk, as a worker runs it, a blank page and words
+//      that come later included;
+//   3. how what was read is laid out in the song's own sections;
+//   4. what the words' route makes of an answer.
+// How well it reads real sheets is measured apart, against two songs written
+// out by hand; those are somebody's, and are not in this repository.
+//
+// USAGE
+//   node tools/songsheet-read-harness.js [--reader=path] [--words=path]
+
+const fs = require('fs');
+const path = require('path');
+
+const args = process.argv.slice(2);
+const READER = (args.find(a => a.startsWith('--reader=')) || '').slice(9) || path.join(__dirname, '..', 'public', 'songsheet-reader.js');
+const WORDS = (args.find(a => a.startsWith('--words=')) || '').slice(8) || path.join(__dirname, '..', 'app', 'api', '_lib', 'sheetWords.ts');
+
+let failures = 0, passes = 0;
+function check(label, got, want) {
+  if (arguments.length < 3) want = true;
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (ok) { passes++; console.log('  ok   ' + label); }
+  else { failures++; console.log('  FAIL ' + label + '\n         got:  ' + JSON.stringify(got) + '\n         want: ' + JSON.stringify(want)); }
+}
+function section(t) { console.log('\n' + t); }
+function done() { console.log('\n' + (failures ? failures + ' FAILED, ' : '') + passes + ' passed'); process.exit(failures ? 1 : 0); }
+
+// ---- a page of music, drawn here ----
+// Lines, heads, stems and beams by hand; the signs by the reader's own
+// outlines (abcjs's). The tune is nobody's.
+const RSRC = fs.readFileSync(READER, 'utf8');
+function readerIn(scope) {
+  // as a script runs: its own names, and what is there to be seen
+  const mod = { exports: {} };
+  new Function('module', 'self', 'WorkerGlobalScope', RSRC).call(scope, mod, scope, scope && scope.__wgs);
+  return mod.exports;
+}
+const R = readerIn({});
+const S = 20, W = 1500;
+function page(H) {
+  const g = new Uint8Array(W * H).fill(255), k = S / 16;
+  const dot = (x, y, v) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= W || y >= H) return; const c = 255 - Math.round(Math.min(1, v) * 255), i = y * W + x; if (c < g[i]) g[i] = c; };
+  const box = (x0, y0, x1, y1) => { for (let y = Math.round(y0); y < Math.round(y1); y++) for (let x = Math.round(x0); x < Math.round(x1); x++) dot(x, y, 1); };
+  const glyph = (n, x, y) => { const r = R.raster(n, k); for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) if (r.a[j * r.w + i] > 0.05) dot(x + r.ox + i, y + r.oy + j, r.a[j * r.w + i]); };
+  const row = (st, p) => st + 4 * S - p * S / 2;
+  const head = (x, y, hollow) => {
+    const a = 0.66 * S, b = 0.44 * S, q = 0.36, c = Math.cos(q), s = Math.sin(q);
+    for (let j = -S; j <= S; j++) for (let i = -1.2 * S; i <= 1.2 * S; i++) {
+      const u = i * c - j * s, v = i * s + j * c; if (u * u / a / a + v * v / b / b > 1) continue;
+      if (hollow && u * u / (0.84 * a) / (0.84 * a) + v * v / (0.5 * b) / (0.5 * b) < 1) continue;
+      dot(x + i, y + j, 1);
+    }
+  };
+  return { g, H, dot, box, glyph, row, head };
+}
+// voices: a staff's notes { x, p: [steps from the bottom line], d (sixteenths),
+// acc, beam: to the next } ...
+function staff(P, st, clef, key, notes, x0, x1, time) {
+  for (let l = 0; l < 5; l++) P.box(x0, st + l * S - 1, x1, st + l * S + 1);
+  P.glyph(clef, x0 + 40, P.row(st, 0));
+  const off = clef === 'F' ? -2 : 0; let x = x0 + 88;
+  [8, 5].slice(0, key).forEach((p) => { P.glyph('sharp', x, P.row(st, p + off)); x += 20; });
+  if (time) { P.glyph('d4', x + 26, P.row(st, 0)); P.glyph('d4', x + 26, P.row(st, 0) + 2 * S); }
+  notes.forEach((n, i) => {
+    const up = n.up != null ? n.up : (n.p[0] + n.p[n.p.length - 1]) / 2 < 4, ys = n.p.map((p) => P.row(st, p));
+    ys.forEach((y, j) => {
+      P.head(n.x, y, n.d >= 8);
+      for (let q = -2; q >= n.p[j]; q -= 2) P.box(n.x - 1.05 * S, P.row(st, q) - 1, n.x + 1.05 * S, P.row(st, q) + 1);
+      for (let q = 10; q <= n.p[j]; q += 2) P.box(n.x - 1.05 * S, P.row(st, q) - 1, n.x + 1.05 * S, P.row(st, q) + 1);
+    });
+    if (n.acc) P.glyph(n.acc, n.x - 1.5 * S, ys[ys.length - 1]);
+    if (n.d >= 16) return;
+    const lo = Math.max.apply(null, ys), hi = Math.min.apply(null, ys), sx = n.x + (up ? 0.6 : -0.6) * S, tip = up ? hi - 3.4 * S : lo + 3.4 * S;
+    n.sx = sx; n.tip = tip;
+    const mate = notes[i - 1];
+    const end = mate && mate.beam ? mate.tip : tip; n.tip = end;
+    P.box(sx - 1.2, Math.min(up ? lo : hi, end), sx + 1.2, Math.max(up ? lo : hi, end));
+    if (mate && mate.beam) P.box(mate.sx - 1, up ? end : end - 0.5 * S, sx + 1, up ? end + 0.5 * S : end);
+    if (n.d === 2 && !n.beam && !(mate && mate.beam)) P.glyph(up ? 'u1' : 'v1', sx, end);
+  });
+}
+const N = (x, p, d, more) => Object.assign({ x, p: [].concat(p), d }, more);
+function sheet(blot) {
+  const P = page(1240), x0 = 90, x1 = 1410;
+  // line one: two bars. In D: steps from the bottom line, E4 is 0
+  const a = 130, b = a + 260;
+  staff(P, a, 'G', 2, [N(330, [-1], 4), N(450, [0], 4), N(570, [1, 3], 8), N(850, [4], 2, { beam: true, up: false }), N(935, [5], 2, { up: false }), N(1050, [6], 4), N(1190, [4], 8, { acc: 'sharp' })], x0, x1, true);
+  staff(P, b, 'F', 2, [N(330, [0, 4], 8, { up: true }), N(570, [-1, 3], 8), N(850, [2], 8), N(1190, [1], 8)], x0, x1, true);
+  // line two: two bars, the last a whole one held on from the one before
+  const c = 810, d = c + 260;
+  staff(P, c, 'G', 2, [N(290, [3], 4), N(380, [2], 4), N(470, [1], 4), N(560, [0], 4), N(740, [-1, 1], 8), N(1090, [-1], 8)], x0, x1);
+  staff(P, d, 'F', 2, [N(290, [3], 8), N(470, [1], 8), N(740, [5], 4), N(910, [4], 4), N(1090, [2], 8)], x0, x1);
+  [[a, b, 770], [c, d, 650]].forEach((q) => {
+    P.box(x0, q[0], x0 + 3, q[1] + 4 * S); P.box(q[2] - 1.5, q[0], q[2] + 1.5, q[1] + 4 * S); P.box(x1 - 3, q[0], x1, q[1] + 4 * S);
+  });
+  // a letter that looks a little like a whole note, in the last bar
+  if (blot) { const y = P.row(c, 5); for (let j = -10; j <= 10; j++) for (let i = -17; i <= 17; i++) if (i * i / 256 + j * j / 81 <= 1 && i * i / 16 + j * j / 36 > 1) P.dot(1270 + i, y + j, 1); }
+  const text = [], say = (s, x, y, h, it) => text.push({ s, x: x - s.length * 0.22 * h, y, w: s.length * 0.44 * h, h, it: !!it });
+  [['Bright', 330], ['is', 450], ['the', 570], ['mor-', 850], ['ning', 935], ['ov-', 1050], ['er', 1190]].forEach((w) => say(w[0], w[1], a + 4 * S + 70, 30));
+  [['Come', 290], ['and', 380], ['walk', 470], ['with', 560], ['me', 740], ['home', 1090]].forEach((w) => say(w[0], w[1], c + 4 * S + 70, 30));
+  [['D', 330, a], ['F#m7', 850, a], ['A/C#', 290, c], ['G', 740, c]].forEach((w) => say(w[0], w[1], w[2] - 50, 34));
+  say('rall.', 1090, c - 96, 28, true);
+  return { g: P.g, h: P.H, text };
+}
+const SHEET = sheet();
+const flat = (p) => p.notes.map((n) => [n.m, n.s, n.d, n.h].join(':')).sort((q, z) => +q.split(':')[1] - z.split(':')[1] || +q.split(':')[0] - z.split(':')[0]);
+
+section('1. a page of music is read');
+const pg = R.page(SHEET.g.slice(), W, SHEET.h);
+check('two lines of music, two staves each', pg.systems.map((y) => y.staves.length), [2, 2]);
+check('the two staves are one player\u2019s', pg.systems.every((y) => y.staves[0].paired && y.staves[1].paired));
+check('two bars a line', pg.systems.map((y) => y.bars.length), [2, 2]);
+check('a treble and a bass clef', pg.systems[0].staves.map((s) => s.clef.t).join(''), 'GF');
+check('two sharps', pg.systems.map((y) => y.staves.map((s) => s.signs.n).join()).join(' '), '2,2 2,2');
+pg.text = SHEET.text;
+const D = R.score([pg]); R.text(D, [pg]);
+const bar = (i) => D.bars[i].notes.map(n => n.st + ':' + n.m + '@' + n.at / 6 + '+' + n.d / 6).join(' ');
+check('bar 1: crotchets, a third, the left hand\u2019s two chords', bar(0), '0:62@0+4 0:64@4+4 0:66@8+8 0:69@8+8 1:43@0+8 1:50@0+8 1:42@8+8 1:49@8+8');
+check('bar 2: two quavers beamed, and a sharp that is not the key\u2019s', bar(1), '0:71@0+2 0:73@2+2 0:74@4+4 0:72@8+8 1:47@0+8 1:45@8+8');
+check('bar 3', bar(2), '0:69@0+4 0:67@4+4 0:66@8+4 0:64@12+4 1:49@0+8 1:45@8+8');
+check('bar 4: a third on a short line under the staff', bar(3), '0:62@0+8 0:66@0+8 0:62@8+8 1:52@0+4 1:50@4+4 1:47@8+8');
+check('4/4 worked out from it all', D.bars.map(b => b.meter).join(), '4/4,4/4,4/4,4/4');
+check('every word on its note', D.sys.map(y => y.rows.map(r => r.words.map(w => w.w + '@' + w.t / 6).join(' ')).join('|')), ['Bright@0 is@4 the@8 mor-@0 ning@2 ov-@4 er@8', 'Come@0 and@4 walk@8 with@12 me@0 home@8']);
+check('the chord names over it', D.sys.map(y => y.names.map(n => n.w + '@' + n.t / 6).join(' ')), ['D@0 F#m7@0', 'A/C#@0 G@0']);
+check('and how it is played', D.sys.map(y => y.played.map(n => n.w + '@' + n.t / 6).join(' ')), ['', 'rall.@8']);
+
+{
+  const B = sheet(true), last = (words) => { const g = R.page(B.g.slice(), W, B.h, words), d = R.score([g]); return d.bars[3].notes.filter(n => n.st === 0).map(n => n.m).join(' '); };
+  const at = [{ s: 'fine', x: 1245, y: 840, w: 60, h: 60 }];
+  check('a blot that looks a little like a note is one, for all it knows', last(null) !== '62 66 62');
+  check('unless the file says that letters stand there', last(at), '62 66 62');
+  check('a plain note under a word is a note all the same', last(at.concat([{ s: 'me', x: 1070, y: 920, w: 60, h: 60 }])), '62 66 62');
+}
+
+section('2. at its desk, as a worker runs it');
+{
+  function WGS() {}
+  const out = {}, scope = new WGS(); scope.__wgs = WGS; scope.postMessage = (m, t) => { out[m.id] = m; out.moved = (t || []).length; };
+  readerIn(scope);
+  check('it is listening', typeof scope.onmessage, 'function');
+  const ask = (q) => { scope.onmessage({ data: q }); const a = out[q.id]; return a && (a.err || a.ok); };
+  check('and says so', ask({ id: 1, act: 'hello' }), {});
+  const blank = ask({ id: 2, act: 'page', gray: new Uint8Array(400 * 400).fill(255).buffer, w: 400, h: 400 });
+  check('a page with no music on it is no lines, and no trouble', [blank.lines, blank.crops], [0, []]);
+  const a = ask({ id: 3, act: 'page', gray: SHEET.g.slice().buffer, w: W, h: SHEET.h, text: null });
+  check('a page of it, read: a picture a line, handed over and not copied', [a.lines, a.words, a.crops.length, out.moved, a.crops.every(c => c.g.length === c.w * c.h)], [2, false, 2, 2, true]);
+  const O = { part: 'piano', key: 'D', secs: [], words: '' };
+  const one = ask({ id: 4, act: 'write', o: O });
+  check('written out with no words yet', [one.parts.length, one.parts[0].name, one.parts[0].notes.length, one.parts[0].words.length], [1, 'Whole sheet', 26, 0]);
+  // the words of a photograph come later, their places only roughly right:
+  // squeezed to three quarters of the way across
+  const c0 = a.crops[0].w, c1 = a.crops[1].w;
+  const rows = [['Bright', 330], ['is', 450], ['the', 570], ['mor-', 850], ['ning', 935], ['ov-', 1050], ['er', 1190]].map(w => ({ w: w[0], x: Math.round((w[1] - 60) / 1380 * 1000 * 0.78) }));
+  const rows2 = [['Come', 290], ['and', 380], ['walk', 470], ['with', 560], ['me', 740], ['home', 1090]].map(w => ({ w: w[0], x: Math.round((w[1] - 60) / 1380 * 1000 * 0.78) }));
+  ask({ id: 5, act: 'words', page: 1, rows: [[{ kind: 'lyrics', y: 520, pieces: rows }], [{ kind: 'lyrics', y: 520, pieces: rows2 }]] });
+  const two = ask({ id: 6, act: 'write', o: O });
+  check('words that come afterwards go under it, stretched onto the notes', two.parts[0].words.map(w => w.w + '@' + w.t).join(' '), 'Bright@0 is@4 the@8 mor-@16 ning@18 ov-@20 er@24 Come@32 and@36 walk@40 with@44 me@48 home@56');
+  check('a step it does not know is said, not lost', /not a step/.test(ask({ id: 7, act: 'sing' })));
+}
+
+section('3. laid out in the song\u2019s own sections');
+{
+  const secs = [{ at: 'verse 1#1', name: 'Verse 1', text: 'Bright is the morning over' }, { at: 'chorus#1', name: 'Chorus', text: 'Come and walk with me home' }, { at: 'verse 2#1', name: 'Verse 2', text: 'Nothing like it anywhere at all' }, { at: 'chorus#2', name: 'Chorus (2)', text: 'Come and walk with me, home' }];
+  const r = R.parts(D, { part: 'piano', key: 'D', secs, words: 'Bright is the morning over' });
+  check('each by its words; one the sheet does not have is left out; one sung again is written again', r.parts.map(p => [p.name, p.at, p.from, p.to, p.bars].join('|')), ['Verse 1|verse 1#1|1|2|2', 'Chorus|chorus#1|3|4|2', 'Chorus (2)|chorus#2|3|4|2']);
+  check('each from its own first bar', r.parts.map(p => p.words[0].w + '@' + p.words[0].t + ' ' + p.over.map(k => k.w + '@' + k.t).join(' ')), ['Bright@0 D@0 F#m7@16', 'Come@0 A/C#@0 G@16', 'Come@0 A/C#@0 G@16']);
+  check('both hands, right and left', flat(r.parts[1]).slice(0, 3), ['49:0:8:l', '69:0:4:r', '67:4:4:r']);
+  check('a sign that is not the key\u2019s goes with its note', r.parts[0].notes.filter(n => n.r).map(n => [n.m, n.r]), [[72, 1]]);
+  check('how it is played, over the staff', r.parts[1].dyn, [{ t: 24, w: 'rall.', u: 1 }]);
+  check('in the song\u2019s key it needs none of its own', [r.key, r.step, r.parts[0].key || ''], ['D', 0, '']);
+  const up = R.parts(D, { part: 'piano', key: 'C', secs, words: '' });
+  check('a sheet in another key than the song: how far, so it is shown in the one sung', [up.step, up.parts[0].step], [2, 2]);
+  check('the tune alone when that is what is wanted', R.parts(D, { part: 'tune', key: 'D', secs }).parts[0].notes.every(n => n.h === 'r'));
+  check('the lines of the sheet each came from', r.parts.map(p => p.lines), [[{ t: 0, l: 0 }], [{ t: 0, l: 1 }], [{ t: 0, l: 1 }]]);
+  check('and the sheet line by line, its bars where they are on it', r.lines.map(l => [l.from, l.to, l.bars.length, l.bars.every(b => b.b > b.a)]), [[1, 2, 2, true], [3, 4, 2, true]]);
+  check('nothing in it was hard to read', [r.doubts, r.parts.map(p => p.chk.length)], [0, [0, 0, 0]]);
+  // a bar that does not add up
+  const D2 = R.score([pg]); D2.bars[1].staves[0].r.c = 3;
+  check('one that was is marked, in its part and on its line', [R.parts(D2, { part: 'piano', key: 'D', secs: [] }).parts[0].chk, R.parts(D2, { part: 'piano', key: 'D', secs: [] }).lines[0].bars.map(b => b.bad)], [[{ t: 16 }], [false, true]]);
+  check('no key said by the song: the sheet\u2019s own is kept', R.parts(D, { part: 'piano', key: '', secs: [] }).parts[0].key, 'D');
+  check('keys by name', ['Eb', 'F#m', 'G# / Ab', 'C', ''].map(k => { const q = R.signsOf(k); return q ? q.n + (q.minor ? 'm' : '') : null; }), ['-3', '3m', '-4', '0', null]);
+}
+// A hymn: the first words are sung before the first bar line
+{
+  const D3 = R.score([pg]), first = D3.bars[0]; first.off = 48; first.len = 48; first.no = 0; first.notes = first.notes.filter(n => n.t >= 48).map(n => { n.t -= 48; return n; });
+  D3.sys[0].rows = [{ no: '1', words: [{ w: 'O', B: first, t: 0 }, { w: 'morn-', B: D3.bars[1], t: 0 }, { w: 'ing', B: D3.bars[1], t: 24 }, { w: 'glow', B: D3.bars[1], t: 48 }] }, { no: '2', words: [{ w: 'And', B: first, t: 0 }, { w: 'eve-', B: D3.bars[1], t: 0 }, { w: 'ning', B: D3.bars[1], t: 24 }, { w: 'too', B: D3.bars[1], t: 48 }] }];
+  D3.sys[0].names = []; D3.sys[0].played = []; D3.sys[1].rows = []; D3.sys[1].names = []; D3.sys[1].played = [];
+  const r = R.parts(D3, { part: 'piano', key: 'D', secs: [{ at: 'verse 1#1', name: 'Verse 1', text: 'O morning glow' }, { at: 'verse 2#1', name: 'Verse 2', text: 'And evening too' }], words: '' });
+  check('two verses to one tune are two parts, each with its words', r.parts.map(p => [p.name, p.words.map(w => w.w).join(' ')]), [['Verse 1', 'O morn- ing glow'], ['Verse 2', 'And eve- ning too']]);
+  check('the note before the first bar line is theirs, and no intro', r.parts.map(p => [p.from, p.pick]), [[0, 8], [0, 8]]);
+}
+
+section('4. what the words\u2019 route makes of an answer');
+{
+  let ts = null; try { ts = require('typescript'); } catch (e) { try { ts = require(path.join(__dirname, '..', '..', '..', '..', 'node_modules', 'typescript')); } catch (e2) {} }
+  const m = { exports: {} };
+  if (ts) new Function('module', 'exports', ts.transpileModule(fs.readFileSync(WORDS, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 } }).outputText)(m, m.exports);
+  const f = m.exports.linesOf || (() => 'typescript is needed');
+  const row = (w, o) => Object.assign({ kind: 'lyrics', y: 500, pieces: [{ w, x: 100 }] }, o);
+  check('a list a line, by its number, whatever order they come in', f({ lines: [{ n: 2, rows: [row('two')] }, { n: 1, rows: [row('one')] }] }, 3).map(l => l.map(r => r.pieces[0].w).join()), ['one', 'two', '']);
+  check('one with no number is where it stands; one past the end is nobody\u2019s', f({ lines: [{ rows: [row('a')] }, { n: 9, rows: [row('b')] }] }, 2).map(l => l.length), [1, 0]);
+  check('places kept on the picture, empty pieces left out, no row without one', f({ lines: [{ n: 1, rows: [row('x', { y: 4000, pieces: [{ w: ' ', x: 5 }, { w: 'in', x: -20 }, { w: 'out', x: 5000 }, { w: 'odd' }] }), row('', {}), { kind: 'chords', y: 10, pieces: [{ w: 'Am', x: 3 }] }] }] }, 1), [[{ kind: 'lyrics', y: 1000, pieces: [{ w: 'in', x: 0 }, { w: 'out', x: 1000 }] }, { kind: 'chords', y: 10, pieces: [{ w: 'Am', x: 3 }] }]]);
+  check('nothing sensible: nothing, never an error', [f(null, 2), f({ lines: 'no' }, 1), f({ lines: [null, { n: 1, rows: 7 }] }, 1)], [[[], []], [[]], [[]]]);
+  const route = fs.readFileSync(path.join(__dirname, '..', 'app', 'api', 'read-sheet-words', 'route.ts'), 'utf8');
+  check('the route exports nothing a route may not', (route.match(/^export (?:async )?(?:const|function) (\w+)/gm) || []).map(x => x.split(' ').pop()).sort().join(), 'POST,maxDuration,runtime');
+  check('it takes no address to fetch, and stores nothing', /\bfetch\(|supabase|\burl\b/i.test(route.replace(/^\s*\/\/.*$/gm, '')), false);
+}
+
+done();

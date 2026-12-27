@@ -298,7 +298,7 @@ function wiring() {
   check('the song\'s chords where the part has its own: hidden, still laid out', [/\.wo-lyrics-chord-line\.sbm-ir-hide \{ color: transparent !important; \}/.test(SRC), /\.wo-lyrics-chord-line\.sbm-ir-hide \* \{ visibility: hidden !important; \}/.test(SRC)], [true, true]);
   check('...a tap there opens no chord card for a chord not shown', /block\.classList\.contains\('sbm-ir-hide'\)\) return null;/.test(fnSrc('_ccHit') || ''), true);
   check('the layer takes no taps (the words keep their double-tap and hold)', /\.sbm-ir \{[^}]*pointer-events: none;/.test(SRC), true);
-  check('the controls card offers it with the chords shown, not in Choir', /\(on && vk !== 'choir' \? _sbmIrChipHtml\(\) : ''\)/.test(fnSrc('_sbvControlsHtml') || ''), true);
+  check('the controls card offers it with the chords shown, not in Choir', /\(on && vk !== 'choir' && !sheet \? _sbmIrChipHtml\(\) : ''\)/.test(fnSrc('_sbvControlsHtml') || ''), true);
   check('More offers it', /'Instrument parts — the song as the keys, guitar or bass play it', 'WO\.sbmInstRows\(\)'/.test(SRC), true);
   check('the page can reach it', [/sbmInstRows: sbmInstRows, sbmIrPart: sbmIrPart, sbmIrCapo: sbmIrCapo, sbmInstRowEdit: sbmInstRowEdit/.test(SRC), /sbPrintSetPart: sbPrintSetPart/.test(SRC)], [true, true]);
   const edit = fnSrc('sbmInstRowEdit') || '';

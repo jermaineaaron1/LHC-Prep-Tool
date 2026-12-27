@@ -348,6 +348,10 @@ than a bash heredoc, which quietly eats a level of backslashes.
      (gotcha 212). **Written-out notes** on the song (and in More) is the whole
      song's as one score, played through; on the staff notes are chosen, one
      or several, moved, copied and given another length (gotcha 214).
+     **Scan a songsheet** (Files / Links, its +): a PDF, a photograph or a
+     Word file read into written-out notes, words and chord names, checked
+     line by line against the sheet, and shown as **Sheet** under View -- which
+     a songbook may open a song as (gotcha 224).
      **Instrument parts** (the controls card, under the chords
      switch, and More): a device shows ONE part -- the song's chords, or the
      keys', the guitar's (a capo shows the shapes) or the bass's in their
@@ -13754,6 +13758,86 @@ the anon key -- verify as `postgres`, not as the app.
     - Words, chord names and the songbook are as they were.
     Section 14 of `tools/sheet-music-lasso-harness.js`; the measuring in
     `tools/staff-prefill-harness.js`.
+
+224. **A songsheet is scanned into notes on the device, checked against the
+    sheet, and may be what a songbook opens a song as.** From the operator
+    (2026-12-26), on two screenshots of Files / Links: the window "centered
+    rather than bottom", a + in it, and "instead [of] asking you here to scan
+    and write the song note by note and follow all the expression written
+    exactly, I want all users to be able to do that through this function";
+    and "they can opt for the sheet to be the default view for that songbook".
+    - **The notes are read by our own reader, `public/songsheet-reader.js`**
+      (`LhcSongsheet`), not by AI: measured on a plain line of a photograph,
+      the free Gemini model had 4 notes of 25 and the better ones 17, and
+      those are out of quota for this key. Staves are followed over a curled
+      page and flattened, then stems, heads, signs, rests, clefs, beams, and
+      each bar solved so that it adds up (`solveBar`), one or two voices,
+      triplets, ties by their bows. Measured against the two songs written out
+      by hand: a PDF 98 notes in 100 (97 with their lengths), a phone's
+      photographs 86. **Those sheets are somebody's and are not in the
+      repository**; the harness draws a tune of its own.
+    - **It works a staff space of 16 dots** (`S`); a strip's rows count from
+      the BOTTOM line (`row(0)`), the top line is `row(8)`; time is 24 to a
+      crotchet, a passage's sixteenths are that over 6.
+    - **It runs in a worker** (`_sscanDesk`; on the page itself where there is
+      none), asked a step at a time through `desk()`: hello, page, words,
+      write. A name declared twice in that file breaks it ONLY there -- `var
+      at` in the worker's part stood in for the reader's own `at()`, and every
+      scan failed with every Node test green. The harness runs the worker's
+      part.
+    - **Words**: a PDF from a music program has them in the file, exact
+      (`_sscanText`; a word's pieces are put together; a music font's letters
+      are left out but for p, mf, f, `_sscanLoud`), and what stands under
+      them is not taken for a note (`P.said`). A picture's are asked of
+      `/api/read-sheet-words`, four lines a question, never the notes; the
+      places it gives are stretched and shifted, so the reader finds the
+      stretch that sets the syllables on notes (`text`, `SY.ai`). No answer:
+      the notes without words, said, with Try again.
+    - **Laid out by the song's own sections** (`parts`): each section's words
+      are looked for among those sung, on from where the last ended, else
+      from the top (a chorus printed once is written for each time it is
+      sung); a hymn's verses are a part each, to the same bars. A pickup is
+      its verse's, not an intro. No section known: one part, "Whole sheet",
+      `at` '', and then no section is called missing (`_ccScParts`).
+    - **Saved as written-out passages** (gotcha 207), for This songbook only
+      or the Master copy. A songbook's scan is ALL it shows
+      (`bookPass[<songbook>]['~only']`, `passOnly`): the master copy's beside
+      it would be the song twice. What it took the place of is kept, under
+      '~was' there and `display_style.passWas` for the master copy, and put
+      back from the scan window (`_sscanBack`). Both keys are nobody's part,
+      so a copy of the app from before reads past them -- and shows the
+      master copy's notes as well until it refreshes.
+    - **A scanned passage keeps** `orig` ([{ t, u, x }]: a picture of each line
+      of the sheet, in `songsheet-lines/`, from which bar, its bar lines in
+      thousandths across) and `chk` ([{ t }]: bars that did not add up; nearly
+      every one has a mistake, and of the rest of a photograph's one in
+      three). Both go along when bars go in or come out. An older copy of the
+      app drops them, and the notes stay.
+    - **Check** on the sheet music (`_ccPf*`) holds the line of the original
+      over the notes, the bar tapped marked on both; Next goes through the
+      marked ones; It is right, or a saved change to the bar, takes the mark
+      off (`_ccLiveKeep`). Writing that does not move the part's `when`, or
+      another device would be told it was changed. **A hymn's verses are
+      twins** (`_ccPfTwins`: the same notes off the same lines): looked at
+      once, and what is put right in one is put right in all, words apart.
+    - **Sheet is a view** beside Words, Choir and 2 Columns (`_sbvSh*`):
+      `#sbmWordsCard` holds the music, drawn by the notes page's own drawing
+      (`_ccScA`, `_ccPsDraw`) with `ph.__own` in the place of `_ccS`. Chosen in
+      View it is this device's; what a songbook opens on is
+      `template.sbSheet` ({ all: 1 } or { <song>: 1 | 0 }, merged name by
+      name). Drawings need the words, so Draw brings them up; Edit opens the
+      sheet music.
+    - Not read, and the window says so: grace notes, swells, rolled chords,
+      repeats and endings (written once, in the order printed). A photograph
+      taken at a slant, or of a screen, may find no lines at all. About eight
+      seconds a page on a desk, more on a phone.
+    - Testing in the preview: there is no `/api`, and the worker's path is the
+      main checkout's: wrap `window.Worker` to point `/songsheet-reader.js` at
+      the worktree's `public/`.
+    `tools/songsheet-read-harness.js` (the reader, its desk, the route's rows;
+    45 checks) with 22 cases of its own in `tools/songsheet-read-mutations.js`,
+    and `tools/songsheet-scan-harness.js` (the app; 73 checks) with 31 in
+    `tools/mutation-test.js`.
 
 ## Quick Commands for Claude Code
 

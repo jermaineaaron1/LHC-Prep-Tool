@@ -1,0 +1,263 @@
+'use strict';
+// Regression harness: a songsheet scanned into notes (2026-12-26).
+//
+// WHY THIS EXISTS
+// The operator, "+ Scan songsheet" drawn on the Songbook's resources window:
+// "I want all users to be able to do that through this function. Where they
+// have a songsheet and they send it to this scanning function and it will
+// write out the music notations and also the lyrics", and "they can opt for
+// the sheet to be the default view for that songbook".
+//
+// A scan saved takes the place of notes somebody may have written by hand,
+// bar by bar, for hours; and what it reads is never all right, so the page it
+// is put right on has to say truly what is still to be looked at. The reader
+// itself is tools/songsheet-read-harness.js's.
+//
+// So this checks, by running the shipped code:
+//   1. files: what can be scanned, a PDF's words put together;
+//   2. what a scanned part keeps, and that it goes with the bars it belongs to;
+//   3. saving: what a scan takes the place of is kept, and comes back;
+//   4. checking it against the sheet: a hymn's verses together, what was
+//      changed no longer marked;
+//   5. the Sheet view and what a songbook opens on;
+//   6. the wiring.
+//
+// USAGE
+//   node tools/songsheet-scan-harness.js [path/to/file.html] [--expect-broken]
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const args = process.argv.slice(2);
+const EXPECT_BROKEN = args.includes('--expect-broken');
+const INDEX = args.find(a => !a.startsWith('--')) || path.join(__dirname, '..', 'Index.html');
+if (!fs.existsSync(INDEX)) { console.error('No such file: ' + INDEX); process.exit(1); }
+const SRC = fs.readFileSync(INDEX, 'utf8');
+const LINES = SRC.split('\n');
+
+let failures = 0, passes = 0;
+function check(label, got, want) {
+  if (arguments.length < 3) want = true;
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (ok) { passes++; console.log('  ok   ' + label); }
+  else { failures++; console.log('  FAIL ' + label + '\n         got:  ' + JSON.stringify(got) + '\n         want: ' + JSON.stringify(want)); }
+}
+function section(t) { console.log('\n' + t); }
+function sliceFrom(startRe) {
+  const i = LINES.findIndex(l => startRe.test(l));
+  if (i < 0) return null;
+  let depth = 0, started = false; const out = [];
+  for (let k = i; k < LINES.length; k++) {
+    out.push(LINES[k]);
+    for (const ch of LINES[k]) { if (ch === '{') { depth++; started = true; } else if (ch === '}') depth--; }
+    if (started && depth === 0) return out.join('\n');
+  }
+  return null;
+}
+const fnSrc = (name) => sliceFrom(new RegExp('^  function ' + name + '\\s*\\('));
+const fnOrStub = (name) => fnSrc(name) || ('function ' + name + '() { throw new Error("' + name + ' is missing"); }');
+function done() { console.log('\n' + (failures ? failures + ' FAILED, ' : '') + passes + ' passed'); process.exit(failures ? 1 : 0); }
+
+if (EXPECT_BROKEN) {
+  section('negative control: nothing can be scanned');
+  check('there is no way to scan a songsheet', /function sbmScan\(/.test(SRC), false);
+  check('and no Sheet among the views', /opt\('sheet'/.test(SRC), false);
+  done();
+}
+
+// ---- the app's own ----
+const ENGINE = (() => { const i = SRC.indexOf('window.lhcChords = (function() {'); const j = SRC.indexOf('\n})();', i); return i < 0 || j < 0 ? '' : SRC.slice(i, j + 6); })();
+const PRE = [sliceFrom(/^var CHORD_TOKEN_RE = /) || 'var CHORD_TOKEN_RE = /^$/;'].concat(['lhcChordAscii', 'isChordToken', 'isChordLineGlobal'].map(n => sliceFrom(new RegExp('^function ' + n + '\\s*\\(')) || '')).join('\n');
+const J = (x) => x === undefined ? null : JSON.parse(JSON.stringify(x));
+const T = (f) => { try { return J(f()); } catch (e) { return 'threw: ' + e.message; } };
+const APP = ['_sscanOwn', '_sscanKind', '_sscanCan', '_sscanText', '_sscanLoud', '_sscanBars', '_sscanDs', '_sscanWas', '_sscanBookPut', '_sscanMainPut', '_sscanBack', '_sscanSave', '_sscanSecs',
+  '_ccPfList', '_ccPfAny', '_ccPfWhere', '_ccPfLine', '_ccPfTwins', '_ccPfAs', '_ccPfAlso', '_ccPfOff', '_ccPfDone', '_ccPfSend', '_ccPfOn', '_ccPfAct', '_ccPfTo', '_ccPfMarksHtml',
+  '_sbvShHas', '_sbvShSet', '_sbvShDef', '_sbvShOn', '_sbvShPut', '_sbvShDefSet', '_ccBook', '_ccScParts'];
+const box = { window: {}, console, Promise, setTimeout, clearTimeout, Date, URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, File: function (b, n, o) { this.name = n; this.type = (o || {}).type; } };
+vm.createContext(box);
+vm.runInContext(PRE + '\n' + ENGINE + `
+  var said = [], writes = [], redrawn = 0, opened = 0, songs = {}, HERE = 'order_1', _ccS = null, _ccLiveMem = null, _sscan = null, _sbStandaloneId = null, currentOrderData = { id: 'order_1', template: {} };
+  var _sbvShPick = {}, _ccPfWait = {}, _ccPfT = 0, E0 = null, REFUSE = '';
+  function _ccL() { return window.lhcChords; }
+  function _ccLib(b) { return songs[b] || null; }
+  function _ccBookId() { return HERE; }
+  function _sbmBookNow() { return HERE; }
+  function _sbBaseSongId(s) { return s.songId; }
+  function _ccSongOf(id) { return SONG; }
+  function _ccLsOn() { return E0; }
+  function _ccMe() { return 'Ana'; }
+  function _ccSteps(s) { return s.steps || 0; }
+  function _ccPsKeyOf(p) { return p.key || 'C'; }
+  function _ccPsShown(p, steps) { var by = steps - (p.step || 0); return Object.assign({}, p, { notes: p.notes.map(function(n) { return Object.assign({}, n, { m: n.m + by }); }) }); }
+  function _ccScLive(s) { return { pass: _ccBook(s.songId).pass }; }
+  function _ccPsSecs() { return [{ key: 'verse 1#1', name: 'Verse 1' }, { key: 'verse 2#1', name: 'Verse 2' }]; }
+  function _ccSheetOf() { return { rows: [] }; }
+  function _ccOwnHere(b) { return _ccL().passOwn((songs[b].display_style || {}).bookPass, HERE); }
+  function _ccOwnWrite(b, f, kept) { if (REFUSE) return Promise.reject(new Error(REFUSE)); var ds = songs[b].display_style, all = Object.assign({}, ds.bookPass), m = f(Object.assign({}, all[HERE])); if (Object.keys(m).length) all[HERE] = JSON.parse(JSON.stringify(m)); else delete all[HERE]; ds.bookPass = all; writes.push('own'); return kept(_ccL().passOwn(all, HERE), all[HERE] || {}) ? Promise.resolve() : Promise.reject(new Error('the database did not keep it')); }
+  function _ccWrite(b, f, kept) { if (REFUSE) return Promise.reject(new Error(REFUSE)); var ds = songs[b].display_style, k = f(ds.chordBook); ds.chordBook = JSON.parse(JSON.stringify(k)); writes.push('main'); return kept(_ccL().book(ds.chordBook)) ? Promise.resolve() : Promise.reject(new Error('the database did not keep it')); }
+  function _sbRecDsWrite(b, f) { if (REFUSE) return Promise.reject(new Error(REFUSE)); f(songs[b].display_style); writes.push('ds'); return Promise.resolve(); }
+  function uploadToSupabase(f, dir) { writes.push('up ' + dir.replace(/[a-z0-9]+$/, '*') + '/' + f.name); return Promise.resolve(NOPICS ? { error: 'no' } : { url: 'https://x/' + f.name, path: dir + '/' + f.name }); }
+  var NOPICS = false, SONG = { id: 'e1', songId: 's1' };
+  function showToast(m, k) { said.push(m); }
+  function _sbmRender() { redrawn++; } function _sbmBookOpen() { return true; } function sbmScore() { opened++; _ccS = { sid: 'e1', base: 's1' }; } function _ccPaint() {} function _sscanDraw() {} function _sscanEnd() { _sscan = null; }
+  function sbAutoSave() { writes.push('songbook'); } function autoSaveOrder() { writes.push('order'); } function _sbPersistStandaloneTemplate() { writes.push('standalone'); }
+  function _ccPfPaint(ids) {} function _ccScDrawn() {} function _ccScAt() { return null; } function _sbmMe() { return 'Ana'; }
+` + APP.map(fnOrStub).join('\n'), box);
+const A = (code) => T(() => vm.runInContext(code, box));
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+const L = box.window.lhcChords;
+
+section('1. files');
+check('what each is', ['a.PDF', 'b.jpeg?x=1', 'c.docx', 'd.doc', 'e.HEIC', 'f.mp3', 'g'].map(n => A('_sscanKind(' + JSON.stringify(n) + ', "")')), ['pdf', 'img', 'docx', 'doc', 'img', '', '']);
+check('by its type when its name says nothing', [A('_sscanKind("scan", "image/png")'), A('_sscanKind("scan", "application/pdf")')], ['img', 'pdf']);
+const own = 'https://q.supabase.co/storage/v1/object/public/Liturgy%20Files/songbook/';
+check('of what is attached: files of our own that hold a sheet, never a link elsewhere or an old Word file', [{ url: own + 'a.pdf' }, { url: own + 'p', kind: 'img' }, { url: own + 'w.docx' }, { url: own + 'w.doc' }, { url: 'https://drive.google.com/x.pdf' }, { url: own + 'song.mp3' }].map(r => A('_sscanCan(' + JSON.stringify(r) + ')')), ['pdf', 'img', 'docx', '', '', '']);
+{
+  const it = (str, x, y, o) => Object.assign({ str, transform: [10, 0, 0, 10, x, y], width: str.length * 5, height: 10, fontName: 'f1' }, o), go = (l) => A('_sscanText(' + JSON.stringify(l) + ', [2, 0, 0, -2, 0, 1000], 2, function(f) { return { f1: "ABC+Minion", f2: "DEF+MinionPro-It", f3: "XYZ+EngraverFontSet", f4: "XYZ+EngraverFontExtras", f5: "OpusTextStd", f6: "OpusStd" }[f]; })');
+  const t = go([it('Bright', 10, 100), it('mor', 60, 100), it('ning', 75, 100), it('o', 200, 50), it('ver the hills', 205, 50), it('\u0153\u0153\u0153', 5, 5, { fontName: 'f3' }), it('m', 9, 9, { fontName: 'f4' }), it('rall.', 300, 300, { fontName: 'f2' }), it('Am7', 40, 300, { fontName: 'f5' }), it('&', 1, 1, { fontName: 'f6' })]);
+  check('a word in pieces is one word; words apart stay apart; the notes, letters of a music font, are left out', t.map ? t.map(k => k.s) : t, ['Bright', 'morning', 'over the hills', 'rall.', 'Am7']);
+  check('where they stand on the picture, the right way up', t[0] && [t[0].x, t[0].y, t[0].w, t[0].h, t[0].it], [20, 800, 60, 20, false]);
+  check('sloping letters are known: they are how it is played', t[3] && t[3].it, true);
+  check('how loud it is, from the music font: in letters, in Finale\u2019s, by its common code; a sharp drawn as an m is not one', [['mf', 'ABC+Emmentaler-20'], ['P', 'EngraverFontSet'], ['F', 'Maestro'], ['P', 'Emmentaler-20'], ['m', 'EngraverFontExtras'], ['\ue52d', 'Bravura'], ['\u0153', 'EngraverFontSet']].map(k => A('_sscanLoud(' + JSON.stringify(k[0]) + ', ' + JSON.stringify(k[1]) + ')')), ['mf', 'mp', 'mf', '', '', 'mf', '']);
+  check('and it is put with the words, as how it is played', (go([it('Bright morning over', 10, 100), it('F', 40, 60, { fontName: 'f3' })])[1] || {}).s, 'mf');
+  check('a scan in a PDF has no words but the scanner\u2019s own', go([it('Scanned with CamScanner', 5, 5)]), []);
+  check('written up the side of the page: not read', go([it('Bright morning over the hill', 10, 100), it('Copyright of nobody', 5, 5, { transform: [0, 10, -10, 0, 5, 5] })]).length, 1);
+}
+
+section('2. what a scanned part keeps');
+const NOTE = (m, s, d) => ({ m, s, d: d || 4, h: m < 60 ? 'l' : 'r' });
+const PART = (o) => J(L.normPass(Object.assign({ id: 'p1', name: 'Verse 1', at: 'verse 1#1', meter: '4/4', bpm: 80, bars: 4, step: 0, notes: [0, 1, 2, 3].map(b => NOTE(64, b * 16, 16)), orig: [{ t: 0, u: 'songsheet-lines/s1/a/1.jpg', x: [10, 500, 990] }, { t: 32, u: 'songsheet-lines/s1/a/2.jpg', x: [10, 480.4, 2000] }], chk: [{ t: 16 }, { t: 50 }] }, o)));
+{
+  const p = PART();
+  check('the lines of its sheet, and its bars to be looked at, each a whole bar', [p.orig, p.chk], [[{ t: 0, u: 'songsheet-lines/s1/a/1.jpg', x: [10, 500, 990] }, { t: 32, u: 'songsheet-lines/s1/a/2.jpg', x: [10, 480, 1000] }], [{ t: 16 }, { t: 48 }]]);
+  check('never an address from somewhere else', PART({ orig: [{ t: 0, u: 'https://bad.example/x.jpg' }, { t: 0, u: 'a"onerror=1' }] }).orig, undefined);
+  check('a part with neither says nothing of them', Object.keys(PART({ orig: [], chk: [] })).filter(k => k === 'orig' || k === 'chk'), []);
+  const ins = J(L.passOp(p, { k: 'insbars', b: 1, n: 1, notes: [], marks: [] }).p);
+  check('a bar put in: the marks after it go along, the lines too', [ins.chk.map(k => k.t), ins.orig.map(k => k.t)], [[32, 64], [0, 48]]);
+  const del = J(L.passOp(p, { k: 'delbars', b: 1, n: 1 }).p);
+  check('a marked bar taken out takes its mark', [del.chk.map(k => k.t), del.orig.map(k => k.t)], [[32], [0, 16]]);
+  const pk = J(L.passOp(p, { k: 'pick', n: 4 }).p);
+  check('begun before the bar line: all of it a bar later', [pk.chk.map(k => k.t), pk.orig.map(k => k.t)], [[32, 64], [16, 48]]);
+}
+{
+  const m = [PART({ id: 'a' }), PART({ id: 'b' })], own1 = [PART({ id: 'z' })];
+  check('a scan for one songbook is all it shows', J(L.passHere(m, own1, true)).map(p => p.id + (p.own ? '*' : '')), ['z*']);
+  check('its own way of a part stands among the rest, as ever', J(L.passHere(m, [PART({ id: 'b' })], false)).map(p => p.id + (p.own ? '*' : '')), ['a', 'b*']);
+  check('all it shows only while it has some', [L.passOnly({ o1: { '~only': 1, z: own1[0] } }, 'o1'), L.passOnly({ o1: { '~only': 1 } }, 'o1'), L.passOnly({ o1: { z: own1[0] } }, 'o1'), L.passOnly(null, 'o1')], [true, false, false, false]);
+}
+
+(async () => {
+section('3. saved, and put back');
+{
+  const res = { parts: [{ name: 'Verse 1', at: 'verse 1#1', from: 0, to: 2, meter: '4/4', bpm: 80, bars: 3, notes: [NOTE(64, 12), NOTE(65, 16), NOTE(67, 32)], words: [{ t: 12, w: 'O' }], over: [{ t: 16, w: 'C' }], dyn: [], step: 0, pick: 4, chk: [{ t: 16 }], lines: [{ t: 12, l: 0 }, { t: 32, l: 1 }] }],
+    lines: [{ bars: [{ no: 0, a: 0.02, b: 0.2 }, { no: 1, a: 0.2, b: 0.98 }] }, { bars: [{ no: 2, a: 0.02, b: 0.97 }] }] };
+  const start = (o) => { A('songs = { s1: { display_style: ' + JSON.stringify((o && o.ds) || {}) + ' } }; writes = []; said = []; opened = 0; _ccS = null; REFUSE = ""; NOPICS = false; currentOrderData.template = {}; SONG = { id: "e1", songId: "s1" };'); box.__S = { sid: 'e1', base: 's1', step: 'check', items: [{ name: 'my sheet.pdf', file: { name: 'my sheet.pdf', type: 'application/pdf' } }], pics: [{ blob: 'x' }, { blob: 'y' }], res, to: (o && o.to) || 'book', def: !!(o && o.def) }; A('_sscan = __S;'); };
+  const mine = { m1: PART({ id: 'm1', name: 'By hand' }) }, hand = { cards: [], pass: [PART({ id: 'h1', name: 'By hand, for everyone' })] };
+  start({ ds: { chordBook: hand, bookPass: { order_1: mine } }, def: true });
+  A('_sscanSave()'); await wait(40);
+  const m = A('songs.s1.display_style.bookPass.order_1') || {}, ids = Object.keys(m).filter(k => m[k] && m[k].id), one = m[ids[0]] || {};
+  check('for this songbook: the scan is all it has, the master copy untouched', [ids.length, one.name, m['~only'], A('songs.s1.display_style.chordBook.pass.length'), A('_ccBook("s1").pass.map(function(p) { return p.name; })')], [1, 'Verse 1', 1, 1, ['Verse 1']]);
+  check('the picture of each line, from the bar it begins at, its bar lines across it', one.orig && one.orig.map(o => [o.t, /^songsheet-lines\/s1\/\w+\/\d\.jpg$/.test(o.u), o.x]), [[0, true, [20, 200, 980]], [32, true, [20, 970]]]);
+  check('the bars to look at, the note before the bar line, who and when', [one.chk, one.pick, one.by, !!one.when], [[{ t: 16 }], 4, 'Ana', true]);
+  check('what it took the place of is kept', Object.keys(m['~was'] || {}).filter(k => m['~was'][k].id), ['m1']);
+  check('the sheet itself is attached to the song', A('SONG.sbFiles.map(function(f) { return f.name; })'), ['my sheet.pdf']);
+  check('the songbook opens it as its sheet, since that was ticked', A('currentOrderData.template.sbSheet'), { s1: 1 });
+  check('and the page to check it on comes up', [A('opened'), A('_ccS.pf')], [1, { id: one.id, t: 16 }]);
+  check('it can be put back, and says so', A('_sscanWas("s1").of + ": " + _sscanWas("s1").words'), 'book: The notes this songbook had before its last scan are kept (1 part).');
+  // scanned again: what was there before the FIRST is not lost under the second
+  A('_sscan = __S; __S.busy = false; writes = [];'); A('_sscanSave()'); await wait(40);
+  const m2 = A('songs.s1.display_style.bookPass.order_1');
+  check('a second scan keeps the first as what was there', [Object.keys(m2).filter(k => m2[k] && m2[k].id).length, Object.keys(m2['~was']).filter(k => m2['~was'][k].id).length, m2['~was']['~only']], [1, 1, 1]);
+  start({ ds: { bookPass: { order_1: Object.assign({}, m, {}) } } }); A('_sscan = { base: "s1" }'); A('_sscanBack()'); await wait(30);
+  check('put back: the songbook\u2019s own notes as they were', [A('_ccBook("s1").pass.map(function(p) { return p.name + (p.own ? "*" : ""); })'), Object.keys(A('songs.s1.display_style.bookPass.order_1')).filter(k => /^~/.test(k))], [['By hand*'], []]);
+  // the master copy
+  start({ ds: { chordBook: Object.assign({ rows: [{ inst: 'bass', at: 'v#1|x#1', text: 'C' }] }, hand) }, to: 'main' });
+  A('_sscanSave()'); await wait(40);
+  check('for every songbook: in the master copy\u2019s place, that kept beside it, the rest of its chord book left alone', [A('songs.s1.display_style.chordBook.pass.map(function(p) { return p.name; })'), A('songs.s1.display_style.passWas.list.map(function(p) { return p.name; })'), A('songs.s1.display_style.chordBook.rows.length'), A('songs.s1.display_style.bookPass || null')], [['Verse 1'], ['By hand, for everyone'], 1, null]);
+  check('what was there is kept BEFORE it is written over', A('writes.filter(function(w) { return w === "ds" || w === "main"; })'), ['ds', 'main']);
+  A('_sscan = { base: "s1" }'); A('_sscanBack()'); await wait(40);
+  check('put back, the scan kept in its turn', [A('songs.s1.display_style.chordBook.pass.map(function(p) { return p.name; })'), A('songs.s1.display_style.passWas.list.map(function(p) { return p.name; })')], [['By hand, for everyone'], ['Verse 1']]);
+  // refused
+  start({ ds: { chordBook: hand } }); A('REFUSE = "no connection"'); A('_sscanSave()'); await wait(40);
+  check('a save refused: nothing changed, the window still there, and it says why', [A('_sscan === __S && !__S.busy'), A('__S.note'), A('songs.s1.display_style.bookPass || null'), A('opened')], [true, 'Could not save it: no connection. Nothing has changed; try again.', null, 0]);
+  start({ ds: {} }); A('NOPICS = true'); A('_sscanSave()'); await wait(40);
+  check('pictures that cannot be stored do not lose the notes', [A('_ccBook("s1").pass.length'), A('_ccBook("s1").pass[0].orig || null'), A('_ccBook("s1").pass[0].chk')], [1, null, [{ t: 16 }]]);
+}
+
+section('4. checked against the sheet');
+{
+  const V = (id, o) => PART(Object.assign({ id, name: id }, o)), v1 = V('v1'), v2 = V('v2', { words: [{ t: 0, w: 'Two' }] }), other = V('c', { notes: [NOTE(72, 0)], orig: [{ t: 0, u: 'songsheet-lines/s1/a/3.jpg', x: [0, 1000] }], chk: [{ t: 0 }] });
+  box.__P = [v1, v2, other];
+  check('a hymn\u2019s verses are the same bars: each is looked at once', A('_ccPfList(__P)'), [{ id: 'v1', t: 16 }, { id: 'v1', t: 48 }, { id: 'c', t: 0 }]);
+  check('verses to one tune are known by their notes and their lines', [A('_ccPfTwins(__P, __P[0]).map(function(p) { return p.id; })'), A('_ccPfTwins(__P, __P[2]).length')], [['v2'], 0]);
+  box.__Q = [v1, V('v2', { notes: v1.notes.concat([NOTE(80, 0, 2)]) }), V('v3', { orig: [] })];
+  check('one changed on its own, or that was never scanned, is not its twin', A('_ccPfTwins(__Q, __Q[0]).length'), 0);
+  A('songs = { s1: { display_style: { chordBook: { pass: __P } } } };');
+  const as = A('_ccPfAs(SONG, "v2", Object.assign({}, __P[0], { notes: [{ m: 71, s: 0, d: 16, h: "r" }], chk: [{ t: 48 }], when: "now" }))');
+  check('put right in one, it is put right in the other, its words its own', [as.id, as.notes.map(n => n.m), as.words, as.chk, as.when], ['v2', [71], [{ t: 0, w: 'Two' }], [{ t: 48 }], 'now']);
+  check('and it is said', A('_ccPfAlso(__P, ["v2", "c"])'), ' Changed in v2, c too, which have the same music.');
+  // looked at and found right
+  A('writes = []; _ccS = { sid: "e1", base: "s1", view: "score", pf: { id: "v1", t: 16 } }; E0 = null;');
+  A('_ccPfAct("pf-ok", 0)');
+  check('It is right: marked no more, in every verse, and on to the next', [A('_ccBook("s1").pass.map(function(p) { return (p.chk || []).map(function(k) { return k.t; }).join(); })'), A('_ccS.pf')], [['48', '48', '0'], { id: 'v1', t: 48 }]);
+  await wait(1300);
+  check('kept on the song a moment later, once', A('writes'), ['main']);
+  check('the time it was last changed is left as it was, so nobody is told it was changed', A('songs.s1.display_style.chordBook.pass[0].when || ""'), v1.when);
+  A('_ccPfAct("pf-step", 1)');
+  check('on past the end of a part is the next one\u2019s first bar', A('_ccS.pf'), { id: 'v2', t: 0 });
+  A('_ccPfAct("pf-next", 0)');
+  check('Next goes on from there, and round', [A('_ccS.pf')], [{ id: 'c', t: 0 }]);
+  // with a change to it not saved yet
+  A('_ccS.pf = { id: "v1", t: 48 }; var X0 = JSON.parse(JSON.stringify(songs.s1.display_style.chordBook.pass[0])); E0 = { parts: { v1: { from: JSON.stringify(X0), p: Object.assign({}, X0, { bpm: 99 }) } } };');
+  A('_ccPfAct("pf-ok", 0)');
+  check('with changes not saved, those are kept and only the mark goes', [A('E0.parts.v1.p.bpm'), A('E0.parts.v1.p.chk || null'), A('JSON.parse(E0.parts.v1.from).chk || null')], [99, null, null]);
+  A('E0 = null'); await wait(1300);
+  const line = A('_ccPfLine(__P[0], 48)');
+  check('which line a bar is on, and which bar of it', [line.i, line.k], [1, 1]);
+}
+
+section('5. the Sheet view');
+{
+  A('_sbvShPick = {}; currentOrderData.template = {}; songs = { s1: { display_style: { chordBook: { pass: __P } } }, s2: { display_style: {} } }; writes = [];');
+  const on = (id) => A('_sbvShOn({ id: "e' + id + '", songId: "' + id + '" })');
+  check('the words, until somebody chooses', [on('s1'), on('s2')], [false, false]);
+  A('_sbvShDefSet("s1", "all")');
+  check('every song with a sheet opens as its sheet; one without does not', [on('s1'), on('s2'), A('currentOrderData.template.sbSheet')], [true, false, { all: 1 }]);
+  check('kept with the service, for everyone', A('writes'), ['songbook', 'order']);
+  A('_sbvShPut({ id: "es1", songId: "s1" }, false)');
+  check('the words chosen on this device stay chosen here', on('s1'), false);
+  A('_sbvShPick = {}; _sbvShDefSet("s1", "")');
+  check('but this song on the words', [on('s1'), A('currentOrderData.template.sbSheet')], [false, { all: 1, s1: 0 }]);
+  A('currentOrderData.template = {}; _sbvShDefSet("s1", "song")'); check('one song alone', A('currentOrderData.template.sbSheet'), { s1: 1 });
+  A('_sbvShDefSet("s1", "")'); check('and back, leaving nothing behind', A('currentOrderData.template.sbSheet'), {});
+  A('writes = []; _sbStandaloneId = "sb_1"; _sbvShDefSet("s1", "song")'); check('a songbook of its own keeps it in its own row', A('writes'), ['standalone', 'songbook']);
+  A('_sbStandaloneId = null;');
+  const parts = (o) => { box.__B = { pass: [PART(Object.assign({ id: 'w' }, o))] }; return A('_ccScParts(SONG, __B).map(function(x) { return x.p ? x.p.id : "gap " + x.gap; })'); };
+  check('a sheet scanned whole leaves no section missing', parts({ at: '' }), ['w']);
+  check('one laid out by its words says which are', parts({ at: 'verse 1#1' }), ['w', 'gap verse 2#1']);
+}
+
+section('6. the wiring');
+{
+  const body = (n) => fnSrc(n) || '';
+  check('Files / Links opens in the middle, a + beside its close', /_sbmSheetMid\('resources'\)/.test(body('sbmResources')) && /sbm-res__plus" onclick="WO\.sbvResAdd\(\)"/.test(body('sbmResources')));
+  check('in the middle on a phone too', /\.sbm-sheet-backdrop\.is-mid \.sbm-sheet \{ left: 50%; right: auto; bottom: auto; top: 50%; transform: translate\(-50%, -50%\);/.test(SRC));
+  check('the + scans a songsheet, attaches a file, adds a link', ['WO.sbmScan()', 'WO.sbAttachFile(', 'WO.sbAddSongLink('].every(x => body('sbvResAdd').includes(x)));
+  check('one already attached is scanned from its row', /_sscanCan\(r\) \? '<button class="sbm-res__more sbm-res__notes"/.test(body('sbmResources')));
+  check('Sheet is among the views, and with none yet it is the way to scan one', /opt\('sheet', _sbvShHas\(song\) \? 'Sheet' :/.test(body('_sbvControlsHtml')) && /if \(v === 'sheet'\) \{ if \(_sbvShHas\(song\)\) \{[^}]*\} else \{ _sbmRender\(\); sbmScan\(\); \} return; \}/.test(body('sbmViewPick')));
+  check('the sheet stands in the place of the words and of the score', /showLyrics = view !== 'choir' && !showSheet/.test(body('_sbmRender')) && /showScore = hasChoir && view === 'choir' && !showSheet/.test(body('_sbmRender')) && /if \(showSheet\) _sbvShMount\(\);/.test(body('_sbmRender')));
+  check('Lyrics Only and Chords + Lyrics go back to the words', /^\s*_sbvShPut\(song, false\);/m.test(body('sbmChords')));
+  check('drawing from the sheet brings the words up', /_sbvShOn\(shs\)\) \{ _sbvShPut\(shs, false\); _sbmRender\(\);/.test(body('sbmDraw')));
+  check('editing from the sheet is its own page', /if \(_sbvShOn\(song\)\) \{ sbmScore\(\); return; \}/.test(body('sbmEdit')));
+  check('auto scroll goes to the end of the music', /\.sbm-lyrics, \.sbm-score, \.sbv-sh/.test(body('_ascEnd')));
+  check('two people\u2019s choices of it are put together song by song', /sbSheet: 'map'/.test(SRC));
+  check('a songbook of its own with nothing else to keep keeps this', /tpl\.sbSheet && Object\.keys\(tpl\.sbSheet\)\.length > 0/.test(body('_sbPersistStandaloneTemplate')));
+  check('the reader is fetched only when something is scanned, in a worker', /new Worker\(_SSCAN_SRC\)/.test(body('_sscanDesk')) && !/<script[^>]+songsheet-reader/.test(SRC));
+  check('leaving a scan not saved is asked about', /step !== 'check'\) \{ _sscanEnd\(\); return; \}\s*window\.lhcAskDelete\(/.test(body('sbmScanClose')));
+  check('a correction saved from the page goes to its twins, and one from the editor', /twins\(id, X\.own, one, w, X\.tie\);/.test(body('_ccLsSave')) && /_ccPfTwins\(shown, p0\)/.test(body('_ccPsSave')));
+  check('a bar put right is marked no more once it is saved', /out = _ccPfOff\(out, out\.chk\.map/.test(body('_ccLiveKeep')));
+  check('and the way in is there', ['sbmScan', 'sbmScanClose', 'sbvShDefault', 'sbvShSize'].every(n => new RegExp('\\b' + n + ': ' + n + '\\b').test(SRC)));
+}
+done();
+})();
