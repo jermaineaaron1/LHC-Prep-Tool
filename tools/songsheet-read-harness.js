@@ -235,7 +235,9 @@ function sheet2(o) {
   if (o.draw) o.draw(P, { a, b, c, d });
   return { g: P.g, h: P.H, text };
 }
-const scored = (o) => { const Q = sheet2(o), g = R.page(Q.g.slice(), W, Q.h, null); g.text = Q.text; const D = R.score([g]); R.text(D, [g]); D.pg = [g]; return D; };
+// (one picture is read once, whatever words are put under it: as the desk does)
+const READ = {};
+const scored = (o) => { const Q = sheet2(o), k = [o.repeat, o.grace, o.swell, o.lone, o.up, o.draw].join(), g = READ[k] = READ[k] || R.page(Q.g.slice(), W, Q.h, null); g.text = Q.text; const D = R.score([g]); R.text(D, [g]); D.pg = [g]; return D; };
 
 section('4. grace notes, swells, and what is played again');
 {
@@ -260,6 +262,7 @@ section('4. grace notes, swells, and what is played again');
   check('other words the second time: written out, each time with its own words and ending', r.parts.map(q => [q.name, rh(q), q.words.map(w => w.w).join(' '), signs(q)]), [['Intro', '66 67 69 71', '', ''], ['Verse 1', '73 71 69 67 69 66 67 64', 'One lit- tle lamp a- light', ''], ['Verse 2', '73 71 69 67 67 69 71 73', 'Two big bells ring far a- way', ''], ['Ending', '74 73 71 69 71 73', 'Home we go', '']]);
   check('and each bar of it is found on the sheet again', r.parts.map(q => q.lines.map(l => l.t + ':' + l.l + ':' + (l.x.length - 1)).join(' ')), ['0:0:1', '0:0:2', '0:0:1 16:1:1', '0:1:2']);
   check('the same place on it both times', r.parts[1].lines[0].x.slice(0, 2), r.parts[2].lines[0].x);
+  { const w = R.parts(D, O, D.pg).parts[0]; check('...with no sections to lay it out by as well: neither verse is lost', [w.bars, signs(w), w.words.map(k => k.w).join(' ')], [7, '', 'One lit- tle lamp a- light Two big bells ring far a- way Home we go']); }
   // one line of words: the songbook has it once, or has both times written out
   const U = [['Sing', 610, 0, 0], ['it', 710, 0, 0], ['out', 800, 0, 0], ['now', 890, 0, 0], ['loud', 1040, 0, 0], ['clear', 290, 1, 0], ['Home', 640, 1, 0], ['we', 740, 1, 0], ['go', 840, 1, 0]], sung = (t) => { const q = scored({ repeat: true, words: U }); return R.parts(q, { part: 'piano', key: 'D', secs: [{ at: 'chorus#1', name: 'Chorus', text: t }, { at: 'end#1', name: 'Ending', text: 'Home we go' }], words: '' }, q.pg).parts.filter(x => x.name === 'Chorus').map(x => [x.bars, signs(x)]); };
   check('the same words each time and once in the songbook: signed', sung('Sing it out now loud'), [[3, 'from0, back2, end1-2 1., end2-3 2.']]);

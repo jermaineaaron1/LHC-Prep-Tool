@@ -13583,7 +13583,7 @@ the anon key -- verify as `postgres`, not as the app.
       alone. `renderAbc` is given `selectTypes: false`: abcjs turned a note
       pressed on red, and left it so.
     `tools/sheet-music-lasso-harness.js` checks it, and gotchas 220 to 223
-    (409 checks), with 266 mutation cases.
+    and 225 (422 checks), with 270 mutation cases.
 
 220. **What is typed over the sheet music is typed in the songbook; bars put
     in, taken out or copied never are.** From the operator (2026-12-24), six
@@ -13835,7 +13835,7 @@ the anon key -- verify as `postgres`, not as the app.
       main checkout's: wrap `window.Worker` to point `/songsheet-reader.js` at
       the worktree's `public/`.
     `tools/songsheet-read-harness.js` (the reader, its desk, the route's rows;
-    63 checks) with 34 cases of its own in `tools/songsheet-read-mutations.js`,
+    64 checks) with 34 cases of its own in `tools/songsheet-read-mutations.js`,
     and `tools/songsheet-scan-harness.js` (the app; 83 checks) with 38 in
     `tools/mutation-test.js`.
 
@@ -13880,7 +13880,7 @@ the anon key -- verify as `postgres`, not as the app.
       (`graces`); it goes to the note after it, never into the bar's count.
       Two thin lines that meet at one end are a swell (`hairs`), over the end
       of a line too. Measured on the two songs written out by hand: 60 of 65
-      grace notes at their pitch, all 20 swells and both repeats, one grace
+      grace notes at their pitch, all 20 swells and both repeat signs, one grace
       note that was not there; the ordinary notes as they were.
     - The upbeat a piece opens with may be one quaver (`shorter`): it was
       written as a whole bar, and every bar number after it was one out.
