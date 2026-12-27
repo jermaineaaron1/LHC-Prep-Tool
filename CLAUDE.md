@@ -326,15 +326,16 @@ than a bash heredoc, which quietly eats a level of backslashes.
      Versions),
      then Attached Resources (each opened where the words are, gotcha 183)
      and Liturgist Notes.
-     **Print, PDF or Word** (More, and the top bar's PDF / Word, where Page
-     view was until 2026-12-20; Page view is in More; a phone, which has no
-     top bar, has PDF / Word in More's head, `_sbmSheet`'s `headHtml`)
-     sets every song out as Words, Choir or 2
+     **Print, PDF or Word** (More, and the top bar's PDF / Word; a phone,
+     which has no top bar, has PDF / Word in More's head, `_sbmSheet`'s
+     `headHtml`) shows the very pages that will print beside the choices --
+     where each ends can be moved -- and **Page lines** (More) draws where
+     they end on the song itself (gotcha 229). It sets every song out as Words, Choir or 2
      Col, with Chords + Lyrics or Lyrics Only, and its **Word** button writes
      the same as a .docx to edit -- the drawings on the words in both, a
      drawing on a chord not shown standing in at its letters -- in Times New
-     Roman at 14pt unless the songbook's Font Style says otherwise (gotchas
-     187, 195).
+     Roman at 14pt (the print's own size is chosen in its window, gotchas
+     187, 195, 229).
      **Chord cards** (2026-12-15, gotcha 174): one tap on a chord opens how it
      is played -- its notes on a keyboard and frets on a guitar, heard, with
      recordings of it and its line's chords played in order -- for that spot,
@@ -455,15 +456,8 @@ than a bash heredoc, which quietly eats a level of backslashes.
      the same words, chords, score, sheet and drawings -- with a small bar
      that comes and goes: songs, size, Words / Sheet, two columns, Auto
      scroll, Exit. Keys and pedals turn a page and go on into the next song,
-     a swipe changes song (gotcha 227). **Book Mode** (A4 pages, one at a
-     time) is Page view's full screen since 2026-12-27. A double-click -- a double tap on a
-     phone -- on a song's words starts drawing, the song view's own drawings
-     shown and drawn on (gotcha 64); holding the words about half a second
-     makes the whole song a notepad. Holding a CHOIR page does the same for
-     the arrangement: every line with who sings it ("Women:", "Melody:",
-     "Vocals 2:" -- typed labels are recognised), its chords over it in the
-     key sung, the lines sung at once on a purple bar, and Sing together /
-     Take turns on the bar for the lines highlighted (gotcha 67). The song
+     a swipe changes song (gotcha 227). **Page view and Book Mode** (A4 pages,
+     and their full screen) went on 2026-12-28 (gotcha 229). The song
      view's **Type** chip went on 2026-11-11: **Edit** is in its place beside
      Draw, and the Songbook's Lyrics & Chords editor is dressed as the
      songbook -- the same white card, gold section tags, teal chords over
@@ -1232,6 +1226,7 @@ the anon key -- verify as `postgres`, not as the app.
     `_sbVisiblePage(songId)`, which falls through to `sbChoirPage-<sid>`.
 
 25. **The phone folds a song by CLIPPING it, never `display:none`.**
+    (History: the A4 pages this folded went on 2026-12-28, gotcha 229.)
     `sbPaginateAll` places the A4 page-break markers from the live
     children's `offsetTop`, and inside a hidden page every one of those
     reads 0, so the markers pile up at the top of the song and nobody
@@ -1356,8 +1351,7 @@ the anon key -- verify as `postgres`, not as the app.
     round one chord over somebody else's words. The canvas over each card
     is repainted from the live boxes (`_sbmMarkBox`); a stroke centred in
     a gap belongs to the nearest line above or below; the table is probed
-    once per page -- without it there is no Draw chip at all; and the A4
-    Page view keeps its own, older, page-coordinate annotations. PRINT
+    once per page -- without it there is no Draw chip at all. PRINT
     carries the drawn remarks when the print dialog's box is ticked: as
     SVG stretched over the block or moment that holds their words
     (`_sbMarkSvg`, a 1x1 viewBox with `non-scaling-stroke`). A printed
@@ -2297,111 +2291,40 @@ the anon key -- verify as `postgres`, not as the app.
     the top too. One-line fields -- a name, a search, one choir line or its
     chords -- keep the cursor at the end, as any field does.
 
-64. **Book Mode's pages are the song view's words, and drawing cards.**
-    `_sbFsBuildPages` draws each song's pages from `_sbBkLyricsHtml(song)`:
-    `_sbmLyricsSource` -- the one source the song view, the A4 page view and
-    the book now share -- in the key sung (`_sbmStepsOf`), every block
-    stamped `data-anchor="l:<i>"`. It used to take the A4 page view's DOM, or
-    the words in the song's OWN key when that page had not been drawn. So a
-    page's lines are the song view's lines, and the drawn remarks
-    (gotcha 31) anchor the same on both. Each page's content is a
-    `.sbm-bk-card` with `data-sbm-song` (the whole song shifted and clipped
-    on a one-column page; the page itself on a two-column one; and each
-    CHOIR page, `.sbm-bk-card--choir`, whose moments carry the song view's
-    score anchors -- `s:<section>|<n>` from `lhcVoiceLines.html`, compact
-    or not -- so the score's drawings show there and land there), included
-    in `_sbmMarkCards()` while the overlay is open -- so painting, the pen,
-    the glow, the rubber, Undo, layers and versions need nothing new.
-    The page is scaled by a TRANSFORM, so a card is measured on the screen:
-    `_sbmCardScale(card)` (rect width / offsetWidth, exactly 1 within 1%)
-    scales the ems in `_sbmMarkBox` and `_sbmMarkTokensAt`, and
-    `_sbmMarksPaint` lays its canvas out in the card's pixels and draws in
-    the screen's, capped at 16M backing pixels (a whole song at a book's
-    zoom; iOS refuses past 16.7M) -- `cv.__dpr` is what `_sbmDrawDown`
-    draws at. `_sbFsRenderPage` ends in `_sbBkMount` (canvas, pen state,
-    paint, `_sbmLoadMarks` per song).
-    Gestures (`_sbBkInit`, on `#sbFsPage`): a double-click (the overlay's
-    `dblclick`, which used to CLOSE the book; X and Esc still do) or two
-    touch taps within 350ms and 32px (`_sbBkUp`) call `_sbBkDouble`, which
-    takes the pen out (`sbmDraw(true)`, "Who's drawing?" first) and marks it
-    `_sbBk.penHere`, so closing the book or Esc puts away only a pen taken
-    out there. Holding the words 550ms without moving 10px (`_sbBkDown`)
-    opens the notepad on the whole song (`_sbBkHold`, gotcha 65). The
-    book's swipe, pinch and keys stand down while drawing or typing. A
-    swipe turns like a book: right to left is the next page, left to right
-    the one before (it was the other way until 2026-11-07). A zoom set on a
-    page carries on to the pages after it until one of them is zoomed, and
-    that zoom carries on in turn (`_sbFsZoomAt`, pure, over
-    `_sbFsPageZooms`, which `_sbFsSaveZoom` keeps per order in localStorage
-    and per song in the cloud); the pages before any zoom fit the screen.
-    The book asks for real browser FULL SCREEN, in which only the overlay
-    is drawn: anything appended to `<body>` -- the draw bar, sheets, the
-    toast, a confirm -- would be invisible. While it is open a
-    MutationObserver moves new `<body>` children into the overlay
-    (`_sbBkAdoptOn` / `_sbBkTake`, not scripts, iframes or media, and not
-    what was removed in the same task), and closing gives them back
-    (`_sbBkAdoptOff`). The hidden browser pane never runs animation
-    frames, and `sbOpenFullscreen` draws its first page and binds its
-    gestures in one: replace `requestAnimationFrame` with a timer in the
-    test page. `tools/songbook-book-mode-harness.js` checks it.
+64. **Book Mode is gone (2026-12-28); a printed page is still the song view's
+    words.** Book Mode showed the songbook as A4 pages, full screen, and took a
+    pen and a keyboard; its place is the song view's own full screen (gotcha
+    227). What it left is what the print is made of (gotcha 229):
+    `_sbBkLyricsHtml(song, part)` -- the words of `_sbmLyricsSource`, the one
+    source the song view reads too, in the key sung, every block stamped
+    `data-anchor="l:<i>"`, so a drawing kept on a word (gotcha 31) is printed
+    on it. `_sbmCardScale(card)` and the canvas's 16M cap (`_sbmMarksPaint`)
+    stay, for any card a transform scales.
 
-65. **The sheet is a notepad: the whole song typed on at once, Enter to
-    keep it.** One engine for the song view's Type chip (`sbmType`, on
-    `#sbmLyrics`, Chords + Lyrics and 2 Col only) and Book Mode's hold
-    (`_sbBkHold`, on the page's `.sbm-bk-lyrics`; a two-column song is
-    refused there): `_sbNpStart` / `_sbNpEnd`, state `_sbNp` (`where`
-    'view' | 'book'). It makes the lyrics element `contenteditable="true"`
-    (the instrument strips `false`), holds the song (`_sbEditClaim`), puts
-    the cursor where the words were held or on the first LINE -- not in the
-    Intro strip that comes before it -- and shows `#sbNpBar` (New line,
-    Cancel, Save; its buttons keep the focus by `pointerdown`
-    preventDefault), placed above a phone's keyboard from `visualViewport`.
-    Enter (keydown, or `beforeinput` `insertParagraph` for a phone's 229)
-    saves; Shift+Enter is the browser's own line break; the bar's New line
-    is `execCommand('insertParagraph')` with `_sbNp.adding` set so it is not
-    taken for Return; Esc cancels; a tap elsewhere (blur, then a tick) saves.
-    Lines are read back by `_sbNpLines` -- a block a line, an empty block an
-    empty line, a `<br>` a line unless it is the block's own trailing one,
-    strips, buttons and old page drawings skipped -- which is also how the
-    sheet is read at the start, so shown and typed are compared like for
-    like. `_sbNpMap` stores a line found in both (by their longest common
-    run) as the STORED line it showed, exactly, so a song shown in another
-    key comes back untouched; a typed or changed chord line goes back by
-    `sbTransposeChordLine(t, -steps)`. Saved through `_sbSetCopyWords`, with
-    Undo; refused when the words changed underneath or another device has
-    the song. NOTHING may redraw the sheet while it is typed on:
-    `_sbmRender` and `_sbFsRenderPage` return early (`renderAfter`), and the
-    redraw runs when the notepad ends -- a window resize, which a phone's
-    keyboard opening is, used to rebuild the book page and wipe the typing.
-    Draw ends the notepad first (saving), and the line-transpose bar stands
-    down while it is open. `tools/songbook-notepad-harness.js` checks it.
+65. **Words typed on where they are: two functions, and the rule that a line
+    left alone goes back exactly as it was stored.** The Songbook's notepad
+    (the whole song typed on at once) went with Book Mode; the Liturgy Book's
+    words use what it read and stored by. `_sbNpLines(el)` reads the lines
+    back: a block a line, an empty block an empty line, a `<br>` a line unless
+    it is the block's own trailing one, strips and buttons skipped -- which is
+    also how the words are read at the start, so shown and typed are compared
+    like for like. `_sbNpMap(shown, stored, typed, steps)` stores a line found
+    in both (by their longest common run) as the STORED line it showed,
+    exactly, so a song shown in another key comes back untouched; a typed or
+    changed chord line goes back by `sbTransposeChordLine(t, -steps)`.
+    NOTHING may redraw words while they are typed on.
+    `tools/songbook-notepad-harness.js` checks both.
 
-66. **Book Mode's pages break between stanzas, never inside one.** They were
-    cut every 1,123px wherever that fell, so a chord line sat at the foot of
-    a page with its words on the next, or a line was sliced in half.
-    `_sbFsBreaksFromDiv` (Book Mode's one-column pages, and the print
-    preview's page count) now measures the song's lines (`_sbFsItemsOf`:
-    header, chord, lyric, empty, from the classes -- `wo-lyrics-empty-line`
-    holds the word "lyric", so test `lyric-line`, never `lyric`) and asks
-    `_sbFsPageStarts`, which ends each page at the last STANZA that starts
-    on it (`_sbFsStanzaBreakAt`: a line after a blank line, or a label, and
-    never straight after a label); failing that, between chord-and-words
-    pairs; failing that, between lines. A break dragged in the A4 page view
-    is kept when it fits. Each one-column page is cut at the next page's
-    first line (`.sbm-bk-clip`, height = next start - this start), or the
-    stanza carried over would show half at the foot; the pages after the
-    first keep `_SB_FS_PAD_TOP` (20px) at the top -- the blank lines and a
-    label's own margin are already room at the foot, and a larger margin
-    tipped two 500px stanzas off one page and made the book a third longer.
-    A two-column song's columns use the same rule (`tcBreak`). Print and the
-    PDF already broke only between sections (`_sbComputePageStarts`).
-    `tools/book-stanza-pages-harness.js` checks it.
+66. **Pages break between verses, never through a chord and its words** --
+    since 2026-12-28 by the print's own cutting, `_sbPgCuts` (gotcha 229). It
+    was Book Mode's rule first (the operator, 2026-11-06: "Em  Am7" at the
+    foot of a page with "From the grave to the sky" over the leaf).
 
-67. **A part's label is read by `lhcVoiceLines.labelOf`, everywhere, and a
-    choir page in Book Mode is typed on as Overview Edit's text.** From the
-    operator (2026-11-06): the choir pages typeable, the part labels people
-    type recognised ("Vocals 1, 2, 3, Men, Women, Melody, etc."), a way to
-    mark highlighted lines as sung together, and the chords typeable.
+67. **A part's label is read by `lhcVoiceLines.labelOf`, everywhere.** From
+    the operator (2026-11-06): the part labels people type recognised
+    ("Vocals 1, 2, 3, Men, Women, Melody, etc."). (The choir notepad it came
+    with was Book Mode's, and went with it; the choir pad, gotcha 91, is where
+    parts are typed.)
     `labelOf(line, parts)` returns `{ part, len }` or null: `[Name]` (colon
     optional) as before; `W:` `M:` `B:`; `Women:` `Men:`; `All:` `Everyone:`
     `Unison:` `Tutti:` `Both:` for everybody; and `Name:` when the name is
@@ -2417,36 +2340,6 @@ the anon key -- verify as `postgres`, not as the app.
     The other way, a line everyone sings that opens like a label is written
     `[All] ...` (`V._needsAll`, used by `toVoiceText` and `_sbmAllPrefix`),
     or it would come back as that part.
-    Holding a choir page (`_sbBkDown` on `.sbm-bk-card--choir .vl-score`,
-    `_sbBkHold` -> `_sbChNpStart`) claims the song, reads its lines, and
-    puts the whole arrangement on the page in place of the score
-    (`_sbChNpOpen`): `_sbmPadText` with a line writer (`_sbChNpLine`:
-    "Women: ", "Melody: ", nothing for everyone), the chords moved by the
-    copy's steps (`opts.chord`), and `opts.at` giving each moment's line, so
-    the cursor lands on the moment held (found by its `s:` anchor through
-    `lineNumbers`). The notepad is `_sbNp` with `kind: 'choir'`, so the
-    book's redraw, gestures, swipe and keys wait for it as for the words;
-    `_sbNpEnd` hands it to `_sbChNpEnd`. One block a line: a typed newline
-    (Chrome types Shift+Enter as `\n` in a pre-wrap page), a paste, or a span
-    from joined lines is rebuilt as blocks with the cursor kept
-    (`_sbChNpFlat` / `_sbChNpRebuild`, a marker character at the caret). As
-    it is typed, `_sbChNpInfo` (pure: the parser itself, over the text
-    without its chord lines) marks each line section / chord / blank / words,
-    with who sings it (the chip on the right, in the part's colour) and the
-    moments whose parts sing at once (`is-tg`, the purple bar and "Sing
-    together" badge). The bar's **Sing together** (`_sbChNpJoin`) takes the
-    blank lines out between the highlighted moments, refusing a section
-    between them, a part singing twice or a line for everyone; **Take
-    turns** (`_sbChNpSplit`) puts a blank line before each line that joined
-    the one above, its chord line going with it. Enter saves through
-    `_sbmPadSaveSong` (`openSig`, `parts`, `quiet`, and `mapChords`:
-    `_sbChNpChords` stores a chord line left as shown exactly as it was
-    stored, and moves a typed one back by the steps), keeping `_sbNp` while
-    it saves so the book does not redraw under it; a failed save leaves the
-    page typeable, except when the parts changed elsewhere. Undo writes the
-    rows it opened on back (`toVoiceText` -> `parseVoiceText`) and the lyrics
-    if nothing else changed them. The score's drawings are hidden while it is
-    typed on (`.sbm-chnp-card .sbm-marks`) and come back with the redraw.
     `tools/songbook-choir-notepad-harness.js` checks it.
 
 68. **The Enablers directory is self-service, and nobody signs in to it.**
@@ -3926,8 +3819,6 @@ the anon key -- verify as `postgres`, not as the app.
     - `parseVoiceText` takes a section as ONE bracket alone on its line
       (`[^\[\]]+`): "[Melody] [ad lib]" is the Melody singing "[ad lib]",
       not a section called "Melody] [ad lib" that took every line after it.
-    - Book Mode's choir notepad (gotcha 67) is untouched: its own inline
-      format ("Women: ..."), its own save path.
     `tools/songbook-choir-pad-harness.js` checks it, running the reader and
     writer on real arrangements through the real parser.
 
@@ -4154,9 +4045,7 @@ the anon key -- verify as `postgres`, not as the app.
       medley split by another song was listed as two. `_woSaveMedley` refuses
       to move a song into a section that already sings it (`_woSongCopyIn`),
       as Move to section does: it made two copies of one song in one section.
-      The A4 pages' drag (`sbInitDrag`) refuses a drop in another section with
-      the song view's own toast (`_sbmSameSection`); every view sorts by
-      section, so it used to do nothing, silently. A saved medley's song added
+      A saved medley's song added
       to a standalone book (`_mdsAddToBook`) takes the first free
       `sbsong_<lib>_<n>`, not the count, which after a removal named an entry
       still there. The Songbook's shared list (`_sbShareRows`) carries each
@@ -9221,7 +9110,7 @@ the anon key -- verify as `postgres`, not as the app.
       `_sbmGuide*` / `_sbmIntro*`; `_sbmGuideGo` stays for Show the tips
       again), the hero and its badges, the toolbar, the navy controls card on
       a desk (gotcha 106), and the Draw, Edit and Layers chips with the old
-      font picker. Share, WhatsApp, Undo, Redo, Refresh and the Inbox are the
+      font picker. Share, WhatsApp, Refresh and the Inbox are the
       first row of the header's ⋯; Book Mode the words' corner button and
       More; Drawings More and the draw bar.
     `tools/songbook-redesign-harness.js` checks it (51 checks: `_sbvLayout`,
@@ -11535,12 +11424,9 @@ the anon key -- verify as `postgres`, not as the app.
       chord grid's own rules come later in the same stylesheet and win at one
       class -- with one, the words came out "Afamily / hiding / fromthestorm".
       Choir's chords are hidden by `sb-choir--noch`, as the song view's.
-      **The song's own page breaks and its old page drawings apply only when it
-      is laid out as its A4 page is** (`_asPage`: words, chords, its own
-      columns): they were measured on that layout. Any other way, the pages
-      flow, a block never cut. A song with no page view drawn prints its words
-      in the key sung (`_sbPrintText`), where it printed `song.lyrics`, the
-      copy's own key.
+      Page ends moved by hand apply to a song's own words in one column, whose
+      lines they are counted in (`_own`, gotcha 229). A song prints its words
+      in the key sung (`_sbPrintText`).
     - **Word** (the window's Word button, `sbExportWord`): the ticked songs in
       the song list's order and numbers, a notes page after the song before
       it (`_sbWordModel`), each line read from the song view's blocks by their
@@ -13063,10 +12949,10 @@ the anon key -- verify as `postgres`, not as the app.
       in over words that had none -- with an EMPTY `data-anchor`, every line
       of the song keeping its own, so the drawings find their words
       (`_sbPrintLineMap` and `_sbWordBlocksOf` go by each block's anchor; a
-      line put in is anchored to nothing). A song printed with a part is
-      never its own A4 page (`_asPage`). Words that are not a line a block
-      (formatted text) print the song's chords. Not in Book Mode or the
-      Liturgy Book.
+      line put in is anchored to nothing). A song printed with a part takes
+      no page ends moved by hand: they are counted in the song's own lines.
+      Words that are not a line a block (formatted text) print the song's
+      chords. Not in the Liturgy Book.
     `tools/instrument-rows-harness.js` checks it (81 checks), with 34
     mutation cases.
 
@@ -13953,7 +13839,7 @@ the anon key -- verify as `postgres`, not as the app.
       the rows of chords were fixed heights and had to be made to grow with
       it. So are two columns, for the visit. The songbook keeps its own.
     - It is the DEVICE'S full screen of the whole page (as `_ccFs`), so toasts
-      and sheets need no moving about, as Book Mode's overlay did (gotcha 64);
+      and sheets need no moving about, as Book Mode's overlay did;
       an iPhone has none and fills its window.
     - Coming and going, and changing the size or between words and sheet, the
       line being read stays (`_sbvFsAt`, `_sbvFsKeep`: put there again as the
@@ -13963,6 +13849,56 @@ the anon key -- verify as `postgres`, not as the app.
       !important }` there first.
     `tools/songbook-full-screen-harness.js` checks it (77 checks), with 26
     mutation cases.
+
+229. **The songbook's pages are shown as they print, and Page view is gone.**
+    From the operator (2026-12-27): "I actually don't like the A4 view, I like
+    the more recent view that you made. But I understand that for printing,
+    it's not clear on where the cut off point is (there's no page break line to
+    indicate). So you can remove the page view altogether and ensure that the
+    new view retains all the info". Gone: Page view, Book Mode, both notepads,
+    the old print preview, More's Undo / Redo (they only ever undid what was
+    drawn or typed on the pages), Reset this song's layout, typed notes pages
+    (no songbook had any). `#sbmRoot` is the only view.
+    - **The app cuts the pages, not the browser.** `_sbPrintBuild` makes the
+      print's HTML with no breaks in it; `_sbPgLay(doc)` lays it out in a
+      frame at an A4 sheet's width, measures it (`_sbPgParts`), cuts it
+      (`_sbPgCuts`, pure: before the last verse that starts on the page; a
+      verse longer than a page between two lines, never a chord line from its
+      words; a drawing between two words kept whole where another verse can go
+      over instead) and puts a `.sp-cut` at each; `_sbPgPaper` is that same
+      document with the labels and buttons out, each cut a page break. So the
+      window's pages, the lines on the song and the paper cannot disagree:
+      checked page for page against Chrome's PDF, words, two columns, Lyrics
+      Only and choir.
+    - **The print window** (`#sbPrintBox`): the choices, and the pages beside
+      them (on a phone, two tabs), laid out again 220ms after any change
+      (`_sbPpQueue`, `_sbPpDraw`). At each cut of a song's own words: a line
+      sooner, a line later, Join (the words smaller until the two fit, never
+      under seven tenths -- else said, and put back), Automatic. The ends are
+      kept on the DEVICE as the lines pages start at (`sbPageBreakLines`,
+      `lhc_sb_song_layout` -- the ones dragged on the old pages too). Print
+      opens its window in the press, and sends the pages shown. **Size** is
+      the songbook's (`template.sbFontSettings`), as the Font Style panel's
+      was; Word keeps 14pt.
+    - **Page lines** (More, or the window's box; this device's,
+      `lhc_sbm_page_lines`, off until asked): a dashed line and "Page 2" on
+      the song where each printed page ends, as the song is shown now
+      (`_sbmPgPlan`: words, two columns, choir, a part), from a hidden frame
+      (`_sbPgHidden`), on a layer of the card (`.sbm-pg`, never among the
+      words: gotcha 31's anchors count them). A press opens the pages there.
+      Not on the sheet music, nor full screen.
+    - **What the page's markup held for everybody.** Taking a view out took
+      out with it the songbook's question box (`#sbConfirmModal`), "Loading
+      songbook..." (`#sbBody`, now in `.sb-wait`, shown until the modal is
+      `sbm-on`, which `closeSongbook` takes off) and the Saved note. Nothing
+      failed: `if (el)` passes over what is missing. After taking markup out,
+      list every id the script still asks for that nothing makes any more --
+      and every name still used that nothing declares.
+    - Drawings made on the old pages (`order_items.customizations.annotations`,
+      in fractions of the page) are drawn nowhere now. Three past songbooks
+      had any; they are still stored there, and still carried by every save.
+    `tools/songbook-print-pages-harness.js` checks it (64 checks, three
+    thousand made-up songs cut), with 30 mutation cases.
 
 ## Quick Commands for Claude Code
 

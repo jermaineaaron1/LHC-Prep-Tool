@@ -151,7 +151,7 @@ check('the draw bar opens the Drawings window', /onclick="WO\.sbmLayers\(\)" tit
 check('the drawing hint points at the Draw tile', /root\.querySelector\('\[data-tile="draw"\]'\)/.test(fn('_sbmCoachDrawAt')));
 check('the take coach says Playback', /Play it back in <b>Playback<\/b>/.test(fn('_sbmCoachTracks')));
 const more = fn('sbmMore');
-check('More starts with share, WhatsApp, undo, redo, refresh and the inbox', /q\('fa-solid fa-share-nodes', 'Share', 'WO\.sbmShare\(\)'/.test(more) && /'WhatsApp'/.test(more) && /'Undo'/.test(more) && /'Redo'/.test(more) && /'Refresh'/.test(more) && /'Inbox'/.test(more));
+check('More starts with share, WhatsApp, refresh and the inbox; Undo and Redo went with the pages they undid', /q\('fa-solid fa-share-nodes', 'Share', 'WO\.sbmShare\(\)'/.test(more) && /'WhatsApp'/.test(more) && !/'Undo'|'Redo'|sbUndo\(|sbRedo\(/.test(more) && /'Refresh'/.test(more) && /'Inbox'/.test(more));
 check('More has Full screen and Drawings', /'WO\.sbmCloseSheet\(\);WO\.sbmFullScreen\(\)'/.test(more) && /'WO\.sbmLayers\(\)'/.test(more));
 
 // ------------------------------------------------------------ 6. the floater went

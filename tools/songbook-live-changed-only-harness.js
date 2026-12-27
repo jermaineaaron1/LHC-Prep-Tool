@@ -366,7 +366,7 @@ const row = (id, extra) => Object.assign({ id, order_id: 'o1', item_type: 'song'
   check('the songbook\'s save: the live send, then only the fields changed here',
     /_sbLiveSend\(\);\n\s*\}, 150\);/.test(auto) && /_sbLiveSend\(\);\n\s*var _liveAt = Date\.now\(\);\n\s*var snapshots = _sbLiveDbSnaps\(_liveAt\);/.test(auto));
   check('...and a change counts as saved only when the save worked', /if \(r && r\.ok\) _sbLiveWrote\(snapshots, _liveAt\);/.test(auto));
-  check('the words being typed go out through the same send', /song\.richLyrics = formatLyricsWithHighlights\(song\.lyrics\);\n(?:\s*\/\/[^\n]*\n)*\s*_sbLiveSend\(\);/.test(LF) && !/songs: \[snap\]/.test(LF));
+  check('nothing sends a song of its own beside it', !/songs: \[snap\]/.test(LF));
   // Three since gotcha 194: the poll, the check on waking, and Refresh, which
   // took the drawn words and not the words until then -- each with the rows
   // as stored, so what the phone takes is taken as stored.

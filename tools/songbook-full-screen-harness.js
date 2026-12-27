@@ -129,9 +129,7 @@ section('3. in, and out again');
   check('from a phone\u2019s song list: the song', [W.api.index(), did(W, 'render').length], [false, 1]);
   W = world({ songs: [] }); W.sid = ''; W.api.sbmFullScreen(true);
   check('a songbook with no songs has none', [W.api.F.on, did(W, 'toast').length], [false, 1]);
-  W = world({ active: false }); W.api.sbmFullScreen(true);
-  check('nor have the A4 pages: they keep their own', W.api.F.on, false);
-  check('closing the songbook, or its A4 pages, ends it', [/sbmFullScreen\(false\);/.test(fn('closeSongbook')), /if \(on\) sbmFullScreen\(false\);/.test(fn('sbmPageView'))], [true, true]);
+  check('closing the songbook ends it', /sbmFullScreen\(false\);/.test(fn('closeSongbook')), true);
 }
 
 section('4. the size of the words');
@@ -210,9 +208,9 @@ section('8. the song view, and nothing but');
   const sheet = fn('_sbvShHtml');
   check('the sheet has its Full screen button after its size', sheet.indexOf('WO.sbvShSize(1)') > 0 && sheet.indexOf('WO.sbmFullScreen()') > sheet.indexOf('WO.sbvShSize(1)') && sheet.indexOf('WO.sbmFullScreen()') < sheet.indexOf('Songbook opens on'));
   check('the top bar, the words\u2019 corner and More all open it', [/onclick="WO\.sbmFullScreen\(\)"/.test(fn('_sbmTopBar')), /class="sbv-book" onclick="WO\.sbmFullScreen\(\)"/.test(fn('_sbmRender')), /WO\.sbmCloseSheet\(\);WO\.sbmFullScreen\(\)/.test(fn('sbmMore'))], [true, true, true]);
-  check('none of them the A4 pages\u2019', /sbOpenFullscreen|sbmBookMode/.test(fn('_sbmTopBar') + fn('_sbmRender') + fn('sbmMore')), false);
+  check('there is no other: the A4 pages and their full screen went', /sbOpenFullscreen|sbmBookMode|sbFsOverlay"|sbmPageView|_sbFsBuildPages|function _sbBkHold/.test(SRC), false);
   check('a finger\u2019s swipe anywhere on the song changes song, full screen', /_sbvFs\.on \? \(e\.target\.closest\('button, a, input, select'\) \? null : root\)/.test(fn('_sbvSwipeBind')) && /\.sbv-fs #sbmRoot :is\([^{]*\{ touch-action: pan-y pinch-zoom; \}/.test(css));
-  check('a link shown to everyone does not cover the song: it is told, and opened outside', /_sbmPageView \|\| _sbvFs\.on\)/.test(fn('_sbmShowLink')) && /if \(_sbvFs\.on\) sbmFullScreen\(false\);/.test(fn('_sbmShowLink')));
+  check('a link shown to everyone does not cover the song: it is told, and opened outside', /if \(!force && \(_sbvFs\.on\)\) \{/.test(fn('_sbmShowLink')) && /if \(_sbvFs\.on\) sbmFullScreen\(false\);/.test(fn('_sbmShowLink')));
   check('no hint points at a hidden button', /return !!\(_sbvFs\.on \|\|/.test(fn('_sbmCoachBusy')));
   check('it is on WO', /sbmFullScreen: sbmFullScreen, sbmFsTurn: sbmFsTurn,/.test(SRC));
 }

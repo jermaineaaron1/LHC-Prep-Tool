@@ -125,11 +125,10 @@ check('the section above a line, bracketed or bare', T(() => [pure.sec(['[Verse 
 section('3. what is said, and where it goes');
 check('in words', T(() => [pure.what({ what: ['words'], lines: [3, 4], sec: 'Chorus' }), pure.what({ what: ['key', 'choir'], lines: [] }), pure.what({ what: ['added'], lines: [] }), pure.what({ what: ['words'], lines: [] })]),
   ['2 lines in Chorus', 'its key, its choir parts', 'added to the songbook', 'its words']);
-const showEnv = (sid, res, active) => {
+const showEnv = (sid, res) => {
   const ctx = { toasts: [], picked: [], lit: [], timers: [] };
-  const f = new Function('ctx', 'res', 'sid', 'active', `
+  const f = new Function('ctx', 'res', 'sid', `
     var _sbmSid = sid, _sbmRefreshQ = null;
-    function _sbmActive() { return active; }
     function _sbmSongs() { return res.changes.map(function(c) { return { id: c.sid }; }).concat([{ id: sid }]); }
     function sbmSelectSong(id, stay) { ctx.picked.push(id + (stay ? ':stay' : '')); _sbmSid = id; }
     function _sbmRefreshLight(c) { ctx.lit.push(c.sid); }
@@ -140,23 +139,21 @@ const showEnv = (sid, res, active) => {
     ${fnOrStub('_sbmRefreshShow')}
     _sbmRefreshShow(res, '');
     return ctx;`);
-  return T(() => f(ctx, res, sid, active));
+  return T(() => f(ctx, res, sid));
 };
 const R = { changes: [{ sid: 's1', title: 'One', what: ['words'], lines: [1], choir: [], sec: '' }, { sid: 's2', title: 'Two', what: ['key'], lines: [], choir: [] }, { sid: 's3', title: 'Three', what: ['words'], lines: [], choir: [] }], gone: 0, moved: false };
-const e1 = showEnv('s2', R, true);
+const e1 = showEnv('s2', R);
 check('the song in front first, when it changed, opened where the reader was looking', e1.picked && [e1.picked, e1.lit], [[], ['s2']]);
 check('...the toast says what, how many more, and offers Next', e1.toasts && [e1.toasts[0].m, e1.toasts[0].o.action], ['Changed on another device: Two \u2014 its key \u00b7 2 more songs', 'Next']);
 e1.toasts[0].o.onAction();
 check('Next: the next as sung, opened and lit', [e1.picked, e1.lit], [['s1:stay'], ['s2', 's1']]);
 e1.toasts[1].o.onAction();
 check('...and the last, with no Next', [e1.picked.slice(-1)[0], e1.toasts[2].o.action], ['s3:stay', undefined]);
-const e2 = showEnv('zz', R, true);
+const e2 = showEnv('zz', R);
 check('the song in front did not change: the first that did', e2.picked, ['s1:stay']);
-const e3 = showEnv('zz', R, false);
-check('not on the reading surface (Page view): only said, nothing opened over the pages', [e3.picked, e3.lit, !!e3.toasts.length], [[], [], true]);
-const e4 = showEnv('zz', { changes: [], gone: 0, moved: false }, true);
+const e4 = showEnv('zz', { changes: [], gone: 0, moved: false });
 check('nothing seen changed: said so', e4.toasts && e4.toasts[0].m, 'Up to date: nothing you can see here changed');
-const e5 = showEnv('zz', { changes: [], gone: 1, moved: true }, true);
+const e5 = showEnv('zz', { changes: [], gone: 1, moved: true });
 check('...only the order changed: said so', e5.toasts && e5.toasts[0].m, 'The song order changed on another device');
 
 section('4. the choir parts are read again before the second note');
@@ -185,7 +182,7 @@ section('5. the wiring');
 const live = fn('sbmLiveRefresh') || '', more = fn('sbRefresh') || '', light = fn('_sbmRefreshLight') || '', snap = fn('_sbmRefreshSnap') || '';
 check('the banner\'s Refresh notes what is on screen before anything is read', /_sbmLiveBanner\(false\);\s*var snap = _sbmRefreshSnap\(_sbmSongs\(\)\);/.test(live));
 check('...and goes to what changed once the book is open again', /\/\/ Then to what changed \(2026-12-18\)\.\s*_sbmRefreshAfter\(snap\);/.test(live));
-check('...every time, not only when the reader was on a song', !/if \(keep\) \{\s*var t0 = Date\.now\(\);/.test(live) && /if \(keep && list\.length && _sbmActive\(\)/.test(live));
+check('...every time, not only when the reader was on a song', !/if \(keep\) \{\s*var t0 = Date\.now\(\);/.test(live) && /if \(keep && list\.length && !list\.some\(/.test(live));
 check('the More menu\'s Refresh too, after the redraw its changes ask for', /var snap = _sbmRefreshSnap\(_sbmSongs\(\)\);\s*SBQ\.loadOrder\(currentOrderData\.id\)/.test(more) && /setTimeout\(function\(\) \{ _sbmRefreshAfter\(snap, 'Synced: nothing here changed'\); \}, 400\);/.test(more));
 check('the note: by which copy of which song, its key sung, version, lines and choir parts', /nth\+\+/.test(snap) && /steps: _sbmStepsOf\(x\)/.test(snap) && /version: String\(x\.versionId/.test(snap) && /lines = _sbmLinesOf\(x\)/.test(snap) && /hasChoir: Array\.isArray\(rows\)/.test(snap));
 check('the lines lit for about three seconds, found again as the song redraws, then let go', /var until = Date\.now\(\) \+ 3200/.test(light) && /_sbmRefreshT = setInterval\(tick, 400\);/.test(light) && /el\.classList\.remove\('sbm-chg'\)/.test(light));

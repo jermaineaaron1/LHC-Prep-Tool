@@ -168,10 +168,6 @@ else {
   w.api.apply({ orderId: 'o1', songs: [{ id: 'a', transposeSteps: 0, richLyrics: '<div>new words</div>' }] });
   check('the words changed elsewhere: drawn again, not announced as a key', w.T.renders === 1 && w.T.toasts.length === 0);
 
-  w = world({ steps: 0, book: true });
-  w.api.apply({ orderId: 'o1', songs: [{ id: 'a', transposeSteps: 2 }] });
-  check('Book Mode open: its pages are built again too', w.T.books === 1 && w.T.renders === 1 && w.T.toasts.length === 1);
-
   w = world({ steps: 0, closed: true });
   w.api.apply({ orderId: 'o1', songs: [{ id: 'a', transposeSteps: 2 }] });
   check('the book closed: nothing drawn, nothing said', w.T.renders === 0 && w.T.toasts.length === 0);
@@ -319,12 +315,12 @@ check('bound once on the song view, at every render', has(/if \(!modal \|\| !roo
 check('a double-click, or two taps close in time and place on a phone',
   /root\.addEventListener\('dblclick', function\(e\) \{ var c = _sbmDblCard\(e\.target\); if \(c\) _sbmDblEdit\(e, c\); \}\);/.test(bind) &&
   /if \(T && now - T\.at < 350 && Math\.hypot\(e\.clientX - T\.x, e\.clientY - T\.y\) < 32\) \{ _sbmTap = null; _sbmDblEdit\(e, _sbmDblCard\(e\.target\)\); \}/.test(bind) &&
-  /if \(held \|\| e\.pointerType !== 'touch' \|\| !d \|\| d\.moved \|\| Date\.now\(\) - d\.at > 400 \|\| _sbmDraw \|\| _sbNp/.test(bind));
+  /if \(held \|\| e\.pointerType !== 'touch' \|\| !d \|\| d\.moved \|\| Date\.now\(\) - d\.at > 400 \|\| _sbmDraw\b/.test(bind));
 check('anywhere on a card of words, but not its chips, a button, a field or an instrument strip',
   /t\.closest\('button, a, input, textarea, select, label, \[contenteditable="true"\], \.sbm-label, \.sbm-inst, \.sbm-xpsel'\)/.test(card) &&
   /return \(card && card\.querySelector\('\.sbm-lyrics, \.sbm-score'\)\) \? card : null;/.test(card));
-check('the editor opens once, however the double-tap arrives, and not over drawing or typing -- at the line tapped',
-  /if \(!card \|\| _sbmDraw \|\| _sbNp \|\| Date\.now\(\) - _sbmDblAt < 600\) return;/.test(dbl) && /sbmEdit\(_sbmTapLine\(card, e\)\);/.test(dbl));
+check('the editor opens once, however the double-tap arrives, and not over drawing -- at the line tapped',
+  /if \(!card \|\| _sbmDraw \|\| Date\.now\(\) - _sbmDblAt < 600\) return;/.test(dbl) && /sbmEdit\(_sbmTapLine\(card, e\)\);/.test(dbl));
 check('the song view no longer edits a choir line where it sits; the printed pages still do',
   has(/if \(window\.lhcVoiceEdit && !page\.closest\('#sbmRoot'\)\) \{/));
 check('...so it no longer offers "+ chords" there, and two taps are not a zoom',

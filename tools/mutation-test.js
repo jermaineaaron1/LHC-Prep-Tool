@@ -763,111 +763,6 @@ const CASES = [
     s => s.replace('R._drafts[sid] = R._drafts[sid].filter(function(t) { return String(t.id) !== String(id); });',
                    'R._drafts[sid] = R._drafts[sid];')],
 
-  // The phone songbook. Tapping either of the two choir songs in the
-  // contents did nothing: a song showing its choir parts keeps its lyrics
-  // page in the document with display:none, and a hidden element measures
-  // as all zeros, so the scroll resolved to the top of the book. Three
-  // songs out of five worked perfectly, which is why it read as "the
-  // first two songs are broken".
-  ['songbook-fold-harness.js', 'the contents goes back to the hidden lyrics page',
-    s => s.replace('  function _sbVisiblePage(songId) {',
-                   "  function _sbVisiblePage(songId) { return document.getElementById('sbPage-' + songId);")],
-  // The two skips are not alternatives: one is for a page hidden by a
-  // stylesheet rule, the other for a modal that has not been laid out at
-  // all. The harness has a fixture for each.
-  ['songbook-fold-harness.js', 'a page hidden by a rule is taken as visible',
-    s => s.replace('        if (laidOut && el.getClientRects && !el.getClientRects().length) continue;\r\n', '')],
-  ['songbook-fold-harness.js', 'display:none stops counting before layout',
-    s => s.replace("        if (el.style && el.style.display === 'none') continue;\r\n", '')],
-  // Landing under the title bar instead of on it reads as the wrong song.
-  ['songbook-fold-harness.js', 'the contents lands on the sheet, not the song',
-    s => s.replace("    var unit = (page.closest && page.closest('.sb-song-unit')) || page;",
-                   '    var unit = page;')],
-  ['songbook-fold-harness.js', 'tapping a folded song leaves it folded',
-    s => s.replace('    sbExpandSong(songId);           // a folded song has nothing to scroll to\r\n', '')],
-  ['songbook-fold-harness.js', 'the phone book opens with every song unfolded',
-    s => s.replace('    if (!(sid in _sbFolded)) _sbFolded[sid] = true;',
-                   '    if (!(sid in _sbFolded)) _sbFolded[sid] = false;')],
-  ['songbook-fold-harness.js', 'a desktop folds its songs away too',
-    s => s.replace("    return !!(window.matchMedia && window.matchMedia('(max-width: 820px)').matches);",
-                   '    return true;')],
-  // The zoom transform's bottom margin is computed from the wrap's height.
-  // Left stale, the book keeps the scroll room of pages it is not showing.
-  ['songbook-fold-harness.js', 'the book is not re-measured after folding',
-    s => s.replace('    sbApplyZoom();\r\n    if (!folded) sbRedrawSong(sid);',
-                   '    if (!folded) sbRedrawSong(sid);')],
-  // Folding by display:none would empty every page-break marker's
-  // offsetTop to 0 and pile them at the top of the song.
-  ['songbook-fold-harness.js', 'folding takes the pages out of the layout',
-    s => s.replace('      max-height:0 !important; overflow:hidden !important;',
-                   '      display:none !important;')],
-  ['songbook-fold-harness.js', 'the contents card goes back to a fluid width',
-    s => s.replace('      width:794px; max-width:794px; min-height:0;',
-                   '      width:100%; max-width:820px; min-height:0;')],
-  // A contents of five songs padded out to A4 is most of a screenful of
-  // blank paper to swipe past before the book starts.
-  ['songbook-fold-harness.js', 'the contents card is padded out to a full sheet',
-    s => s.replace('      width:794px; max-width:794px; min-height:0;',
-                   '      width:794px; max-width:794px; min-height:1123px;')],
-  // max-height cannot shrink a border-box below its own padding, and the
-  // sheet carries 48px under the words.
-  ['songbook-fold-harness.js', 'a sliver of blank paper is left under each folded song',
-    s => s.replace('      padding:0 !important;\r\n', '')],
-  // The chevron on a desktop is a control for folding away a sheet that
-  // is already entirely on screen.
-  ['songbook-fold-harness.js', 'the fold chevron turns up on the desktop too',
-    s => s.replace('  .sb-unit-fold { display:none; }', '  .sb-unit-fold { display:inline-flex; }')],
-  // The desktop contents card was never the problem; widening it there
-  // would narrow it, since the desktop body is wider than a sheet.
-  ['songbook-fold-harness.js', 'the desktop contents card is resized as well',
-    s => s.replace('box-shadow:0 2px 16px rgba(0,0,0,0.1); width:100%; max-width:820px; overflow:hidden; }',
-                   'box-shadow:0 2px 16px rgba(0,0,0,0.1); width:794px; max-width:794px; overflow:hidden; }')],
-
-  // The control bar. Clipping it is what cut Liturgist Notes and Reset
-  // Layout in half, and what made the media badge's dropdown -- absolutely
-  // positioned inside that row -- open into the clip and show nothing.
-  ['songbook-fold-harness.js', 'the control bar is clipped again',
-    s => s.replace('      overflow:visible !important; flex-wrap:wrap !important; }',
-                   '      overflow:hidden !important; flex-wrap:wrap !important; }')],
-  ['songbook-fold-harness.js', 'the tool rows scroll out of sight instead of wrapping',
-    s => s.replace('      flex:1 1 100% !important; flex-wrap:wrap !important; overflow:visible !important;',
-                   '      flex:1 1 100% !important; flex-wrap:nowrap !important; overflow:hidden !important;')],
-  ['songbook-fold-harness.js', 'the buttons shrink back to slivers',
-    s => s.replace('      font-size:.78rem !important; padding:0 12px !important; min-height:36px !important;',
-                   '      font-size:.6rem !important; padding:0 12px !important; min-height:28px !important;')],
-  ['songbook-fold-harness.js', 'the red media badge leads the row again',
-    s => s.replace('  .sb-page-header-btns > .sb-badge-rm-wrap { order: 2; }',
-                   '  .sb-page-header-btns > .sb-badge-rm-wrap { order: 0; }')],
-  ['songbook-fold-harness.js', 'there is no way back to the contents',
-    s => s.replace('class="sb-attach-btn sb-to-index" onclick="WO.sbScrollToIndex()"',
-                   'class="sb-attach-btn sb-to-index-x" onclick="WO.sbScrollToIndex()"')],
-  // Eleven buttons at a size you can hit came to 305px of controls above
-  // the song. Four stay out; the rest are one tap away -- and a desktop,
-  // where the row fits on one line, discloses nothing.
-  ['songbook-fold-harness.js', 'the occasional tools are back on the phone bar',
-    s => s.replace('#songbookLiveModal .sb-page-controls-bar:not(.sb-ctrl-open) .sb-litlog-btn {\r\n      display:none !important; }',
-                   '#songbookLiveModal .sb-page-controls-bar:not(.sb-ctrl-open) .sb-litlog-btn {\r\n      opacity:.5 !important; }')],
-  ['songbook-fold-harness.js', 'a desktop grows a More button it does not need',
-    s => s.replace('  .sb-ctrl-more { display: none !important; }',
-                   '  .sb-ctrl-more { display: inline-flex !important; }')],
-  ['songbook-fold-harness.js', 'Record is folded away with the occasional tools',
-    s => s.replace('"sb-attach-btn sb-rec-cta" onclick="WO.sbOpenRecordings',
-                   '"sb-attach-btn sb-rec-cta sb-ctrl-2nd" onclick="WO.sbOpenRecordings')],
-  ['songbook-fold-harness.js', 'Attach stays out on the phone bar',
-    s => s.replace('"sb-attach-btn sb-ctrl-2nd" onclick="WO.sbAttachFile(',
-                   '"sb-attach-btn" onclick="WO.sbAttachFile(')],
-  // A fixed element inside a transformed ancestor is positioned against
-  // that transform. The songbook has two of them.
-  ['songbook-fold-harness.js', 'the media menu goes back to fixed positioning',
-    s => s.replace("      drop.style.display = 'flex';\r\n      if (caret) caret.style.transform = 'rotate(180deg)';",
-                   "      drop.style.display = 'flex';\r\n      if (caret) caret.style.transform = 'rotate(180deg)';\r\n      var _p = drop.getBoundingClientRect(); drop.style.position = 'fixed';")],
-  ['songbook-fold-harness.js', 'closing the others goes back to sweeping the page',
-    s => s.replace("    var host = document.querySelector('.sb-page-controls-bar[data-song-id=\"' + songId + '\"]')\r\n            || $('sbPage-' + songId);",
-                   "    var host = $('sbPage-' + songId);")],
-  ['songbook-fold-harness.js', 'the menu hangs off the pill again',
-    s => s.replace('    #songbookLiveModal .sb-badge-wrap { position:static !important; }',
-                   '    #songbookLiveModal .sb-badge-wrap { position:relative !important; }')],
-
   // What Browse online searches for: the song, its artist, and the word
   // that turns a song into a chord sheet.
   ['songbook-live-harness.js', 'the search forgets the word chords',
@@ -1866,12 +1761,6 @@ const CASES = [
   // which is the paste path. The first version of this case mutated the
   // other twin and reported MISS against a harness that was working
   // perfectly. Mutate the one the harness actually reads.
-  ['paste-fidelity-harness.js', 'a lyric line with prose in it counts as chords',
-    s => s.replace('return (chordCount / tokens.length >= 0.6) && !hasProseWord && tokens.length >= 1;',
-                   'return (chordCount / tokens.length >= 0.6) && tokens.length >= 1;')],
-  ['paste-fidelity-harness.js', 'the chord-density threshold is dropped altogether',
-    s => s.replace('return (chordCount / tokens.length >= 0.6) && !hasProseWord && tokens.length >= 1;',
-                   'return chordCount > 0 && !hasProseWord && tokens.length >= 1;')],
 
   ['order-save-contract.js', 'an explicit isNewOrder flag stops creating the row',
     s => s.replace('var _isNewOrder = !payload.id || payload.isNewOrder === true;',
@@ -1937,9 +1826,6 @@ const CASES = [
     s => s.replace('_asmSuggestedFromKey = d.chordsSuggested ? (d.key || null) : null;',
                    '_asmSuggestedFromKey = d.key || null;')],
 
-  ['lyric-line-class-harness.js', 'page-break markers count as lyric lines again',
-    s => s.replace("return !!c && (c.contains('sb-a4-marker') || c.contains('sb-a4-guide') ||",
-                   'return false && (c.contains(\'sb-a4-marker\') || c.contains(\'sb-a4-guide\') ||')],
 
   // scan-field-contract could not be mutated at all until it was taught to
   // take a file argument: it read the real Index.html whatever it was handed,
@@ -3330,10 +3216,6 @@ const CASES = [
     s => s.replace('    return (dur > 0 && t > dur) ? dur : t;\r\n', '    return t;\r\n')],
   // The third pass: a swipe turns like a book, a zoom carries on to the
   // pages after it, and the first-time flash shows once per device.
-  ['songbook-book-mode-harness.js', 'a swipe from right to left goes back a page again',
-    s => s.replace('            if (dx < 0) sbFsNext();\r\n', '            if (dx > 0) sbFsNext();\r\n')],
-  ['songbook-book-mode-harness.js', 'a zoom stays on the page it was set on',
-    s => s.replace('    for (var i = idx; i >= 0; i--) {\r\n      var z = map ? map[i] : undefined;', '    for (var i = idx; i >= idx; i--) {\r\n      var z = map ? map[i] : undefined;')],
   // (The first-time flash went with the redesign, 2026-12-12, gotcha 153;
   // its cases went with it.)
   // The coach marks (the same day): the recordings sheet's, and the two
@@ -3341,7 +3223,7 @@ const CASES = [
   ['songbook-coach-harness.js', 'the recordings sheet opens with no coach mark',
     s => s.replace('    setTimeout(_sbmCoachRecord, 80);\r\n', '')],
   ['songbook-coach-harness.js', 'time in another tab counts toward the ten seconds',
-    s => s.replace('    if (document.hidden || !_sbmBookOpen() || !_sbmActive()) return;\r\n    _sbmCoachClock.ms', '    _sbmCoachClock.ms')],
+    s => s.replace('    if (document.hidden || !_sbmBookOpen()) return;\r\n    _sbmCoachClock.ms', '    _sbmCoachClock.ms')],
   ['songbook-coach-harness.js', 'a coach mark shows twice while the app stays open',
     s => s.replace('    _sbmCoachSeen[key] = true;\r\n', '')],
   // The drawing hint (2026-11-08): ten seconds in, once on the device, and
@@ -5648,10 +5530,6 @@ const CASES = [
     s => s.replace("old = !(+s.v >= 2), v2 = !(+s.v >= 3);", "old = true, v2 = true;")],
   ["songbook-print-views-harness.js", "a songbook opened keeps the last one's font",
     s => s.replace("    _sbFontSettings = _sbFontSettingsFrom(saved);\r\n", "    if (saved) _sbFontSettings = _sbFontSettingsFrom(saved);\r\n")],
-  ["songbook-print-views-harness.js", "the Font Style panel still lights Georgia",
-    s => s.replace("<button class=\"sb-font-opt-btn\" data-family=\"Georgia,serif\" onclick", "<button class=\"sb-font-opt-btn active\" data-family=\"Georgia,serif\" onclick")],
-  ["songbook-print-views-harness.js", "the page breaks are measured in Georgia when the modal says nothing",
-    s => s.replace("getPropertyValue('--sb-font-family')) || _sbFontSettings.family;", "getPropertyValue('--sb-font-family')) || 'Georgia,serif';")],
   ["songbook-print-views-harness.js", "Word sets the song words at 12.5pt again",
     s => s.replace("if (l.k === 'words') { var zw = (hp || 28) / 2;", "if (l.k === 'words') { var zw = 12.5;")],
   ["songbook-print-views-harness.js", "Word's Times New Roman line leaves out the gap above its letters",
@@ -5707,19 +5585,17 @@ const CASES = [
   ["songbook-print-views-harness.js", "print Lyrics Only keeps the chords",
     s => s.replace(" + (_plan.chords ? '' : ' sp-lyrics-wrap--nochords') + '\">'", " + '\">'")],
   ["songbook-print-views-harness.js", "print Choir prints the words page as well",
-    s => s.replace("      if (!_plan.choir) songPages += _songDiv.outerHTML;", "      songPages += _songDiv.outerHTML;")],
+    s => s.replace("        if (!_plan.choir) songPages += _songDiv.innerHTML;", "        songPages += _songDiv.innerHTML;")],
   ["songbook-print-views-harness.js", "print Choir with no score prints nothing of the song",
     s => s.replace("          if (p.choir && !ch) p = _sbPrintPlan({ v: 'words', ch: p.chords }, false);\r\n", "")],
   ["songbook-print-views-harness.js", "Lyrics Only's run-together rule is outranked by the chord grid",
     s => s.replace("'.sp-lyrics-wrap.sp-lyrics-wrap--nochords .wo-chord-token,", "'.sp-lyrics-wrap--nochords .wo-chord-token,")],
   ["songbook-print-views-harness.js", "the score's chords print in Lyrics Only",
     s => s.replace("'.sb-choir--noch .vl-chords,.sb-choir--noch .vl-w__c,.sb-choir--noch .vl-who--chord{display:none!important;}' +\r\n", "")],
-  ["songbook-print-views-harness.js", "the song's page breaks applied to any layout",
-    s => s.replace("(includeLyrics && _sbSrcTxt && _asPage) ? _sbComputePageStarts(", "(includeLyrics && _sbSrcTxt) ? _sbComputePageStarts(")],
   ["songbook-print-views-harness.js", "the window opens without the choice drawn",
-    s => s.replace("    _sbPrintPaint();\r\n    modal.style.display = 'flex';", "    modal.style.display = 'flex';")],
-  ["songbook-print-views-harness.js", "Print hands the choice on to nothing",
-    s => s.replace("          .then(function() { _sbPrintBuildAndOpen(tc, { marks: withMarks, view: pv, songs: pvSongs }); });", "          .then(function() { _sbPrintBuildAndOpen(tc, { marks: withMarks }); });")],
+    s => s.replace("      window.addEventListener('resize', function() { if (_sbPpOn()) _sbPpScale(); });\r\n    }\r\n    _sbPrintPaint();\r\n", "      window.addEventListener('resize', function() { if (_sbPpOn()) _sbPpScale(); });\r\n    }\r\n")],
+  ["songbook-print-views-harness.js", "the pages are made without the choice",
+    s => s.replace("_sbPrintBuild(got[0], { marks: marks, view: pv, songs: pvSongs })", "_sbPrintBuild(got[0], { marks: marks })")],
   ["songbook-print-views-harness.js", "Word leaves a hidden chord's drawing off the words under it",
     s => s.replace("      if (st) l.st = st;\r\n", "")],
   ["songbook-print-views-harness.js", "Word folds the words without noting where their letters went",
@@ -6741,8 +6617,8 @@ const CASES = [
     s => s.replace("    if (o && (o.part === 'song' || o.part === 'keys' || o.part === 'guitar' || o.part === 'bass')) out.part = o.part;\r\n", "")],
   ["instrument-rows-harness.js", "print: the device's part is not the starting choice",
     s => s.replace("    var k = pv && pv.part ? pv.part : _sbmIrPrefs().part;", "    var k = pv && pv.part ? pv.part : 'song';")],
-  ["instrument-rows-harness.js", "print: the song's own page printed over the part",
-    s => s.replace("        var _asPage = !_part && _plan.words", "        var _asPage = _plan.words")],
+  ["instrument-rows-harness.js", "print: page ends counted in the song's lines put on a part's",
+    s => s.replace("var _own = (_plan.words && !_plan.cols && !_part && ", "var _own = (_plan.words && !_plan.cols && ")],
   ["instrument-rows-harness.js", "print: the drawings counted by place, a line put in shifting them",
     s => s.replace("am = /^l:(\\d+)$/.exec(da || ''), i = am ? +am[1] : (da === '' ? -1 : k);", "am = /^l:(\\d+)$/.exec(da || ''), i = k;")],
   ["instrument-rows-harness.js", "Word never takes the part",
@@ -7103,8 +6979,6 @@ const CASES = [
     s => s.replace("        if (_last) sbLinksArr2.forEach(function(lnk, li) {", "        sbLinksArr2.forEach(function(lnk, li) {")],
   ["songbook-print-views-harness.js", "the print window keeps Choir off after the songbook learns a song has parts",
     s => s.replace("    if (pm && pm.style.display === 'flex' && typeof _sbPrintPaint === 'function') _sbPrintPaint();\r\n", "")],
-  ["songbook-print-views-harness.js", "Print does not hand on each song's own views",
-    s => s.replace("      }).catch(function() { _sbPrintBuildAndOpen({}, { marks: withMarks, view: pv, songs: pvSongs }); });", "      }).catch(function() { _sbPrintBuildAndOpen({}, { marks: withMarks, view: pv }); });")],
   ["songbook-print-views-harness.js", "a pair too wide is left to wrap, not cut",
     s => s.replace("      if (fits(ct, wt)) { out.push([ct, wt]); break; }\r\n      var cuts = [], i;", "      out.push([ct, wt]); break;\r\n      var cuts = [], i;")],
   ["songbook-print-views-harness.js", "the chords after a cut keep their old columns",
@@ -7152,7 +7026,7 @@ const CASES = [
   ["songbook-print-views-harness.js", "a score's chord is looked for on its first chord row only",
     s => s.replace("      return (Cs.length ? inRows(Cs, ck) : stand(ck)) || _sbWordBoxOf(firstWords(), colW);", "      return (Cs.length ? _sbWordTok(Cs[0], ck) : stand(ck)) || _sbWordBoxOf(firstWords(), colW);")],
   ["songbook-print-views-harness.js", "the print window does not say how Word sets songs out",
-    s => s.replace("Word keeps each song on one page where it can &mdash; Times New Roman 14pt, then two columns &mdash; runs a medley's songs on, and leaves room over lines with no chords to pencil one in.", "")],
+    s => s.replace("<b>Word</b> gives a document to edit: the songs and their drawings, each song on one page where it can be, in Times New Roman 14pt.", "")],
   // ---- An out-of-date copy of the app cannot save an order (gotcha 192) ----
   ['outdated-copy-harness.js', "database writes no longer carry the save version",
     s => s.replace("      var args = write ? [input, withSave(input, init)] : arguments;", "      var args = arguments;")],
@@ -7317,6 +7191,73 @@ const CASES = [
     s => s.replace("    _sbmSheet('More', html + '</div>', pdf);", "    _sbmSheet('More', html + '</div>');")],
   ["songbook-print-views-harness.js", "a sheet's head drops what it is given",
     s => s.replace("escapeHtml(title) + '</div>' + (headHtml || '') +", "escapeHtml(title) + '</div>' +")],
+  // ---- Where the songbook's printed pages end; Page view gone (gotcha 227) ----
+  ["songbook-print-pages-harness.js", "a verse is cut though it would fit whole on the next page",
+    s => s.replace("        if (!u.start) continue;\r\n        if (u.y0 - y", () => "        if (u.y0 - y")],
+  ["songbook-print-pages-harness.js", "a page starts at the words, their chords left behind",
+    s => s.replace("        if (u.gap || u.keep) continue;\r\n        if (line < 0) line = c;", () => "        if (u.gap) continue;\r\n        if (line < 0) line = c;")],
+  ["songbook-print-pages-harness.js", "the first page holds as much as the rest, over the song's name",
+    s => s.replace("var cap = out.length ? next : first, y", () => "var cap = next, y")],
+  ["songbook-print-pages-harness.js", "a verse longer than a page leaves the page before it empty",
+    s => s.replace("if (u.y0 - y < cap * fill || tall(c)) break;", () => "if (u.y0 - y < cap * fill) break;")],
+  ["songbook-print-pages-harness.js", "empty room at the foot makes a page of its own",
+    s => s.replace("while (i < n && (units[i].gap || units[i].y1 <= y + cap + 0.5)) i++;", () => "while (i < n && (units[i].y1 <= y + cap + 0.5)) i++;")],
+  ["songbook-print-pages-harness.js", "a drawing is cut in two though another verse could go over",
+    s => s.replace("if (!crossed(c)) { best = c; break; }", () => "best = c; break;")],
+  ["songbook-print-pages-harness.js", "a page moved by hand starts on empty room",
+    s => s.replace("if (!i || u.gap || u.keep || u.src == null) return;", () => "if (!i || u.src == null) return;")],
+  ["songbook-print-pages-harness.js", "a page's end moves past the next one",
+    s => s.replace("if (to == null || (i > 0 && to <= out[i - 1]) || (i + 1 < out.length && to >= out[i + 1])) return starts;", () => "if (to == null) return starts;")],
+  ["songbook-print-pages-harness.js", "Join does nothing",
+    s => s.replace("if (mv === 0) { out.splice(i, 1); return out; }", () => "")],
+  ["songbook-print-pages-harness.js", "two pages joined run past the foot",
+    s => s.replace("while (!fits() && k > _SB_PG_MIN + 0.001) {", () => "while (false) {")],
+  ["songbook-print-pages-harness.js", "joined pages that never fit are printed cut off",
+    s => s.replace("      if (out.over) { wrap.style.fontSize = ''; first = read(); cuts = null; out.own = false; }\r\n", () => "")],
+  ["songbook-print-pages-harness.js", "a page moved by hand is forgotten when the songbook closes",
+    s => s.replace("    _sbSaveSongLayout(id);\r\n    _sbmPgForget(id);", () => "    _sbmPgForget(id);")],
+  ["songbook-print-pages-harness.js", "the line on the song stays where the page used to end",
+    s => s.replace("    _sbSaveSongLayout(id);\r\n    _sbmPgForget(id);", () => "    _sbSaveSongLayout(id);")],
+  ["songbook-print-pages-harness.js", "nowhere to move is not said",
+    s => s.replace("if (next === now) { showToast(mv < 0 ? 'The page above has only one line left' : 'The page below has only one line left', 'info'); return; }", () => "if (next === now) return;")],
+  ["songbook-print-pages-harness.js", "an end that does not fit is kept",
+    s => s.replace("          _sbPgKeep(back.id, back.was);\r\n          showToast(", () => "          showToast(")],
+  ["songbook-print-pages-harness.js", "Print opens its window after a wait, and is blocked",
+    s => s.replace("    var win = window.open('', '_blank');\r\n    if (!win) { showToast('Allow pop-ups to print', 'warning'); return; }\r\n    try { win", () => "    var win = _sbPp.fresh ? window.open('', '_blank') : null;\r\n    if (!win) { showToast('Allow pop-ups to print', 'warning'); return; }\r\n    try { win")],
+  ["songbook-print-pages-harness.js", "Print sends pages laid out before the last choice",
+    s => s.replace("var ready = _sbPp.fresh ? Promise.resolve(true) : _sbPpDraw();", () => "var ready = Promise.resolve(true);")],
+  ["songbook-print-pages-harness.js", "the buttons at a page's end are printed",
+    s => s.replace("all('.sp-cut', function(e) { e.innerHTML = ''; e.removeAttribute('style'); });", () => "")],
+  ["songbook-print-pages-harness.js", "the size of the printed words is not kept",
+    s => s.replace("      currentOrderData.template.sbFontSettings = Object.assign({}, _sbFontSettings);\r\n      clearTimeout(_sbPrintSizeT);", () => "      clearTimeout(_sbPrintSizeT);")],
+  ["songbook-print-pages-harness.js", "a size chosen loses the songbook's font",
+    s => s.replace("_sbFontSettings = Object.assign({}, _sbFontSettings, { size:", () => "_sbFontSettings = Object.assign({}, { size:")],
+  ["songbook-print-pages-harness.js", "your own songbook's size is not saved",
+    s => s.replace("if (_sbStandaloneId) _sbPersistStandaloneTemplate(); else autoSaveOrder(); }, 900);", () => "autoSaveOrder(); }, 900);")],
+  ["songbook-print-pages-harness.js", "the lines are on for everybody unasked",
+    s => s.replace("try { _sbmPgMem = localStorage.getItem('lhc_sbm_page_lines') === '1'; }", () => "try { _sbmPgMem = localStorage.getItem('lhc_sbm_page_lines') !== '0'; }")],
+  ["songbook-print-pages-harness.js", "a page's line is drawn at the wrong line of the song",
+    s => s.replace("if (map[i] && s.src >= map[i].start && s.src < map[i].start + map[i].toks.length)", () => "if (map[i] && s.src >= map[i].start)")],
+  ["songbook-print-pages-harness.js", "a choir page that starts at a section has no line on the song",
+    s => s.replace("while (kind === 'choir' && i < parts.length - 1 && !parts[i].at) i++;", () => "")],
+  ["songbook-print-pages-harness.js", "the line is drawn under the section's name it starts with",
+    s => s.replace("while (up && el && el.previousElementSibling &&", () => "while (false &&")],
+  ["songbook-print-pages-harness.js", "a line pressed on the choir score opens the words' pages",
+    s => s.replace("mine[id] = [v]; _sbPrintSongsSave(mine);", () => "")],
+  ["songbook-print-pages-harness.js", "the page lines are put among the words",
+    s => s.replace("layer.className = 'sbm-pg'; card.appendChild(layer);", () => "layer.className = 'sbm-pg'; card.querySelector('.sbm-lyrics').appendChild(layer);")],
+  ["songbook-print-pages-harness.js", "the songbook's question box is gone again",
+    s => s.replace("<div id=\"sbConfirmModal\"", () => "<div id=\"sbConfirmModalGone\"")],
+  ["songbook-print-pages-harness.js", "a songbook being fetched shows nothing",
+    s => s.replace("      <div id=\"sbBody\"></div>\r\n", () => "")],
+  ["songbook-print-pages-harness.js", "a songbook opened again shows the last one while it loads",
+    s => s.replace("modal.classList.remove('sbm-on'); }", () => "}")],
+  ["songbook-print-pages-harness.js", "the Saved note never moves",
+    s => s.replace("    if (el) el.innerHTML = '<i class=\"fa-solid fa-circle-check\"></i>' + (_sbSaveSay || 'Saved');\r\n", () => "")],
+  ["songbook-print-pages-harness.js", "printed words lose the anchors their drawings are kept by",
+    s => s.replace("Array.prototype.forEach.call(box.children, function(el, i) { el.setAttribute('data-anchor', 'l:' + i); });\r\n    // an instrument's part (print and Word)", () => "// an instrument's part (print and Word)")],
+  ["songbook-print-pages-harness.js", "an old page's markers in saved words come out as lines",
+    s => s.replace("      return !_sbIsPadFurniture(c);", () => "      return true;")],
   // Gotcha 201: Add a song in a standalone songbook.
   ["standalone-add-song-harness.js", "a standalone songbook told to add from Song Finder again",
     s => s.replace("    if (_sbStandaloneId && currentOrderData) { _sbmAddSongBook(); return; }\r\n", "")],
@@ -7424,9 +7365,7 @@ const CASES = [
   ["songbook-refresh-goto-harness.js", "no Next to the other songs that changed",
     s => s.replace("n ? { action: 'Next', duration: 10000, onAction: function() { _sbmRefreshGo(k + 1); } } : { duration: 6000 }", "{ duration: 6000 }")],
   ["songbook-refresh-goto-harness.js", "the song that changed is not opened",
-    s => s.replace("if (here && c.sid !== _sbmSid && _sbmSongs().some(function(x) { return x.id === c.sid; })) sbmSelectSong(c.sid, true);", "")],
-  ["songbook-refresh-goto-harness.js", "it opens a song over Page view",
-    s => s.replace("    var here = _sbmActive();\r\n    if (here && c.sid", "    var here = true;\r\n    if (here && c.sid")],
+    s => s.replace("if (c.sid !== _sbmSid && _sbmSongs().some(function(x) { return x.id === c.sid; })) sbmSelectSong(c.sid, true);", "")],
   ["songbook-refresh-goto-harness.js", "nothing is said when nothing seen changed",
     s => s.replace("    if (!ch.length) {\r\n      showToast(", "    if (!ch.length) {\r\n      return; showToast(")],
   ["songbook-refresh-goto-harness.js", "the choir parts not waited for",
@@ -8532,7 +8471,7 @@ const CASES = [
   ["songbook-full-screen-harness.js", "the tiles stay over the song, full screen",
     s => s.replace(".sbv-ctl, .sbv-tiles, .sbv-res, .sbv-notes, .sbv-book,", () => ".sbv-ctl, .sbv-res, .sbv-notes, .sbv-book,")],
   ["songbook-full-screen-harness.js", "a link shown to everyone covers the song being played",
-    s => s.replace("(_sbLiveFullscreen || _sbmPageView || _sbvFs.on)", () => "(_sbLiveFullscreen || _sbmPageView)")],
+    s => s.replace("if (!force && (_sbvFs.on)) {", () => "if (false) {")],
   ["songbook-full-screen-harness.js", "a take running full screen cannot be stopped",
     s => s.replace("body.sbv-jamming:not(.sbv-fs-on) #sbRecFloat", () => "body.sbv-jamming #sbRecFloat")],
 ];

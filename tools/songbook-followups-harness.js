@@ -158,8 +158,7 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the fixes 
       function sbScrollToSong() {}
       ${fn('sbRemoveSong')}
       ${fn('_sbApplySongOrder')}
-      ${fn('sbAddBlankPageAfter')}
-      return { remove: sbRemoveSong, order: _sbApplySongOrder, blank: sbAddBlankPageAfter, ids: function() { return songOrderSections.map(function(s) { return s.id; }); } };`)(log, standalone);
+      return { remove: sbRemoveSong, order: _sbApplySongOrder, ids: function() { return songOrderSections.map(function(s) { return s.id; }); } };`)(log, standalone);
     return { E, log };
   };
   let t = env(false);
@@ -168,9 +167,6 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the fixes 
   t = env(false);
   t.E.order([{ id: 'c' }, { id: 'a' }, { id: 'b' }]);
   check('...reordered: one step', J(t.log) === J(['step']) && J(t.E.ids()) === J(['c', 'a', 'b']));
-  t = env(false);
-  t.E.blank('a');
-  check('...a blank page put in: one step', J(t.log) === J(['step']) && t.E.ids().length === 4 && t.E.ids()[0] === 'a' && /^sbblank_/.test(t.E.ids()[1]));
   t = env(true);
   t.E.remove('b');
   check('a standalone songbook (no builder) is changed as before', J(t.log) === J(['save']) && J(t.E.ids()) === J(['a', 'c']), J(t.log));

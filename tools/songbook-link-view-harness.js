@@ -154,7 +154,7 @@ function world(opts) {
     showToast: (m, k, o) => log.push(['toast', m, !!(o && o.onAction)]),
     sbIsNativelyEmbeddable: () => false, sbBuildEmbedUrl: u => u,
     _SBM_NOTE: '',
-    _sbLiveFullscreen: !!opts.projecting, _sbmPageView: false, _sbvFs: { on: false }, sbmFullScreen: () => {},
+    _sbvFs: { on: !!opts.projecting }, sbmFullScreen: () => {},
     _sbmPdf: opts.pdf || null,
   };
   const names = Object.keys(env);
@@ -272,7 +272,7 @@ w.show('https://example.org/chart', 'Chart', 'Silent Night', 'Ada');
 check('a link somebody shows everyone opens where the words are', !!w.view() && /Ada is showing this/.test(w.view().host.innerHTML));
 w = world({ projecting: true });
 w.show('https://example.org/chart', 'Chart', 'Silent Night', 'Ada');
-check('...never over a projecting screen: a toast with Open', !w.view() && w.log.some(x => Array.isArray(x) && x[0] === 'toast' && x[2]));
+check('...never over the song full screen: a toast with Open', !w.view() && w.log.some(x => Array.isArray(x) && x[0] === 'toast' && x[2]));
 
 w = world({ res: RES });
 w.openRes(1);

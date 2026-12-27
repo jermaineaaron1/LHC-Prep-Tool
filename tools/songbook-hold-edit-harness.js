@@ -5,7 +5,7 @@
 // "Double tap to edit", the Type chip crossed out for Edit; the edit pad to
 // "highlight and direct (scroll to the part) where the user wants to edit";
 // and the editing window to "look exactly like how we see in the songbook
-// but make it editable". Book Mode keeps its own gestures (asked).
+// but make it editable". (Book Mode, which kept its own gestures, went on 2026-12-27.)
 //
 //   1. A hold: a ring at 450ms, the pen at 2s; moving lets it go; on a touch
 //      screen a hold let go before the pen picks the line for moving.
@@ -287,7 +287,6 @@ check('a touch screen: the words take a held finger, not the phone\'s own select
 check('...and says how a finger picks lines to format or move', /_sbmTouchUI\(\) \? 'Hold a line to format it or move only its chords'/.test(LF) &&
   /_sbmTouchUI\(\) \? 'Tip: hold a line to format it or move only its chords'/.test(LF));
 check('Type is gone from the song view; Edit is a tile', /data-tile="edit"/.test(LF) && !/_sbmTypeChip\(/.test(LF) && !/WO\.sbmType\(\)/.test(LF));
-check('Book Mode keeps its own: a double-tap draws, holding types', /function _sbBkHold\(line, x, y\)/.test(LF) && /_sbNpStart\(wrap, song, 'book', x, y\);/.test(fn('_sbBkHold')));
 
 const open = fn('sbOpenLyricsEditor');
 check('from the Songbook the editor is dressed as it: the class, the songbook\'s chord-grid face, the outline',
