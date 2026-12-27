@@ -19,7 +19,7 @@
 //   4. grace notes, swells, repeats with their endings and the way back by
 //      D.C. and D.S. (2026-12-27), over a second page drawn here;
 //   5. the words of a picture, whose places are given badly: found by their
-//      ink, and no line's picture cut through what is written (2026-12-28);
+//      ink, and no line's picture cut through what is written (2026-12-27);
 //   6. what the words' route makes of an answer.
 // How well it reads real sheets is measured apart, against two songs written
 // out by hand; those are somebody's, and are not in this repository.

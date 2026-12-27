@@ -13891,7 +13891,7 @@ the anon key -- verify as `postgres`, not as the app.
     list and Erase are section 14b of `tools/sheet-music-lasso-harness.js`.
 
 226. **The AI is believed for what the words of a picture are and their order,
-    never for where they stand.** Found 2026-12-28 scanning a made-up sheet as
+    never for where they stand.** Found 2026-12-27 scanning a made-up sheet as
     a picture after #683, two of its words gone. Measured then on sheets whose
     words are also in their file: 213 of 387 words on the right note, 45 of
     158 chord names. Its places are up to four staff spaces out, more than a
