@@ -253,7 +253,7 @@ check('  and different text differently', S.hash('abc') === S.hash('abd'), false
   // A panel across the words mid-verse is the one place this must not
   // barge in.
   check('the projector is told, not covered',
-    /if \(!force && \(_sbLiveFullscreen \|\| _sbmPageView\)\) \{/.test(raw), true);
+    /if \(!force && \(_sbLiveFullscreen \|\| _sbmPageView \|\| _sbvFs\.on\)\) \{/.test(raw), true);
   check('  with a way to open it when ready',
     /actionLabel: 'Open',/.test(raw), true);
   // A URL is somebody else's text and may hold a quote.

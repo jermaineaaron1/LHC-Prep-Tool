@@ -66216,6 +66216,7 @@ var WO = (function() {
     _sbmCoachClose();
     _sbmViewClose();   // an attachment open where the words are (gotcha 183)
     _ascStop();
+    sbmFullScreen(false);
     var vw = document.getElementById('sbVerWarn'); if (vw && vw.__done) vw.__done(false);
     if (typeof _sbmDrawEnd === 'function' && _sbmDraw) _sbmDrawEnd();
     if (typeof _sbmPhoneClose === 'function') _sbmPhoneClose();
@@ -71289,7 +71290,7 @@ var WO = (function() {
   // Something else is on the screen, or the reader is at work: wait.
   function _sbmCoachBusy() {
     var rs = document.getElementById('sbRecSheet');
-    return !!(_sbmDraw || _sbNp || _sbBkOpen() || _sbRecording || (rs && rs.style.display !== 'none') ||
+    return !!(_sbvFs.on || _sbmDraw || _sbNp || _sbBkOpen() || _sbRecording || (rs && rs.style.display !== 'none') ||
       document.getElementById('sbmSheet') || document.getElementById('sbmPrac') || document.getElementById('sbvPeek') ||
       document.getElementById('sbmCoach') || document.querySelector('.sbm-ed, #sbmPad'));
   }
@@ -71596,6 +71597,7 @@ var WO = (function() {
     // The printed pages have no drawing canvas: drawing ends, and the
     // Phone view panel with it, rather than staying up over the pages.
     if (on && _sbmDraw) _sbmDrawEnd();
+    if (on) sbmFullScreen(false);
     _sbmPageView = !!on;
     // On a desk the choice sticks: someone who works on the printed pages
     // is not put back on the reading surface every time the book opens.
@@ -71696,7 +71698,7 @@ var WO = (function() {
   function _sbmSheetMid(name) { var sh = document.getElementById('sbmSheet'); if (!sh) return; sh.classList.add('is-mid'); if (name) sh.setAttribute('data-sheet', name); }
 
   function sbmContents() {
-    if (_sbFoldPhone()) { sbmIndex(); return; }
+    if (_sbFoldPhone() && !_sbvFs.on) { sbmIndex(); return; }
     var list = _sbmSongs();
     var mp = _sbmMedleyPlaces(list);
     _sbmSheet('Song List', '<div class="sbm-contents">' + list.map(function(x, i) {
@@ -71713,9 +71715,9 @@ var WO = (function() {
     var order = _sbmOrderBook();
     // Every icon in a colour of its own (the operator, 2026-11-07). Links
     // and Browse came here from the tiles, in the places of Read in full
-    // screen (the Book Mode tile) and Edit choir parts (the Edit tile).
+    // screen and Edit choir parts (the Edit tile).
     // The song view's header has only ⋯ (gotcha 153): share, undo, refresh
-    // and the inbox are its first row, then Book Mode and Drawings.
+    // and the inbox are its first row, then Full screen and Drawings.
     var waiting = order ? _sbmInboxWaiting() : 0;
     var q = function(icon, label, act, col) { return '<button type="button" onclick="' + act + '"><i class="' + icon + '" style="color:' + col + '" aria-hidden="true"></i><span>' + label + '</span></button>'; };
     var quick = '<div class="sbv-quick">' +
@@ -71726,7 +71728,7 @@ var WO = (function() {
       q('fa-solid fa-rotate', 'Refresh', 'WO.sbmCloseSheet();WO.sbRefresh()', '#0f766e') +
       (order ? q('fa-solid fa-inbox', 'Inbox' + (waiting ? '<b class="sbv-quick__n">' + waiting + '</b>' : ''), 'WO.sbmInbox()', '#0891b2') : '') + '</div>';
     var rows = [['fa-list-ol', 'Song List', 'WO.sbmContents()', '#2563eb']];
-    if (song) rows.push(['fa-book-open', 'Book Mode — the songbook full screen', 'WO.sbmCloseSheet();WO.sbmBookMode()', '#0f766e']);
+    if (song) rows.push(['fa-expand', 'Full screen \u2014 the song alone, nothing else', 'WO.sbmCloseSheet();WO.sbmFullScreen()', '#0f766e']);
     if (song) rows.push(['fa-guitar', 'Chord cards — how each chord is played: hear it, record it', 'WO.sbmChordBook()', '#04756f']);
     if (song && _ccBook(_sbBaseSongId(song)).pass.length) rows.push(['fa-music', 'Sheet music \u2014 the whole song on the staff, both hands', 'WO.sbmScore()', '#5b2fa0']);
     if (song) rows.push(['fa-sliders', 'Instrument parts — the song as the keys, guitar or bass play it', 'WO.sbmInstRows()', '#b45309']);
@@ -75800,7 +75802,7 @@ var WO = (function() {
     return { part: part, capo: capo >= 0 && capo <= 9 ? capo : 0 };
   }
   function _sbmIrPut(p) { _sbmIrMem = { part: p.part, capo: p.capo }; try { localStorage.setItem(_SBM_IR_KEY, JSON.stringify(_sbmIrMem)); } catch (e) {} }
-  function _sbmIrH() { return 18; }
+  function _sbmIrH() { return Math.round(18 * _sbvScaleNow()); }
   // A card's part: for each line it changes, its chords in the key sung (a
   // guitar's moved down by its capo), the line they go over (host: the chord
   // line, else the words), the words (lyr) and the chord line (cl).
@@ -78362,8 +78364,9 @@ var WO = (function() {
   function _sbvShHtml(song) {
     var base = _sbBaseSongId(song), m = _sbvShSet(), now = m[base] != null ? (m[base] ? 'song' : '') : m.all ? 'all' : '', o = function(v, w) { return '<option value="' + v + '"' + (v === now ? ' selected' : '') + '>' + w + '</option>'; };
     var live = _ccLive(song), ps = live.pass, nos = _ccScBars(ps);
-    return '<div class="sbm-card sbm-card--words sbv-words sbv-sheet cc" id="sbmWordsCard"><div class="sbv-sh__h"><button type="button" class="cc-btn cc-btn--sm" onclick="WO.sbmScore()"><i class="fa-solid fa-up-right-and-down-left-from-center" aria-hidden="true"></i>Play or change it</button>' +
+    return '<div class="sbm-card sbm-card--words sbv-words sbv-sheet cc" id="sbmWordsCard"><div class="sbv-sh__h"><button type="button" class="cc-btn cc-btn--sm" onclick="WO.sbmScore()"><i class="fa-solid fa-play" aria-hidden="true"></i>Play or change it</button>' +
       '<span class="cc-tg cc-sc-size" role="group" aria-label="Size of the music"><button type="button" class="cc-tg__b" onclick="WO.sbvShSize(-1)" aria-label="Smaller music" title="Smaller"><i class="fa-solid fa-minus" aria-hidden="true"></i></button><button type="button" class="cc-tg__b" onclick="WO.sbvShSize(1)" aria-label="Bigger music" title="Bigger"><i class="fa-solid fa-plus" aria-hidden="true"></i></button></span>' +
+      '<button type="button" class="cc-btn cc-btn--sm sbv-sh__fs" onclick="WO.sbmFullScreen()" title="The sheet alone, on the whole screen" aria-label="Full screen"><i class="fa-solid fa-expand" aria-hidden="true"></i><span>Full screen</span></button>' +
       '<label class="sbv-sh__d">Songbook opens on<select class="cc-in" onchange="WO.sbvShDefault(this.value)">' + o('', 'the words') + o('song', 'this song\u2019s sheet') + o('all', 'every song\u2019s sheet') + '</select></label></div>' +
       '<div class="sbv-sh" data-sh>' + _ccScParts(song, live).map(function(x) {
         return x.p ? '<div class="cc-sc-part"><div class="cc-sc-mark"><span>' + escapeHtml(_ccScName(x.name, x.p, nos[x.p.id])) + '</span></div><div class="cc-ps-music cc-ps-music--read" data-sh-m="' + escapeHtml(x.p.id) + '"></div></div>'
@@ -78405,7 +78408,7 @@ var WO = (function() {
     // Never over the projector. A panel across the words mid-verse is
     // the one place this must not barge in, so that screen is told
     // quietly and opens it when it is ready.
-    if (!force && (_sbLiveFullscreen || _sbmPageView)) {
+    if (!force && (_sbLiveFullscreen || _sbmPageView || _sbvFs.on)) {
       // A panel across the words mid-verse is the one place this must
       // not barge in. Told, with the way in, and opened when ready.
       showToast((from ? from + ': ' : '') + (title || 'A link') + ' is being shown', 'info', {
@@ -78415,6 +78418,7 @@ var WO = (function() {
       return;
     }
     // Where the words are (gotcha 183).
+    if (_sbvFs.on) sbmFullScreen(false);
     if (document.getElementById('songbookLiveModal')) {
       _sbmViewOpen({ url: url, title: title || 'Shared link', kind: /[.]pdf([?#]|$)/i.test(url) ? 'pdf' : 'link' }, { by: by, from: from });
       return;
@@ -81580,7 +81584,7 @@ var WO = (function() {
       '<div class="sbv-head__top"><i class="fa-solid fa-book-open sbv-head__book" aria-hidden="true"></i>' +
         '<div class="sbv-head__brand"><div class="sbv-head__name">LHC Worship Songbook</div>' +
           '<div class="sbv-head__sub">' + escapeHtml(orderTitle || 'Rehearsal workspace') + '</div></div>' +
-        '<button type="button" class="sbv-round sbv-head__more" onclick="WO.sbmMore()" title="More: share, undo, refresh, the inbox, Book Mode, drawings" aria-label="More">' +
+        '<button type="button" class="sbv-round sbv-head__more" onclick="WO.sbmMore()" title="More: share, undo, refresh, the inbox, full screen, drawings" aria-label="More">' +
           '<i class="fa-solid fa-ellipsis"></i>' + (wait ? '<span class="sbv-round__dot" aria-label="' + wait + ' waiting in the inbox">' + wait + '</span>' : '') + '</button>' +
         '<button type="button" class="sbv-round" onclick="WO.closeSongbook()" aria-label="Close songbook"><i class="fa-solid fa-xmark"></i></button></div>';
     return '<header class="sbv-head' + (wide ? ' sbv-head--wide' : '') + '">' + _sbvArt() + '<div class="sbv-head__in">' + top + (inner || '') + '</div></header>';
@@ -81618,7 +81622,8 @@ var WO = (function() {
     root.addEventListener('pointerdown', function(e) {
       _sbvSw = null;
       if (e.pointerType === 'mouse' || e.isPrimary === false || _sbmDraw || _sbNp || _sbmPageView) return;
-      var zone = (e.target && e.target.closest) ? e.target.closest('.sbv-head, .sbv-ctl') : null;
+      // (full screen: anywhere on the song)
+      var zone = !(e.target && e.target.closest) ? null : _sbvFs.on ? (e.target.closest('button, a, input, select') ? null : root) : e.target.closest('.sbv-head, .sbv-ctl');
       if (zone && root.contains(zone)) _sbvSw = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId, on: false };
     });
     root.addEventListener('pointermove', function(e) {
@@ -82251,6 +82256,7 @@ var WO = (function() {
     [['#sbmRoot [data-tile="scroll"]', 'song'], ['#ccRoot [data-cc-act="ps-ascroll"]', 'notes']].forEach(function(o) {
       Array.prototype.forEach.call(document.querySelectorAll(o[0]), function(x) { var on = !!A && A.kind === o[1]; x.classList.toggle('is-on', on); x.setAttribute('aria-pressed', String(on)); });
     });
+    if (_sbvFs.on) _sbvFsPaint();
     if (!A || !home) { if (bar) bar.remove(); return; }
     if (!bar || bar.parentNode !== home) {
       if (bar) bar.remove();
@@ -82265,6 +82271,316 @@ var WO = (function() {
     if (at) { var f = bar.querySelector('[data-asc="' + at + '"]'); if (f && !f.disabled) f.focus({ preventScroll: true }); }
   }
   function _ascBtn() { var on = !!_asc && _asc.kind === 'notes'; return '<button type="button" class="cc-tg__b cc-tg__b--one' + (on ? ' is-on' : '') + '" data-cc-act="ps-ascroll" aria-pressed="' + on + '" title="The music moves up by itself, as fast as you like"><i class="fa-solid fa-angles-down" aria-hidden="true"></i> Auto scroll</button>'; }
+
+  // ==================== FULL SCREEN: THE SONG ALONE (2026-12-27) ====================
+  //
+  // The operator, on the full screen of the time (Book Mode: A4 pages, one
+  // at a time, on black): "I want it to conform to the songbook view rather
+  // than this fullscreen view. I like the way and to font size and layout of
+  // the songbook so I want the full screen to hide all the other features to
+  // give more emphasis on the chords and lyrics (and sheets)". So it IS the
+  // song view: a class on the songbook hides everything but the song, and
+  // nothing is drawn again -- the same words, chords, choir parts, sheet and
+  // drawings, the same holds and taps, and a key moved on another device
+  // shows as it does there. The A4 pages keep their own full screen, in Page
+  // view. CLAUDE.md gotcha 227.
+  //
+  // One small bar at the foot -- the songs, the size, the way out -- which
+  // steps out of the way while the song is read; the way out itself stays, in
+  // the corner. Keys and page-turning pedals go a screen at a time and on
+  // into the next song; a finger's swipe across the song changes song.
+  var _sbvFs = { on: false, dev: false, cols: null, t: 0, y: 0, keep: null, lock: null, asking: false, mem: null };
+  var _SBV_FS_SIZES = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2.1];
+  // How large the words are, full screen: the songbook's own to start (3),
+  // and this device's once it is changed.
+  function _sbvFsSize(v) {
+    var F = _sbvFs, n = v;
+    if (n == null) { n = F.mem; if (n == null) { try { n = parseInt(localStorage.getItem('lhc_sbm_fs_size'), 10); } catch (e) {} } if (!(n >= 0)) n = 3; }
+    n = Math.max(0, Math.min(_SBV_FS_SIZES.length - 1, n));
+    if (v != null) { F.mem = n; try { localStorage.setItem('lhc_sbm_fs_size', String(n)); } catch (e) {} }
+    return n;
+  }
+  function _sbvScaleNow() { return _sbvFs.on ? _SBV_FS_SIZES[_sbvFsSize()] : _sbmScale; }
+
+  function sbmFullScreen(on) {
+    var F = _sbvFs, m = document.getElementById('songbookLiveModal'), root = document.getElementById('sbmRoot');
+    on = on == null ? !F.on : !!on;
+    if (!m || !root || on === F.on) return;
+    if (on && (!_sbmBookOpen() || !_sbmActive() || !_sbmSong())) { showToast('There is no song to show yet', 'info'); return; }
+    if (on) { _sbmViewClose(); _sbmCoachClose(); }
+    var at = _sbmIndexOpen ? null : _sbvFsAt();
+    F.on = on; F.y = 0;
+    m.classList.toggle('sbv-fs', on);
+    document.body.classList.toggle('sbv-fs-on', on);
+    _sbvFsBind();
+    _sbvFsDevice(on);
+    _sbvFsAwake(!on);
+    if (on && _sbmIndexOpen) { _sbmIndexOpen = false; _sbmRender(); }
+    _sbvFsColsPut(null);
+    _sbvFsFit();
+    _sbvFsPaint();
+    F.keep = { at: at, set: null, until: Date.now() + 1400 };
+    _sbvFsKeep();
+    if (!on) { m.classList.remove('is-bar'); clearTimeout(F.t); return; }
+    _sbvFsWake(6000);
+    if (!window.__SBM_PREVIEW && !_sbmSeenHere('lhc_sbv_fs_tip_v1')) {
+      _sbmSeenMark('lhc_sbv_fs_tip_v1');
+      showToast(_sbmTouchUI() ? 'Swipe left or right to change song. Tap the page for the buttons.' : 'The arrow keys or a pedal turn the page. Click the page for the buttons.', 'info', { duration: 6000 });
+    }
+  }
+  // The device's own full screen, where it has one: all of the page, so a
+  // chord's card, a toast and a question are drawn over it as ever. An iPhone
+  // has none, and the song fills the window.
+  function _sbvFsDevice(on) {
+    var d = document, el = d.documentElement, has = d.fullscreenElement || d.webkitFullscreenElement, r = null;
+    try {
+      if (on && !has) { var go = el.requestFullscreen || el.webkitRequestFullscreen; if (go) { _sbvFs.dev = true; r = go.call(el); } }
+      else if (!on && has && _sbvFs.dev) r = (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+    } catch (e) {}
+    if (!on) _sbvFs.dev = false;
+    if (r && r.catch) r.catch(function() { _sbvFs.dev = false; });
+  }
+  // The screen stays on while it is read from: a phone on a stand sleeps.
+  function _sbvFsAwake(off) {
+    var F = _sbvFs;
+    try {
+      if (off) { if (F.lock) F.lock.release(); F.lock = null; return; }
+      if (!navigator.wakeLock || F.asking || (F.lock && !F.lock.released) || document.visibilityState !== 'visible') return;
+      F.asking = true;
+      navigator.wakeLock.request('screen').then(function(l) { F.asking = false; if (!F.on) l.release(); else F.lock = l; }, function() { F.asking = false; });
+    } catch (e) { F.asking = false; }
+  }
+  // The size put on, the lines broken and the sheet drawn for the room there
+  // is now, and the drawings with them: what a window's resize does.
+  function _sbvFsFit() {
+    var root = document.getElementById('sbmRoot'); if (!root) return;
+    root.style.setProperty('--sbm-lyrics-scale', String(_sbvScaleNow()));
+    _sbmFitChordPairs(); _sbmEvenRows(); _sbmMarksQueue();
+    if (root.querySelector('[data-sh]')) _sbvShMount();
+  }
+  // Two columns, full screen alone: on a wide screen more of a song is in
+  // sight at once. null is as the song's View has it.
+  function _sbvFsColsPut(v) {
+    _sbvFs.cols = v;
+    Array.prototype.forEach.call(document.querySelectorAll('#sbmRoot .sbm-lyrics'), function(ly) {
+      var s = _sbmCardSong(ly.closest('.sbm-card'));
+      ly.classList.toggle('sbm-lyrics--cols', _sbvColsOf(s));
+    });
+  }
+  function _sbvColsOf(song) { return _sbvFs.on && _sbvFs.cols != null ? _sbvFs.cols : !!song && song.sbLyricsColumns === 2; }
+
+  // ---- where the reader is ----
+  // The song in rows, top to bottom ({ top, bottom }, on the screen): a chord
+  // line with its words, a heading with what it heads, a moment of the choir's
+  // score, a line of music.
+  function _sbvFsRows() {
+    var out = [], root = document.getElementById('sbmRoot'); if (!root) return out;
+    var put = function(el, a, b) { if (b - a > 1) out.push({ el: el, top: a, bottom: b }); };
+    Array.prototype.forEach.call(root.querySelectorAll('.sbv-fsh, .sbm-follow, .sbv-words, .sbm-card--follow'), function(card) {
+      var sheet = card.querySelector('[data-sh]'), kids = card.querySelector('.vl-score') || card.querySelector('.sbm-lyrics'), hold = null;
+      if (sheet) {
+        Array.prototype.forEach.call(sheet.children, function(part) {
+          var ph = part.querySelector('[data-sh-m]'), geo = ph && ph.__map, ov = ph && ph.querySelector('.cc-st-ov'), r = part.getBoundingClientRect(), a = r.top;
+          if (!geo || !ov) { put(part, r.top, r.bottom); return; }
+          var o = ov.getBoundingClientRect();
+          geo.sys.forEach(function(y) { var b = o.top + (y.foot - geo.y0) / geo.H * o.height; put(part, a, b); a = b; });
+        });
+        return;
+      }
+      if (!kids) { var q = card.getBoundingClientRect(); put(card, q.top, q.bottom); return; }
+      Array.prototype.forEach.call(kids.children, function(el) {
+        var r = el.getBoundingClientRect(); if (!r.height) return;
+        if (hold == null) hold = r.top;
+        // what goes with the line after it
+        if (/\b(wo-lyrics-section-header|wo-lyrics-chord-line|vl-section)\b/.test(el.className)) return;
+        put(el, hold, r.bottom); hold = null;
+      });
+    });
+    return out;
+  }
+  // A screen on (1) or back (-1), pure: rows as above but down the page, y how
+  // far down it is, h how much shows. The first row not wholly in sight comes
+  // to the top, so nothing is cut or passed over. null: no more that way.
+  function _sbvFsTurn(rows, y, h, dir) {
+    if (!rows.length) return null;
+    var i, to = null, last = rows[rows.length - 1].bottom, pad = 3;
+    if (dir > 0) {
+      if (last <= y + h + 2) return null;
+      for (i = 0; i < rows.length; i++) if (rows[i].bottom > y + h) { to = rows[i].top - pad; break; }
+      // (a row taller than the screen is read down a screen at a time)
+      return Math.round(to > y + 24 ? to : y + h * 0.85);
+    }
+    if (y <= 4) return null;
+    for (i = 0; i < rows.length; i++) if (rows[i].top >= y - h + pad) { to = rows[i].top - pad; break; }
+    if (to == null || to >= y - 24) to = y - h * 0.85;
+    return Math.max(0, Math.round(to < h * 0.12 ? 0 : to));
+  }
+  function _sbvFsCols2() { return !!document.querySelector('#sbmRoot .sbv-words .sbm-lyrics--cols'); }
+  function sbmFsTurn(dir) {
+    var root = document.getElementById('sbmRoot'); if (!root || !_sbvFs.on) return;
+    var t0 = root.getBoundingClientRect().top, y = root.scrollTop, h = root.clientHeight, rows = _sbvFsRows().map(function(r) { return { top: r.top - t0 + y, bottom: r.bottom - t0 + y }; });
+    // in two columns the rows are not one under another: by the screen
+    if (_sbvFsCols2()) { var a = rows.length ? rows.reduce(function(m, r) { return Math.max(m, r.bottom); }, 0) : 0, n = Math.max(1, Math.ceil(a / 40)); rows = []; for (var i = 0; i < n; i++) rows.push({ top: i * a / n, bottom: (i + 1) * a / n }); }
+    var to = _sbvFsTurn(rows, y, h, dir);
+    if (to != null) { root.scrollTop = to; if (Math.abs(root.scrollTop - y) > 1) { _sbvFsHush(); return; } }
+    _sbvFsSong(dir, true);
+  }
+  // The next song, or the one before. At the end of the page (past) that is the
+  // song after the medley just read down, not the next of its songs.
+  function _sbvFsSong(dir, past) {
+    var list = _sbmSongs(), i = list.findIndex(function(x) { return x.id === _sbmSid; }), md = past && dir > 0 && _sbmSid ? _woMedleyOf(_sbmSid) : null;
+    var by = md ? md.n - md.at : dir;
+    if (i < 0 || !list[i + by]) { showToast(dir > 0 ? 'That is the last song' : 'That is the first song', 'info', { duration: 1600 }); return; }
+    sbmStep(by);
+    var root = document.getElementById('sbmRoot'); if (root) root.scrollTop = 0;
+  }
+  // What is at the top of the screen now, to be there again once everything
+  // round it has come or gone. null: the song's beginning is in sight.
+  function _sbvFsAt() {
+    var root = document.getElementById('sbmRoot'), bar = root && !_sbvFs.on && root.querySelector('.sbm-top'); if (!root) return null;
+    var top = root.getBoundingClientRect().top + (bar ? bar.offsetHeight : 0), rows = _sbvFsRows().filter(function(r) { return !/\bsbv-fsh\b/.test(r.el.className); });
+    if (!rows.length || rows[0].top >= top - 4) return null;
+    for (var i = 0; i < rows.length; i++) if (rows[i].top >= top - 4) {
+      // (a line of music is drawn again: how far down its part it was)
+      var p = rows[i].el.getBoundingClientRect(); return { el: rows[i].el, f: p.height ? (rows[i].top - p.top) / p.height : 0 };
+    }
+    return null;
+  }
+  // The song's sections as they stand, and which is being read.
+  function _sbvFsHeads() {
+    var card = document.querySelector('#sbmRoot .sbv-words'), sh = card && card.querySelector('[data-sh]');
+    return !card ? [] : Array.prototype.slice.call(sh ? sh.children : card.querySelectorAll('.wo-lyrics-section-header, .vl-section'));
+  }
+  function _sbvFsHeadAt(heads) {
+    var root = document.getElementById('sbmRoot'), top = root.getBoundingClientRect().top + root.clientHeight * 0.25, at = -1;
+    heads.forEach(function(h, i) { if (h.getBoundingClientRect().top <= top) at = i; });
+    return root.scrollTop < 8 ? 0 : at;
+  }
+  // Put there, and again as the lines and the music settle -- until the reader
+  // moves the page.
+  function _sbvFsKeep() {
+    var F = _sbvFs, K = F.keep, root = document.getElementById('sbmRoot'); if (!K || !root) return;
+    if (Date.now() > K.until || (K.set != null && Math.abs(root.scrollTop - K.set) > 2)) { F.keep = null; return; }
+    var bar = !F.on && root.querySelector('.sbm-top'), to = 0;
+    if (K.at && K.at.el.isConnected) {
+      var r = K.at.el.getBoundingClientRect();
+      to = root.scrollTop + r.top + r.height * K.at.f - root.getBoundingClientRect().top - (bar ? bar.offsetHeight : 0) - 12;
+    }
+    root.scrollTop = to; K.set = root.scrollTop;
+    setTimeout(_sbvFsKeep, 120);
+  }
+
+  // ---- the bar ----
+  function _sbvFsWake(ms) {
+    var F = _sbvFs, m = document.getElementById('songbookLiveModal'); if (!F.on || !m) return;
+    m.classList.add('is-bar'); clearTimeout(F.t);
+    F.t = setTimeout(function() {
+      var bar = document.getElementById('sbvFsBar');
+      if (bar && (bar.matches(':hover') || bar.querySelector(':focus-visible'))) { _sbvFsWake(2500); return; }
+      _sbvFsHush();
+    }, ms || 4000);
+  }
+  function _sbvFsHush() { var m = document.getElementById('songbookLiveModal'); clearTimeout(_sbvFs.t); if (m) m.classList.remove('is-bar'); }
+  function _sbvFsBarHtml() {
+    var song = _sbmSong(), list = _sbmSongs(), i = list.indexOf(song), sheet = _sbvShOn(song), choir = !sheet && _sbvViewNow(song) === 'choir', n = sheet ? _ccScSize() : _sbvFsSize();
+    var b = function(w, icon, label, o) { o = o || {}; return '<button type="button" class="sbv-fsb__b' + (o.on ? ' is-on' : '') + (o.cls ? ' ' + o.cls : '') + '" data-fs="' + w + '" aria-label="' + label + '" title="' + label + '"' + (o.off ? ' disabled' : '') + (o.on != null ? ' aria-pressed="' + !!o.on + '"' : '') + '><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + (o.txt ? '<span>' + o.txt + '</span>' : '') + '</button>'; };
+    return '<div class="sbv-fsb__g">' + b('prev', 'fa-chevron-left', 'Song before', { off: i < 1 }) +
+        '<button type="button" class="sbv-fsb__n" data-fs="songs" aria-label="Song ' + (i + 1) + ' of ' + list.length + ': the song list" title="The song list">' + (i + 1) + ' of ' + list.length + '</button>' +
+        b('next', 'fa-chevron-right', 'Next song', { off: i + 1 >= list.length }) + '</div>' +
+      '<div class="sbv-fsb__g">' + b('less', 'fa-minus', 'Smaller', { off: n <= (sheet ? -4 : 0) }) + '<span class="sbv-fsb__aa" aria-hidden="true">Aa</span>' + b('more', 'fa-plus', 'Bigger', { off: n >= (sheet ? 6 : _SBV_FS_SIZES.length - 1) }) + '</div>' +
+      '<div class="sbv-fsb__g">' + (_sbvShHas(song) ? b('sheet', sheet ? 'fa-align-left' : 'fa-music', sheet ? 'Show the words' : 'Show the sheet music', { txt: sheet ? 'Words' : 'Sheet' }) : '') +
+        (sheet || choir ? '' : b('cols', 'fa-table-columns', 'Two columns', { on: _sbvColsOf(song), txt: '2 columns', cls: 'sbv-fsb__cols' })) +
+        b('scroll', 'fa-angles-down', 'Auto scroll', { on: !!_asc && _asc.kind === 'song', txt: 'Auto scroll' }) + '</div>' +
+      b('exit', 'fa-compress', 'Leave full screen', { txt: 'Exit', cls: 'sbv-fsb__x' });
+  }
+  function _sbvFsPaint() {
+    var m = document.getElementById('songbookLiveModal'), bar = document.getElementById('sbvFsBar'), x = document.getElementById('sbvFsX');
+    if (!_sbvFs.on || !m || !_sbmSong()) { if (bar) bar.remove(); if (x) x.remove(); return; }
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'sbvFsBar'; bar.className = 'sbv-fsb'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Full screen');
+      bar.addEventListener('click', function(e) { var q = e.target.closest ? e.target.closest('[data-fs]') : null; if (q && !q.disabled) _sbvFsDo(q.getAttribute('data-fs')); });
+      m.appendChild(bar);
+      x = document.createElement('button'); x.type = 'button'; x.id = 'sbvFsX'; x.className = 'sbv-fsx'; x.title = 'Leave full screen'; x.setAttribute('aria-label', 'Leave full screen'); x.innerHTML = '<i class="fa-solid fa-compress" aria-hidden="true"></i>';
+      x.addEventListener('click', function() { sbmFullScreen(false); });
+      m.appendChild(x);
+    }
+    var at = bar.contains(document.activeElement) ? document.activeElement.getAttribute('data-fs') : '', html = _sbvFsBarHtml();
+    if (bar.__html === html) return;
+    bar.innerHTML = html; bar.__html = html;
+    if (at) { var f = bar.querySelector('[data-fs="' + at + '"]'); if (f && !f.disabled) f.focus({ preventScroll: true }); }
+  }
+  function _sbvFsDo(w) {
+    var song = _sbmSong(), sheet = _sbvShOn(song);
+    if (w === 'exit') { sbmFullScreen(false); return; }
+    if (w === 'prev' || w === 'next') _sbvFsSong(w === 'next' ? 1 : -1);
+    else if (w === 'songs') sbmContents();
+    else if (w === 'less' || w === 'more') {
+      var at = _sbvFsAt(), d = w === 'more' ? 1 : -1;
+      if (sheet) sbvShSize(d); else { _sbvFsSize(_sbvFsSize() + d); _sbvFsFit(); }
+      _sbvFs.keep = { at: at, set: null, until: Date.now() + 900 }; _sbvFsKeep();
+    }
+    else if (w === 'sheet') {
+      // the same verse of the other: they have the same sections, or its top
+      var was = _sbvFsHeads(), i = _sbvFsHeadAt(was), root = document.getElementById('sbmRoot');
+      _sbvShPut(song, !sheet); _sbmRender();
+      var now = _sbvFsHeads(); root.scrollTop = 0;
+      if (i > 0 && now.length === was.length) { _sbvFs.keep = { at: { el: now[i], f: 0 }, set: null, until: Date.now() + 1400 }; _sbvFsKeep(); }
+    }
+    else if (w === 'cols') { _sbvFsColsPut(!_sbvColsOf(song)); _sbvFsFit(); }
+    else if (w === 'scroll') sbmScroll('song');
+    _sbvFsPaint(); _sbvFsWake();
+  }
+  // The song's name at the head of its words: in the page always, shown full
+  // screen, where the header is not.
+  function _sbvFsHeadHtml(song, idx, md) {
+    var key = _sbSungKey(song), bits = [key ? 'Key ' + key : '', song.artist || '', _sbmPlaceLabel(song), md ? 'Medley, ' + (md.at + 1) + ' of ' + md.n : ''].filter(Boolean);
+    return '<div class="sbv-fsh"><h2>' + escapeHtml(song.title || 'Song ' + (idx + 1)) + '</h2>' + (bits.length ? '<p>' + bits.map(escapeHtml).join('<i aria-hidden="true"></i>') + '</p>' : '') + '</div>';
+  }
+
+  // ---- keys, taps and scrolling ----
+  // Something is over the song -- a chord's card, an editor, a question: the
+  // keys are its own.
+  function _sbvFsUnder() {
+    var m = document.getElementById('songbookLiveModal'), el = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+    return !!document.getElementById('sbmSheet') || (!!el && !!m && !m.contains(el) && el !== document.documentElement && el !== document.body);
+  }
+  function _sbvFsKey(e) {
+    if (!_sbvFs.on || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target, tag = t && t.tagName, k = e.key;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable) || _sbvFsUnder()) return;
+    if ((k === ' ' || k === 'Enter') && tag === 'BUTTON') return;
+    if (k === 'Escape') { if (_sbmDraw) sbmDraw(false); else sbmFullScreen(false); }
+    else if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) sbmFsTurn(1);
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === ' ') sbmFsTurn(-1);
+    else if (k === '+' || k === '=') _sbvFsDo('more');
+    else if (k === '-') _sbvFsDo('less');
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  }
+  function _sbvFsBind() {
+    var root = document.getElementById('sbmRoot'), F = _sbvFs;
+    if (!root || root.__sbvFs) return;
+    root.__sbvFs = true;
+    document.addEventListener('keydown', _sbvFsKey, true);
+    var gone = function() { if (!(document.fullscreenElement || document.webkitFullscreenElement) && F.dev && F.on) { F.dev = false; sbmFullScreen(false); } };
+    document.addEventListener('fullscreenchange', gone); document.addEventListener('webkitfullscreenchange', gone);
+    document.addEventListener('visibilitychange', function() { if (F.on) _sbvFsAwake(); });
+    // Read down, the bar steps out of the way; back up a little, and it is there.
+    root.addEventListener('scroll', function() {
+      if (!F.on) return;
+      var y = root.scrollTop, d = y - F.y;
+      // (moving up by itself it is not the reader reading on: the bar has its time)
+      if (d > 6) { F.y = y; if (!F.keep && !(_asc && _asc.kind === 'song' && !_asc.off && !_asc.down)) _sbvFsHush(); } else if (d < -40) { F.y = y; if (!F.keep) _sbvFsWake(); }
+    }, { passive: true });
+    // A tap on the page has the buttons come and go; a chord, a button or the
+    // music has its own.
+    root.addEventListener('click', function(e) {
+      if (!F.on || _sbmDraw || (e.target.closest && e.target.closest('button, a, input, select, label, .sbv-ch, .cc-mk'))) return;
+      var m = document.getElementById('songbookLiveModal');
+      if (m.classList.contains('is-bar') && !e.target.closest('[data-sh-m]')) _sbvFsHush(); else _sbvFsWake();
+    });
+    root.addEventListener('pointermove', function(e) { if (F.on && e.pointerType === 'mouse' && !e.buttons && e.clientY > window.innerHeight - 110) _sbvFsWake(); });
+  }
 
   // ---- the tiles: what to do with the song ----
   var _sbvNewTakeAt = 0;
@@ -82497,7 +82813,7 @@ var WO = (function() {
         '<button class="sbm-btn sbm-btn--ghost sbm-top__print" onclick="WO.sbSavePDF()" title="Print, PDF or Word \u2014 as Words, Choir or 2 Col" aria-label="Print, PDF or Word"><i class="fa-solid fa-file-pdf"></i><span class="lbl">PDF / Word</span></button>' +
         '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbOpenPlaylist()" title="Playlist"><i class="fa-solid fa-headphones"></i><span class="lbl">Playlist</span></button>' +
         '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbProjectMenu(this)" title="Project the songbook \u2014 lyrics only, full screen"><i class="fa-solid fa-display"></i><span class="lbl">Project</span></button>' +
-        '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbOpenFullscreen()" title="Read in full screen" aria-label="Read in full screen"><i class="fa-solid fa-expand"></i></button>' +
+        '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbmFullScreen()" title="Full screen: the song alone" aria-label="Full screen"><i class="fa-solid fa-expand"></i></button>' +
         '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbmMore()" title="More"><i class="fa-solid fa-ellipsis"></i><span class="lbl">More</span></button>' +
         '<button class="sbm-top__saved" id="sbmSaveStatus" onclick="WO.sbSaveOrder()" title="Save changes"><i class="fa-solid fa-circle-check"></i>' + escapeHtml(status || 'Saved') + '</button>' +
         '<button class="sbm-hero__close sbm-top__close" onclick="WO.closeSongbook()" aria-label="Close songbook"><i class="fa-solid fa-xmark"></i></button></div></div>';
@@ -82602,7 +82918,7 @@ var WO = (function() {
           ? _sbStripTrailingEmptyHtml(s.richLyrics)
           : formatLyricsWithHighlights(_sbStripTrailingEmptyText(s.lyrics || ''));
         if (steps !== 0) lyricsHtml = _sbTransposeHtml(lyricsHtml, steps);
-        var noChords = view === 'lyrics', cols = s.sbLyricsColumns === 2;
+        var noChords = view === 'lyrics', cols = _sbvColsOf(s);
         out += '<div class="sbm-card sbm-card--follow" data-sbm-song="' + id + '">' +
           '<div class="sbm-lyrics' + (_sbmFontNow().mono ? '' : ' sbv-serif') + (noChords ? ' sbm-lyrics--nochords' : '') + (cols ? ' sbm-lyrics--cols' : '') + '" style="' + _sbvLyricsStyle() + '">' + lyricsHtml + '</div></div>';
       }
@@ -82660,7 +82976,7 @@ var WO = (function() {
     _sbmDblBind(root);
     setTimeout(function() { _sbmLDBind(root); }, 0);
     modal.classList.add('sbm-on');
-    root.style.setProperty('--sbm-lyrics-scale', String(_sbmScale));
+    root.style.setProperty('--sbm-lyrics-scale', String(_sbvScaleNow()));
 
     var V = window.lhcVoiceLines;
     var list = _sbmSongs();
@@ -82688,6 +83004,7 @@ var WO = (function() {
     var head0 = _sbvHeadHtml(orderTitle, '', false);
 
     if (!song) {
+      if (_sbvFs.on) setTimeout(function() { sbmFullScreen(false); }, 0);
       html += '<div class="sbm-stack sbv-stack"><div class="sbm-card">' + (_sbmOrderBook()
         ? '<p class="sbm-empty">No songs in this service yet.</p><button class="sbm-btn sbm-btn--primary sbm-btn--block" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add a song</button>'
         : '<p class="sbm-empty">This songbook is empty.</p><button class="sbm-btn sbm-btn--primary sbm-btn--block" onclick="WO.sbmAddSong()"><i class="fa-solid fa-plus"></i>Add a song</button>') + '</div></div>';
@@ -82712,7 +83029,7 @@ var WO = (function() {
     // desk has the song list beside it, so no Songs button there.
     var head = _sbvHeadHtml(orderTitle, _sbvNavHtml(idx, list, !wide) + _sbvSongHtml(song, idx, mdHere), wide);
 
-    html += '<div class="sbm-stack sbv-stack">';
+    html += '<div class="sbm-stack sbv-stack">' + _sbvFsHeadHtml(song, idx, mdHere);
 
     // -- the controls card: Transpose, Key, View, Font, the chords switch --
     var hasChoir = _sbSongHasChoir(song);
@@ -82726,7 +83043,7 @@ var WO = (function() {
     // character grid (gotcha 38); _sbvFitPlace puts each chord over its letter.
     var serif = !_sbmFontNow().mono;
     var choirNoCh = _sbvChoirNoChords() ? ' sbv-choir-noch' : '';
-    var bookBtn = '<button type="button" class="sbv-book" onclick="WO.sbmBookMode()" title="Book Mode: the songbook full screen, at this song" aria-label="Book Mode"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>';
+    var bookBtn = '<button type="button" class="sbv-book" onclick="WO.sbmFullScreen()" title="Full screen: the song alone" aria-label="Full screen"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>';
 
     // -- the words --
     // Choir is the score alone; Chords + Lyrics ('both') and Lyrics are the
@@ -82737,6 +83054,7 @@ var WO = (function() {
     var showScore = hasChoir && view === 'choir' && !showSheet;
     if (showSheet) html += _sbvShHtml(song);
     if (showLyrics) {
+      cols = _sbvColsOf(song);
       var lyricsHtml = _sbmLyricsSource(song);
       if (steps !== 0) lyricsHtml = _sbTransposeHtml(lyricsHtml, steps);
       var noChords = (view === 'lyrics');
@@ -82770,6 +83088,7 @@ var WO = (function() {
       : head + html;
     setTimeout(_ccDecorate, 30);
     if (showSheet) _sbvShMount();
+    _sbvFsPaint();
 
     var ly = document.getElementById('sbmLyrics');
     if (ly && typeof sbApplySectionBadges === 'function') sbApplySectionBadges(ly);
@@ -101765,15 +102084,6 @@ var WO = (function() {
     // an instrument's part (print and Word): its chords in place of the song's
     if (part) _sbPartInto(box, song, part, steps);
     return box.innerHTML;
-  }
-  // From the song's tile: the book at this song.
-  function sbmBookMode() {
-    var song = _sbmSong();
-    sbOpenFullscreen(song ? song.id : '');
-    if (!_sbBkOpen()) return;
-    var seen = false;
-    try { seen = localStorage.getItem('lhc_sb_book_hint') === '1'; localStorage.setItem('lhc_sb_book_hint', '1'); } catch (e) {}
-    if (!seen) showToast('Double-click (or double-tap) the words to draw on them. Hold a line to type over it.', 'info', { duration: 7000 });
   }
   // After every page drawn: its drawings, and the pen if it is out.
   function _sbBkMount() {
@@ -137676,7 +137986,7 @@ var WO = (function() {
     sbTaBoxPointerDown: sbTaBoxPointerDown,
     sbSaveOrder: sbSaveOrder,
     sbOpenFullscreen: sbOpenFullscreen,
-    sbmBookMode: sbmBookMode,
+    sbmFullScreen: sbmFullScreen, sbmFsTurn: sbmFsTurn,
     sbNpNewLine: sbNpNewLine, sbNpSave: sbNpSave, sbNpCancel: sbNpCancel,
     sbChNpTogether: sbChNpTogether, sbChNpTurns: sbChNpTurns,
     sbFsClose: sbFsClose,
@@ -171149,7 +171459,8 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbv-sh__d .cc-in { width: auto; min-height: 36px; padding: 4px 8px; font-size: 13px; }
 .sbv-sh .cc-ps-music { margin: 0; padding: 0; border: 0; border-radius: 0; min-height: 90px; background: none; }
 .sbv-sh__gap { margin: 6px 0; font: italic 13.5px/1.4 Georgia, serif; color: #6b6558; }
-@media (max-width: 600px) { .sbv-sh__d { margin-left: 0; } }
+@media (max-width: 600px) { .sbv-sh__d { margin-left: 0; } .sbv-sh__h { gap: 8px 6px; } }
+@media (max-width: 430px) { .sbv-sh__fs { min-width: 42px; justify-content: center; } .sbv-sh__fs span { display: none; } }
 /* A sheet opened on a wide screen is a card in the middle, not a drawer at the bottom. */
 @media (min-width: 821px) {
   .sbm-sheet { left: 50%; right: auto; bottom: auto; top: 50%; transform: translate(-50%, -50%); width: min(460px, 92vw); max-height: 84vh; border-radius: 18px; }
@@ -189427,7 +189738,8 @@ body.sbm-drawing #sbmRoot .sbv-tiles { visibility: hidden; }
   .sbv-lv i { transition: none; }
 }
 /* Jam Record keeps the Record sheet's floating Stop pill out of the way: the tile is the Stop. */
-body.sbv-jamming #sbRecFloat { display: none !important; }
+/* (full screen there is no tile: the pill is) */
+body.sbv-jamming:not(.sbv-fs-on) #sbRecFloat { display: none !important; }
 
 /* ---- Attached Resources ---- */
 #sbmRoot#sbmRoot .sbv-stack > .sbv-res { padding: 12px 10px 11px; background: var(--sbv-cream); border: 1px solid rgba(255,255,255,0.6); box-shadow: 0 4px 14px rgba(20,24,16,0.1); }
@@ -189558,6 +189870,79 @@ body.sbm-drawing .asc--song { display: none; }
   .sbv-switch__b i { display: none; }
   .sbv-tile { font-size: 8.5px; }
 }
+/* ---- Full screen: the song alone (2026-12-27, gotcha 227) ----
+   The song view with everything but the song hidden, on white: nothing is
+   drawn again, so the words, chords, score, sheet and drawings are the
+   songbook's own. */
+.sbv-fsh { display: none; }
+#songbookLiveModal.sbv-fs #sbmRoot { background: #fff; overscroll-behavior: contain; }
+#songbookLiveModal.sbv-fs #sbmRoot :is(.sbm-top, .sbm-side, .sbv-head, .sbv-ctl, .sbv-tiles, .sbv-res, .sbv-notes, .sbv-book, .sbv-parts, .sbv-sh__h, .sbm-inst, .sbm-sec-edit, .sbm-sec-mic, .sbm-sec-takes, .vl-rec, .sbm-follow__open, .sbm-choir-start) { display: none !important; }
+#songbookLiveModal.sbv-fs #sbmRoot .sbm-wide { display: block; }
+#songbookLiveModal.sbv-fs #sbmRoot .sbm-main { max-width: none; padding: 0; }
+#songbookLiveModal.sbv-fs #sbmRoot#sbmRoot .sbv-stack { gap: 0; box-sizing: border-box; width: 100%; max-width: 1180px; margin: 0 auto; padding: calc(18px + env(safe-area-inset-top, 0px)) clamp(16px, 4vw, 48px) calc(110px + env(safe-area-inset-bottom, 0px)); }
+#songbookLiveModal.sbv-fs #sbmRoot#sbmRoot .sbv-stack:has(> .sbv-sheet) { max-width: 1840px; padding-left: clamp(8px, 2.4vw, 44px); padding-right: clamp(8px, 2.4vw, 44px); }
+#songbookLiveModal.sbv-fs #sbmRoot#sbmRoot .sbv-stack:has(> .sbv-words > .sbm-lyrics--cols) { max-width: 1560px; }
+#songbookLiveModal.sbv-fs #sbmRoot#sbmRoot .sbv-stack > :is(.sbv-words, .sbm-card--follow) { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+#songbookLiveModal.sbv-fs .sbv-fsh { display: block; margin: 0 0 14px; padding: 0 52px 10px 0; border-bottom: 1px solid var(--sbv-hair); }
+.sbv-fsh h2 { margin: 0; font: 600 27px/1.15 var(--sbv-serif); color: var(--sbv-green); letter-spacing: -0.005em; overflow-wrap: anywhere; }
+.sbv-fsh p { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 9px; margin: 6px 0 0; font: 600 13px/1.3 var(--sbv-ui); color: var(--sbv-muted); }
+.sbv-fsh p i { width: 4px; height: 4px; border-radius: 50%; background: var(--sbv-gold); }
+/* a medley's next song: its name as the first's */
+#songbookLiveModal.sbv-fs #sbmRoot .sbm-follow { margin: 30px 0 14px; padding: 0 0 10px; border-radius: 0; border-bottom: 1px solid var(--sbv-hair); background: none; box-shadow: none; }
+#songbookLiveModal.sbv-fs #sbmRoot .sbm-follow__kicker { color: #8a6420; }
+#songbookLiveModal.sbv-fs #sbmRoot .sbm-follow__t { flex: 0 1 auto; font: 600 27px/1.15 var(--sbv-serif); color: var(--sbv-green); }
+#songbookLiveModal.sbv-fs #sbmRoot .sbm-follow .sbm-badge--key { background: var(--sbv-pill); color: var(--sbv-pill-ink); }
+/* nothing beside a heading or a line to keep room for */
+#songbookLiveModal.sbv-fs #sbmRoot .sbm-lyrics .wo-lyrics-section-header { margin-right: 0 !important; padding-right: 0 !important; }
+#songbookLiveModal.sbv-fs #sbmRoot .sbm-score .vl-ln .vl-words::before { content: none !important; }
+/* a finger across the song changes song; up and down is the page's */
+#songbookLiveModal.sbv-fs #sbmRoot :is(.sbm-main, .sbv-stack, .sbm-card, .sbv-fsh) { touch-action: pan-y pinch-zoom; }
+/* the rows of chords as large as the words are made */
+#songbookLiveModal.sbv-fs #sbmRoot :is(#sbmLyrics, .sbm-lyrics).sbv-serif:not(.sbm-lyrics--nochords) .wo-lyrics-chord-line { height: calc(17px * var(--sbm-lyrics-scale, 1) * var(--sbv-lf, 1)); }
+#songbookLiveModal.sbv-fs #sbmRoot .sbv-serif .sbv-ch { line-height: calc(17px * var(--sbm-lyrics-scale, 1) * var(--sbv-lf, 1)); }
+#songbookLiveModal.sbv-fs #sbmRoot.sbm--wide :is(#sbmLyrics, .sbm-lyrics).sbv-serif:not(.sbm-lyrics--nochords) .wo-lyrics-chord-line { height: calc(19px * var(--sbm-lyrics-scale, 1) * var(--sbv-lf, 1)); }
+#songbookLiveModal.sbv-fs #sbmRoot.sbm--wide .sbv-serif .sbv-ch { line-height: calc(19px * var(--sbm-lyrics-scale, 1) * var(--sbv-lf, 1)); }
+#songbookLiveModal.sbv-fs #sbmRoot .sbv-serif .wo-lyrics-empty-line { height: calc(12px * var(--sbm-lyrics-scale, 1)) !important; }
+#songbookLiveModal.sbv-fs #sbmRoot .sbm-ir { line-height: calc(19px * var(--sbm-lyrics-scale, 1)); }
+/* the bar at the foot, and the way out in the corner */
+.sbv-fsb {
+  position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 45; display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 16px); padding: 6px;
+  border-radius: 999px; background: #0b291c; color: #f4ecdc; box-shadow: 0 10px 30px rgba(8,35,26,0.35); font: 600 14px/1 Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  opacity: 0; visibility: hidden; transform: translate(-50%, 14px); transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
+}
+#songbookLiveModal.is-bar .sbv-fsb { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 0.16s ease, transform 0.16s ease; }
+.sbv-fsb__g { display: flex; align-items: center; gap: 4px; }
+.sbv-fsb__g:empty { display: none; }
+.sbv-fsb__g + .sbv-fsb__g { padding-left: 6px; border-left: 1px solid rgba(244,236,220,0.22); }
+.sbv-fsb button { height: 44px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 22px; background: transparent; color: inherit; font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sbv-fsb button:hover:not(:disabled) { background: rgba(244,236,220,0.14); }
+.sbv-fsb button:active:not(:disabled) { background: rgba(244,236,220,0.26); }
+.sbv-fsb button:disabled { opacity: 0.35; cursor: default; }
+.sbv-fsb button:focus-visible, .sbv-fsx:focus-visible { outline: 2px solid #ffd98a; outline-offset: 2px; }
+.sbv-fsb button.is-on { background: #c9a45c; color: #10291c; }
+.sbv-fsb .sbv-fsb__n { min-width: 64px; font-variant-numeric: tabular-nums; }
+.sbv-fsb__aa { font: 600 17px/1 'Source Serif 4', Georgia, serif; opacity: 0.85; }
+.sbv-fsb .sbv-fsb__x { padding: 0 16px; background: #f4ecdc; color: #0b291c; }
+.sbv-fsb .sbv-fsb__x:hover:not(:disabled) { background: #fff; }
+.sbv-fsx {
+  position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 44; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid #d9ccb6; border-radius: 12px; background: rgba(255,255,255,0.86); color: #3d3a33; font-size: 15px; cursor: pointer; opacity: 0.45; transition: opacity 0.16s ease; -webkit-tap-highlight-color: transparent;
+}
+.sbv-fsx:hover, .sbv-fsx:focus-visible, #songbookLiveModal.is-bar .sbv-fsx { opacity: 1; }
+body.sbm-drawing :is(.sbv-fsb, .sbv-fsx) { display: none; }
+/* Auto scroll's bar over it; while the song is read, its pause alone, in the corner */
+#songbookLiveModal.sbv-fs .asc--song { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+#songbookLiveModal.sbv-fs.is-bar .asc--song { right: 50%; transform: translateX(50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+#songbookLiveModal.sbv-fs:not(.is-bar) .asc--song { padding: 3px; }
+#songbookLiveModal.sbv-fs:not(.is-bar) .asc--song :is(.asc__n, .asc__b:not(.asc__b--go)) { display: none; }
+@media (max-width: 1100px) { .sbv-fsb button > span { display: none; } .sbv-fsb .sbv-fsb__x { padding: 0; } }
+@media (max-width: 700px) { .sbv-fsb .sbv-fsb__cols { display: none; } }
+@media (max-width: 440px) {
+  .sbv-fsb { gap: 2px; padding: 5px; } .sbv-fsb__g { gap: 0; } .sbv-fsb__g + .sbv-fsb__g { padding-left: 2px; }
+  .sbv-fsb button { min-width: 40px; padding: 0 4px; } .sbv-fsb .sbv-fsb__n { min-width: 48px; font-size: 13px; } .sbv-fsb__aa { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .sbv-fsb, #songbookLiveModal.is-bar .sbv-fsb, .sbv-fsx { transition: none; } }
+@media print { .sbv-fsb, .sbv-fsx { display: none; } }
 </style>
 <style id="cc-css">
 /* ==================== CHORD CARDS (2026-12-15, gotcha 174) ==================== */

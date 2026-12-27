@@ -154,7 +154,7 @@ function world(opts) {
     showToast: (m, k, o) => log.push(['toast', m, !!(o && o.onAction)]),
     sbIsNativelyEmbeddable: () => false, sbBuildEmbedUrl: u => u,
     _SBM_NOTE: '',
-    _sbLiveFullscreen: !!opts.projecting, _sbmPageView: false,
+    _sbLiveFullscreen: !!opts.projecting, _sbmPageView: false, _sbvFs: { on: false }, sbmFullScreen: () => {},
     _sbmPdf: opts.pdf || null,
   };
   const names = Object.keys(env);

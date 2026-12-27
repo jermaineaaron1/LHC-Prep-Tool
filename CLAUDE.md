@@ -393,7 +393,7 @@ than a bash heredoc, which quietly eats a level of backslashes.
      as the song needs (gotcha 53). Jam Record starts a whole-song take at
      once, the tile pulsing red with a timer and level bars; the kind of take
      is chosen in the Record sheet (More). A past version's Use shows a small
-     card first, its key and first lines (`sbVerPeek`). Book Mode is the
+     card first, its key and first lines (`sbVerPeek`). **Full screen** is the
      corner button of the words' card; Browse online and Medley are in
      More, every icon there in a colour of its own (gotchas 69, 72, 153). A song's videos are the YouTube tile
      (`sbmVideos`: one plays at once, several are listed; a song with none is
@@ -450,8 +450,13 @@ than a bash heredoc, which quietly eats a level of backslashes.
      was sung before pulses its badge, and a finger shows where to tap
      (once a device); every take says which service it was made for,
      another service's marked (gotcha 72).
-     **Book Mode** (a tile after YouTube, `sbmBookMode`) opens the songbook
-     full screen at the song in front. A double-click -- a double tap on a
+     **Full screen** (`sbmFullScreen`: the words' corner, the sheet's bar, the
+     top bar, More) is the song view with everything but the song hidden --
+     the same words, chords, score, sheet and drawings -- with a small bar
+     that comes and goes: songs, size, Words / Sheet, two columns, Auto
+     scroll, Exit. Keys and pedals turn a page and go on into the next song,
+     a swipe changes song (gotcha 227). **Book Mode** (A4 pages, one at a
+     time) is Page view's full screen since 2026-12-27. A double-click -- a double tap on a
      phone -- on a song's words starts drawing, the song view's own drawings
      shown and drawn on (gotcha 64); holding the words about half a second
      makes the whole song a notepad. Holding a CHOIR page does the same for
@@ -13920,6 +13925,44 @@ the anon key -- verify as `postgres`, not as the app.
       letters fit (`rest`): with "To Coda" lost, a song's way back was cut short.
     Section 5 of `tools/songsheet-read-harness.js`, on words drawn as ink and
     told in the wrong place.
+
+227. **The Songbook's full screen is the song view with the rest hidden.** From
+    the operator (2026-12-27), on Book Mode's A4 page on black: "I want it to
+    conform to the songbook view rather than this fullscreen view. I like the
+    way and to font size and layout of the songbook so I want the full screen
+    to hide all the other features to give more emphasis on the chords and
+    lyrics (and sheets)"; and a Full screen button drawn beside the sheet's
+    size.
+    - **It is a class** (`sbv-fs` on `#songbookLiveModal`, `sbmFullScreen`),
+      never a view of its own: nothing is drawn again, so the holds, taps,
+      drawings, chord cards, a key moved on another device and Auto scroll are
+      the song view's. Anything new in the song view that is not the song goes
+      in the list of what `sbv-css` hides under `.sbv-fs`.
+    - **What a tile did must not be stranded**: Jam Record's tile is hidden, so
+      the floating Stop shows (`body.sbv-fs-on`); a link shown to everyone is a
+      toast, and opening it leaves full screen; hints that ring a tile stand
+      down (`_sbmCoachBusy`). The way out stays in the corner (`#sbvFsX`)
+      while the bar (`#sbvFsBar`) goes after four seconds, or on reading on;
+      a tap on the page, or back up a little, brings it.
+    - **A page turn** (`_sbvFsTurn`, pure, over `_sbvFsRows`: a chord line with
+      its words, a moment of the score, a line of music) puts the first row
+      not wholly in sight at the top. At the end it is the next song -- after
+      a medley, the song after the medley, which has just been read down.
+    - **The size is full screen's alone**, this device's (`lhc_sbm_fs_size`,
+      `_sbvScaleNow`), through `--sbm-lyrics-scale`, which had been 1 for good:
+      the rows of chords were fixed heights and had to be made to grow with
+      it. So are two columns, for the visit. The songbook keeps its own.
+    - It is the DEVICE'S full screen of the whole page (as `_ccFs`), so toasts
+      and sheets need no moving about, as Book Mode's overlay did (gotcha 64);
+      an iPhone has none and fills its window.
+    - Coming and going, and changing the size or between words and sheet, the
+      line being read stays (`_sbvFsAt`, `_sbvFsKeep`: put there again as the
+      music is drawn, until the reader moves the page).
+    - The read-only preview takes no presses on the song view (gotcha 214):
+      inject `html.sbm-preview #sbmRoot#sbmRoot * { pointer-events: auto
+      !important }` there first.
+    `tools/songbook-full-screen-harness.js` checks it (77 checks), with 26
+    mutation cases.
 
 ## Quick Commands for Claude Code
 

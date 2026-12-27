@@ -170,6 +170,7 @@ function env() {
     function _ccL() { return window.lhcChords; }
     function _ccBook() { return _ccL().book(stored); }
     function _ccMe() { return 'Ada'; }
+    function _sbvScaleNow() { return 1; }   // the songbook's own size (full screen may be larger)
     function _ccOrd(n) { return n + 'th'; }
     function _ccSteps() { return 2; }
     function _ccRows() { return _ccL().rowsOf(SONG); }

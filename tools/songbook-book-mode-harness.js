@@ -53,15 +53,16 @@ function run(label, fnSrc, params, args, extra) {
   catch (e) { return { __err: e.message }; }
 }
 
-console.log('A tile on every song, opening the book at it');
+console.log('The song view opens its own full screen; the A4 pages keep this one');
 const render = fn('_sbmRender');
-// (Since 2026-12-12, gotcha 153: a button in the corner of the words' card,
-// on the lyrics, the score and a song with no parts yet; hidden while drawing.)
-check('every card of words has Book Mode in its corner',
-  /var bookBtn = '<button type="button" class="sbv-book" onclick="WO\.sbmBookMode\(\)"/.test(render) && (render.match(/id="sbmWordsCard">' \+ bookBtn/g) || []).length === 3 &&
+// (Since 2026-12-27, gotcha 227: the song view's corner button, top bar and
+// More open the song alone, full screen; this book of A4 pages is Page
+// view's, from its More menu.)
+check('every card of words has the full screen in its corner',
+  /var bookBtn = '<button type="button" class="sbv-book" onclick="WO\.sbmFullScreen\(\)"/.test(render) && (render.match(/id="sbmWordsCard">' \+ bookBtn/g) || []).length === 3 &&
   has(/body\.sbm-drawing #sbmRoot \.sbv-book \{ display: none; \}/));
-check('...and in More', /'WO\.sbmCloseSheet\(\);WO\.sbmBookMode\(\)'/.test(fn('sbmMore')));
-check('...and it is on WO', has(/\n    sbmBookMode: sbmBookMode,\n/));
+check('...and in More', /'WO\.sbmCloseSheet\(\);WO\.sbmFullScreen\(\)'/.test(fn('sbmMore')));
+check('the A4 pages\' own menu opens the book', has(/<button onclick="WO\.sbOpenFullscreen\(\);WO\.sbToggleMore\(\)"/) && has(/\n    sbOpenFullscreen: sbOpenFullscreen,/));
 const open = fn('sbOpenFullscreen');
 const startSrc = (open.match(/if \(typeof startSongId === 'string' && startSongId\) \{[^]*?\n    \}/) || [''])[0];
 if (startSrc) {
@@ -71,7 +72,6 @@ if (startSrc) {
 } else check('sbOpenFullscreen takes the song to open at', false);
 // (Since 2026-11-07 a page with no zoom of its own takes the last one set before it.)
 check('...with the zoom for that page, not the first', /_sbFsZoom = _sbFsZoomAt\(_sbFsPageZooms, _sbFsIdx, _sbFsFitZoom\);/.test(open));
-check('sbmBookMode opens it at the song in front', /sbOpenFullscreen\(song \? song\.id : ''\);/.test(fn('sbmBookMode')));
 
 // From the operator (2026-11-07): a zoom set on a page carries on to the
 // pages after it until it is changed on one of them, and every change is
