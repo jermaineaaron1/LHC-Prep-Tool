@@ -143,9 +143,9 @@ check('  one at a time: a second ends the first, timers and all, before it start
   /if \(_sfDemoEnd\) _sfDemoEnd\(true\);/.test(demo) && /if \(_sfDemoEnd === end\) _sfDemoEnd = null;/.test(demo) && /_sfDemoEnd = end;/.test(demo));
 check('  gone the moment the box is touched, typed in, or the page moves',
   /inp\.addEventListener\('focus', end\);/.test(demo) && /inp\.addEventListener\('input', end\);/.test(demo) &&
-  /field\.addEventListener\('pointerdown', end\);/.test(demo) && /window\.addEventListener\('scroll', end, true\);/.test(demo));
+  /document\.addEventListener\('pointerdown', end, true\);/.test(demo) && /window\.addEventListener\('scroll', end, true\);/.test(demo));
 check('  and it lets go of every one of them', /removeEventListener\('scroll', end, true\)/.test(demo) &&
-  /inp\.removeEventListener\('focus', end\)/.test(demo) && /field\.removeEventListener\('pointerdown', end\)/.test(demo));
+  /inp\.removeEventListener\('focus', end\)/.test(demo) && /document\.removeEventListener\('pointerdown', end, true\)/.test(demo));
 check('  not over words already typed, nor a hidden box', /if \(!inp \|\| inp\.value \|\| inp\.offsetParent === null/.test(demo));
 // Nothing is in the flow and nothing takes a pointer event: that is what
 // stops this being the bubble again.
@@ -179,6 +179,26 @@ check('  leaving the Songs page takes it away at once',
   /if \(viewId !== 'songFinderView' && typeof window\._sfDemoStop === 'function'\) window\._sfDemoStop\(\);/.test(SRC));
 check('  ...and so does opening a song, which it would otherwise float over',
   /if \(typeof window\._sfDemoStop === 'function'\) window\._sfDemoStop\(\);/.test(fn('openLyricsPreviewModal') || ''));
+// (2026-12-28) A songbook opens OVER the Songs page and leaves it on: opened
+// from its link on a phone, this card lay across its song list for five
+// seconds. Its opening ends the demonstration, and it does not begin while
+// anything covers the box -- both RUN here.
+{
+  const start = fn('_sbOpenStart') || '';
+  let stops = 0;
+  const go = start ? new Function('window', 'var _sbOpening = false, _sbOpenTok = 4;\n' + start + '\nreturn [_sbOpenStart(), _sbOpening];') : () => null;
+  eq('  ...and a songbook opening over the page, whichever way it is opened', [go({ _sfDemoStop: () => { stops++; } }), stops, go({})], [[5, true], 1, [5, true]]);
+  check('  ...both ways in by that one door', ['openSongbookByOrderId', 'openSongbookStandalone'].every(n => /_sbOpenStart\(\)/.test((fn(n) || '').split('\n').slice(0, 6).join('\n'))));
+  const plays = top => {
+    let played = false;
+    const field = { contains: x => x === 'box' };
+    const inp = { value: '', offsetParent: {}, parentNode: {}, closest: () => field, getBoundingClientRect: () => ({ left: 20, top: 100, width: 200, height: 40 }) };
+    const doc = { activeElement: null, getElementById: () => null, elementFromPoint: (x, y) => (x === 120 && y === 120 ? top : 'elsewhere') };
+    new Function('$', 'document', 'STATE', '_sfTitleKey', '_sfDemoPick', '_sfDemoEnd', demo + '\n_sfSearchDemo();')(id => (id === 'searchInput' ? inp : { style: { display: 'block' } }), doc, { songs: [] }, null, () => { played = true; return null; }, null);
+    return played;
+  };
+  eq('  it plays with the box in sight, and not under a songbook or a dialogue', [plays('box'), plays('a songbook'), plays(null)], [true, false, true]);
+}
 check('  it ends NOW, not over 320ms, so nothing is seen on the next page',
   /_sfDemoEnd\(true\); \}/.test(SRC) && /if \(now === true\) \{ drop\(\); return; \}/.test(demo));
 

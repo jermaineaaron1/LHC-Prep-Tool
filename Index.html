@@ -36719,7 +36719,9 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   // It is the SONGS PAGE's demonstration, and it is a fixed card on <body>:
   // nothing else in the app would have hidden it, so leaving the page left it
   // floating over Home (the operator, 2026-12-24, with a screenshot of just
-  // that). Every way out ends it at once -- another view, and opening a song.
+  // that). Every way out ends it at once -- another view, opening a song, and
+  // a songbook opening over the page (2026-12-28: one opened from its link on a
+  // phone had this card across its song list for five seconds).
   function _sfDemoStop() { if (_sfDemoEnd) _sfDemoEnd(true); }
   window._sfDemoStop = _sfDemoStop;
 
@@ -36733,6 +36735,10 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     if (document.activeElement === inp) return;
     var row = inp.parentNode, field = inp.closest('.sf-search-field');
     if (!row || !field) return;
+    // Something is open over the page -- a songbook, a dialogue: what is on
+    // the screen where the box is must be the box.
+    var at0 = inp.getBoundingClientRect(), over = document.elementFromPoint(at0.left + at0.width / 2, at0.top + at0.height / 2);
+    if (over && !field.contains(over)) return;
     ['sfSearchDemo', 'sfSearchDemoCard'].forEach(function(id) {
       var old = document.getElementById(id);
       if (old && old.parentNode) old.parentNode.removeChild(old);
@@ -36795,7 +36801,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       if (_sfDemoEnd === end) _sfDemoEnd = null;
       timers.forEach(function(t) { clearTimeout(t); });
       inp.removeEventListener('focus', end); inp.removeEventListener('input', end);
-      field.removeEventListener('pointerdown', end);
+      document.removeEventListener('pointerdown', end, true);
       window.removeEventListener('scroll', end, true);
       field.classList.remove('sf-demo-on');
       var drop = function() {
@@ -36825,7 +36831,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     }
     inp.addEventListener('focus', end);
     inp.addEventListener('input', end);
-    field.addEventListener('pointerdown', end);
+    document.addEventListener('pointerdown', end, true);   // a touch anywhere: it may be opening something
     window.addEventListener('scroll', end, true);
   }
 
@@ -65147,7 +65153,13 @@ var WO = (function() {
     var m = $('songbookLiveModal');
     return _sbOpening && !(m && m.classList.contains('sbm-on'));
   }
-  function _sbOpenStart() { _sbOpening = true; return ++_sbOpenTok; }
+  function _sbOpenStart() {
+    // The Songs page's search demonstration is a card over everything up to
+    // z-index 9000, and a songbook opens over that page, not in place of it.
+    if (typeof window._sfDemoStop === 'function') window._sfDemoStop();
+    _sbOpening = true;
+    return ++_sbOpenTok;
+  }
   // What the loading screen says; `again`: the script a Try Again runs.
   function _sbWaitSay(icon, title, note, again) {
     var b = $('sbBody'); if (!b) return;
