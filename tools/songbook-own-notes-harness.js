@@ -260,7 +260,7 @@ section('6. the other devices');
   check('taken in quietly', J(names(E))[1], 'c:Last chorus, in G:67:own');
   E.R('_ccAdopt(r0)');
   check('...and gone when taken off there', J(names(E))[1], 'c:Last chorus, in A flat:68');
-  check('the half-minute check reads them', /select\('id,title,key,lyrics,[^']*bookPass:display_style->bookPass'\)/.test(SRC));
+  check('the half-minute check reads them', /select\('id,title,key,lyrics,[^']*bookPass:display_style->bookPass[,']/.test(SRC));
 }
 
 section('7. the question');

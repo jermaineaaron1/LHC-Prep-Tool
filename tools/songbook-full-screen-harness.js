@@ -64,7 +64,7 @@ function world(o) {
     setTimeout: (f, ms) => { calls.push(['timer', ms]); W.last = f; return calls.length; }, clearTimeout: () => {}, showToast: (t) => calls.push(['toast', t]), escapeHtml: t => String(t == null ? '' : t).replace(/</g, '&lt;'),
     _sbmBookOpen: () => o.open !== false, _sbmActive: () => o.active !== false, _sbmSong: () => songs.filter(s => s.id === W.sid)[0] || null, _sbmSongs: () => songs, _sbmViewClose: put('viewClose'), _sbmCoachClose: () => {}, _sbmRender: put('render'),
     _sbmFitChordPairs: put('fit'), _sbmEvenRows: () => {}, _sbmMarksQueue: put('marks'), _sbvShMount: put('sheetDrawn'), _sbmCardSong: c => c && c.song, _sbmSeenHere: () => true, _sbmSeenMark: () => {}, _sbmTouchUI: () => false,
-    _woMedleyOf: id => (o.medley && o.medley.indexOf(id) > -1) ? { at: o.medley.indexOf(id), n: o.medley.length } : null, sbmStep: d => { calls.push(['step', d]); const i = songs.findIndex(s => s.id === W.sid); W.sid = songs[i + d].id; }, sbmContents: put('contents'), sbvShSize: put('shSize'), sbmScroll: put('scroll'), sbmDraw: put('draw'),
+    _woMedleyOf: id => (o.medley && o.medley.indexOf(id) > -1) ? { at: o.medley.indexOf(id), n: o.medley.length } : null, sbmStep: d => { calls.push(['step', d]); const i = songs.findIndex(s => s.id === W.sid); W.sid = songs[i + d].id; }, sbmContents: put('contents'), sbvShSize: put('shSize'), sbmScroll: put('scroll'), sbmDraw: put('draw'), _ascTurn: d => { if (!o.paged) return false; calls.push(['paged', d]); return true; },
     _sbvShOn: () => W.sheet, _sbvShHas: () => !!o.has, _sbvShPut: (s, v) => { W.sheet = v; }, _sbvViewNow: () => o.view || 'both', _ccScSize: () => o.sh || 0, _sbSungKey: s => s.key || '', _sbmPlaceLabel: s => s.place || '', _sbvFsPaint: put('paint')
   };
   const names = Object.keys(env);
@@ -107,6 +107,8 @@ section('2. on into the next song');
   check('a medley has been read straight down: the song after it, not its second', did(W, 'step'), [[2]]);
   W = world({ sid: 'a', medley: ['a', 'b'] }); W.api.F.on = true; W.api._sbvFsDo('next');
   check('the button goes a song at a time, a medley\u2019s too', did(W, 'step'), [[1]]);
+  W = world({ sid: 'a', paged: true }); W.api.F.on = true; W.api.sbmFsTurn(1); W.api.sbmFsTurn(-1);
+  check('going page by page, a pedal turns its pages, and nothing else', [did(W, 'paged'), did(W, 'step')], [[[1], [-1]], []]);
   W = world({ sid: 'c' }); W.api.F.on = true; W.api.sbmFsTurn(1);
   check('after the last there is none, and it says so', [did(W, 'step'), did(W, 'toast')], [[], [['That is the last song']]]);
   W = world({ sid: 'b' }); W.api.sbmFsTurn(1);

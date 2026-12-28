@@ -68840,7 +68840,7 @@ var WO = (function() {
       lines,
       // The chord cards (display_style.chordBook) are read in the same
       // read and hashed apart: they are taken in quietly, never a banner.
-      sup.from('songs').select('id,title,key,lyrics,voice_layout,choirChords:display_style->choirChords,chordBook:display_style->chordBook,bookPass:display_style->bookPass').in('id', ids)
+      sup.from('songs').select('id,title,key,lyrics,voice_layout,choirChords:display_style->choirChords,chordBook:display_style->chordBook,bookPass:display_style->bookPass,bookScroll:display_style->bookScroll').in('id', ids)
         .then(function(r) { if (r.error) return { songs: 'na', chords: 'na', rows: null }; var d = r.data || []; return { songs: _sbmHash(_sbmLiveSongsOf(d)), chords: _sbmHash(_ccLiveOf(d)), rows: d }; })
         .catch(function() { return { songs: 'na', chords: 'na', rows: null }; }),
       book
@@ -71575,9 +71575,10 @@ var WO = (function() {
     _sbmMarksQueue();
     _sbvShMount();
     if (_ccS && !_ccDirty()) _ccPaint();
+    _ascAdopt(rows);
   }
   function _ccLiveOf(rows) {
-    return JSON.stringify((rows || []).map(function(r) { return [r.id || '', JSON.stringify(r.chordBook || null) + (r.bookPass ? JSON.stringify(r.bookPass) : '')]; })
+    return JSON.stringify((rows || []).map(function(r) { return [r.id || '', JSON.stringify(r.chordBook || null) + (r.bookPass ? JSON.stringify(r.bookPass) : '') + (r.bookScroll ? JSON.stringify(r.bookScroll) : '')]; })
       .sort(function(a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; }));
   }
 
@@ -81639,17 +81640,39 @@ var WO = (function() {
   // the written-out notes: "Can you add an auto scroll function that can
   // adjust speed for the songbook view mode and also inside the notes
   // section". The words (or the music) move up by themselves at one of ten
-  // speeds, this device's, the words' and the notes' apart; a small bar over
-  // the tiles has slower, faster, pause and stop. Moved by hand it waits, and
-  // goes on from there; it stops where the words end -- a medley's songs are
-  // one page, so it runs through them -- and with the song or the page.
+  // speeds; a small bar over the tiles has slower, faster, pause and stop.
+  // Moved by hand it waits, and goes on from there; it stops where the words
+  // end -- a medley's songs are one page, so it runs through them -- and with
+  // the song or the page.
+  //
+  // ---- or page by page, each for its own time (2026-12-28) ----
+  // The operator: "stay on the same page for 10-30 seconds and then scroll,
+  // then wait there ... repeat till the end of the song. Or for some parts of
+  // the sheet where there's a longer hold, then the user can adjust the timing
+  // accordingly. Also, save this timing". Asked, they chose everyone who opens
+  // the song in that songbook, the latest saved being the one used. So a time
+  // is kept against the LINES it is for, never against "page 3": a phone's
+  // page is half a tablet's, and full screen's is more than the song view's.
+  // A page stays for what its lines add up to. CLAUDE.md gotcha 231.
   var _ASC_PX = [5, 8, 11, 15, 20, 27, 36, 48, 64, 85], _asc = null, _ascMem = {};
+  var _ASC_SEC = 20, _ASC_LEAST = 2, _ASC_MOST = 240, _ascPend = {}, _ascSent = {}, _ascSaveT = 0, _ascSaid = '', _ascTold = false, _ascBound = false;
   function _ascN(kind, v) {
     var k = 'lhc_sbm_scroll_' + kind, n = v;
     if (n == null) { n = _ascMem[kind]; if (n == null) { try { n = parseInt(localStorage.getItem(k), 10); } catch (e) {} } n = n || (kind === 'notes' ? 5 : 4); }
     n = Math.max(1, Math.min(_ASC_PX.length, n));
     if (v != null) { _ascMem[kind] = n; try { localStorage.setItem(k, String(n)); } catch (e) {} }
     return n;
+  }
+  // This one's speed: the song's own in this songbook, else the device's.
+  function _ascSpd(A) { return A.spd != null ? A.spd : _ascN(A.kind); }
+  // How this device last had it (page by page or not, by half, how long), for
+  // a song nobody has set.
+  function _ascHabit(v) {
+    var h = _ascMem.habit;
+    if (!h) { try { h = JSON.parse(localStorage.getItem('lhc_sbm_scroll_way') || '{}'); } catch (e) {} h = h && typeof h === 'object' ? h : {}; }
+    if (v) { h = Object.assign({}, h, v); try { localStorage.setItem('lhc_sbm_scroll_way', JSON.stringify(h)); } catch (e) {} }
+    _ascMem.habit = h;
+    return h;
   }
   function _ascBox(kind) {
     if (kind !== 'notes') return document.getElementById('sbmRoot');
@@ -81658,7 +81681,7 @@ var WO = (function() {
   // Still what it was begun on.
   function _ascSame(A) { return !!A.el && A.el.isConnected && (A.kind === 'notes' ? !!_ccS && (_ccS.view === 'score' || _ccS.view === 'pass') && _ccS.view === A.view : _sbmBookOpen() && _sbmSid === A.sid); }
   // Something over it, or music playing, which scrolls its page itself.
-  function _ascBusy(A) { return A.kind === 'notes' ? !!_ccNow : !!_sbmDraw || !!document.getElementById('sbmSheet') || !!document.getElementById('sbmView'); }
+  function _ascBusy(A) { return !!A.pan || (A.kind === 'notes' ? !!_ccNow : !!_sbmDraw || !!document.getElementById('sbmSheet') || !!document.getElementById('sbmView')); }
   // How far it goes: the last words clear of the tiles, else the page's end.
   function _ascEnd(A) {
     var el = A.el, most = Math.max(0, el.scrollHeight - el.clientHeight); if (A.kind === 'notes') return most;
@@ -81674,17 +81697,327 @@ var WO = (function() {
     A.raf = requestAnimationFrame(_ascTick);
     if (!_ascSame(A)) { _ascStop(); return; }
     var dt = Math.min(0.25, Math.max(0, now - (A.t || now)) / 1000), el = A.el; A.t = now;
+    if (A.glide && !A.down) _ascGlide(A, now);
     if (A.off || A.done) return;
     if (!(now - A.asked < 1500)) { A.asked = now; _ascAwake(A); }
     // moved by hand: it waits a moment, and goes on from there
     if (A.down) A.hold = now + 700;
     else if (now >= A.hold && Math.abs(el.scrollTop - A.set) > 2) A.hold = now + 600;
-    if (now < A.hold || _ascBusy(A)) { A.pos = A.set = el.scrollTop; return; }
+    if (now < A.hold || _ascBusy(A)) { if (now < A.hold) A.glide = null; A.pos = A.set = el.scrollTop; A.moved = true; return; }
+    if (A.way === 'page') { _ascPage(A, now, dt); return; }
     if (!(now - A.looked < 400)) { A.looked = now; A.end = _ascEnd(A); }
-    var q = _ascNext(A.pos, _ascN(A.kind), dt, A.end);
+    var q = _ascNext(A.pos, _ascSpd(A), dt, A.end);
     A.pos = q.pos; el.scrollTop = q.pos; A.set = el.scrollTop;
     if (q.done) { A.done = true; _ascAwake(A, true); _ascPaint(); }
   }
+
+  // ---- what is kept for a song in a songbook ----
+  // songs.display_style.bookScroll = { <songbook>: { way: 'page' | 'flow', half:
+  // on by half a page, spd / spn: the speed over the words / over the notes, v: {
+  // words | choir | sheet: { sec: how long a page stays, n: how many lines (or
+  // bars) a page held where that was said, own: { <line>: seconds } } }, by,
+  // when } }. Read with care: the page's key can write there.
+  function _ascClean(raw) {
+    var isO = function(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }, o = isO(raw) ? raw : {}, out = { v: {} };
+    var num = function(x, lo, hi) { x = typeof x === 'number' ? x : NaN; return x >= lo ? Math.min(hi, x) : null; };
+    if (o.way === 'page' || o.way === 'flow') out.way = o.way;
+    if (o.half != null) out.half = !!o.half;
+    ['spd', 'spn'].forEach(function(k) { var n = num(o[k], 1, _ASC_PX.length); if (n != null) out[k] = Math.round(n); });
+    ['words', 'choir', 'sheet'].forEach(function(w) {
+      var q = isO(o.v) ? o.v[w] : null; if (!isO(q)) return;
+      var z = { own: {} }, s = num(q.sec, _ASC_LEAST, _ASC_MOST), n = num(q.n, 0.01, 1e4);
+      if (s != null) { z.sec = s; if (n != null) z.n = n; }
+      if (isO(q.own)) Object.keys(q.own).forEach(function(k) { var t = num(q.own[k], 0, _ASC_MOST); if (t != null) z.own[k] = t; });
+      out.v[w] = z;
+    });
+    if (typeof o.by === 'string') out.by = o.by.slice(0, 60);
+    if (typeof o.when === 'string') out.when = o.when;
+    return out;
+  }
+  // What was changed here laid over what is kept, so another device's stay. A
+  // line's own time given as null is taken off.
+  function _ascOver(raw, ch) {
+    var o = _ascClean(raw); ch = ch || {};
+    ['way', 'half', 'spd', 'spn', 'by', 'when'].forEach(function(k) { if (ch[k] != null) o[k] = ch[k]; });
+    Object.keys(ch.v || {}).forEach(function(w) {
+      var to = o.v[w] = o.v[w] || { own: {} }, q = ch.v[w];
+      if (q.sec != null) { to.sec = q.sec; if (q.n != null) to.n = q.n; else delete to.n; }
+      Object.keys(q.own || {}).forEach(function(k) { if (q.own[k] == null) delete to.own[k]; else to.own[k] = q.own[k]; });
+    });
+    return o;
+  }
+  // Two changes as one, the second the later.
+  function _ascJoin(a, b) {
+    var o = Object.assign({}, a, b); o.v = {};
+    [a, b].forEach(function(x) {
+      var v = (x && x.v) || {};
+      Object.keys(v).forEach(function(w) { var to = o.v[w] = o.v[w] || { own: {} }; if (v[w].sec != null) { to.sec = v[w].sec; to.n = v[w].n; } Object.assign(to.own, v[w].own || {}); });
+    });
+    return o;
+  }
+  function _ascRaw(base) {
+    var lib = _ccLib(base), ds = lib && lib.display_style;
+    if (typeof ds === 'string') { try { ds = JSON.parse(ds); } catch (e) { ds = null; } }
+    return (ds && typeof ds === 'object' && ds.bookScroll) || {};
+  }
+  // A song's, as it is now: what is kept, and what is on its way there.
+  function _ascOf(base, book) { var k = book + '|' + base; return _ascOver(_ascOver(_ascRaw(base)[book], _ascSent[k]), _ascPend[k]); }
+  function _ascTake(lib, all) {
+    if (!lib) return;
+    var ds = Object.assign({}, (lib.display_style && typeof lib.display_style === 'object') ? lib.display_style : {});
+    if (all && typeof all === 'object' && Object.keys(all).length) ds.bookScroll = all; else delete ds.bookScroll;
+    lib.display_style = ds;
+  }
+  function _ascNote(A, base, ch) {
+    if (!A.book || !base) return;
+    var me = _sbmMe(), k = A.book + '|' + base;
+    ch = Object.assign({}, ch, { when: new Date().toISOString() }); if (me) ch.by = me.name;
+    _ascPend[k] = _ascJoin(_ascPend[k], ch);
+    _ascSaid = 'saving'; clearTimeout(_ascSaveT); _ascSaveT = setTimeout(_ascSave, 900);
+  }
+  // One song at a time, over what is stored then; read back before it says so.
+  // What could not be saved waits, and goes with the next or when the
+  // connection is back.
+  function _ascSave() {
+    clearTimeout(_ascSaveT);
+    if (Object.keys(_ascSent).length) return;
+    var k = Object.keys(_ascPend)[0]; if (!k) return;
+    var at = k.lastIndexOf('|'), book = k.slice(0, at), base = k.slice(at + 1), ch = _ascSent[k] = _ascPend[k]; delete _ascPend[k];
+    _sbRecDsWrite(base, function(ds) {
+      var all = Object.assign({}, ds.bookScroll && typeof ds.bookScroll === 'object' ? ds.bookScroll : {});
+      all[book] = _ascOver(all[book], ch); ds.bookScroll = all;
+    }).then(function() {
+      var sup = window._supabase; if (!sup) throw new Error('not connected');
+      return sup.from('songs').select('bs:display_style->bookScroll').eq('id', base).maybeSingle();
+    }).then(function(r) {
+      var got = r && !r.error && r.data && r.data.bs;
+      if (!got || !got[book] || got[book].when !== ch.when) throw new Error(r && r.error ? r.error.message : 'the database did not keep it');
+      delete _ascSent[k]; _ascTold = false; _ascTake(_ccLib(base), got);
+      _ascSaid = Object.keys(_ascPend).length ? 'saving' : 'saved';
+      _ascSaidPaint(); _ascSave();
+    }).catch(function(e) {
+      console.warn('[auto scroll] the timing was not saved:', e);
+      _ascPend[k] = _ascJoin(ch, _ascPend[k]); delete _ascSent[k];
+      if (!_ascTold) showToast('The timing could not be saved. It is kept here and tried again when the connection is back.', 'warning', { duration: 6000 });
+      _ascTold = true; _ascSaid = 'failed'; _ascSaidPaint();
+    });
+  }
+
+  // ---- the song as it stands on this screen ----
+  // The lines down the page ({ top, bottom }) and what in them a time is kept
+  // by: a line of words by its words, the choir's by its moment, the music by
+  // its bars -- so it is found again whatever the size, the key or the screen.
+  function _ascRead(A) {
+    var y0 = A.el.scrollTop - A.el.getBoundingClientRect().top, rows = [], units = [], seen = {}, heads = {};
+    var unit = function(base, view, key, r, name, say, song) {
+      var k = base + '|' + view + '|' + key, n = seen[k] = (seen[k] || 0) + 1;
+      units.push({ b: base, v: view, k: key + (n > 1 ? '#' + n : ''), top: r.top + y0, name: name, say: say, song: song || '' });
+    };
+    var said = function(el) { return String(el ? el.textContent : '').replace(/[\[\]]/g, '').replace(/\s+/g, ' ').trim(); };
+    // a moment's words, without the chords that ride on them
+    var sung = function(el) {
+      var out = '';
+      Array.prototype.forEach.call(el.querySelectorAll('.vl-words'), function(w) { if (out) return; w = w.cloneNode(true); Array.prototype.forEach.call(w.querySelectorAll('.vl-w__c, button'), function(x) { x.remove(); }); var t = said(w); if (/[^\s()\u2014~-]/.test(t)) out = t; });
+      return out;
+    };
+    var list = A.kind === 'notes' ? _ascNoteRows() : _sbvFsRows();
+    list.forEach(function(r) {
+      rows.push({ top: r.top + y0, bottom: r.bottom + y0 });
+      if (r.ph) {
+        // a line of music: its bars, by the part they are in
+        var pid = String(r.pid || r.ph.__pid || '').replace(/:$/, ''), y = r.sys, mark = said(r.el.querySelector('.cc-sc-mark span, .cc-sc-h b')) || r.name || '', up = r.ph.__A && r.ph.__A.p && r.ph.__A.p.pick ? 0 : 1, from = Math.max(1, (r.ph.__bar0 || 0) + (y.b0 || 0) + up);
+        if (y.b0 == null) { unit(A.base, 'sheet', pid + ':l' + r.at, r, mark, ''); return; }
+        for (var b = 0; b < Math.max(1, y.nb); b++) unit(A.base, 'sheet', pid + ':' + (y.b0 + b), r, mark, 'bar ' + (from + b));
+        return;
+      }
+      // (music not drawn yet, or a section with none, has nothing to go by;
+      // the band's strips are no lines of the song)
+      var card = r.el.closest('.sbv-words, .sbm-card--follow'); if (!card || card.querySelector('[data-sh]') || /\bsbm-inst\b/.test(r.el.className)) return;
+      var of = _sbmCardSong(card), title = (of && of.title) || '', base = _sbBaseSongId(of), id = card.__ascId = card.__ascId || String(Math.random());
+      var hs = heads[id] = heads[id] || Array.prototype.map.call(card.querySelectorAll('.wo-lyrics-section-header, .vl-section'), function(h) { return { top: h.getBoundingClientRect().top, t: said(h.querySelector('.sbv-pill, .vl-section__name') || h) }; });
+      var name = ''; hs.forEach(function(h) { if (h.top < r.bottom - 1) name = h.t; });
+      var moment = r.el.getAttribute && /\bvl-sys\b/.test(r.el.className) ? r.el.getAttribute('data-anchor') : '';
+      if (moment) { unit(base, 'choir', moment, r, name, sung(r.el), title); return; }
+      if (/\bvl-score\b/.test((r.el.parentNode && r.el.parentNode.className) || '')) return;   // a section's takes
+      var t = said(r.el), key = t.toLowerCase().replace(/[\s!-\/:-@\[-`{-~\u2018\u2019\u201c\u201d\u2013\u2014\u2026]+/g, '');
+      // a blank line is no line, unless there are chords over it
+      if (!key && r.el.getBoundingClientRect().top - r.top < 2) return;
+      unit(base, 'words', key ? _woAskHash(key) : 'x', r, name, t, title);
+    });
+    return { rows: rows, units: units };
+  }
+  // The written-out notes' own page: its lines of music, as the sheet's are.
+  function _ascNoteRows() {
+    var out = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#ccRoot [data-sc-music], #ccRoot [data-ps-music]'), function(ph) {
+      var part = ph.closest('.cc-sc-part') || ph, one = ph.hasAttribute('data-ps-music') && _ccS && _ccS.pass;
+      _sbvShRows(part, ph, function(el, a, b, o) { if (b - a > 1) out.push(Object.assign({ el: el, top: a, bottom: b }, o, one ? { pid: _ccS.pass.id, name: _ccS.pass.name } : {})); });
+    });
+    return out;
+  }
+  // The room it is read in: under what stays at the top, over the tiles and
+  // this one's own bar, or the bar would lie over a page's last line.
+  function _ascRoom(A) {
+    var el = A.el, fs = A.kind === 'song' && _sbvFs.on, top = 0, foot = fs ? 66 : 76, bar = null;
+    if (A.kind === 'notes') bar = el.querySelector('.cc-sc-top') || el.querySelector('.cc-sc-bar');
+    else if (!fs) { bar = el.querySelector('.sbm-top'); foot = 152; }
+    // (full screen, the notes' own bar steps out of the way as they go down)
+    if (bar && !bar.closest('.is-fs') && /sticky|fixed/.test(getComputedStyle(bar).position)) top = bar.offsetHeight;
+    return { top: top, h: Math.max(80, el.clientHeight - top - foot) };
+  }
+  // Where the page stands, stop by stop, from y0 on (pure): rows down the page,
+  // h how much shows, most as far as it can go. By half a page the lines read
+  // last stay in sight, higher up.
+  function _ascStops(rows, y0, h, half, most) {
+    var out = [Math.max(0, Math.min(y0, most))], y = out[0], to, i;
+    while (out.length < 400) {
+      to = _sbvFsTurn(rows, y, h, 1); if (to == null) break;
+      if (half) for (i = 0; i < rows.length; i++) if (rows[i].top - 3 >= y + h * 0.4) { to = Math.min(to, Math.round(rows[i].top - 3)); break; }
+      to = Math.min(to, most); if (to <= y + 6) break;
+      out.push(y = to);
+    }
+    return out;
+  }
+  // The stop a page scrolled to y is at.
+  function _ascAt(stops, y) { var k = 0; stops.forEach(function(s, i) { if (s <= y + 12) k = i; }); return k; }
+  function _ascLayout(A) {
+    var el = A.el, q = _ascRead(A), room = _ascRoom(A), rows = q.rows.map(function(r) { return { top: r.top - room.top, bottom: r.bottom - room.top }; }), most = Math.max(0, el.scrollHeight - el.clientHeight);
+    if (!rows.length) rows = [{ top: 10, bottom: el.scrollHeight }];
+    var first = Math.min.apply(null, rows.map(function(r) { return r.top; }));
+    // in two columns, or with no lines drawn to go by: by the screen
+    if (!q.rows.length || (A.kind === 'song' && _sbvFsCols2())) { var last = Math.max.apply(null, rows.map(function(r) { return r.bottom; })), n = Math.max(1, Math.ceil((last - first) / 40)), by = []; for (var i = 0; i < n; i++) by.push({ top: first + i * (last - first) / n, bottom: first + (i + 1) * (last - first) / n }); rows = by; }
+    var P = { stops: _ascStops(rows, first - 10, room.h, A.half, most), of: [], per: {}, base: A.base };
+    P.of = P.stops.map(function() { return []; });
+    q.units.forEach(function(u) { P.of[Math.max(0, _ascAt(P.stops, u.top - room.top))].push(u); });
+    // how many lines (or bars) a page of each kind holds here
+    var count = {}, pages = {};
+    P.of.forEach(function(us) { us.forEach(function(u) { count[u.v] = (count[u.v] || 0) + 1; pages[u.v] = (pages[u.v] || 0) + 1 / us.length; }); });
+    Object.keys(count).forEach(function(v) { P.per[v] = Math.round(count[v] / pages[v] * 100) / 100; });
+    return P;
+  }
+
+  // ---- how long ----
+  // A page nobody has timed: the time said for every page. Said where a page
+  // held more of the song (a tablet) it is shorter here, by as much less.
+  function _ascEach(T, view, per) {
+    var q = T.v[view], any = q && q.sec ? q : null;
+    if (!any) ['words', 'choir', 'sheet'].forEach(function(w) { if (!any && T.v[w] && T.v[w].sec) any = { sec: T.v[w].sec }; });
+    if (!any) return Math.max(_ASC_LEAST, Math.min(_ASC_MOST, Math.round(Number(_ascHabit().sec) || _ASC_SEC)));
+    var r = any.n && per ? per / any.n : 1; if (Math.abs(r - 1) < 0.15) r = 1;
+    return Math.max(_ASC_LEAST, Math.min(_ASC_MOST, Math.round(any.sec * r)));
+  }
+  // A page's time: what its lines add up to, each with a time of its own or
+  // its share of every page's.
+  function _ascPageTime(us, of, per, base) {
+    if (!us.length) return _ascEach(of(base), '', 0);
+    var t = 0;
+    us.forEach(function(u) { var T = of(u.b), q = T.v[u.v], o = q ? q.own[u.k] : null; t += o != null ? o : _ascEach(T, u.v, per[u.v]) / us.length; });
+    return Math.max(_ASC_LEAST, Math.min(_ASC_MOST, Math.round(t * 10) / 10));
+  }
+  function _ascTimes(A) {
+    var P = A.P, V = {}; if (!P) return;
+    var of = function(b) { return V[b] = V[b] || _ascOf(b, A.book); };
+    P.times = P.of.map(function(us) { return _ascPageTime(us, of, P.per, A.base); });
+    P.own = P.of.map(function(us) { return us.length > 0 && us.filter(function(u) { var q = of(u.b).v[u.v]; return !!q && q.own[u.k] != null; }).length * 2 >= us.length; });
+  }
+  // Worked out again when the page is another size, or drawn again.
+  function _ascLook(A, again) {
+    var el = A.el, sig = [el.clientWidth, el.clientHeight, el.scrollHeight, _sbvFs.on, !!A.half, el.querySelectorAll('[data-anchor], .cc-st-ov').length].join();
+    if (!again && A.P && A.sig === sig) return;
+    A.sig = sig;
+    var was = A.P ? A.P.times[A.k] : null, k0 = A.k;
+    A.P = _ascLayout(A); if (!A.P) return;
+    _ascTimes(A);
+    A.k = _ascAt(A.P.stops, A.glide ? A.glide.to : el.scrollTop);
+    var T = A.P.times[A.k];
+    A.left = A.left == null || was == null ? T : A.k === k0 && was === T ? A.left : Math.max(1, Math.min(T, A.left * T / was));
+    _ascPaint();
+  }
+  // What the songs of a page are kept by, once each: [base, view].
+  function _ascKinds(A) {
+    var out = [], got = {};
+    ((A.P && A.P.of) || []).forEach(function(us) { us.forEach(function(u) { var k = u.b + '|' + u.v; if (!got[k]) { got[k] = 1; out.push([u.b, u.v]); } }); });
+    return out;
+  }
+  function _ascBases(A) { var l = _ascKinds(A).map(function(q) { return q[0]; }); return [A.base].concat(l).filter(function(b, i, a) { return b && a.indexOf(b) === i; }); }
+  // One page's own time, spread over its lines. null: every page's again.
+  function _ascSetPage(A, us, sec) {
+    var by = {};
+    us.forEach(function(u) { var v = by[u.b] = by[u.b] || {}, q = v[u.v] = v[u.v] || { own: {} }; q.own[u.k] = sec == null ? null : Math.round(sec / us.length * 1000) / 1000; });
+    Object.keys(by).forEach(function(b) { _ascNote(A, b, { way: 'page', v: by[b] }); });
+  }
+  function _ascSetEach(A, sec) {
+    var ks = _ascKinds(A), by = {};
+    if (!ks.length) ks = [[A.base, 'words']];
+    ks.forEach(function(q) { var v = by[q[0]] = by[q[0]] || {}; v[q[1]] = { sec: sec, n: A.P ? A.P.per[q[1]] : null }; });
+    Object.keys(by).forEach(function(b) { _ascNote(A, b, { way: 'page', v: by[b] }); });
+    _ascHabit({ way: 'page', sec: sec });
+  }
+  function _ascFrontView(A) { var us = [].concat.apply([], (A.P && A.P.of) || []), u = us.filter(function(x) { return x.b === A.base; })[0]; return u ? u.v : ''; }
+
+  // ---- page by page ----
+  function _ascTo(A, k, now) {
+    var el = A.el, to = A.P.stops[k], still = false;
+    A.k = k; A.left = A.P.times[k]; A.early = A.fresh = false; if (A.learn) A.learn.sec = 0;
+    try { still = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+    if (still || Math.abs(to - el.scrollTop) < 2) { el.scrollTop = to; A.glide = null; A.pos = A.set = el.scrollTop; }
+    else { A.glide = { from: el.scrollTop, to: to, t: now }; A.pos = A.set = el.scrollTop; }
+  }
+  // A page on is a short slide, so the eye can follow it.
+  function _ascGlide(A, now) {
+    // (the page moved by hand meanwhile: the hand has it)
+    if (Math.abs(A.el.scrollTop - A.set) > 3) { A.glide = null; return; }
+    var G = A.glide, f = Math.min(1, Math.max(0, (now - G.t) / 700)), e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
+    A.el.scrollTop = G.from + (G.to - G.from) * e; A.pos = A.set = A.el.scrollTop;
+    if (f >= 1) A.glide = null;
+  }
+  function _ascPage(A, now, dt) {
+    if (!(now - A.looked < 400)) { A.looked = now; _ascLook(A); }
+    var P = A.P; if (!P) return;
+    if (A.moved) {
+      // moved by hand to another page: that page's time, from now
+      A.moved = false;
+      var at = A.glide ? A.k : _ascAt(P.stops, A.el.scrollTop);
+      if (at !== A.k) { A.k = at; A.left = P.times[at]; if (A.learn) A.learn.sec = 0; _ascPaint(); }
+      // (above the first page the foot of it is out of sight: that page is
+      // where it goes next, at once when it has only just been switched on)
+      A.early = !A.glide && A.el.scrollTop < P.stops[0] - 12;
+      if (A.early && A.fresh) _ascTo(A, 0, now);
+      A.fresh = false;
+    }
+    if (A.learn) { A.learn.sec += dt; _ascCount(A); return; }
+    A.left -= dt;
+    if (A.left > 0) { _ascCount(A); return; }
+    var next = A.early ? 0 : A.k + 1;
+    if (next < P.stops.length) { var over = Math.max(-1, A.left); _ascTo(A, next, now); A.left += over; }
+    else { A.left = 0; A.done = true; _ascAwake(A, true); }
+    _ascPaint();
+  }
+  // A pedal, or a key: on to the next of its pages, or the one before. false:
+  // there is none, and it has stopped.
+  function _ascTurn(dir) {
+    var A = _asc; if (!A || A.kind !== 'song' || A.way !== 'page' || !A.P) return false;
+    if (_ascDo(dir > 0 ? 'next' : 'prev') !== false) return true;
+    _ascStop(); return false;
+  }
+  // Timed by playing: the pages are turned by hand once, and each keeps as
+  // long as it was stayed on.
+  function _ascLearn(A, now) {
+    A.learn = { sec: 0, got: {} }; A.done = false; A.off = false; A.hold = now;
+    _ascLook(A, true); if (!A.P) { A.learn = null; return; }
+    _ascTo(A, 0, now); A.moved = false;
+  }
+  function _ascLearnt(A) { A.P.of[A.k].length && (A.learn.got[A.P.of[A.k][0].b + '|' + A.P.of[A.k][0].v + '|' + A.P.of[A.k][0].k] = { us: A.P.of[A.k], sec: Math.max(_ASC_LEAST, Math.min(_ASC_MOST, Math.round(A.learn.sec * 10) / 10)) }); }
+  function _ascLearnEnd(A, keep) {
+    var got = A.learn.got, ks = Object.keys(got); A.learn = null;
+    if (!keep || !ks.length) { A.off = true; return; }
+    ks.forEach(function(k) { _ascSetPage(A, got[k].us, got[k].sec); });
+    _ascTimes(A); _ascHabit({ way: 'page' });
+    A.done = true; _ascAwake(A, true);
+    showToast('Kept: ' + ks.length + (ks.length === 1 ? ' page' : ' pages') + ', ' + _ascClock(ks.reduce(function(n, k) { return n + got[k].sec; }, 0)) + ' in all. Auto scroll turns them for you from now on.', 'success', { duration: 5000 });
+  }
+  function _ascClock(s) { s = Math.round(s); return s < 60 ? s + ' s' : Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+
   // The screen kept on while it runs: a phone that sleeps loses the place.
   function _ascAwake(A, off) {
     try {
@@ -81699,6 +82032,7 @@ var WO = (function() {
     var A = _asc; if (!A) return;
     _asc = null; cancelAnimationFrame(A.raf); _ascAwake(A, true);
     ['touchstart', 'touchend', 'touchcancel', 'wheel'].forEach(function(k) { A.el.removeEventListener(k, _ascHand); });
+    _ascPan(false); _ascSave();
     _ascPaint();
   }
   // The tile, or the button over the notes: on, and off again.
@@ -81709,27 +82043,110 @@ var WO = (function() {
     var el = _ascBox(kind); if (!el) return;
     var now = performance.now(), A = _asc = { kind: kind, el: el, sid: _sbmSid, view: _ccS ? _ccS.view : '', hold: now + 500, pos: el.scrollTop, set: el.scrollTop, from: el.scrollTop, off: false, done: false, looked: -1e9, asked: -1e9 };
     ['touchstart', 'touchend', 'touchcancel', 'wheel'].forEach(function(k) { el.addEventListener(k, _ascHand, { passive: true }); });
+    _ascRecall(A); _ascBind();
     if (kind === 'song') {
       // begun from the controls: the words come up first
       var card = document.getElementById('sbmWordsCard'), top = card ? card.getBoundingClientRect().top - el.getBoundingClientRect().top : 0;
-      if (top > el.clientHeight * 0.3) { _sbmGuideGo(); A.hold = now + 1900; A.from = el.scrollTop + top - 8; }
+      if (top > el.clientHeight * 0.3) { if (A.way !== 'page') _sbmGuideGo(); A.hold = now + 1900; A.from = el.scrollTop + top - 8; }
     }
     if (_ascEnd(A) - A.from < 6) { _ascStop(); showToast('All of it is on the screen already', ''); return; }
+    if (A.way === 'page') _ascBegin(A, now);
     A.raf = requestAnimationFrame(_ascTick);
     _ascPaint();
   }
-  function _ascDo(what) {
-    var A = _asc; if (!A) return;
-    if (what === 'stop') { _ascStop(); return; }
-    if (what === 'slow' || what === 'fast') _ascN(A.kind, _ascN(A.kind) + (what === 'fast' ? 1 : -1));
-    else if (A.done) { A.done = false; A.off = false; A.el.scrollTop = A.from; A.pos = A.set = A.el.scrollTop; A.hold = performance.now() + 1200; }
+  // As this song was last set in this songbook, else as this device had it.
+  function _ascRecall(A) {
+    var song = A.kind === 'song' ? _sbmSong() : null, T, h = _ascHabit();
+    A.book = _ccBookId(); A.base = A.kind === 'notes' ? _ccS.base : song ? _sbBaseSongId(song) : '';
+    T = _ascOf(A.base, A.book);
+    A.way = T.way || (h.way === 'page' ? 'page' : 'flow');
+    A.half = T.half != null ? T.half : !!h.half;
+    var n = A.kind === 'notes' ? T.spn : T.spd; A.spd = n != null ? n : null;
+  }
+  // Page by page, from the page that is in front of the reader.
+  function _ascBegin(A, now) {
+    A.glide = null; _ascLook(A, true); if (!A.P) return;
+    A.looked = now; A.moved = false; A.hold = now;
+    _ascTo(A, _ascAt(A.P.stops, A.el.scrollTop), now);
+  }
+  // What is waiting to be saved goes when the page does, or the internet is back.
+  function _ascBind() {
+    if (_ascBound) return;
+    _ascBound = true;
+    window.addEventListener('lhc:net', function(e) { if (e && e.detail && e.detail.reachable) _ascSave(); });
+    document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'hidden') _ascSave(); });
+  }
+  function _ascDo(what, v) {
+    var A = _asc; if (!A) return false;
+    var now = performance.now(), page = A.way === 'page' && !!A.P;
+    if (what === 'stop') { if (A.learn) { _ascLearnEnd(A, false); _ascPaint(); return; } _ascStop(); return; }
+    if (what === 'pan') { _ascPan(!A.pan); return; }
+    if (what === 'slow' || what === 'fast') {
+      A.spd = _ascN(A.kind, _ascSpd(A) + (what === 'fast' ? 1 : -1));
+      _ascBases(A).forEach(function(b) { var c = { way: 'flow' }; c[A.kind === 'notes' ? 'spn' : 'spd'] = A.spd; _ascNote(A, b, c); });
+    }
+    else if (what === 'way') {
+      if (v === A.way) return;
+      A.way = v === 'page' ? 'page' : 'flow'; A.done = false; A.learn = null; A.glide = null; A.pos = A.set = A.el.scrollTop;
+      if (A.way === 'page') { A.fresh = A.moved = true; _ascLook(A, true); }
+      _ascHabit({ way: A.way }); _ascBases(A).forEach(function(b) { _ascNote(A, b, { way: A.way }); });
+    }
+    else if (what === 'half') { A.half = !!v; A.left = null; _ascLook(A, true); _ascHabit({ half: A.half }); _ascBases(A).forEach(function(b) { _ascNote(A, b, { half: A.half }); }); }
+    else if (what === 'less' || what === 'more' || what === 'own') {
+      // this page's time, or (v) another's; own: every page's again
+      if (!page) return;
+      var k = v == null ? A.k : v, was = A.P.times[k], T = what === 'own' ? null : Math.max(_ASC_LEAST, Math.min(_ASC_MOST, Math.round(was) + (what === 'more' ? 1 : -1)));
+      if (T === was) return;
+      _ascSetPage(A, A.P.of[k], T); _ascTimes(A);
+      if (k === A.k) { A.left = Math.max(1, A.left + A.P.times[k] - was); A.shown = now + 1700; }
+    }
+    else if (what === 'each' || what === 'each-less' || what === 'each-more') {
+      if (!page) return;
+      var e = _ascEach(_ascOf(A.base, A.book), _ascFrontView(A), A.P.per[_ascFrontView(A)]), w = A.P.times[A.k];
+      e = Math.max(_ASC_LEAST, Math.min(_ASC_MOST, what === 'each' ? v : e + (what === 'each-more' ? 1 : -1)));
+      _ascSetEach(A, e); _ascTimes(A);
+      A.left = Math.max(1, A.left + A.P.times[A.k] - w);
+    }
+    else if (what === 'go') { if (!page) return; A.done = false; _ascTo(A, v, now); }
+    else if (what === 'next' || what === 'prev') {
+      if (!page) return false;
+      var to = A.early && what === 'next' ? 0 : A.k + (what === 'next' ? 1 : -1);
+      if (A.learn && what === 'next') _ascLearnt(A);
+      if (A.learn && to >= A.P.stops.length) _ascLearnEnd(A, true);
+      else if (to < 0 || to >= A.P.stops.length) return false;
+      else { A.done = false; A.moved = false; A.hold = Math.min(A.hold, now); _ascTo(A, to, now); }
+    }
+    else if (what === 'learn') { _ascPan(false); _ascLearn(A, now); }
+    else if (what === 'learnt') { if (!A.learn) return; _ascLearnt(A); _ascLearnEnd(A, true); }
+    else if (A.done) {
+      A.done = false; A.off = false;
+      if (page) { A.hold = now; A.moved = false; _ascTo(A, 0, now); }
+      else { A.el.scrollTop = A.from; A.pos = A.set = A.el.scrollTop; A.hold = now + 1200; }
+    }
     else { A.off = !A.off; A.pos = A.set = A.el.scrollTop; if (A.off) _ascAwake(A, true); }
     _ascPaint();
+    return true;
   }
   function _ascBarHtml(A) {
-    var n = _ascN(A.kind), b = function(w, icon, label, off) { return '<button type="button" class="asc__b' + (w === 'play' ? ' asc__b--go' : '') + '" data-asc="' + w + '" aria-label="' + label + '" title="' + label + '"' + (off ? ' disabled' : '') + '><i class="fa-solid ' + icon + '" aria-hidden="true"></i></button>'; };
+    var n = _ascSpd(A), b = function(w, icon, label, off, txt) { return '<button type="button" class="asc__b' + (w === 'play' || w === 'next' && A.learn ? ' asc__b--go' : '') + (txt ? ' asc__b--txt' : '') + '" data-asc="' + w + '" aria-label="' + label + '" title="' + label + '"' + (off ? ' disabled' : '') + '><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + (txt ? '<span>' + txt + '</span>' : '') + '</button>'; };
+    var pan = b('pan', 'fa-stopwatch', 'Timing: smooth or page by page, and how long each page stays'), stop = b('stop', 'fa-xmark', 'Stop scrolling');
+    if (A.way === 'page' && A.P) {
+      var many = A.P.stops.length, T = A.P.times[A.k], at = 'Page ' + (A.k + 1) + ' of ' + many;
+      if (A.learn) return '<span class="asc__n asc__n--rec"><small>' + at + '</small><b data-asc-left>' + _ascLeft(A) + '</b></span>' + b('next', A.k + 1 < many ? 'fa-forward-step' : 'fa-check', A.k + 1 < many ? 'Next page: this one keeps the time it was on' : 'That is the last page: keep the timing', false, A.k + 1 < many ? 'Next page' : 'Finish') + (A.k && A.k + 1 < many ? b('learnt', 'fa-check', 'Finish here: the pages after keep the time they have') : '') + b('stop', 'fa-xmark', 'Leave the timing as it was');
+      return b('less', 'fa-minus', 'One second less on this page', T <= _ASC_LEAST) + '<span class="asc__n"><small>' + at + '</small><b data-asc-left>' + _ascLeft(A) + '</b></span>' + b('more', 'fa-plus', 'One second more on this page', T >= _ASC_MOST) +
+        b('play', A.done ? 'fa-rotate-left' : A.off ? 'fa-play' : 'fa-pause', A.done ? 'Again from the first page' : A.off ? 'Go on' : 'Pause') + b('next', 'fa-forward-step', 'Next page now', A.k + 1 >= many) + pan + stop;
+    }
     return b('slow', 'fa-minus', 'Slower', n <= 1) + '<span class="asc__n" role="status"><small>Speed</small><b>' + n + '</b></span>' + b('fast', 'fa-plus', 'Faster', n >= _ASC_PX.length) +
-      b('play', A.done ? 'fa-rotate-left' : A.off ? 'fa-play' : 'fa-pause', A.done ? 'Again from where it began' : A.off ? 'Go on' : 'Pause') + b('stop', 'fa-xmark', 'Stop scrolling');
+      b('play', A.done ? 'fa-rotate-left' : A.off ? 'fa-play' : 'fa-pause', A.done ? 'Again from where it began' : A.off ? 'Go on' : 'Pause') + pan + stop;
+  }
+  // What the bar counts: the seconds left on this page, the page's own just
+  // after it was changed, or how long it has been stayed on.
+  function _ascLeft(A) { return A.learn ? _ascClock(A.learn.sec) : A.done ? '0' : performance.now() < (A.shown || 0) ? _ascClock(A.P.times[A.k]) : String(Math.max(0, Math.ceil(A.left - 0.05))); }
+  function _ascCount(A) {
+    var bar = document.getElementById('sbmAsc'), b = bar && bar.querySelector('[data-asc-left]'); if (!b) return;
+    var t = _ascLeft(A), p = A.learn ? 1 : Math.round((1 - A.left / A.P.times[A.k]) * 100) / 100;
+    if (b.textContent !== t) b.textContent = t;
+    if (bar.__p !== p) { bar.__p = p; bar.style.setProperty('--asc-p', String(p)); }
   }
   // The bar, and its tile or button as it is now.
   function _ascPaint() {
@@ -81742,14 +82159,102 @@ var WO = (function() {
     if (!bar || bar.parentNode !== home) {
       if (bar) bar.remove();
       bar = document.createElement('div'); bar.id = 'sbmAsc'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Auto scroll');
-      bar.addEventListener('click', function(e) { e.stopPropagation(); var x = e.target.closest ? e.target.closest('[data-asc]') : null; if (x) _ascDo(x.getAttribute('data-asc')); });
+      _ascPress(bar);
       home.appendChild(bar);
     }
-    bar.className = 'asc asc--' + A.kind + (A.off || A.done ? ' is-off' : '');
-    // the button pressed keeps the focus as its picture changes
-    var at = bar.contains(document.activeElement) ? document.activeElement.getAttribute('data-asc') : '';
-    bar.innerHTML = _ascBarHtml(A);
-    if (at) { var f = bar.querySelector('[data-asc="' + at + '"]'); if (f && !f.disabled) f.focus({ preventScroll: true }); }
+    bar.className = 'asc asc--' + A.kind + (A.way === 'page' && A.P ? ' asc--page' : '') + (A.learn ? ' asc--learn' : '') + (A.off || A.done ? ' is-off' : '');
+    _ascFill(bar, _ascBarHtml(A));
+    if (A.way === 'page' && A.P) _ascCount(A);
+    _ascPanPaint();
+  }
+  // The button pressed keeps the focus as its picture changes.
+  function _ascFill(box, html) {
+    var a = document.activeElement, at = box.contains(a) && a.getAttribute ? [a.getAttribute('data-asc'), a.getAttribute('data-v')] : null;
+    box.innerHTML = html;
+    if (!at || !at[0]) return;
+    var f = Array.prototype.filter.call(box.querySelectorAll('[data-asc]'), function(x) { return x.getAttribute('data-asc') === at[0] && x.getAttribute('data-v') === at[1]; })[0];
+    if (f && !f.disabled) f.focus({ preventScroll: true });
+  }
+  // A press on the bar or on the window of timings. A minus or a plus held
+  // goes on by itself.
+  function _ascPress(box) {
+    var act = function(x) { var v = x.getAttribute('data-v'); _ascDo(x.getAttribute('data-asc'), v == null ? undefined : /^-?\d+$/.test(v) ? +v : v); }, held = 0, went = false;
+    var let_go = function() { clearTimeout(held); held = 0; window.removeEventListener('pointerup', let_go); window.removeEventListener('pointercancel', let_go); setTimeout(function() { went = false; }, 0); };
+    box.addEventListener('click', function(e) { e.stopPropagation(); var x = e.target.closest ? e.target.closest('[data-asc]') : null; if (x && !x.disabled && !went) act(x); });
+    box.addEventListener('pointerdown', function(e) {
+      var x = e.target.closest ? e.target.closest('[data-asc$="less"], [data-asc$="more"], [data-asc="slow"], [data-asc="fast"]') : null; if (!x || x.disabled || e.button) return;
+      let_go(); went = false;
+      var n = 0, again = function() { went = true; act(x); held = setTimeout(again, ++n > 12 ? 45 : 110); };
+      held = setTimeout(again, 480);
+      window.addEventListener('pointerup', let_go); window.addEventListener('pointercancel', let_go);
+    });
+  }
+
+  // ---- the window of timings ----
+  // What a page has in it: its sections, by song where there is more than one.
+  function _ascNames(us, many) {
+    var out = [], at = null;
+    us.forEach(function(u) { if (!at || (many && at.b !== u.b)) out.push(at = { b: u.b, song: u.song, l: [] }); if (u.name && at.l.indexOf(u.name) < 0) at.l.push(u.name); });
+    return out.map(function(g) { var l = g.l.slice(0, 3).join(', '); return many && g.song ? g.song + (l ? ': ' + l : '') : l; }).filter(Boolean).join(' / ');
+  }
+  function _ascPanHtml(A) {
+    var page = A.way === 'page', P = A.P, seg = function(w, v, on, txt) { return '<button type="button" class="ascp__seg' + (on ? ' is-on' : '') + '" data-asc="' + w + '" data-v="' + v + '" aria-pressed="' + on + '">' + txt + '</button>'; };
+    var step = function(w, v, val, label, lo, hi) {
+      var q = function(k, icon, say, off) { return '<button type="button" class="ascp__s" data-asc="' + w + k + '"' + (v == null ? '' : ' data-v="' + v + '"') + ' aria-label="' + say + label + '"' + (off ? ' disabled' : '') + '><i class="fa-solid ' + icon + '" aria-hidden="true"></i></button>'; };
+      return '<span class="ascp__step">' + q('less', 'fa-minus', 'One second less: ', lo) + '<b>' + val + '</b>' + q('more', 'fa-plus', 'One second more: ', hi) + '</span>';
+    };
+    var html = '<div class="ascp__h"><b>Auto scroll timing</b><button type="button" class="ascp__x" data-asc="pan" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>' +
+      '<div class="ascp__segs" role="group" aria-label="How it moves">' + seg('way', 'flow', !page, 'Smooth') + seg('way', 'page', page, 'Page by page') + '</div>';
+    if (!page) html += '<p class="ascp__p">The song moves up slowly all the time. The \u2212 and + on the bar set the speed, now ' + _ascSpd(A) + '.</p>';
+    else if (!P) html += '<p class="ascp__p">There is nothing to turn here yet.</p>';
+    else {
+      var many = _ascBases(A).length > 1, view = _ascFrontView(A), each = _ascEach(_ascOf(A.base, A.book), view, P.per[view]), sum = P.times.reduce(function(a, t) { return a + t; }, 0);
+      html += '<div class="ascp__row"><span>Every page stays</span>' + step('each-', null, _ascClock(each), 'every page', each <= _ASC_LEAST, each >= _ASC_MOST) + '</div>' +
+        '<div class="ascp__chips" role="group" aria-label="Every page stays">' + [10, 15, 20, 30, 45].map(function(s) { return '<button type="button" class="ascp__chip' + (s === each ? ' is-on' : '') + '" data-asc="each" data-v="' + s + '" aria-pressed="' + (s === each) + '">' + s + ' s</button>'; }).join('') + '</div>' +
+        '<div class="ascp__row"><span>Then moves</span><span class="ascp__segs ascp__segs--sm">' + seg('half', 0, !A.half, 'A whole page') + seg('half', 1, !!A.half, 'Half a page') + '</span></div>' +
+        '<div class="ascp__lh"><b>' + P.stops.length + (P.stops.length === 1 ? ' page' : ' pages') + '</b><span>' + _ascClock(sum) + ' in all</span></div>' +
+        '<ol class="ascp__l">' + P.of.map(function(us, k) {
+          var names = _ascNames(us, many), u = us.filter(function(x) { return x.say; })[0], say = u ? u.say : '';
+          if (u && u.v === 'sheet') { var bs = us.filter(function(x) { return x.say; }); say = bs.length > 1 ? 'bars ' + bs[0].say.slice(4) + '\u2013' + bs[bs.length - 1].say.slice(4) : u.say; }
+          var name = names || (k ? 'Page ' + (k + 1) : 'The beginning'), T = P.times[k];
+          return '<li class="ascp__li' + (k === A.k ? ' is-now' : '') + '"><button type="button" class="ascp__go" data-asc="go" data-v="' + k + '" title="See this page"><i>' + (k + 1) + '</i><span><b>' + escapeHtml(name) + '</b><small>' + escapeHtml(say) + '</small></span></button>' +
+            (P.own[k] ? '<button type="button" class="ascp__own" data-asc="own" data-v="' + k + '" title="The same as every page again" aria-label="Page ' + (k + 1) + ': the same as every page again"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>' : '') +
+            step('', k, _ascClock(T), 'page ' + (k + 1), T <= _ASC_LEAST, T >= _ASC_MOST) + '</li>';
+        }).join('') + '</ol>' +
+        '<button type="button" class="ascp__learn" data-asc="learn"><i class="fa-solid fa-circle-dot" aria-hidden="true"></i><span><b>Set the times by playing</b><small>Play it once and turn the pages yourself. Each page keeps the time you stayed on it.</small></span></button>';
+    }
+    return html + '<p class="ascp__f"><span>For everyone who opens this song in this songbook.</span><b data-asc-said>' + _ascSaidWords() + '</b></p>';
+  }
+  function _ascSaidWords() { return _ascSaid === 'saving' ? 'Saving\u2026' : _ascSaid === 'saved' ? 'Saved' : _ascSaid === 'failed' ? 'Not saved yet' : ''; }
+  function _ascSaidPaint() { var x = document.querySelector('#ascPan [data-asc-said]'); if (x) x.textContent = _ascSaidWords(); }
+  function _ascPanPaint() {
+    var A = _asc, box = document.getElementById('ascPan'); if (!A || !A.pan || !box) return;
+    var y = box.scrollTop; _ascFill(box, _ascPanHtml(A)); box.scrollTop = y;
+  }
+  // It waits while they are open, so a page can be looked at and timed.
+  function _ascPan(on) {
+    var A = _asc, box = document.getElementById('ascPan'), bar = document.getElementById('sbmAsc');
+    if (!on || !A || !bar) {
+      if (A) A.pan = false;
+      if (box) { box.remove(); window.removeEventListener('keydown', _ascPanKey, true); var b = bar && bar.querySelector('[data-asc="pan"]'); if (b) b.focus({ preventScroll: true }); }
+      return;
+    }
+    if (box) box.remove(); else window.addEventListener('keydown', _ascPanKey, true);
+    A.pan = true; _ascSaid = _ascSaid === 'saved' ? '' : _ascSaid;
+    if (A.way === 'page') _ascLook(A, true);
+    box = document.createElement('div'); box.id = 'ascPan'; box.className = 'ascp ascp--' + A.kind; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Auto scroll timing');
+    _ascPress(box); bar.parentNode.appendChild(box); _ascPanPaint();
+    var now = box.querySelector('.ascp__li.is-now'); if (now) box.scrollTop = Math.max(0, now.offsetTop - box.clientHeight / 2);
+    var x = box.querySelector('.ascp__x'); if (x) x.focus({ preventScroll: true });
+  }
+  function _ascPanKey(e) { if (e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation(); _ascPan(false); }
+  // Another device's timings, taken in quietly: the pages after this one have
+  // them at once.
+  function _ascAdopt(rows) {
+    (rows || []).forEach(function(r) { if (r) _ascTake(_ccLib(r.id), r.bookScroll); });
+    var A = _asc; if (!A || A.way !== 'page' || !A.P) return;
+    var was = A.P.times[A.k]; _ascTimes(A); if (A.P.times[A.k] !== was) A.left = Math.max(1, A.left + A.P.times[A.k] - was);
+    _ascPaint();
   }
   function _ascBtn() { var on = !!_asc && _asc.kind === 'notes'; return '<button type="button" class="cc-tg__b cc-tg__b--one' + (on ? ' is-on' : '') + '" data-cc-act="ps-ascroll" aria-pressed="' + on + '" title="The music moves up by itself, as fast as you like"><i class="fa-solid fa-angles-down" aria-hidden="true"></i> Auto scroll</button>'; }
 
@@ -81854,18 +82359,21 @@ var WO = (function() {
   // The song in rows, top to bottom ({ top, bottom }, on the screen): a chord
   // line with its words, a heading with what it heads, a moment of the choir's
   // score, a line of music.
+  // (A part's lines of music, each from where the one over it ends: the part's
+  // name goes with its first.)
+  function _sbvShRows(part, ph, put) {
+    var geo = ph && ph.__map, ov = ph && ph.querySelector('.cc-st-ov'), r = part.getBoundingClientRect(), a = r.top;
+    if (!geo || !ov) { put(part, r.top, r.bottom); return; }
+    var o = ov.getBoundingClientRect();
+    geo.sys.forEach(function(y, j) { var b = o.top + (y.foot - geo.y0) / geo.H * o.height; put(part, a, b, { ph: ph, sys: y, at: j }); a = b; });
+  }
   function _sbvFsRows() {
     var out = [], root = document.getElementById('sbmRoot'); if (!root) return out;
-    var put = function(el, a, b) { if (b - a > 1) out.push({ el: el, top: a, bottom: b }); };
+    var put = function(el, a, b, o) { if (b - a > 1) out.push(Object.assign({ el: el, top: a, bottom: b }, o)); };
     Array.prototype.forEach.call(root.querySelectorAll('.sbv-fsh, .sbm-follow, .sbv-words, .sbm-card--follow'), function(card) {
       var sheet = card.querySelector('[data-sh]'), kids = card.querySelector('.vl-score') || card.querySelector('.sbm-lyrics'), hold = null;
       if (sheet) {
-        Array.prototype.forEach.call(sheet.children, function(part) {
-          var ph = part.querySelector('[data-sh-m]'), geo = ph && ph.__map, ov = ph && ph.querySelector('.cc-st-ov'), r = part.getBoundingClientRect(), a = r.top;
-          if (!geo || !ov) { put(part, r.top, r.bottom); return; }
-          var o = ov.getBoundingClientRect();
-          geo.sys.forEach(function(y) { var b = o.top + (y.foot - geo.y0) / geo.H * o.height; put(part, a, b); a = b; });
-        });
+        Array.prototype.forEach.call(sheet.children, function(part) { _sbvShRows(part, part.querySelector('[data-sh-m]'), put); });
         return;
       }
       if (!kids) { var q = card.getBoundingClientRect(); put(card, q.top, q.bottom); return; }
@@ -81899,6 +82407,7 @@ var WO = (function() {
   function _sbvFsCols2() { return !!document.querySelector('#sbmRoot .sbv-words .sbm-lyrics--cols'); }
   function sbmFsTurn(dir) {
     var root = document.getElementById('sbmRoot'); if (!root || !_sbvFs.on) return;
+    if (_ascTurn(dir)) return;   // it is going page by page: its own next page
     var t0 = root.getBoundingClientRect().top, y = root.scrollTop, h = root.clientHeight, rows = _sbvFsRows().map(function(r) { return { top: r.top - t0 + y, bottom: r.bottom - t0 + y }; });
     // in two columns the rows are not one under another: by the screen
     if (_sbvFsCols2()) { var a = rows.length ? rows.reduce(function(m, r) { return Math.max(m, r.bottom); }, 0) : 0, n = Math.max(1, Math.ceil(a / 40)); rows = []; for (var i = 0; i < n; i++) rows.push({ top: i * a / n, bottom: (i + 1) * a / n }); }
@@ -82083,7 +82592,7 @@ var WO = (function() {
                 '<span class="sbv-tile__i"><i class="fa-brands fa-youtube" aria-hidden="true"></i></span><span class="sbv-tile__l">YouTube</span></button>') +
       '<button type="button" class="sbv-tile" data-tile="files" onclick="WO.sbmResources()" title="Files and links: chord sheets, PDFs, websites">' +
         '<span class="sbv-tile__i"><i class="fa-solid fa-link" aria-hidden="true"></i></span><span class="sbv-tile__l">Files /<br>Links</span>' + n(nOther) + '</button>' +
-      '<button type="button" class="sbv-tile' + (_asc && _asc.kind === 'song' ? ' is-on' : '') + '" data-tile="scroll" aria-pressed="' + !!(_asc && _asc.kind === 'song') + '" onclick="WO.sbmScroll()" title="Auto scroll: the words move up by themselves, as fast as you like">' +
+      '<button type="button" class="sbv-tile' + (_asc && _asc.kind === 'song' ? ' is-on' : '') + '" data-tile="scroll" aria-pressed="' + !!(_asc && _asc.kind === 'song') + '" onclick="WO.sbmScroll()" title="Auto scroll: the words move up by themselves, or page by page, as fast as you like">' +
         '<span class="sbv-tile__i"><i class="fa-solid fa-angles-down" aria-hidden="true"></i></span><span class="sbv-tile__l">Auto<br>Scroll</span></button>' +
       '<button type="button" class="sbv-tile' + (_sbmDraw ? ' is-on' : '') + '" data-tile="draw" data-sbm-drawings="1" onclick="WO.sbmDraw()" title="Draw a remark on the song: a ring, an arrow, a breath mark. Or hold the words for 2 seconds.">' +
         '<span class="sbv-tile__i"><i class="fa-solid fa-signature" aria-hidden="true"></i></span><span class="sbv-tile__l">Draw</span>' +
@@ -179443,9 +179952,60 @@ body.sbm-drawing #sbmRoot .sbv-book { display: none; }
 .asc__b--go:hover { background: #ffd36b; }
 .asc__n { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
 .asc__n small { display: block; font-size: 10px; font-weight: 500; opacity: .85; margin-bottom: 3px; }
-.asc__n b { font-size: 17px; }
-body.sbm-drawing .asc--song { display: none; }
-@media print { .asc { display: none; } }
+.asc__n b { font-size: 17px; font-weight: 700; }
+.asc__b--txt { width: auto; padding: 0 16px 0 13px; gap: 8px; border-radius: 999px; font: 700 14px/1 system-ui, sans-serif; white-space: nowrap; }
+/* page by page: the ring round the pause fills as the page's time goes */
+.asc--page .asc__b--go[data-asc="play"] { box-shadow: 0 0 0 2px #1f4d3a; position: relative; margin: 0 2px; }
+.asc--page .asc__b--go[data-asc="play"]::before { content: ''; position: absolute; inset: -5px; z-index: -1; border-radius: 50%; background: conic-gradient(#f2c14e calc(var(--asc-p, 0) * 360deg), rgba(255, 255, 255, .22) 0); }
+.asc--page { isolation: isolate; }
+.asc--page .asc__n { min-width: 70px; }
+.asc--page .asc__n small { white-space: nowrap; }
+.asc__n--rec b { color: #ffb4a8; }
+.asc__n--rec b::before { content: ''; display: inline-block; width: 8px; height: 8px; margin: 0 6px 2px 0; border-radius: 50%; background: #ff5a47; animation: ascRec 1.2s ease-in-out infinite; }
+@keyframes ascRec { 50% { opacity: .25; } }
+/* The timings (2026-12-28): over the bar, the song still in sight above. */
+.ascp { position: fixed; right: 14px; bottom: calc(154px + env(safe-area-inset-bottom, 0px)); z-index: 41; box-sizing: border-box; width: min(390px, calc(100vw - 28px)); max-height: min(520px, calc(100vh - 230px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #cfc0a4 transparent; padding: 0 14px 12px; border: 1px solid #d9ccb6; border-radius: 18px; background: #fffdf8; color: #22302a; box-shadow: 0 18px 50px rgba(10, 24, 16, .4); font: 500 14px/1.35 system-ui, sans-serif; text-align: left; }
+.ascp--notes { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+.ascp button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.ascp button:focus-visible { outline: 2px solid #b7791f; outline-offset: 2px; }
+.ascp button:disabled { opacity: .35; cursor: default; }
+.ascp__h { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; margin: 0 -14px 8px; padding: 10px 8px 8px 14px; background: #fffdf8; border-bottom: 1px solid #eadfca; font-size: 15px; }
+.ascp__x { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; font-size: 16px; }
+.ascp__segs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #efe6d4; }
+.ascp__seg { flex: 1; min-height: 38px; padding: 0 10px; border: 0; border-radius: 9px; background: none; font-weight: 600; white-space: nowrap; }
+.ascp__seg.is-on { background: #1f4d3a; color: #fff; }
+.ascp__segs--sm .ascp__seg { min-height: 34px; font-size: 13px; }
+.ascp__p { margin: 10px 2px; }
+.ascp__row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; margin-top: 10px; font-weight: 600; }
+.ascp__step { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.ascp__step b { min-width: 50px; font-weight: 700; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ascp__s { width: 38px; height: 38px; padding: 0; border: 1px solid #d9ccb6; border-radius: 50%; background: #fff; font-size: 13px; }
+.ascp__chips { display: flex; gap: 6px; margin-top: 8px; }
+.ascp__chip { flex: 1; min-height: 34px; padding: 0 4px; border: 1px solid #d9ccb6; border-radius: 999px; background: #fff; font-weight: 600; font-size: 13px; }
+.ascp__chip.is-on { border-color: #1f4d3a; background: #e3efe8; }
+.ascp__lh { display: flex; justify-content: space-between; margin: 14px 2px 4px; }
+.ascp__lh span { color: #5b6b62; }
+.ascp__l { margin: 0; padding: 0; list-style: none; border-top: 1px solid #eadfca; }
+.ascp__li { display: flex; align-items: center; gap: 4px; padding: 3px 0; border-bottom: 1px solid #eadfca; }
+.ascp__li.is-now { background: #fdf3d7; box-shadow: -14px 0 0 #fdf3d7, 14px 0 0 #fdf3d7; }
+.ascp__go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 2px 0; border: 0; background: none; text-align: left; }
+.ascp__go > i { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: #10291c; color: #fff; font: 700 12px/1 system-ui, sans-serif; }
+.ascp__go > span { min-width: 0; display: block; }
+.ascp__go small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ascp__go b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.22; }
+.ascp__go small { color: #5b6b62; font-size: 12px; }
+.ascp__own { flex: none; width: 34px; height: 38px; padding: 0; border: 0; background: none; color: #8a5a00; font-size: 13px; }
+.ascp__learn { display: flex; align-items: center; gap: 11px; width: 100%; margin-top: 12px; padding: 10px 12px; border: 1px solid #e5b9b0; border-radius: 13px; background: #fff4f1; text-align: left; }
+.ascp__learn > i { flex: none; color: #c8402c; font-size: 19px; }
+.ascp__learn b, .ascp__learn small { display: block; }
+.ascp__learn small { color: #5b6b62; font-size: 12px; }
+.ascp__f { display: flex; justify-content: space-between; gap: 10px; margin: 11px 2px 0; color: #5b6b62; font-size: 12px; }
+.ascp__f b { flex: none; color: #1f4d3a; }
+body.sbm-drawing .asc--song, body.sbm-drawing .ascp { display: none; }
+@media (max-width: 400px) { .asc__b { width: 38px; height: 38px; } .asc__b--txt { width: auto; } .asc { gap: 3px; right: 8px; } .asc--page .asc__n { min-width: 62px; } .ascp { right: 8px; width: calc(100vw - 16px); } }
+@media (max-height: 560px) { .ascp { max-height: calc(100vh - 24px); bottom: 12px; } }
+@media (prefers-reduced-motion: reduce) { .asc__n--rec b::before { animation: none; } }
+@media print { .asc, .ascp { display: none; } }
 @media (max-width: 350px) {
   .sbv-switch__b i { display: none; }
   .sbv-tile { font-size: 8.5px; }
@@ -179514,7 +180074,12 @@ body.sbm-drawing :is(.sbv-fsb, .sbv-fsx) { display: none; }
 #songbookLiveModal.sbv-fs .asc--song { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
 #songbookLiveModal.sbv-fs.is-bar .asc--song { right: 50%; transform: translateX(50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
 #songbookLiveModal.sbv-fs:not(.is-bar) .asc--song { padding: 3px; }
-#songbookLiveModal.sbv-fs:not(.is-bar) .asc--song :is(.asc__n, .asc__b:not(.asc__b--go)) { display: none; }
+#songbookLiveModal.sbv-fs:not(.is-bar) .asc--song:not(.asc--learn) :is(.asc__n, .asc__b:not(.asc__b--go)) { display: none; }
+/* ...page by page, with the seconds left beside it */
+#songbookLiveModal.sbv-fs:not(.is-bar) .asc.asc--song.asc--page:not(.asc--learn) .asc__n { display: block; min-width: 34px; }
+#songbookLiveModal.sbv-fs:not(.is-bar) .asc.asc--song.asc--page:not(.asc--learn) .asc__n small { display: none; }
+#songbookLiveModal.sbv-fs .ascp { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); max-height: min(560px, calc(100vh - 100px)); }
+#songbookLiveModal.sbv-fs.is-bar .ascp { right: 50%; transform: translateX(50%); bottom: calc(140px + env(safe-area-inset-bottom, 0px)); max-height: min(560px, calc(100vh - 164px)); }
 @media (max-width: 1100px) { .sbv-fsb button > span { display: none; } .sbv-fsb .sbv-fsb__x { padding: 0; } }
 @media (max-width: 700px) { .sbv-fsb .sbv-fsb__cols { display: none; } }
 @media (max-width: 440px) {
@@ -179967,6 +180532,7 @@ button.cc-gb__cell.is-on:hover i { background: #04756f; }
 .cc-score.is-fs .cc-paper { box-sizing: border-box; width: 100%; max-width: 1500px; margin: 0 auto; padding: 10px max(26px, env(safe-area-inset-right, 0px)) 60px max(26px, env(safe-area-inset-left, 0px)); border: 0; border-radius: 0; }
 .cc-score.is-fs .cc-see { margin: 0 14px 10px; }
 #sbmSheet:has(.cc-see) .asc--notes { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+#sbmSheet:has(.cc-see) .ascp--notes { bottom: calc(156px + env(safe-area-inset-bottom, 0px)); }
 /* Notes chosen on the sheet music (2026-12-24): a loop drawn round them, and
    what is done with them along the foot. */
 .cc-ls-on .cc-ps-music--read { cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

@@ -13974,6 +13974,45 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/songbook-waits-for-songs-harness.js` checks it (36 checks), with
     18 mutation cases.
 
+231. **Auto scroll goes page by page too, each for its own time, kept with
+    the song in that songbook.** From the operator (2026-12-28): "stay on the
+    same page for 10-30 seconds and then scroll ... repeat till the end of the
+    song. Or for some parts of the sheet where there's a longer hold, then the
+    user can adjust the timing accordingly. Also, save this timing". Asked,
+    they chose everyone who opens the song in that songbook, the latest saved
+    being the one used.
+    - **A time is kept against LINES, never against "page 3"** (`_ascRead`):
+      a line of words by its words' hash and which time they come, the choir's
+      by its moment (`s:Verse 1|2`), the music by its bars (`<part>:<bar>`).
+      A page's time is its lines' added up (`_ascPageTime`), so what is set on
+      a tablet is right on a phone, full screen, at another size, and on the
+      notes' own page. A page nobody timed stays for every page's time, less
+      where a page holds less of the song (`n`, `_ascEach`; within 15% is the
+      same).
+    - **The stops** (`_ascStops`, over full screen's own `_sbvFsTurn`): the
+      first line not wholly seen comes to the top, or by half a page. The room
+      (`_ascRoom`) leaves out the tiles, this bar and what sticks at the top,
+      or a page's last line lies under them. Above the first stop it goes to
+      the FIRST page next (`A.early`), never the second. A slide's time is part
+      of its page's, so nothing drifts.
+    - **Timed by playing** (`_ascLearn`): the pages turned by hand once -- the
+      bar's Next, or a pedal (`_ascTurn`, asked first by `sbmFsTurn`) -- each
+      keeping as long as it was stayed on.
+    - **Kept** in `songs.display_style.bookScroll[<songbook>]` (no migration):
+      `way`, `half`, `spd` / `spn` (the smooth speeds, the song's too now) and
+      `v.<words|choir|sheet>` = { sec, n, own }. Changes gather 0.9s and are
+      laid over what is stored THEN (`_ascOver`), read back, and wait for the
+      connection when they fail (`_ascPend`). A medley's songs each keep their
+      own lines. Other devices take it in on the half-minute check
+      (`_ascAdopt`), without the banner; one that runs has the new times from
+      there. For a song nobody has set, this device's last way and time
+      (`lhc_sbm_scroll_way`).
+    - Testing: a hidden pane runs no animation frames: put a timer in
+      `requestAnimationFrame`'s place. The read-only guard refuses the save:
+      stand in for `songs`.
+    `tools/auto-scroll-pages-harness.js` checks it (75 checks, 600 made-up
+    songs), with 35 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
