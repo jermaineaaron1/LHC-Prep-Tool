@@ -62,8 +62,9 @@ if (EXPECT_BROKEN) {
   process.exit(failures ? 1 : 0);
 }
 
-const FNS = ['_ascN', '_ascBox', '_ascSame', '_ascBusy', '_ascEnd', '_ascNext', '_ascTick', '_ascAwake', '_ascHand', '_ascStop', 'sbmScroll', '_ascDo', '_ascBarHtml', '_ascBtn'];
-const line = (re, or) => (SRC.match(re) || [or])[0];
+// All of it, as it stands in the app (page by page has checks of its own:
+// auto-scroll-pages-harness.js).
+const BLOCK = (() => { const s = SRC.replace(/\r\n/g, '\n'), i = s.indexOf('  // ---- it scrolls by itself (2026-12-24) ----'), j = s.indexOf('  function _ascBtn() {', i); return i < 0 || j < 0 ? 'throw new Error("auto scroll is missing");' : s.slice(i, j); })();
 function env(o) {
   const e = Object.assign({ Math, JSON, String, Number, Object, Array, parseInt, Promise, store: {}, now: 1000, painted: 0, toasts: [], locks: 0, freed: 0, on: {}, sheet: false, view: false, music: '', drawing: false, open: true, wordsTop: 0, came: 0 }, o || {});
   e.localStorage = { getItem: k => (k in e.store ? e.store[k] : null), setItem: (k, v) => { if (e.full) throw new Error('full'); e.store[k] = v; } };
@@ -75,12 +76,15 @@ function env(o) {
     querySelectorAll: () => [{ getBoundingClientRect: () => ({ bottom: 900 - y, height: 700 }) }, { getBoundingClientRect: () => ({ bottom: 1500 - y, height: 500 }) }], querySelector: () => ({ offsetHeight: 60 }) }; };
   e.ROOT = root('sbmRoot', 600, 2600); e.SHEET = root('sheet', 600, 3000);
   e.document = { visibilityState: 'visible', getElementById: id => id === 'sbmRoot' ? e.ROOT : id === 'ccRoot' ? e.SHEET : id === 'sbmSheet' ? (e.sheet ? {} : null) : id === 'sbmView' ? (e.view ? {} : null) : id === 'sbmWordsCard' ? { getBoundingClientRect: () => ({ top: e.wordsTop - e.ROOT.scrollTop }) } : null };
+  e.window = { addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }) }; e.document.addEventListener = () => {}; e.console = { warn() {} }; e.setTimeout = () => 0; e.clearTimeout = () => {};
   vm.createContext(e);
   vm.runInContext(`var _sbmSid = 'a', _ccS = { view: 'score' }, _raf = null, _n = 0;
     Object.defineProperty(this, '_ccNow', { get: function() { return music; } }); Object.defineProperty(this, '_sbmDraw', { get: function() { return drawing; } });
-    function _sbmBookOpen() { return open; } function _sbmGuideGo() { came++; } function showToast(m) { toasts.push(m); } function _ascPaint() { painted++; }
+    function _sbmBookOpen() { return open; } function _sbmGuideGo() { came++; } function showToast(m) { toasts.push(m); } 
+    function _sbmSong() { return { id: _sbmSid }; } function _sbBaseSongId(s) { return s.id; } function _ccBookId() { return 'book'; } function _ccLib() { return null; } function _sbmMe() { return null; } var _sbvFs = { on: false };
+    function _sbRecDsWrite() { return Promise.reject(new Error('no database here')); }
     function requestAnimationFrame(f) { _raf = f; return ++_n; } function cancelAnimationFrame() { _raf = null; }
-  ` + line(/  var _ASC_PX = [^\n]*/, 'var _ASC_PX = [], _asc = null, _ascMem = {};') + '\n' + FNS.map(n => fnOrStub(n)).join('\n'), e);
+  ` + BLOCK + '\n' + fnOrStub('_ascBtn') + '\nfunction _ascPaint() { painted++; }', e);
   e.R = (code) => T(() => vm.runInContext(code, e));
   // so many seconds of frames, so many a second
   e.run = (secs, fps) => { const n = Math.round(secs * (fps || 60)); for (let i = 0; i < n; i++) { e.now += 1000 / (fps || 60); e.R('if (_raf) { var f = _raf; _raf = null; f(performance.now()); }'); } };
