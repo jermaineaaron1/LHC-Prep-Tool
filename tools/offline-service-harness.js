@@ -153,6 +153,11 @@ if (route) {
     t('https://cdn.tailwindcss.com') === 'asset' &&
     t('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css') === 'asset' &&
     t('https://fonts.gstatic.com/s/lato/x.woff2') === 'asset');
+  // Our own copy of the database library (gotcha 232). Its version is in its
+  // name, so cache-first can never serve an old one; another script of ours
+  // has no such name and is left to the network.
+  check('our own copies of libraries are assets, and no other script of ours is',
+    t(O + '/vendor/supabase-js-2.121.0.js') === 'asset' && t(O + '/songsheet-reader.js?v=3') === null);
   check('the app\'s own icons and manifest are assets',
     t(O + '/icon-192.png') === 'asset' && t(O + '/manifest.json') === 'asset');
 
@@ -190,10 +195,11 @@ check('the shell is keyed "/" whatever query string it was asked for',
   swHas(/function _keyFor[^]*?kind === 'shell' \? new Request\(self\.location\.origin \+ '\/'\)/));
 check('activate deletes only this worker\'s own caches',
   swHas(/n\.indexOf\('lhc-offline-'\) === 0 && MINE\.indexOf\(n\) === -1/));
-check('the render-blocking CDN files are precached on install',
-  swHas(/PRECACHE_ASSETS = \[[^]*?supabase-js@2[^]*?cdn\.tailwindcss\.com[^]*?font-awesome[^]*?\]/));
+check('the render-blocking files are precached on install, our own library first',
+  swHas(/PRECACHE_ASSETS = \[\s*'\/vendor\/supabase-js-[\d.]+\.js'[^]*?cdn\.tailwindcss\.com[^]*?font-awesome[^]*?\]/));
 check('each precache entry is put on its own -- addAll is all-or-nothing',
-  swHas(/\.map\(function \(u\) \{ return _warm\(c, u\); \}\)/));
+  swHas(/\.map\(function \(u\) \{ return _warm\(c, u, 'shell'\); \}\)/) &&
+  swHas(/\.map\(function \(u\) \{ return _warm\(c, u, 'asset'\); \}\)/));
 check('the download files each url in the cache _swRoute would READ it from',
   swHas(/var kind = _swRoute\(u, 'GET', false\);[^]*?caches\.open\(CACHE_OF\[kind\]\)/));
 // The failure the church actually has: a guest network whose sign-in page
@@ -298,8 +304,8 @@ check('...and only REST reads count, not a cached Storage picture',
   has(/var rest = String\(url\)\.indexOf\(SUPA\) !== -1 && String\(url\)\.indexOf\('\/rest\/v1\/'\) !== -1;/) &&
   has(/var watch = String\(method\)\.toUpperCase\(\) === 'GET' && rest;/));
 check('it is installed BEFORE the supabase-js tag, so the library captures it',
-  SRC.indexOf('window.LHC_Net = {') <
-  SRC.indexOf('src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'));
+  SRC.indexOf('window.LHC_Net = {') > 0 &&
+  SRC.indexOf('window.LHC_Net = {') < SRC.search(/<script src="[^"]*supabase[^"]*\.js"/));
 check('a write is never counted -- a refused write is not a dead uplink',
   has(/Only GETs are\s*\r?\n\s*watched/));
 check('"not asked yet" is null, not offline, so the banner is quiet at boot',

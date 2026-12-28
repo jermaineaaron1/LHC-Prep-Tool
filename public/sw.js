@@ -4,8 +4,9 @@
  * The church runs the service from this app. Until this file there was no
  * service worker at all, so a dropped connection mid-service left the operator
  * one refresh away from a blank screen: `/` is a dynamic Next route with no
- * Cache-Control, and the page cannot render without five third-party
- * resources (supabase-js, Tailwind's CDN build, Font Awesome, Google Fonts).
+ * Cache-Control, and the page cannot render without supabase-js (our own copy
+ * since 2026-12-28, gotcha 232) and three third-party resources (Tailwind's
+ * CDN build, Font Awesome, Google Fonts).
  *
  * THE RULE THAT SHAPES EVERYTHING HERE
  * A service worker that serves a stale app is WORSE than no service worker.
@@ -43,11 +44,19 @@ var ASSET_HOSTS = [
   'fonts.gstatic.com'
 ];
 
-/* The render-blocking five, plus the three loaded at the end of the body.
-   Without the first four the page paints as unstyled HTML with empty boxes
-   where every icon should be. */
+/* The hosts above that do not let their files be READ (no CORS header, measured
+   2026-12-28). A copy of one can only be kept unread, so it is, for these and
+   for no other: see _mayKeep. */
+var UNREAD_HOSTS = ['cdn.tailwindcss.com'];
+
+/* The render-blocking four, plus the three loaded at the end of the body.
+   The first is the database library, without which the app does not start:
+   the same address as its first <script> tag in Index.html (gotcha 232, and
+   tools/library-address-harness.js holds the two together). Without the next
+   two the page paints as unstyled HTML with empty boxes where every icon
+   should be. */
 var PRECACHE_ASSETS = [
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js',
+  '/vendor/supabase-js-2.121.0.js',
   'https://cdn.tailwindcss.com',
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css',
   'https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;800&family=Lato:wght@300;400;600;700&family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap',
@@ -113,6 +122,9 @@ function _swRoute(rawUrl, method, isNavigate, origin) {
        (bible-passage) are live lookups that must never be answered stale. */
     if (u.pathname.indexOf('/api/') === 0) return null;
     if (u.pathname === '/sw.js') return null;
+    /* Our own copies of libraries. The version is in the file's name, so a
+       copy kept is never an old one. */
+    if (u.pathname.indexOf('/vendor/') === 0) return 'asset';
     if (/\.(?:png|svg|ico|webmanifest|json)$/.test(u.pathname)) return 'asset';
     return null;
   }
@@ -168,7 +180,42 @@ function _looksRight(kind, res) {
   var ct = (res.headers && res.headers.get('content-type')) || '';
   if (kind === 'data')  return ct.indexOf('json') !== -1;
   if (kind === 'shell') return ct.indexOf('html') !== -1;
+  /* No library, stylesheet, font or icon is a web page: one that says it is
+     is a sign-in form or an error in its place. */
+  if (kind === 'asset') return ct.indexOf('text/html') === -1;
   return true;
+}
+
+function _hostIn(url, hosts) {
+  try { return hosts.indexOf(new URL(url, _swOrigin() || undefined).host) !== -1; }
+  catch (e) { return false; }
+}
+
+/* May this answer be kept, to be given cache-first from now on?
+ *
+ * An answer that cannot be read (opaque) hides its status: a 404 page and the
+ * library look the same, and one kept by mistake is what that address answers
+ * on this device for good. So an asset is kept unread only from the hosts that
+ * give no other choice (gotcha 232). Media stays as it was: a picture in our
+ * own Storage.
+ */
+function _mayKeep(kind, url, res) {
+  if (!res) return false;
+  if (res.type === 'opaque') return kind === 'media' || (kind === 'asset' && _hostIn(url, UNREAD_HOSTS));
+  return res.ok && _looksRight(kind, res);
+}
+
+/* An asset, asked for so that its answer can be read. A page's <script> and
+ * <link> ask no-cors, which is what makes an answer opaque; every host above
+ * but Tailwind's lets the same file be asked for readably, and the page may be
+ * handed that. If it is refused, ask as the page did: it gets its answer, and
+ * _mayKeep does not keep it.
+ */
+function _askAsset(request) {
+  if (request.mode !== 'no-cors' || !_hostIn(request.url, ASSET_HOSTS) ||
+      _hostIn(request.url, UNREAD_HOSTS)) return fetch(request);
+  return fetch(request.url, { mode: 'cors', credentials: 'omit' })
+    .catch(function () { return fetch(request); });
 }
 
 /* Say so when an answer came out of the cache rather than off the network.
@@ -242,12 +289,18 @@ function _cacheFirst(kind, request) {
       /* An opaque copy cannot be read by a request that must read it (cors:
          a script's fetch(), a webfont): ask the network, and keep what it
          says; the opaque copy is the answer only when there is no network. */
-      if (hit && !(hit.type === 'opaque' && request.mode === 'cors')) return hit;
-      return fetch(request).then(function (res) {
-        /* An opaque response (a cross-origin asset fetched no-cors) is still
-           replayable for a <script> or <link>, so it is worth keeping. (A
-           range never comes here: see _rangeAnswer.) */
-        if (res && (res.ok || res.type === 'opaque')) {
+      if (hit && !(hit.type === 'opaque' && request.mode === 'cors')) {
+        /* Kept unread by the worker before this one: given now, and asked for
+           again behind it, so that if it is an error page the next time is
+           right. Once it has been read it is not asked for again. */
+        if (kind === 'asset' && hit.type === 'opaque' && !_hostIn(request.url, UNREAD_HOSTS)) {
+          _warm(c, request.url, kind);
+        }
+        return hit;
+      }
+      return (kind === 'asset' ? _askAsset(request) : fetch(request)).then(function (res) {
+        /* (A range never comes here: see _rangeAnswer.) */
+        if (_mayKeep(kind, request.url, res)) {
           c.put(request, res.clone()).catch(function () {});
         }
         return res;
@@ -328,11 +381,11 @@ self.addEventListener('install', function (e) {
       caches.open(SHELL).then(function (c) {
         /* addAll is all-or-nothing; one unreachable icon must not stop the
            shell being cached, so each is put on its own. */
-        return Promise.all(PRECACHE_SHELL.map(function (u) { return _warm(c, u); }));
+        return Promise.all(PRECACHE_SHELL.map(function (u) { return _warm(c, u, 'shell'); }));
       }),
       caches.open(ASSETS).then(function (c) {
         return Promise.all(PRECACHE_ASSETS.concat(PRECACHE_ICONS)
-          .map(function (u) { return _warm(c, u); }));
+          .map(function (u) { return _warm(c, u, 'asset'); }));
       })
     ]).then(function () { return self.skipWaiting(); })
   );
@@ -360,11 +413,11 @@ function _purgeMedia() {
   }).catch(function () {});
 }
 
-function _warm(cache, url) {
+function _warm(cache, url, kind) {
   return fetch(url, { credentials: 'omit' })
     .catch(function () { return fetch(new Request(url, { mode: 'no-cors' })); })
     .then(function (res) {
-      if (!res || (!res.ok && res.type !== 'opaque')) return false;
+      if (!_mayKeep(kind, url, res)) return false;
       return cache.put(url, res).then(function () { return true; });
     })
     .catch(function () { return false; });
@@ -418,7 +471,7 @@ self.addEventListener('message', function (e) {
       var kind = _swRoute(u, 'GET', false);
       if (!kind) { done++; return Promise.resolve(); }
       return caches.open(CACHE_OF[kind]).then(function (c) {
-        return _warm(c, u).then(function (ok) {
+        return _warm(c, u, kind).then(function (ok) {
           done++;
           if (!ok) { failed.push(u); }
           else {

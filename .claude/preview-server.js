@@ -12,16 +12,19 @@
 // So the page is rewritten on the way out:
 //
 //   1. The Phone-view write guard is forced ON. That guard is the script
-//      right after the first supabase-js tag (CLAUDE.md gotcha 33), and
+//      right after the supabase-js tags (CLAUDE.md gotcha 33), and
 //      once `window.__SBM_PREVIEW` is set it wraps createClient before any
 //      app code runs: insert / upsert / update / delete / rpc / storage
 //      writes return a chainable error that sends nothing, channels listen
 //      but never send, and fetch lets only GET and HEAD out.
 //
-//   2. The SECOND supabase-js tag is stripped. The page loads the library
-//      twice, and the second load would replace the wrapped createClient
-//      with a writable one -- which is how the guard was defeated the
-//      first time it was tried.
+//   2. The library must be loaded BEFORE the guard and never after it. A
+//      later load would replace the wrapped createClient with a writable
+//      one -- which is how the guard was defeated the first time it was
+//      tried, when the page still had a second supabase-js tag further down
+//      (this server took it out; the page has had one set since 2026-12-28,
+//      gotcha 232). A tag found after the guard, or none before it, and the
+//      page is not served.
 //
 // Set LHC_ALLOW_WRITES=1 to serve the page untouched. Only do that when
 // the task really is to write to production, and say so out loud.
@@ -47,8 +50,9 @@ const GUARD_OFF = /( *)if \(!pv\) return;(\r?\n *)window\.__SBM_PREVIEW = pv;/g;
 const GUARD_ON = "$1pv = pv || 'local-preview';   // forced on by .claude/preview-server.js" +
   '$2window.__SBM_PREVIEW = pv;';
 
-const SECOND_TAG =
-  '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>';
+// Any address the library is loaded from: the page's own copy, and the
+// backups it writes into itself with document.write.
+const LIBRARY = /<script\b[^>]*\bsrc\s*=\s*["'][^"']*supabase[^"']*\.js[^"']*["']/gi;
 
 function readOnly(html) {
   const guards = (html.match(GUARD_OFF) || []).length;
@@ -56,20 +60,17 @@ function readOnly(html) {
     throw new Error('preview-server: expected exactly 1 write-guard anchor, found ' + guards +
       ' -- the guard has moved; fix this before serving, or production is writable.');
   }
-  html = html.replace(GUARD_OFF, GUARD_ON);
-
-  // Only the LAST one is the re-load that would undo the wrap; the first
-  // is the one the guard itself runs after.
-  const last = html.lastIndexOf(SECOND_TAG);
-  const first = html.indexOf(SECOND_TAG);
-  if (last === first) {
-    throw new Error('preview-server: expected a second supabase-js tag and found one');
+  const guard = html.search(GUARD_OFF);
+  const loads = [...html.matchAll(LIBRARY)].map(m => m.index);
+  if (!loads.some(i => i < guard)) {
+    throw new Error('preview-server: found no supabase-js tag before the write guard' +
+      ' -- there would be nothing for it to wrap.');
   }
-  html = html.slice(0, last) +
-    '<!-- second supabase-js tag removed by .claude/preview-server.js: it would ' +
-    'replace the read-only createClient -->' + html.slice(last + SECOND_TAG.length);
-
-  return html;
+  if (loads.some(i => i > guard)) {
+    throw new Error('preview-server: a supabase-js tag comes after the write guard' +
+      ' -- it would put a writable createClient back. Fix this before serving, or production is writable.');
+  }
+  return html.replace(GUARD_OFF, GUARD_ON);
 }
 
 http.createServer((req, res) => {

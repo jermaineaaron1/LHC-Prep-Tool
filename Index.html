@@ -357,13 +357,24 @@
   })();
   </script>
 
-  <!-- Supabase client -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <!-- Supabase client (gotcha 232). The app cannot start without this library,
+       so it comes from this site: whatever can serve this page can serve it.
+       public/vendor/ holds the npm package's own file, its version in its
+       name. The two scripts after it each ask one address outside, only when
+       there is still no library.
+
+       The LAST address is kept exactly as it was until 2026-12-28: the
+       offline worker of every device from before then holds a copy under it,
+       and no copy of ours until the new worker has been installed.
+
+       Loaded ONCE, here. The read-only guard below wraps this createClient;
+       a second load further down would put a writable one back. -->
+  <script src="/vendor/supabase-js-2.121.0.js"></script>
   <script>
-    // jsDelivr unreachable (a weak phone signal, a network that blocks it):
-    // without the library the whole app stops at its first line, so try a
-    // second CDN before anything else runs.
-    if (!window.supabase) document.write('<script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.min.js"><\/script>');
+    if (!(window.supabase && window.supabase.createClient)) document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"><\/script>');
+  </script>
+  <script>
+    if (!(window.supabase && window.supabase.createClient)) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"><\/script>');
   </script>
 
   <!-- ================================================================
@@ -13532,6 +13543,70 @@ window.lhcJsonCanon = function(v) {
   return j === undefined ? 'null' : j;
 };
 window.lhcJsonSame = function(a, b) { return window.lhcJsonCanon(a) === window.lhcJsonCanon(b); };
+// ---- A library fetched when it is first needed, from several addresses ----
+// (2026-12-28) jsDelivr answered every file with a 403 for some networks, and
+// the sheet music had no other address. `urls` are the same file in different
+// places, `ready()` answers the library once it is on the page. Each address
+// is asked in turn: the next one when one fails, or loads something that is
+// not the library, or has not answered within `wait` ms -- a slow one is left
+// to go on, and wins if it comes first after all. An address the offline
+// worker holds a copy of is asked first, so a library fetched once is there
+// offline whichever address it came from. None: it rejects, and the next call
+// starts again. CLAUDE.md gotcha 232.
+window.lhcLoadLib = function(urls, ready, wait) {
+  function got() { try { return ready() || null; } catch (e) { return null; } }
+  function heldFirst() {
+    var given = urls.slice();
+    try {
+      if (!window.caches || !caches.match) return Promise.resolve(given);
+      var look = Promise.all(given.map(function(u) {
+        return caches.match(u, { ignoreVary: true }).then(function(hit) { return !!hit; }, function() { return false; });
+      })).then(function(held) {
+        return given.filter(function(u, i) { return held[i]; }).concat(given.filter(function(u, i) { return !held[i]; }));
+      });
+      return Promise.race([look, new Promise(function(res) { setTimeout(function() { res(given); }, 1500); })])
+        .catch(function() { return given; });
+    } catch (e) { return Promise.resolve(given); }
+  }
+  if (got()) return Promise.resolve(got());
+  return heldFirst().then(function(list) {
+    return new Promise(function(res, rej) {
+      var ms = wait || 12000, at = 0, out = 0, all = false, over = false, timer = null;
+      function end(lib) {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        if (lib) res(lib); else rej(new Error('it could not be fetched from any of its addresses'));
+      }
+      function next() {
+        clearTimeout(timer);
+        if (over) return;
+        if (got()) return end(got());
+        if (at >= list.length) {
+          // every address has been asked: one still on its way gets one wait more
+          if (!out || all) return end(null);
+          all = true;
+          timer = setTimeout(next, ms);
+          return;
+        }
+        var s = document.createElement('script'), mine = ++at;
+        function gone() {
+          out--;
+          if (s.parentNode) s.parentNode.removeChild(s);
+          if (all ? !out : mine === at) next();
+        }
+        out++;
+        s.src = list[mine - 1];
+        s.async = true;
+        s.onload = function() { if (got()) end(got()); else gone(); };
+        s.onerror = gone;
+        timer = setTimeout(next, ms);
+        document.head.appendChild(s);
+      }
+      next();
+    });
+  });
+};
 // A text size the app's own tools write in a slide's words: a whole number of
 // px (the LCD's sizes, 6-200) or pt (the Builder's menu). Any other size --
 // 0.95rem, 15.2px -- is the browser copying the size of the editor the words
@@ -41731,9 +41806,6 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   };
 })();
 </script>
-
-<!-- Supabase JS SDK - loaded here (before app code) so getSupabaseClient() is always available -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 
 <!-- ======================= SUPABASE CLOUD STORAGE (Global) ======================= -->
 <script>
@@ -71591,22 +71663,15 @@ var WO = (function() {
   // lhcChords.passAbc -- and played as written in the page's own piano.
   // Kept with the song's chord cards (chordBook.pass), moving with the key
   // sung as a card does. The chords and words stay the song's page.
-  var _CC_ABCJS = 'https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js', _ccAbcP = null;
+  // The same file in three places (gotcha 232).
+  var _CC_ABCJS = ['https://cdnjs.cloudflare.com/ajax/libs/abcjs/6.4.4/abcjs-basic-min.js',
+    'https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js',
+    'https://unpkg.com/abcjs@6.4.4/dist/abcjs-basic-min.js'], _ccAbcP = null;
   function _ccAbcjs() {
     if (window.ABCJS && window.ABCJS.renderAbc) return Promise.resolve(window.ABCJS);
     if (_ccAbcP) return _ccAbcP;
-    _ccAbcP = new Promise(function(res, rej) {
-      var s = document.createElement('script');
-      s.src = _CC_ABCJS; s.async = true;
-      s.onload = function() { if (window.ABCJS && window.ABCJS.renderAbc) res(window.ABCJS); else rej(new Error('the music drawer did not load')); };
-      s.onerror = function() { rej(new Error('the music drawer could not be fetched')); };
-      document.head.appendChild(s);
-    }).catch(function(err) {
-      // tried again next time: a failed tag would otherwise answer for ever
-      _ccAbcP = null;
-      Array.prototype.forEach.call(document.querySelectorAll('script[src="' + _CC_ABCJS + '"]'), function(x) { x.remove(); });
-      throw err;
-    });
+    _ccAbcP = window.lhcLoadLib(_CC_ABCJS, function() { return window.ABCJS && window.ABCJS.renderAbc ? window.ABCJS : null; })
+      .catch(function(err) { _ccAbcP = null; throw err; });   // asked again next time
     return _ccAbcP;
   }
   // The song's sections a passage can be for: 'section#run' and its name.
@@ -92778,13 +92843,10 @@ var WO = (function() {
   function _sbLoadPptx() {
     if (window.PptxGenJS) return Promise.resolve(window.PptxGenJS);
     if (_sbPptxLoading) return _sbPptxLoading;
-    _sbPptxLoading = new Promise(function(resolve, reject) {
-      var s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';
-      s.onload = function() { window.PptxGenJS ? resolve(window.PptxGenJS) : reject(new Error('PptxGenJS did not register')); };
-      s.onerror = function() { _sbPptxLoading = null; reject(new Error('Could not load the PowerPoint library (offline?)')); };
-      document.head.appendChild(s);
-    });
+    // The same file in two places (gotcha 232); cdnjs does not have this one.
+    _sbPptxLoading = window.lhcLoadLib(['https://unpkg.com/pptxgenjs@3.12.0/dist/pptxgen.bundle.js',
+      'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'], function() { return window.PptxGenJS; })
+      .catch(function() { _sbPptxLoading = null; throw new Error('Could not load the PowerPoint library (offline?)'); });
     return _sbPptxLoading;
   }
 

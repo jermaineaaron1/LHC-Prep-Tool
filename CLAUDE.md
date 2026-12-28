@@ -2611,8 +2611,9 @@ the anon key -- verify as `postgres`, not as the app.
       the clock. `html.lhc-ios`, `html.lhc-standalone` say which.
     - `color-scheme: only light` keeps the forced dark modes of Samsung,
       Xiaomi, Honor and Chrome off a page that has no dark design.
-    - If jsDelivr cannot be reached, supabase-js comes from unpkg instead;
-      without it the whole app stopped at its first line.
+    - supabase-js comes from this site, with two addresses outside behind it
+      (gotcha 232); without it the whole app stopped at its first line. The
+      unpkg backup this once had never worked: the file does not exist.
     - Icons come from Font Awesome's FREE set (6.5.1). A Pro name draws
       nothing: the bottom bar's More was `fa-grid-2`, an empty square.
     - Firefox could not be run on the review machine (Windows blocks the
@@ -2979,11 +2980,12 @@ the anon key -- verify as `postgres`, not as the app.
     closed.** The Supabase URL and anon key are in the page, so a local
     run talks to production (a "throwaway" order once created a real row
     and six storage files). The server now forces the Phone-view write
-    guard on and strips the SECOND supabase-js tag, which would otherwise
-    replace the wrapped `createClient`; both anchors are matched by REGEX
-    because Index.html is CRLF and a literal with `\n` silently matches
-    nothing. If either anchor moves it refuses to serve rather than
-    serving a writable page. It also falls back to `public/`, since Vercel
+    guard on, and requires every supabase-js tag to come BEFORE it: one
+    after would replace the wrapped `createClient` (the page had one until
+    2026-12-28, which this server took out; gotcha 232). Anchors are matched
+    by REGEX because Index.html is CRLF and a literal with `\n` silently
+    matches nothing. If the guard moves, or a tag is on the wrong side of it,
+    it refuses to serve rather than serving a writable page. It also falls back to `public/`, since Vercel
     serves that at the root. `LHC_ALLOW_WRITES=1` turns all of it off --
     only for work that really is meant to write to production.
 
@@ -14012,6 +14014,47 @@ the anon key -- verify as `postgres`, not as the app.
       stand in for `songs`.
     `tools/auto-scroll-pages-harness.js` checks it (75 checks, 600 made-up
     songs), with 35 mutation cases.
+
+232. **The app starts from its own site; nobody else's server can stop it.**
+    On 2026-12-28 jsDelivr answered every file with a 403 page ("Just a
+    moment...", `Cross-Origin-Resource-Policy: same-origin`) for some networks,
+    on and off for the hour it was watched. The database library came from
+    there, and its backup -- unpkg's `supabase.min.js` -- is a file that has
+    never existed: jsDelivr makes that `.min.js` itself. So any device without a
+    copy already had no songs, no orders and no roster. Reproduced on the old
+    page in WebKit: 0 songs; on the new one, 102.
+    - **The library is `public/vendor/supabase-js-<version>.js`**, the npm
+      package's own `dist/umd/supabase.js` byte for byte (`.gitattributes` keeps
+      git from changing its line endings; the harness holds its hash). After it,
+      each asked only while there is still no `createClient`: unpkg, the same
+      version, then the OLD jsDelivr address **exactly as it was** -- the offline
+      worker of every device from before holds a copy under that address, and
+      none of ours until the new worker is in. To move to a newer version: the
+      new file under its new name, the tag, unpkg's address, `PRECACHE_ASSETS`
+      in `public/sw.js`, the harness's hash. Leave the last address alone.
+    - **It is loaded once.** A second tag further down loaded it again, which put
+      a writable `createClient` back over the Phone view's read-only one
+      (gotcha 33). The preview server refuses a page with a tag after the guard.
+    - **`window.lhcLoadLib(urls, ready, wait)`** is how a library is fetched when
+      it is first needed: address by address, on when one fails, or loads and is
+      not the library, or has not answered in 12 seconds (left to go on, and it
+      wins if it comes first); what the offline worker holds is asked first. The
+      sheet music has three addresses, the PowerPoint writer two (cdnjs does not
+      have it). `_loadScript` still has one address each, all on cdnjs, but for
+      Word import's (unpkg). Anything new goes through `lhcLoadLib`.
+    - **The worker keeps no answer it could not read.** A page's `<script>` asks
+      no-cors, so a 404 page and the library look the same to the worker
+      (opaque), and what it kept by mistake was that address for good on that
+      device. It asks for the same file so that it can be read (`_askAsset`), and
+      keeps it only when it is whole and no web page (`_mayKeep`). Tailwind's
+      host alone allows no reading (`UNREAD_HOSTS`): kept unread, as before. A
+      copy an earlier worker kept unread is given, and replaced behind the page.
+    - Still from outside, and the page is plain without them: Tailwind, Font
+      Awesome, the fonts; jsPDF, JSZip and pdf.js (cdnjs).
+    `tools/library-address-harness.js` checks it (the head run as
+    a parser runs it, the file, the preview server, `lhcLoadLib` on a clock of
+    its own, the worker), with 18 mutation cases, and 11 for the worker in
+    `tools/sw-media-mutations.js`.
 
 ## Quick Commands for Claude Code
 

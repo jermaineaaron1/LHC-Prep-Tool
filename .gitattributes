@@ -1,0 +1,4 @@
+# Our own copies of libraries are kept byte for byte as they were published: no
+# line ending is ever changed in them, on any machine (CLAUDE.md gotcha 232;
+# tools/library-address-harness.js checks the file against its known hash).
+public/vendor/** -text
