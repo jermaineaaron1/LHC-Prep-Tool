@@ -290,7 +290,7 @@ function wiring() {
   const fit = fnSrc('_sbmFitChordPairs') || '';
   check('the part made room for before the lines are fitted, its chords placed after', /lys\.forEach\(_sbmIrRoom\);\s*lys\.forEach\(_sbmFitChordPairsIn\);\s*lys\.forEach\(_sbmIrPlace\);/.test(fit), true);
   check('a line of words with room and no chords, broken in two, keeps room over its second half', /\(offs\.length && lyr\.__sbmIrRoom\) \? lyr\.__sbmIrRoom : 0\);/.test(fnSrc('_sbvWrap') || ''), true);
-  check('the card\'s watcher leaves the part\'s layer alone', /t\.closest\('canvas\.sbm-marks'\) \|\| t\.closest\('\.sbm-ir, \.sbm-pg'\)/.test(SRC), true);
+  check('the card\'s watcher leaves the part\'s layer alone', /t\.closest\('canvas\.sbm-marks'\) \|\| t\.closest\('\.sbm-ir, \.sbm-pg, \.sbm-edge'\)/.test(SRC), true);
   check('another device\'s chords are drawn', /_ccDecorate\(\);\s*_sbmMarksQueue\(\);/.test(fnSrc('_ccAdopt') || ''), true);
   const place = fnSrc('_sbmIrPlace') || '';
   check('the part on a layer of the card, never among the words', [/card\.appendChild\(layer\)/.test(place), /ly\.appendChild|ly\.insertBefore/.test(place)], [true, false]);

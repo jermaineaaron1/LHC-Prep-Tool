@@ -66850,26 +66850,137 @@ var WO = (function() {
   // from the one to the other on every screen, however far apart and at
   // whatever angle they sit there.
   function _sbmMarkOrigin(box) { return box.kind === 'token' ? [box.x + box.w / 2, box.y + box.h / 2] : [box.x, box.y]; }
-  // A desk's row has empty room to the right of the words that a phone's
-  // has not, and handwriting put there is cut off at the card's edge. The
-  // scale, about the anchor's origin, that brings every point of a set of
-  // strokes back inside [left, right]: 1 when they already fit, never
-  // below minK (past that they are clipped rather than shrunk to a dot).
-  // One scale for every stroke of an anchor, so an arrow and the word it
-  // points at shrink together and stay as they were drawn.
-  function _sbmMarkFit(strokes, origin, left, right, minK) {
-    var k = 1, ox = origin[0];
-    (strokes || []).forEach(function(pts) {
-      (pts || []).forEach(function(q) {
-        if (q[0] > right && q[0] > ox && ox < right) k = Math.min(k, (right - ox) / (q[0] - ox));
-        if (q[0] < left && q[0] < ox && ox > left) k = Math.min(k, (ox - left) / (ox - q[0]));
+  // Where the words are: every run of text under root as [left, right, top,
+  // bottom], from (ox, oy). A button's own words, and a page's end, are not
+  // the song's.
+  function _sbmInkRows(root, ox, oy) {
+    var doc = root.ownerDocument, W = doc.createTreeWalker(root, 4, null), r = doc.createRange(), n, out = [];
+    while ((n = W.nextNode())) {
+      var t = n.nodeValue, a = t.search(/\S/), p = n.parentNode;
+      if (a < 0 || (p.closest && p.closest('button, .sp-cut, style'))) continue;
+      r.setStart(n, a); r.setEnd(n, t.replace(/\s+$/, '').length);
+      Array.prototype.forEach.call(r.getClientRects(), function(q) { if (q.width > 0 && q.height > 0) out.push([q.left - ox, q.right - ox, q.top - oy, q.bottom - oy]); });
+    }
+    return out;
+  }
+  // A page's drawings brought inside it (pure; gotcha 233). A desk has a
+  // wide empty space beside the words that a phone, a sheet of paper and a
+  // column have not. G: the drawings, { a, pts: their strokes } in the
+  // page's own pixels; a: what one is kept against, its point (x, y), or
+  // both ends (to) for one kept between two words; L, R: the edges;
+  // o.rows(): where the words are; o.tall: how high a bracket is. Answers
+  // each drawing's strokes as { pts, k }, or null when all are in already.
+  // What is drawn OVER its word -- a ring, a crossing out, an arrow's shaft --
+  // stays on it at its full height, only its far side brought in. The rest,
+  // what was written beside, comes in up to the words, or up to a drawing
+  // that stands there, and what still does not fit is made smaller: each
+  // line of writing about its own middle, a bracket as tall as the lines it
+  // holds. Drawings that run off side by side come in together, as they
+  // stand; one in the way of a drawing that has less than half the room it
+  // needs comes in with it, when there is room behind it to be had.
+  // Never under three tenths, unless the page is narrower than that:
+  // then over the words rather than off it.
+  function _sbmMarksInto(G, L, R, o) {
+    o = o || {};
+    var tall = o.tall || 70, S = [], words = null;
+    G.forEach(function(g, i) { (g.pts || []).forEach(function(pts) { S.push({ g: i, pts: pts || [], b: _sbmMarkBBox(pts), k: 1, on: false, row: null }); }); });
+    var num = function(f, list, i) { return f.apply(null, list.map(function(s) { return s.b[i]; })); };
+    var off = function(s) { return s.b[0] < L - 0.5 || s.b[2] > R + 0.5; };
+    if (!(R > L) || !S.some(off)) return null;
+    G.forEach(function(g, i) {
+      var P = [g.a.x, g.a.y], Q = g.a.to || null, mine = S.filter(function(s) { return s.g === i; });
+      var has = function(s, p, m) { return s.b[0] - m <= p[0] && s.b[2] + m >= p[0] && s.b[1] - m <= p[1] && s.b[3] + m >= p[1]; };
+      var on = mine.filter(function(s) { return Q ? has(s, P, tall / 2) && has(s, Q, tall / 2) : has(s, P, 0); });
+      if (Q && on.length) on = mine;
+      on.forEach(function(s) { s.on = true; });
+      if (!on.some(off)) return;
+      var c0 = Math.min(P[0], Q ? Q[0] : P[0]), c1 = Math.max(P[0], Q ? Q[0] : P[0]), e0 = num(Math.min, on, 0), e1 = num(Math.max, on, 2);
+      on.forEach(function(s) {
+        s.pts = s.pts.map(function(q) {
+          var x = q[0];
+          if (x > c1 && e1 > R) x = c1 + (x - c1) * Math.max(0, R - c1) / (e1 - c1);
+          else if (x < c0 && e0 < L) x = c0 - (c0 - x) * Math.max(0, c0 - L) / (c0 - e0);
+          return [Math.max(L, Math.min(R, x)), q[1]];
+        });
+        s.b = _sbmMarkBBox(s.pts);
       });
     });
-    return Math.max(minK == null ? 0.3 : minK, Math.min(1, k));
+    var set = function(list) { return { s: list, x0: num(Math.min, list, 0), y0: num(Math.min, list, 1), x1: num(Math.max, list, 2), y1: num(Math.max, list, 3), off: list.some(off) }; };
+    var sets = [];
+    G.forEach(function(g, i) { var r = S.filter(function(s) { return s.g === i && !s.on; }); if (r.length) sets.push(set(r)); });
+    var near = function(p, q) { return p.y0 < q.y1 + 12 && q.y0 < p.y1 + 12 && p.x0 < q.x1 + tall && q.x0 < p.x1 + tall; };
+    for (var i = 0; i < sets.length; i++) for (var j = i + 1; j < sets.length; j++) {
+      if (sets[i].off && sets[j].off && near(sets[i], sets[j])) { sets[i] = set(sets[i].s.concat(sets[j].s)); sets.splice(j, 1); j = i; }
+    }
+    // Where a set goes: how far left it starts, how much smaller, and the
+    // drawing that stops it, if it is not the words that do.
+    var room = function(c) {
+      var w = Math.max(1, c.x1 - c.x0), most = (R - L) / w, stop = null, k, at;
+      if (c.x1 > R && c.x0 < L) return { at: L, k: most, raw: most };
+      var right = c.x1 > R, edge = right ? L - 8 : R + 8;
+      var see = function(q, by) {
+        if (!(q[2] < c.y1 - 2 && q[3] > c.y0 + 2)) return;
+        if (right && q[0] < c.x0 && Math.min(q[1], c.x0) > edge) { edge = Math.min(q[1], c.x0); stop = by; }
+        if (!right && q[1] > c.x1 && Math.max(q[0], c.x1) < edge) { edge = Math.max(q[0], c.x1); stop = by; }
+      };
+      words = words || ((o.rows && o.rows()) || []).filter(function(q) { return q[0] >= L - 2 && q[1] <= R + 14; });
+      words.forEach(function(q) { see(q, null); });
+      S.forEach(function(s) { if (s.on) see([s.b[0], s.b[2], s.b[1], s.b[3]], null); });
+      sets.forEach(function(t) { if (t !== c && !t.off) t.s.forEach(function(s) { see([s.b[0], s.b[2], s.b[1], s.b[3]], t); }); });
+      if (right) {
+        at = c.x0 - Math.min(Math.max(0, c.x0 - edge - 8), c.x1 - R);
+        k = Math.min(1, most, Math.max(0.3, (R - at) / w));
+        return { at: Math.min(at, R - w * k), k: k, raw: (R - at) / w, stop: stop };
+      }
+      var to = c.x1 + Math.min(Math.max(0, edge - 8 - c.x1), L - c.x0);
+      k = Math.min(1, most, Math.max(0.3, (to - L) / w));
+      return { at: Math.max(to, L + w * k) - w * k, k: k, raw: (to - L) / w, stop: stop };
+    };
+    sets.filter(function(c) { return c.off; }).sort(function(p, q) { return p.x0 - q.x0; }).forEach(function(c) {
+      var r = room(c);
+      while (r.stop && r.raw < 0.45) {
+        var t = r.stop, was = sets, both = set(c.s.concat(t.s));
+        sets = sets.filter(function(q) { return q !== t && q !== c; }).concat(both);
+        var r2 = room(both);
+        if (!(r2.raw > Math.max(r.raw, 0) * 1.5)) { sets = was; break; }   // it stands by the words: no room behind it
+        c = both; r = r2;
+      }
+      // The lines of writing, top to bottom. A bracket is none of them: tall
+      // and thin, and over twice as tall as the writing it stands beside,
+      // which a tall h is not.
+      var lines = [], high = function(s) { return s.b[3] - s.b[1]; }, thin = function(s) { return high(s) > tall && s.b[2] - s.b[0] < high(s) * 0.55; };
+      var hs = c.s.filter(function(s) { return !thin(s); }).map(high).sort(function(p, q) { return p - q; }), mid = hs[hs.length >> 1] || 0;
+      c.s.filter(function(s) { return !(thin(s) && high(s) > 2.2 * mid); })
+        .sort(function(p, q) { return p.b[1] - q.b[1]; }).forEach(function(s) {
+          var g = lines[lines.length - 1], h = high(s);
+          if (!g || s.b[1] > g.y1 - Math.min(h, g.y1 - g.y0) * 0.25) { g = { y0: s.b[1], y1: s.b[3] }; lines.push(g); }
+          g.y1 = Math.max(g.y1, s.b[3]);
+          s.row = g;
+        });
+      c.s.forEach(function(s) {
+        var cy = s.row ? (s.row.y0 + s.row.y1) / 2 : 0;
+        s.k = r.k;
+        s.pts = s.pts.map(function(q) { return [r.at + (q[0] - c.x0) * r.k, s.row ? cy + (q[1] - cy) * r.k : q[1]]; });
+        s.b = _sbmMarkBBox(s.pts); s.row = null;
+      });
+      c.off = false;   // in its place: what comes after goes round it
+    });
+    return G.map(function(g, i) { return S.filter(function(s) { return s.g === i; }).map(function(s) { return { pts: s.pts, k: s.k }; }); });
   }
-  function _sbmMarkScale(pts, origin, k) {
-    if (!(k < 1)) return pts;
-    return pts.map(function(q) { return [origin[0] + (q[0] - origin[0]) * k, origin[1] + (q[1] - origin[1]) * k]; });
+  // The pen of a drawing made smaller: finer too, or small writing fills in.
+  function _sbmMarkPen(width, k) { var w = Number(width) || 4; return k < 1 ? Math.max(Math.min(w, 1.2), w * Math.max(0.4, k)) : w; }
+  // What a card gives that rule: the height of a bracket by the size of its
+  // words, and where the words are, read at most a few times a second.
+  function _sbmInkBeside(card, sc) {
+    var ly = card.querySelector('.sbm-lyrics, .sbm-score') || card, f = ly.querySelector('.wo-lyrics-lyric-line, .vl-words');
+    return {
+      tall: 3.2 * (f ? parseFloat(getComputedStyle(f).fontSize) || 20 : 20) * sc,
+      rows: function() {
+        var H = card.__sbmRows, now = Date.now();
+        if (!H || H.w !== card.clientWidth || now - H.at > 400) { var cr = card.getBoundingClientRect(); H = card.__sbmRows = { w: card.clientWidth, at: now, q: _sbmInkRows(ly, cr.left, cr.top) }; }
+        return H.q;
+      }
+    };
   }
   function _sbmMarkUnits(box, tool) {
     var em = box.em || 16, w = (box.kind === 'token' && box.w > 0) ? box.w : em;
@@ -67060,7 +67171,7 @@ var WO = (function() {
       // this watches the content itself, and repaints on the next frame.
       if (!card.__marksMO && window.MutationObserver) {
         var mo = new MutationObserver(function(muts) {
-          for (var i = 0; i < muts.length; i++) { var t = muts[i].target; if (t && t.nodeType === 1 && t.closest && (t.closest('canvas.sbm-marks') || t.closest('.sbm-ir, .sbm-pg'))) continue; _sbmMarksQueue(); return; }
+          for (var i = 0; i < muts.length; i++) { var t = muts[i].target; if (t && t.nodeType === 1 && t.closest && (t.closest('canvas.sbm-marks') || t.closest('.sbm-ir, .sbm-pg, .sbm-edge'))) continue; _sbmMarksQueue(); return; }
         });
         mo.observe(card, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style'] });
         card.__marksMO = mo;
@@ -67200,7 +67311,64 @@ var WO = (function() {
       });
     });
   }
-  function _sbmMarksPaintAll() { _sbmMarkCards().forEach(_sbmMarksPaint); }
+  function _sbmMarksPaintAll() { _sbmMarkCards().forEach(function(c) { _sbmEdgePaint(c); _sbmMarksPaint(c); }); }
+  // While drawing on a computer, where a phone's page and a sheet of paper
+  // end (gotcha 233; the operator, 2026-12-28: "the desktop has more canvas
+  // to write on, but they don't know if it's out of bounds or not"). A
+  // drawing goes with its word, so the edge is counted from where a line of
+  // words starts: a phone has room for sixteen and a half ems of them, and
+  // paper so many pixels at its own size of type -- the page, or one of the
+  // two columns a song may be printed in, whichever of phone and column is
+  // the nearer. o: W the card's width, left where its words start, n columns
+  // of them cw wide with a gap between, em their size, k how wide the same
+  // words are on paper, page the paper's room. A card with no room past a
+  // phone's edge -- a phone's own -- has none. (pure)
+  function _sbmEdges(o) {
+    var room = Math.min(16.5 * o.em, 347 / o.k), out = [];
+    for (var i = 0; i < o.n; i++) {
+      var x = o.left + i * (o.cw + o.gap), end = i < o.n - 1 ? x + o.cw + o.gap : o.W, pg = x + o.page / o.k;
+      if (x + room < end - 60) out.push({ l: x, end: end, phone: x + room, page: o.n < 2 && pg < o.W - 24 ? pg : 0 });
+    }
+    return out;
+  }
+  function _sbmEdgesOf(card) {
+    var ly = card.querySelector('.sbm-lyrics, .sbm-score'), f = ly && ly.querySelector('.wo-lyrics-lyric-line, .vl-words'), W = card.clientWidth;
+    if (!f || !W) return [];
+    var cs = getComputedStyle(ly), score = ly.classList.contains('sbm-score'), n = score ? 1 : parseInt(cs.columnCount, 10) || 1, gap = parseFloat(cs.columnGap) || 0;
+    var pad = score ? 0 : parseFloat(cs.paddingLeft) || 0, say = 'abcdefghijklmnopqrstuvwxyz ', here = _sbmTextPx(f, say, 1);
+    if (!here || !_sbmFitCtx) return [];
+    _sbmFitCtx.font = ((parseFloat(_sbFontSettings.size) || 1.1667) * 16) + 'px ' + _sbFontSettings.family;
+    return _sbmEdges({ W: W, left: ((score ? f : ly).getBoundingClientRect().left - card.getBoundingClientRect().left) / _sbmCardScale(card) + pad,
+      n: n, gap: gap, cw: (ly.clientWidth - 2 * pad - gap * (n - 1)) / n, em: parseFloat(getComputedStyle(f).fontSize) || 20,
+      k: _sbmFitCtx.measureText(say).width / here || 0.8, page: score ? 640 : 726 });
+  }
+  function _sbmEdgePaint(card) {
+    var el = null, E = _sbmDraw ? _sbmEdgesOf(card) : [];
+    for (var c = card.firstElementChild; c; c = c.nextElementSibling) if (c.classList.contains('sbm-edge')) { el = c; break; }
+    if (!E.length) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.className = 'sbm-edge'; el.setAttribute('aria-hidden', 'true'); card.appendChild(el); }
+    var html = E.map(function(q, i) {
+      return '<div class="sbm-edge__p" style="left:' + Math.round(q.phone) + 'px;width:' + Math.round((q.page || q.end) - q.phone) + 'px"><span><i class="fa-solid fa-mobile-screen-button"></i>' + (E.length > 1 ? 'Phones end here' : 'Phones and 2 columns end here') + '</span></div>' +
+        (q.page ? '<div class="sbm-edge__pg' + (q.end - q.page < 170 ? ' is-tight' : '') + '" style="left:' + Math.round(q.page) + 'px"><span><i class="fa-solid fa-file-lines"></i>The page ends here</span></div>' : '');
+    }).join('');
+    if (el.__html !== html) { el.innerHTML = html; el.__html = html; }
+  }
+  // Whether a stroke just drawn goes past one of those edges, in the empty
+  // space beside the words -- over words, it goes with them. (pure)
+  function _sbmPastOf(E, b, rows) {
+    var q = null, right = -Infinity;
+    (E || []).forEach(function(e) { if (!q || e.l <= b[0] + 20) q = e; });
+    if (!q) return '';
+    if (q.page && b[2] > q.page + 2) return 'page';
+    if (!(b[2] > q.phone + 2)) return '';
+    (rows || []).forEach(function(r) { if (r[2] < b[3] - 2 && r[3] > b[1] + 2 && r[0] < b[0] && r[0] >= q.l - 4) right = Math.max(right, r[1]); });
+    return b[0] > right - 4 ? 'phone' : '';
+  }
+  function _sbmPast(card, pts) {
+    var sc = _sbmCardScale(card), one = function(v) { return v / sc; };
+    return _sbmPastOf(_sbmEdgesOf(card), _sbmMarkBBox(pts).map(one), _sbmInkBeside(card, sc).rows().map(function(r) { return r.map(one); }));
+  }
+  var _SBM_PAST = { page: 'past the page\u2019s edge, so smaller in print', phone: 'past a phone\u2019s edge, so smaller there and in 2 columns' };
   function _sbmMarksPaint(card) {
     var cv = card.querySelector('canvas.sbm-marks'); if (!cv) return;
     var song = _sbmCardSong(card), base = song ? _sbBaseSongId(song) : '';
@@ -67221,24 +67389,21 @@ var WO = (function() {
     marks.forEach(function(m) {
       if (memo[m.anchor] === undefined) memo[m.anchor] = _sbmMarkFrame(card, m.anchor);
       var box = memo[m.anchor]; if (!box) return;
-      // 'w' and 'em' are fitted to the card; a link has its own two ends
-      // on it already, and 'pen' is read as fractions of the box as ever.
-      var tool = (m.tool === 'em' || m.tool === 'w') ? m.tool : 'pen', fixed = tool === 'pen' || box.kind === 'link';
-      var item = { m: m, box: box, fixed: fixed, pts: (m.points || []).map(function(f) { return _sbmMarkFromLocal(box, f, tool); }) };
+      var tool = (m.tool === 'em' || m.tool === 'w') ? m.tool : 'pen';
+      var item = { m: m, box: box, k: 1, pts: (m.points || []).map(function(f) { return _sbmMarkFromLocal(box, f, tool); }) };
       laid.push(item);
-      if (!fixed) (byAnchor[m.anchor] = byAnchor[m.anchor] || []).push(item);
+      (byAnchor[m.anchor] = byAnchor[m.anchor] || []).push(item);
     });
-    // Strokes that would run off the card are shrunk about their anchor,
-    // all of one drawing's together, until they fit.
-    var fitK = {};
-    Object.keys(byAnchor).forEach(function(key) {
-      var items = byAnchor[key], o = _sbmMarkOrigin(items[0].box);
-      fitK[key] = _sbmMarkFit(items.map(function(it) { return it.pts; }), o, 6, W - 6, 0.3);
-    });
+    // The drawings that would run off the card are brought in (_sbmMarksInto).
+    var keys = Object.keys(byAnchor), put = keys.length ? _sbmMarksInto(keys.map(function(key) {
+      var b = byAnchor[key][0].box, link = b.kind === 'link', o = link ? b.P : _sbmMarkOrigin(b);
+      return { a: { x: o[0], y: o[1], to: link ? b.Q : null }, pts: byAnchor[key].map(function(it) { return it.pts; }) };
+    }), 6, W - 6, _sbmInkBeside(card, sc)) : null;
+    if (put) keys.forEach(function(key, i) { byAnchor[key].forEach(function(it, n) { it.pts = put[i][n].pts; it.k = put[i][n].k; }); });
     laid.forEach(function(it) {
-      var pts = it.fixed ? it.pts : _sbmMarkScale(it.pts, _sbmMarkOrigin(it.box), fitK[it.m.anchor] || 1);
-      cv.__laid.push({ id: it.m.id, pts: pts, width: Number(it.m.width) || 4, owner: it.m.owner || '', ownerName: it.m.owner_name || '', mine: _sbmMarkMine(it.m) });
-      _sbmMarkStroke(g, pts, it.m.colour, Number(it.m.width) || 4);
+      var w = _sbmMarkPen(it.m.width, it.k);
+      cv.__laid.push({ id: it.m.id, pts: it.pts, width: w, owner: it.m.owner || '', ownerName: it.m.owner_name || '', mine: _sbmMarkMine(it.m) });
+      _sbmMarkStroke(g, it.pts, it.m.colour, w);
     });
     // A repaint while a stroke is being drawn -- the glow fading, a chip
     // arriving -- must not wipe the part of it already drawn.
@@ -67263,10 +67428,10 @@ var WO = (function() {
     var f = 1 - (t - hold) / fade;
     return f > 0 ? f : 0;
   }
-  function _sbmGlowShow(card, key) {
+  function _sbmGlowShow(card, key, past) {
     if (!card || !key) return;
     var prev = _sbmGlow;
-    _sbmGlow = { card: card, key: key, at: Date.now() };
+    _sbmGlow = { card: card, key: key, at: Date.now(), past: past || '' };
     if (prev && prev.card !== card) _sbmMarksPaint(prev.card);
     _sbmGlowTick();
   }
@@ -67275,10 +67440,12 @@ var WO = (function() {
     _sbmGlow = null; clearTimeout(_sbmGlowTimer); _sbmGlowTimer = 0;
     _sbmMarksPaint(G.card);
   }
+  // ...a second and a half longer when there is an edge to read about too.
+  function _sbmGlowAge(G) { var t = Date.now() - G.at; return G.past ? Math.max(0, t - 1500) : t; }
   function _sbmGlowTick() {
     clearTimeout(_sbmGlowTimer); _sbmGlowTimer = 0;
     var G = _sbmGlow; if (!G) return;
-    var on = _sbmGlowAlpha(Date.now() - G.at) > 0;
+    var on = _sbmGlowAlpha(_sbmGlowAge(G)) > 0;
     if (!on) _sbmGlow = null;
     _sbmMarksPaint(G.card);
     if (on) _sbmGlowTimer = setTimeout(_sbmGlowTick, 40);
@@ -67329,7 +67496,7 @@ var WO = (function() {
   }
   function _sbmGlowDraw(g, card, W) {
     var G = _sbmGlow; if (!G || G.card !== card) return;
-    var a = _sbmGlowAlpha(Date.now() - G.at); if (!(a > 0)) return;
+    var a = _sbmGlowAlpha(_sbmGlowAge(G)); if (!(a > 0)) return;
     var f = _sbmMarkFrame(card, G.key); if (!f) return;
     var boxes = f.kind === 'link' ? [f.A, f.B] : [f];
     g.save(); g.globalAlpha = a;
@@ -67343,6 +67510,7 @@ var WO = (function() {
       g.lineWidth = 2; g.strokeStyle = '#d97706'; g.stroke();
     });
     var text = _sbmMarkCaption(_sbmKeyParts(G.key).ends.map(function(x) { return _sbmMarkDescribe(card, x.key); }));
+    if (text && G.past) text += ' \u00b7 ' + _SBM_PAST[G.past];
     if (text) {
       g.font = '600 12px Poppins, system-ui, sans-serif';
       var tw = Math.ceil(g.measureText(text).width) + 16, th = 22;
@@ -67642,7 +67810,7 @@ var WO = (function() {
     _sbmPhoneClose();
     document.body.classList.remove('sbm-drawing');
     var bar = document.getElementById('sbmDrawBar'); if (bar) bar.remove();
-    _sbmMarkCards().forEach(function(c) { c.classList.remove('is-drawing'); c.classList.remove('is-scrolling'); });
+    _sbmMarkCards().forEach(function(c) { c.classList.remove('is-drawing'); c.classList.remove('is-scrolling'); _sbmEdgePaint(c); });
   }
   function _sbmDrawBar() {
     var bar = document.getElementById('sbmDrawBar');
@@ -68445,7 +68613,7 @@ var WO = (function() {
     (_sbmMarks[base] = _sbmMarks[base] || []).push(local);
     D.undo.push({ local: local, base: base });
     _sbmMarksPaint(live.card);
-    _sbmGlowShow(live.card, hit.key);
+    _sbmGlowShow(live.card, hit.key, _sbmPast(live.card, pts));
     _sbmPhoneMarks(hit.key);
     sup.from('song_marks').insert(mark).select().then(function(r) {
       if (r.error || !(r.data || []).length) throw new Error(r.error ? r.error.message : 'the mark did not come back from the database');
@@ -68526,8 +68694,8 @@ var WO = (function() {
   }
   // A stroke kept between two tokens goes in as an SVG over the whole
   // block, its points still in the frame of the line between them; the
-  // printed page's own script lays it from the one to the other once the
-  // page has its boxes (_sbMarkLinkPrintJs), because nothing here is laid
+  // pages' own step lays it from the one to the other once the
+  // page has its boxes (_sbPgInk), because nothing here is laid
   // out yet. a and b name the two ends (data-mk).
   function _sbMarkLinkSvg(m, a, b) {
     var r4 = function(v) { return Math.round(v * 10000) / 10000; };
@@ -68535,25 +68703,98 @@ var WO = (function() {
     return '<svg xmlns="http://www.w3.org/2000/svg" class="sb-mark-svg sb-mark-link" data-a="' + a + '" data-b="' + b + '">' +
       '<polyline data-pts="' + (m.points || []).map(function(f) { return r4(f[0]) + ',' + r4(f[1]); }).join(' ') + '" points="" fill="none" stroke="' + c + '" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round" opacity="' + (c.toLowerCase() === '#eab308' ? '0.75' : '0.92') + '"/></svg>';
   }
-  // Run on the printed page once it is laid out: each link is drawn from
-  // its one named end to the other, in the page's own pixels. A token's
-  // point is its centre, a row's its top left (data-mk-o).
-  var _sbMarkLinkPrintJs =
-    'document.querySelectorAll(".sb-mark-link").forEach(function(s){' +
-      'var h=s.parentNode,hr=h.getBoundingClientRect();' +
-      'var A=h.querySelector("[data-mk="+JSON.stringify(s.getAttribute("data-a"))+"]"),B=h.querySelector("[data-mk="+JSON.stringify(s.getAttribute("data-b"))+"]");' +
-      'if(!A||!B){h.removeChild(s);return;}' +
-      'var o=function(e){var r=e.getBoundingClientRect();return e.getAttribute("data-mk-o")==="tl"?[r.left-hr.left,r.top-hr.top]:[r.left+r.width/2-hr.left,r.top+r.height/2-hr.top];};' +
-      'var P=o(A),Q=o(B),L=Math.hypot(Q[0]-P[0],Q[1]-P[1]);if(!(L>2)){h.removeChild(s);return;}' +
-      'var c=(Q[0]-P[0])/L,n=(Q[1]-P[1])/L;' +
-      's.querySelectorAll("polyline").forEach(function(p){' +
-        'p.setAttribute("points",(p.getAttribute("data-pts")||"").split(" ").filter(Boolean).map(function(t){var f=t.split(",").map(Number);return (P[0]+(f[0]*c-f[1]*n)*L).toFixed(1)+","+(P[1]+(f[0]*n+f[1]*c)*L).toFixed(1);}).join(" "));' +
-      '});' +
-    '});';
+  // Every drawing on the printed pages put where it goes, once they are laid
+  // out: one kept between two words from the one to the other (a token's
+  // point its centre, a row's its top left, data-mk-o), and any that would
+  // run off the paper, or out of its column in two columns, brought in
+  // (_sbmMarksInto). Run on the pages in the print window, and again by the
+  // printed page itself (_sbPgInkJs): each stroke's own points stay in
+  // data-pts, so a second run starts from the same place.
+  function _sbPgInk(doc) {
+    var all = function(el, sel) { return Array.prototype.slice.call(el.querySelectorAll(sel)); };
+    var keep = function(el, k, was) { var v = el.getAttribute('data-' + k); if (v == null) { v = el.getAttribute(was) || ''; el.setAttribute('data-' + k, v); } return v; };
+    all(doc, '.sp-song').forEach(function(song) {
+      var by = {}, seq = 0, words = song.querySelector('.sb-choir, .sp-lyrics-wrap'), rows = null, shaft = {};
+      // the drawings that do run from the one word to the other: an arrow
+      all(song, '.sb-mark-link').forEach(function(s) {
+        var f = keep(s.querySelector('polyline'), 'pts', 'points').split(' ').map(function(t) { return t.split(',').map(Number); }), X = f.map(function(q) { return q[0]; });
+        if (Math.min.apply(null, X) < 0.25 && Math.max.apply(null, X) > 0.75 && f.every(function(q) { return Math.abs(q[1]) < 0.5; })) shaft[s.getAttribute('data-k')] = true;
+      });
+      all(song, '.sb-mark-svg').forEach(function(s) {
+        var h = s.parentNode, r = s.getBoundingClientRect(), hr = h.getBoundingClientRect(), a = null, els = [h], to, back;
+        if (s.classList.contains('sb-mark-link')) {
+          var A = song.querySelector('[data-mk="' + s.getAttribute('data-a') + '"]'), B = song.querySelector('[data-mk="' + s.getAttribute('data-b') + '"]');
+          var pt = function(e) { var q = e.getBoundingClientRect(); return e.getAttribute('data-mk-o') === 'tl' ? [q.left, q.top] : [q.left + q.width / 2, q.top + q.height / 2]; };
+          var P = A && B ? pt(A) : [0, 0], Q = A && B ? pt(B) : [0, 0], D;
+          els = [A, B];
+          // A bracket whose lines are in two columns: beside those in the
+          // first, down to its foot.
+          var ca = A && A.closest('.sp-2c > div'), cb = B && B.closest('.sp-2c > div'), d = (s.getAttribute('data-d') || '').split(',').map(Number);
+          if (ca && cb && ca !== cb && !shaft[s.getAttribute('data-k')] && d.length === 2) {
+            var down = d[1] >= 0, foot = (down ? ca : cb).getBoundingClientRect().bottom, top = down ? P : Q;
+            var cut = Math.min(1, Math.max(0.2, (foot - top[1]) / Math.max(1, Math.abs(d[1])))), end = [top[0] + (down ? d[0] : -d[0]), top[1] + Math.abs(d[1]) * cut];
+            if (down) Q = end; else P = end;
+            els = [down ? A : B];
+          }
+          D = Math.hypot(Q[0] - P[0], Q[1] - P[1]);
+          if (!(D > 2)) { h.removeChild(s); return; }
+          var c = (Q[0] - P[0]) / D, n = (Q[1] - P[1]) / D;
+          to = function(f) { return [P[0] + (f[0] * c - f[1] * n) * D, P[1] + (f[0] * n + f[1] * c) * D]; };
+          back = function(q) { return (q[0] - hr.left).toFixed(1) + ',' + (q[1] - hr.top).toFixed(1); };
+          a = { x: P[0], y: P[1], to: Q };
+        } else {
+          if (!(r.width > 0 && r.height > 0)) return;
+          var tok = h.classList.contains('sb-mark-tok');
+          to = function(f) { return [r.left + f[0] * r.width, r.top + f[1] * r.height]; };
+          back = function(q) { return ((q[0] - r.left) / r.width).toFixed(4) + ',' + ((q[1] - r.top) / r.height).toFixed(4); };
+          a = tok ? { x: hr.left + hr.width / 2, y: hr.top + hr.height / 2 } : { x: hr.left, y: hr.top };
+        }
+        var key = s.getAttribute('data-k') || 'n' + (++seq), g = by[key] = by[key] || { a: a, els: els, it: [] };
+        all(s, 'polyline').forEach(function(p) {
+          g.it.push({ p: p, back: back, w: keep(p, 'w', 'stroke-width'), pts: keep(p, 'pts', 'points').split(' ').filter(Boolean).map(function(t) { return to(t.split(',').map(Number)); }) });
+        });
+      });
+      // the drawings of the page, and of each of its columns, by their edges
+      var areas = {}, sr = song.getBoundingClientRect();
+      Object.keys(by).forEach(function(key) {
+        var g = by[key], L = sr.left + 18, R = sr.right - 18, col = g.els[0].closest('.sp-2c > div');
+        if (col && g.els.every(function(e) { return col.contains(e); })) {
+          if (col.previousElementSibling) L = col.getBoundingClientRect().left - 14;
+          if (col.nextElementSibling) R = col.nextElementSibling.getBoundingClientRect().left - 14;
+        }
+        var id = Math.round(L) + '|' + Math.round(R);
+        (areas[id] = areas[id] || { L: L, R: R, g: [] }).g.push(g);
+      });
+      Object.keys(areas).forEach(function(id) {
+        var A = areas[id], put = _sbmMarksInto(A.g.map(function(g) { return { a: g.a, pts: g.it.map(function(i) { return i.pts; }) }; }), A.L, A.R, {
+          tall: 3.2 * (words ? parseFloat(doc.defaultView.getComputedStyle(words).fontSize) || 18 : 18),
+          rows: function() { return words ? rows || (rows = _sbmInkRows(words, 0, 0)) : []; }
+        });
+        A.g.forEach(function(g, m) {
+          g.it.forEach(function(i, n) {
+            var q = put ? put[m][n] : { pts: i.pts, k: 1 };
+            i.p.setAttribute('points', q.pts.map(i.back).join(' '));
+            i.p.setAttribute('stroke-width', String(Math.round(_sbmMarkPen(i.w, q.k) * 100) / 100));
+          });
+        });
+      });
+    });
+  }
+  // ...as the printed page's own script: the page is a document by itself.
+  function _sbPgInkJs() {
+    return '(function(){' + [_sbmMarkBBox, _sbmInkRows, _sbmMarksInto, _sbmMarkPen, _sbPgInk].map(String).join('\n') + '\n_sbPgInk(document);})();';
+  }
   // Both ends of a stroke kept between two tokens are given names the
   // printed page's script can find; the stroke itself waits at the end of
   // the host for that script to lay it between them.
   var _sbMarkIdSeq = 0;
+  // One stroke's SVG into what it is drawn on, with the name of the drawing
+  // it is part of, so all of a drawing is brought in together (_sbPgInk).
+  function _sbMarkPut(el, m, html) {
+    if (!html) return;
+    el.insertAdjacentHTML('beforeend', html);
+    el.lastElementChild.setAttribute('data-k', String(m.anchor || ''));
+  }
   function _sbMarkPrintLink(host, elA, elB, m) {
     var name = function(el) {
       if (!el.getAttribute('data-mk')) { el.setAttribute('data-mk', 'mk' + (++_sbMarkIdSeq)); el.setAttribute('data-mk-o', el.classList.contains('sb-mark-tok') ? 'c' : 'tl'); }
@@ -68568,7 +68809,7 @@ var WO = (function() {
     for (var y = elB; y && y !== host; y = y.parentNode) if (anc.indexOf(y) > -1) { at = y; break; }
     while (at !== host && at.parentNode && /^(SPAN|I|B|EM|STRONG|SMALL)$/.test(at.tagName)) at = at.parentNode;
     at.classList.add('sb-mark-host');
-    at.insertAdjacentHTML('beforeend', _sbMarkLinkSvg(m, name(elA), name(elB)));
+    _sbMarkPut(at, m, _sbMarkLinkSvg(m, name(elA), name(elB)));
   }
   // The k-th token of a container's text, wrapped in a span the SVG can
   // fill. Nothing is laid out yet, so this is text, not boxes.
@@ -68654,7 +68895,7 @@ var WO = (function() {
       if (els.length > 1) { _sbMarkPrintLink(box, els[0], els[1], m); return; }
       var el = els[0];
       el.classList.add('sb-mark-host');
-      el.insertAdjacentHTML('beforeend', _sbMarkSvg([m], null, el.classList.contains('sb-mark-tok') ? 'token' : 'box'));
+      _sbMarkPut(el, m, _sbMarkSvg([m], null, el.classList.contains('sb-mark-tok') ? 'token' : 'box'));
     });
     return box.innerHTML;
   }
@@ -68754,7 +68995,7 @@ var WO = (function() {
       if (hits.length > 1) { var wrap = songDiv.querySelector('.sp-lyrics-wrap'); if (wrap) _sbMarkPrintLink(wrap, hits[0].el, hits[1].el, m); return; }
       var hit = hits[0];
       hit.el.classList.add('sb-mark-host');
-      hit.el.insertAdjacentHTML('beforeend', _sbMarkSvg([m], function() { return hit.shift; }, hit.el.classList.contains('sb-mark-tok') ? 'token' : 'box'));
+      _sbMarkPut(hit.el, m, _sbMarkSvg([m], function() { return hit.shift; }, hit.el.classList.contains('sb-mark-tok') ? 'token' : 'box'));
     });
   }
 
@@ -82865,7 +83106,7 @@ var WO = (function() {
         '<button class="sbm-btn sbm-btn--ghost sbm-top__print" onclick="WO.sbSavePDF()" title="Print, PDF or Word \u2014 as Words, Choir or 2 Col" aria-label="Print, PDF or Word"><i class="fa-solid fa-file-pdf"></i><span class="lbl">PDF / Word</span></button>' +
         '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbOpenPlaylist()" title="Playlist"><i class="fa-solid fa-headphones"></i><span class="lbl">Playlist</span></button>' +
         '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbProjectMenu(this)" title="Project the songbook \u2014 lyrics only, full screen"><i class="fa-solid fa-display"></i><span class="lbl">Project</span></button>' +
-        '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbmFullScreen()" title="Full screen: the song alone" aria-label="Full screen"><i class="fa-solid fa-expand"></i></button>' +
+        '<button class="sbm-btn sbm-top__fs" onclick="WO.sbmFullScreen()" title="Full screen: the song alone"><i class="fa-solid fa-expand"></i><span>Full Screen</span></button>' +
         '<button class="sbm-btn sbm-btn--ghost" onclick="WO.sbmMore()" title="More"><i class="fa-solid fa-ellipsis"></i><span class="lbl">More</span></button>' +
         '<button class="sbm-top__saved" id="sbmSaveStatus" onclick="WO.sbSaveOrder()" title="Save changes"><i class="fa-solid fa-circle-check"></i>' + (_sbSaveSay || 'Saved') + '</button>' +
         '<button class="sbm-hero__close sbm-top__close" onclick="WO.closeSongbook()" aria-label="Close songbook"><i class="fa-solid fa-xmark"></i></button></div></div>';
@@ -93897,10 +94138,9 @@ var WO = (function() {
       '</wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>';
   }
   // The song's drawings, by the line each is pinned to (pure). Every stroke
-  // of a drawing on one anchor shares one scale, which brings what was
-  // written beside the words back inside the page, as the song view does
-  // on a narrow screen (_sbmMarkFit); a stroke between two ends is not
-  // scaled. A stroke wholly above the song's first line or below its last
+  // of a drawing on one anchor is brought inside the page, or its column,
+  // by the one rule the song view and the printed pages have too
+  // (_sbmMarksInto). A stroke wholly above the song's first line or below its last
   // -- a stray tap kept far off its chord -- is left out: the song view
   // never shows it either, as it lies outside the card of words.
   // Word draws each drawing on the page of the line it is pinned to, so the
@@ -93918,14 +94158,26 @@ var WO = (function() {
       var A = _sbWordAt(laid, ends[0], colW), B = ends.length > 1 ? _sbWordAt(laid, ends[1], colW) : null;
       if (!A || (ends.length > 1 && !B)) return null;
       var pts = _sbWordPts(m, A, B);
-      return (pts && onSong(pts)) ? { m: m, A: A, link: !!B, pts: pts, key: String(m.anchor) } : null;
+      return (pts && onSong(pts)) ? { m: m, A: A, B: B, pts: pts, key: String(m.anchor) } : null;
     }).filter(Boolean);
-    done.forEach(function(d) { if (!d.link) (groups[d.key] = groups[d.key] || []).push(d); });
-    Object.keys(groups).forEach(function(k) {
-      var g = groups[k], A = g[0].A, o = A.kind === 'token' ? [A.cx, A.cy] : [A.x, A.y];
-      var sc = _sbmMarkFit(g.map(function(d) { return d.pts; }), o, -lim, colW + lim, 0.3);
-      if (sc < 1) g.forEach(function(d) { d.pts = d.pts.map(function(p) { return [o[0] + (p[0] - o[0]) * sc, o[1] + (p[1] - o[1]) * sc]; }); });
-    });
+    done.forEach(function(d) { (groups[d.key] = groups[d.key] || []).push(d); });
+    // where the words are, row by row, and one that would run off brought in
+    var rows = function() {
+      var out = [];
+      laid.forEach(function(L) {
+        var t = String(L.l.t || ''), Y = L.lay, r = {};
+        if (!Y) return;
+        for (var i = 0; i < t.length; i++) if (/\S/.test(t.charAt(i)) && Y.x[i] != null) { var n = (Y.li && Y.li[i]) || 0, q = r[n] = r[n] || [Infinity, -Infinity]; q[0] = Math.min(q[0], Y.x[i]); q[1] = Math.max(q[1], Y.x[i] + Y.w[i]); }
+        Object.keys(r).forEach(function(n) { out.push([r[n][0], r[n][1], L.top + n * L.f.lh, L.top + (+n + 1) * L.f.lh]); });
+      });
+      return out;
+    };
+    var at = function(A) { return A.kind === 'token' ? [A.cx, A.cy] : [A.x, A.y]; }, keys = Object.keys(groups);
+    var put = _sbmMarksInto(keys.map(function(k) {
+      var g = groups[k], o = at(g[0].A);
+      return { a: { x: o[0], y: o[1], to: g[0].B ? at(g[0].B) : null }, pts: g.map(function(d) { return d.pts; }) };
+    }), -lim, colW + lim, { tall: 45, rows: rows });
+    if (put) keys.forEach(function(k, i) { groups[k].forEach(function(d, n) { d.pts = put[i][n].pts; d.m = Object.assign({}, d.m, { width: _sbmMarkPen(d.m.width, put[i][n].k) }); }); });
     var lineAt = function(y) { var j = 0; laid.forEach(function(L, i) { if (L.top <= y) j = i; }); return j; };
     done.forEach(function(d) {
       out.at[d.A.j] = (out.at[d.A.j] || '') + _sbWordInk(d.pts, d.m, laid[d.A.j].top, ++ctr.n);
@@ -94872,17 +95124,39 @@ var WO = (function() {
     });
     return out;
   }
-  // The parts two ends of a drawing are in, for each that runs between two.
+  // The parts each drawing is on, from the first to the last: the two its
+  // ends are in, for one kept between two, else those it lies over -- a
+  // bracket beside four lines, a verse crossed out. Pages and columns end
+  // between them where they can. A link's way from the one end to the other
+  // is noted (data-d), in case they part all the same (_sbPgInk).
   function _sbPgBinds(song, parts) {
-    var at = function(name) {
-      var e = song.querySelector('[data-mk="' + name + '"]');
-      for (var i = 0; e && i < parts.length; i++) if (parts[i].el.contains(e)) return i;
-      return -1;
-    };
-    return Array.prototype.map.call(song.querySelectorAll('.sb-mark-link'), function(l) {
-      var a = at(l.getAttribute('data-a')), b = at(l.getAttribute('data-b'));
-      return a < 0 || b < 0 || a === b ? null : [Math.min(a, b), Math.max(a, b)];
-    }).filter(Boolean);
+    var R = parts.map(function(p) { return p.el.getBoundingClientRect(); });
+    var end = function(name) { return song.querySelector('[data-mk="' + name + '"]'); };
+    var at = function(e) { for (var i = 0; e && i < parts.length; i++) if (parts[i].el.contains(e)) return i; return -1; };
+    var out = [], by = {};
+    Array.prototype.forEach.call(song.querySelectorAll('.sb-mark-svg'), function(l, n) {
+      if (l.classList.contains('sb-mark-link')) {
+        var A = end(l.getAttribute('data-a')), B = end(l.getAttribute('data-b')), a = at(A), b = at(B);
+        if (a < 0 || b < 0) return;
+        var p = A.getBoundingClientRect(), q = B.getBoundingClientRect();
+        l.setAttribute('data-d', Math.round(q.left + q.width / 2 - p.left - p.width / 2) + ',' + Math.round(q.top + q.height / 2 - p.top - p.height / 2));
+        if (a !== b) out.push([Math.min(a, b), Math.max(a, b), true]);
+        return;
+      }
+      // a box may be four strokes: how far down all of a drawing goes
+      var k = l.getAttribute('data-k') || 'n' + n, g = by[k] = by[k] || { t: Infinity, u: -Infinity };
+      Array.prototype.forEach.call(l.querySelectorAll('polyline'), function(p) { var r = p.getBoundingClientRect(); if (r.height || r.width) { g.t = Math.min(g.t, r.top); g.u = Math.max(g.u, r.bottom); } });
+    });
+    Object.keys(by).forEach(function(k) {
+      var g = by[k], a = -1, b = -1;
+      // the lines it covers a good third of, not one its edge grazes
+      R.forEach(function(r, i) { if (parts[i].gap !== true && r.height > 0 && Math.min(g.u, r.bottom) - Math.max(g.t, r.top) > r.height * 0.35) { if (a < 0) a = i; b = i; } });
+      if (a > -1 && a !== b) out.push([a, b, false]);
+    });
+    return out;
+  }
+  function _sbPgTies(song, us) {
+    _sbPgBinds(song, us).forEach(function(b) { for (var i = b[0] + 1; i <= b[1]; i++) us[i].tie = true; });
   }
   // The page's end, put in before what starts the next one.
   function _sbPgCutEl(doc, before) {
@@ -94912,7 +95186,13 @@ var WO = (function() {
       u.appendChild(p.el); stz = false;
     });
     us.forEach(function(u) { u.h = u.el.getBoundingClientRect().height; u.gap = u.stz ? 14 : 0; });
-    var plan = _ldocColPlan(us, _SB_PG_H - _SB_PG_BOT - top, _SB_PG_ROOM, 200, true), starts = [];
+    _sbPgTies(song, us);
+    var room = _SB_PG_H - _SB_PG_BOT - top, plan = _ldocColPlan(us, room, _SB_PG_ROOM, 200, true), starts = [];
+    // never a page more than the song needs, though a drawing's lines part
+    if (us.some(function(u) { return u.tie; })) {
+      var bare = _ldocColPlan(us.map(function(u) { return { h: u.h, gap: u.gap, stz: u.stz }; }), room, _SB_PG_ROOM, 200, true);
+      if (bare.pages < plan.pages) plan = bare;
+    }
     for (var i = 0; i < plan.cols.length; i += 2) {
       var row = doc.createElement('div'); row.className = 'sp-2c';
       wrap.insertBefore(row, m);
@@ -94974,7 +95254,12 @@ var WO = (function() {
       out.scale = k;
       if (out.over) { wrap.style.fontSize = ''; first = read(); cuts = null; out.own = false; }
     }
-    if (!cuts) cuts = _sbPgCuts(parts, first, _SB_PG_ROOM, { fill: kind === 'choir' ? 0.5 : 0, bind: bind });
+    if (!cuts) {
+      var cutBy = function(b) { return _sbPgCuts(parts, first, _SB_PG_ROOM, { fill: kind === 'choir' ? 0.5 : 0, bind: b }); }, links = bind.filter(function(b) { return b[2]; });
+      cuts = cutBy(bind);
+      // never a page more for a drawing beside its words
+      if (links.length < bind.length) { var less = cutBy(links); if (less.length < cuts.length) cuts = less; }
+    }
     // A page of the score may start at a section's name, which has no anchor
     // of its own: '^' and the moment under it.
     out.starts = cuts.map(function(c) {
@@ -95022,7 +95307,7 @@ var WO = (function() {
       r.to = n;
       songs.push(r);
     });
-    W.eval(_sbMarkLinkPrintJs);
+    _sbPgInk(doc);
     return { pages: n, songs: songs };
   }
   // A document written into a frame and ready to be measured: its styles,
@@ -95048,7 +95333,7 @@ var WO = (function() {
     all('.sp-cut', function(e) { e.innerHTML = ''; e.removeAttribute('style'); });
     all('.sp-song', function(e) { e.style.paddingBottom = '0'; });
     return '<!DOCTYPE html>' + root.outerHTML.replace(/<\/body>\s*<\/html>\s*$/i, '') +
-      '<script>window.addEventListener("load",function(){var go=function(){setTimeout(function(){' + _sbMarkLinkPrintJs + 'window.print();},250);};' +
+      '<script>window.addEventListener("load",function(){var go=function(){setTimeout(function(){' + _sbPgInkJs() + 'window.print();},250);};' +
       'if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go,go);else go();});<\/script></body></html>';
   }
   // A frame off the screen, for pages nobody is looking at.
@@ -111878,12 +112163,14 @@ var WO = (function() {
       y += add;
     }
     if (b >= n) return n;
-    var best = -1, yy = units[a].h;
+    var best = -1, tied = -1, free = -1, yy = units[a].h;
     for (var j = a + 1; j < b; j++) {
-      if (units[j].stz && yy >= C * 0.5) best = j;
+      if (units[j].stz && yy >= C * 0.5) { if (units[j].tie) tied = j; else best = j; }
+      if (!units[j].tie && yy >= C * 0.35) free = j;
       yy += units[j].gap + units[j].h;
     }
-    return best > a ? best : b;
+    // units[j].tie: a break before it would cut the lines a drawing is on
+    return best > a ? best : units[b].tie && free > a ? free : tied > a && (units[b].tie || free < 0) ? tied : b;
   }
   // Units a.. as two columns side by side, C high at most: where the second
   // starts (n: it is empty), or -1 when they do not fit (pure). As even as
@@ -111895,7 +112182,7 @@ var WO = (function() {
     for (var k = a + 1; k < n; k++) {
       var h1 = _ldocColH(units, a, k), h2 = _ldocColH(units, k, n);
       if (h1 > C + 0.01 || h2 > C + 0.01) continue;
-      var sc = Math.max(h1, h2) * (units[k].stz ? 1 : 1.15) + (h2 > h1 + 0.01 ? 0.5 : 0);
+      var sc = Math.max(h1, h2) * (units[k].stz ? 1 : 1.15) * (units[k].tie ? 1.5 : 1) + (h2 > h1 + 0.01 ? 0.5 : 0);
       if (sc < score - 1e-9) { score = sc; best = k; }
     }
     return best;
@@ -161782,6 +162069,9 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbm-top__wa { min-height: 40px; padding: 0 14px; }
 .sbm-top__wa i, .sbm-hero__wa i { font-size: 16px; }
 .sbm-top__wa:hover, .sbm-hero__wa:hover { background: #178f4a; }
+.sbm-top .sbm-top__fs { flex: 0 0 auto; background: #9333ea; border-color: #c084fc; color: #fff; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 10px rgba(147,51,234,0.45); }
+.sbm-top .sbm-top__fs:hover { background: #a63df5; filter: none; }
+@media (max-width: 900px) { .sbm-top__right { gap: 5px; } .sbm-top .sbm-btn { padding: 0 9px; } .sbm-top__wa { padding: 0 11px; } }
 .sbm-hero__wa { min-height: 30px; padding: 0 12px; margin-top: 10px; font-size: 12px; }
 .sbm-wide { display: grid; grid-template-columns: 272px minmax(0, 1fr); align-items: start; }
 .sbm-side { position: sticky; top: 64px; max-height: calc(100vh - 64px); overflow-y: auto; padding: 18px 12px 24px 18px; border-right: 1px solid var(--sbm-line); }
@@ -162183,6 +162473,15 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbm-card.is-drawing .sbm-marks { pointer-events: auto; touch-action: none; cursor: crosshair; }
 .sbm-card.is-drawing.is-scrolling .sbm-marks { pointer-events: none; }
 .sbm-card.is-drawing { outline: 2px dashed rgba(37,99,235,0.5); outline-offset: 3px; }
+/* Where a phone's page and the printed page end, while drawing (gotcha 233). */
+.sbm-edge { position: absolute; inset: 0; pointer-events: none; z-index: 3; border-radius: inherit; }
+.sbm-edge__p, .sbm-edge__pg { position: absolute; top: 0; bottom: 0; }
+.sbm-edge__p { border-left: 2px dashed #7c3aed; background: rgba(124,58,237,0.045); }
+.sbm-edge__pg { right: 0; border-left: 2px solid #c2410c; background: repeating-linear-gradient(-45deg, rgba(194,65,12,0.16) 0 5px, rgba(194,65,12,0.05) 5px 12px); border-radius: 0 16px 16px 0; }
+.sbm-edge span { position: sticky; top: 70px; display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0 6px; padding: 5px 9px; border-radius: 8px; background: #6d28d9; color: #fff; font: 700 12px/1.25 var(--sbv-ui, sans-serif); max-width: calc(100% - 10px); box-sizing: border-box; }
+.sbm-edge__pg span { background: #c2410c; }
+.sbm-edge__pg.is-tight span { max-width: none; white-space: nowrap; transform: translateX(calc(-100% - 14px)); }
+.sbv-fs .sbm-edge span { top: 10px; }
 /* The bar over words typed on where they are (the Liturgy Book). */
 /* Edit, beside Draw, where Type was (gotcha 86). */
 .sbm-chip--edit i { color: #0f766e; }

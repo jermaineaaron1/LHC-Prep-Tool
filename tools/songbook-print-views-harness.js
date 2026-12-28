@@ -113,7 +113,7 @@ const PURE = ['_sbPrintViewOf', '_sbPrintPlan', '_sbPrintWhat', '_sbPrintViewHtm
   '_SB_PAGE_H', '_sbWordChordRow', '_sbWordSplitPair', '_sbWordSplitChords', '_sbWordPrep', '_sbWordHeadH', '_sbWordUnits', '_sbWordStack', '_sbWordColsFill', '_sbWordColsHU', '_sbWordFlow', '_sbWordFit', '_sbWordListSize',
   '_sbIsPadFurniture', '_sbWordBlocksOf', '_sbWordTextBlocks', '_lbdX', '_lbdDocxRun', '_sbDocxXml', '_sbDocxStyles', '_sbWordName', 'formatLyricsWithHighlights',
   '_SB_TIMES', '_SB_TIMES_B', '_sbWordUnder', '_sbWordChordLay', '_sbWordCharW', '_sbWordLay', '_sbWordFace', '_sbWordLaid', '_sbWordToks', '_sbWordTokBox', '_sbWordTok', '_sbWordStand', '_sbWordBoxOf',
-  '_sbWordAt', '_sbWordPts', '_sbWordInk', '_sbWordInks', '_sbmKeyParts', '_sbmMarkFit', '_sbPrintLineAt', '_SB_FONT_DEFAULT', '_sbFontSettingsFrom',
+  '_sbWordAt', '_sbWordPts', '_sbWordInk', '_sbWordInks', '_sbmKeyParts', '_sbmMarkBBox', '_sbmMarksInto', '_sbmMarkPen', '_sbPrintLineAt', '_SB_FONT_DEFAULT', '_sbFontSettingsFrom',
   '_SBM_IR_ICON', '_sbmIrPartName', '_sbPrintPart', '_sbPrintPartHtml', '_sbPrintPt', '_sbPrintSizeHtml'];
 // the instrument parts (gotcha 208), as this device would have them: the song's chords
 const PART_STUBS = "var _sbFontSettings = { size: '1.1667rem' };\nfunction _sbmIrPrefs() { return { part: 'song', capo: 0 }; }\nfunction _ccL() { return { INST_WORDS: { keys: 'Keys', guitar: 'Guitar', bass: 'Bass' } }; }\n";
