@@ -1325,12 +1325,11 @@ the anon key -- verify as `postgres`, not as the app.
     chord on every screen, at whatever angle and distance they sit there;
     its head, drawn next and lying along the shaft, joins it, while
     handwriting beside the shaft goes to the nearer end. On paper a link
-    is an SVG over the whole block that the printed page's own script
-    (`_sbMarkLinkPrintJs`) lays between its two named ends. Strokes that
-    would still run off the card -- handwriting in the empty room a
-    desk's row has to the right of its words -- are shrunk about their
-    anchor until they fit, all of one drawing's strokes by one scale
-    (`_sbmMarkFit`), never below 0.3. A section sung twice under one name
+    is an SVG over the whole block that `_sbPgInk` lays between its two
+    named ends once the page is laid out. Strokes that would run off the
+    card -- handwriting in the empty room a desk's row has to the right of
+    its words -- are brought in beside the words (`_sbmMarksInto`, gotcha
+    233). A section sung twice under one name
     gets `#2` on its second run's key (`s:2nd CHORUS#2|3`). A key is read
     by its SHAPE (`_sbmKeyParts`), never split on a character: a section's
     name is the song writer's and may hold '/', '>' or '@'. The moment a
@@ -11492,8 +11491,8 @@ the anon key -- verify as `postgres`, not as the app.
         formulas). `_sbWordLines` carries each line's anchor (`a`, `t0`, `p`)
         and keeps a dropped chord line on the words under it (`st`); the choir
         lines are named by their moment from `lineNumbers`. `_sbWordInks`
-        fits what was written beside the words inside the page (`_sbmMarkFit`,
-        one scale a drawing), leaves out a stroke wholly above the song's first
+        brings what was written beside the words inside the page
+        (`_sbmMarksInto`, gotcha 233), leaves out a stroke wholly above the song's first
         line or below its last -- a stray tap stored 23 chord-widths up, which
         the song view never shows as it is outside the card of words -- and
         keeps the lines a drawing spans on one page (`w:keepNext`), because
@@ -14055,6 +14054,67 @@ the anon key -- verify as `postgres`, not as the app.
     a parser runs it, the file, the preview server, `lhcLoadLib` on a clock of
     its own, the worker), with 18 mutation cases, and 11 for the worker in
     `tools/sw-media-mutations.js`.
+
+233. **A drawing stays inside the page, whatever it was drawn on.** From the
+    operator (2026-12-28), a printed page with "hold" cut to "hol" at its edge:
+    "in the printing ... (and also in mobile devices) the annotations goes out
+    of bounds. That's because the desktop has more canvas to write on, but they
+    don't know if it's out of bounds or not". A card on a computer is 1052px
+    wide and its words end at 300; people write in the rest. Measured over the
+    songbooks with drawings: printed in two columns, 41 of one song's 44
+    strokes off the page or over the next column, 20 of another's 20; on a
+    phone 7 of 23 off the card.
+    - **One rule for a page's drawings, `_sbmMarksInto(G, L, R, o)`** (pure):
+      the song view (`_sbmMarksPaint`), paper (`_sbPgInk`) and Word
+      (`_sbWordInks`) hand it every drawing of a page, or of one of its columns,
+      with the edges and where the words are (`_sbmInkRows`). What is over its
+      word -- a ring, a crossing out, an arrow's shaft between its two words --
+      stays on it at its full height, only its far side brought in. What was
+      written beside MOVES in first, up to the words, and only what still does
+      not fit is made smaller: each line of writing about its own middle, a
+      bracket as tall as the lines it holds. It was one scale about the anchor
+      before (`_sbmMarkFit`), which shortened a bracket off its lines, shrank a
+      ring off its words and never moved anything; links it left alone, and
+      paper had nothing at all.
+    - **A bracket** is tall, thin and over 2.2 times as tall as the writing it
+      stands with: the h of that very "hold" was tall and thin too.
+    - **Drawings side by side are one set** when both run off (a bracket and
+      the names beside it are often two drawings); one already in is gone
+      round, and moved only when that makes half as much room again. Each was
+      brought in alone at first and landed on the other.
+    - **`_sbPgInk(doc)`** runs on the pages in the print window and again as the
+      printed page's own script (`_sbPgInkJs`: the functions' source, so they
+      may use nothing outside themselves). Each stroke's own points stay in
+      `data-pts`, so a second run starts from the same place. `data-k` names the
+      drawing a stroke is part of (`_sbMarkPut`).
+    - **A page or a column does not end inside a drawing's lines**
+      (`_sbPgBinds`: from the first to the last its strokes cover a good third
+      of; `tie` on a column's units, read by `_ldocColFill` / `_ldocColSplit`,
+      which the liturgy's never have) -- unless that would take a page more. A
+      bracket whose lines are in two columns all the same hangs beside those in
+      the first (`data-d`, the way between its ends noted before the columns
+      were made): laid between its two words it ran sideways over the song.
+    - **While drawing on a computer** two lines stand on the card
+      (`_sbmEdgePaint`): purple, dashed, "Phones and 2 columns end here", and
+      where the printed page ends, hatched past it. Counted from where a line of
+      words STARTS (`_sbmEdges`), since a drawing goes with its word: 16.5 ems of
+      words is a phone's room, and paper's pixels are turned into the card's by
+      how wide the same letters are in each. A stroke past one of them says so
+      where it lands (`_sbmPastOf`), but not over long words: those wrap on a
+      phone and take it with them. Drawn with `_sbmMarksPaintAll`, never by the
+      glow's 25 paints a second. Nothing is refused.
+    - The bar's full screen button is **Full Screen**, in words at every width,
+      `#9333ea`.
+    - **`.claude/preview-server.js` in the main checkout may be older than the
+      page** (it refuses one with gotcha 232's single library tag): in a
+      worktree run its own, `PORT=3041 node .claude/preview-server.js`, in the
+      background.
+    - Not done: a drawing in the song view's own 2 Col is held to the card, not
+      to its column; and a stroke may still be drawn over other words when three
+      tenths of its size is too big for the room there is.
+    `tools/drawing-bounds-harness.js` checks it (65 checks: the rule by hand and
+    over 4,000 pages made up at random, the printed step over a small document),
+    with 32 mutation cases.
 
 ## Quick Commands for Claude Code
 
