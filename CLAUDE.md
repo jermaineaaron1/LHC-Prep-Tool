@@ -9431,7 +9431,12 @@ the anon key -- verify as `postgres`, not as the app.
       and nothing takes a pointer event, which is what stops it being the
       bubble again; the first touch, keystroke or scroll ends it, and it
       ends itself at six seconds. Reduced motion shows the finished card,
-      still, for four.
+      still, for four. It ends with the page as well (`_sfDemoStop`: another
+      view, a song opened), and with a songbook, which opens OVER the page at
+      a lower z-index than the card's 9000 (2026-12-28: one opened from its
+      link on a phone had it across its song list): `_sbOpenStart`, the one
+      door of every songbook, stops it, and it does not begin while something
+      covers the box (`elementFromPoint`).
     - **The ghost is placed from the input's OWN font, colour and padding**,
       read off the live box (`getComputedStyle`), never guessed: the page
       re-points `--sf-ink` on its dark skin and its light islands, so a
