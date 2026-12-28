@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// library-address-harness.js -- gotcha 231
+// library-address-harness.js -- gotcha 232
 //
 // On 2026-12-28 jsDelivr answered every file with a 403 page for some networks.
 // The app's database library came from there; its backup address was a file that

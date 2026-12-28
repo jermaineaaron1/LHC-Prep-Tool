@@ -153,7 +153,7 @@ if (route) {
     t('https://cdn.tailwindcss.com') === 'asset' &&
     t('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css') === 'asset' &&
     t('https://fonts.gstatic.com/s/lato/x.woff2') === 'asset');
-  // Our own copy of the database library (gotcha 231). Its version is in its
+  // Our own copy of the database library (gotcha 232). Its version is in its
   // name, so cache-first can never serve an old one; another script of ours
   // has no such name and is left to the network.
   check('our own copies of libraries are assets, and no other script of ours is',

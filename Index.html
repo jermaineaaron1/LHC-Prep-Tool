@@ -357,7 +357,7 @@
   })();
   </script>
 
-  <!-- Supabase client (gotcha 231). The app cannot start without this library,
+  <!-- Supabase client (gotcha 232). The app cannot start without this library,
        so it comes from this site: whatever can serve this page can serve it.
        public/vendor/ holds the npm package's own file, its version in its
        name. The two scripts after it each ask one address outside, only when
@@ -13552,7 +13552,7 @@ window.lhcJsonSame = function(a, b) { return window.lhcJsonCanon(a) === window.l
 // to go on, and wins if it comes first after all. An address the offline
 // worker holds a copy of is asked first, so a library fetched once is there
 // offline whichever address it came from. None: it rejects, and the next call
-// starts again. CLAUDE.md gotcha 231.
+// starts again. CLAUDE.md gotcha 232.
 window.lhcLoadLib = function(urls, ready, wait) {
   function got() { try { return ready() || null; } catch (e) { return null; } }
   function heldFirst() {
@@ -71662,7 +71662,7 @@ var WO = (function() {
   // lhcChords.passAbc -- and played as written in the page's own piano.
   // Kept with the song's chord cards (chordBook.pass), moving with the key
   // sung as a card does. The chords and words stay the song's page.
-  // The same file in three places (gotcha 231).
+  // The same file in three places (gotcha 232).
   var _CC_ABCJS = ['https://cdnjs.cloudflare.com/ajax/libs/abcjs/6.4.4/abcjs-basic-min.js',
     'https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js',
     'https://unpkg.com/abcjs@6.4.4/dist/abcjs-basic-min.js'], _ccAbcP = null;
@@ -92334,7 +92334,7 @@ var WO = (function() {
   function _sbLoadPptx() {
     if (window.PptxGenJS) return Promise.resolve(window.PptxGenJS);
     if (_sbPptxLoading) return _sbPptxLoading;
-    // The same file in two places (gotcha 231); cdnjs does not have this one.
+    // The same file in two places (gotcha 232); cdnjs does not have this one.
     _sbPptxLoading = window.lhcLoadLib(['https://unpkg.com/pptxgenjs@3.12.0/dist/pptxgen.bundle.js',
       'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'], function() { return window.PptxGenJS; })
       .catch(function() { _sbPptxLoading = null; throw new Error('Could not load the PowerPoint library (offline?)'); });

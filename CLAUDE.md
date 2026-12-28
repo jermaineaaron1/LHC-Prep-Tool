@@ -2612,7 +2612,7 @@ the anon key -- verify as `postgres`, not as the app.
     - `color-scheme: only light` keeps the forced dark modes of Samsung,
       Xiaomi, Honor and Chrome off a page that has no dark design.
     - supabase-js comes from this site, with two addresses outside behind it
-      (gotcha 231); without it the whole app stopped at its first line. The
+      (gotcha 232); without it the whole app stopped at its first line. The
       unpkg backup this once had never worked: the file does not exist.
     - Icons come from Font Awesome's FREE set (6.5.1). A Pro name draws
       nothing: the bottom bar's More was `fa-grid-2`, an empty square.
@@ -2982,7 +2982,7 @@ the anon key -- verify as `postgres`, not as the app.
     and six storage files). The server now forces the Phone-view write
     guard on, and requires every supabase-js tag to come BEFORE it: one
     after would replace the wrapped `createClient` (the page had one until
-    2026-12-28, which this server took out; gotcha 231). Anchors are matched
+    2026-12-28, which this server took out; gotcha 232). Anchors are matched
     by REGEX because Index.html is CRLF and a literal with `\n` silently
     matches nothing. If the guard moves, or a tag is on the wrong side of it,
     it refuses to serve rather than serving a writable page. It also falls back to `public/`, since Vercel
@@ -13976,10 +13976,10 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/songbook-waits-for-songs-harness.js` checks it (36 checks), with
     18 mutation cases.
 
-231. **The app starts from its own site; nobody else's server can stop it.**
+232. **The app starts from its own site; nobody else's server can stop it.**
     On 2026-12-28 jsDelivr answered every file with a 403 page ("Just a
     moment...", `Cross-Origin-Resource-Policy: same-origin`) for some networks,
-    for about a quarter of an hour that we saw. The database library came from
+    on and off for the hour it was watched. The database library came from
     there, and its backup -- unpkg's `supabase.min.js` -- is a file that has
     never existed: jsDelivr makes that `.min.js` itself. So any device without a
     copy already had no songs, no orders and no roster. Reproduced on the old

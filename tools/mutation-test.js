@@ -8588,7 +8588,7 @@ const CASES = [
     s => s.replace("      ed.files = ed.files.filter(function(f) { return !f._kept; });\r\n      _mvEdPhotos();", () => "      ed.files = [];\r\n      _mvEdPhotos();")],
   ["liturgy-memories-harness.js", "a memory's file saved without a label",
     s => s.replace("    if (ask) { _mvEdErr(ask); return; }", () => "    ")],
-  // The library's addresses (gotcha 231). The worker's half is in
+  // The library's addresses (gotcha 232). The worker's half is in
   // tools/sw-media-mutations.js.
   ["library-address-harness.js", "the database library comes from jsDelivr first again",
     s => s.replace('<script src="/vendor/supabase-js-2.121.0.js"></script>', () => '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>')],

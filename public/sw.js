@@ -5,7 +5,7 @@
  * service worker at all, so a dropped connection mid-service left the operator
  * one refresh away from a blank screen: `/` is a dynamic Next route with no
  * Cache-Control, and the page cannot render without supabase-js (our own copy
- * since 2026-12-28, gotcha 231) and three third-party resources (Tailwind's
+ * since 2026-12-28, gotcha 232) and three third-party resources (Tailwind's
  * CDN build, Font Awesome, Google Fonts).
  *
  * THE RULE THAT SHAPES EVERYTHING HERE
@@ -51,7 +51,7 @@ var UNREAD_HOSTS = ['cdn.tailwindcss.com'];
 
 /* The render-blocking four, plus the three loaded at the end of the body.
    The first is the database library, without which the app does not start:
-   the same address as its first <script> tag in Index.html (gotcha 231, and
+   the same address as its first <script> tag in Index.html (gotcha 232, and
    tools/library-address-harness.js holds the two together). Without the next
    two the page paints as unstyled HTML with empty boxes where every icon
    should be. */
@@ -196,7 +196,7 @@ function _hostIn(url, hosts) {
  * An answer that cannot be read (opaque) hides its status: a 404 page and the
  * library look the same, and one kept by mistake is what that address answers
  * on this device for good. So an asset is kept unread only from the hosts that
- * give no other choice (gotcha 231). Media stays as it was: a picture in our
+ * give no other choice (gotcha 232). Media stays as it was: a picture in our
  * own Storage.
  */
 function _mayKeep(kind, url, res) {

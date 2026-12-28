@@ -23,7 +23,7 @@
 //      one -- which is how the guard was defeated the first time it was
 //      tried, when the page still had a second supabase-js tag further down
 //      (this server took it out; the page has had one set since 2026-12-28,
-//      gotcha 231). A tag found after the guard, or none before it, and the
+//      gotcha 232). A tag found after the guard, or none before it, and the
 //      page is not served.
 //
 // Set LHC_ALLOW_WRITES=1 to serve the page untouched. Only do that when

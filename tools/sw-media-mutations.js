@@ -1,6 +1,6 @@
 'use strict';
 // Proves tools/sw-media-range-harness.js can fail (gotcha 165), and the worker
-// half of tools/library-address-harness.js (gotcha 231): LIBRARY_CASES.
+// half of tools/library-address-harness.js (gotcha 232): LIBRARY_CASES.
 //
 // tools/mutation-test.js mutates Index.html and nothing else; this change
 // lives in public/sw.js. So, as tools/link-preview-mutations.js does: copy the
