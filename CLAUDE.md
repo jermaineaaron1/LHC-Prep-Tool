@@ -14361,8 +14361,9 @@ the anon key -- verify as `postgres`, not as the app.
       `sbAutoSave()`, as before; the library row is not touched then.
     `tools/songsheet-scan-harness.js` section 9 runs it against a stand-in
     songs table that can fail its read, fail its write, or take a write and
-    keep nothing: 12 of its 16 checks fail on the source before. 7 cases in
-    `tools/mutation-test.js`.
+    keep nothing: 12 of its 16 checks fail on the source before, and
+    `tools/library-sheet-harness.js` section 8 drives `_libAttach` itself.
+    9 cases in `tools/mutation-test.js`.
 
 ## Quick Commands for Claude Code
 
