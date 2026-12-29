@@ -7719,6 +7719,9 @@
             <button id="lyricsPreviewChordsBtn" class="lhc-pill-button text-sm" onclick="switchLyricsPreviewMode('chords')">
               <i class="fa-solid fa-guitar mr-1"></i> Chords
             </button>
+            <button id="lyricsPreviewSheetBtn" class="lhc-pill-button text-sm" style="background:#f5f2ff;border-color:#ddd3fb;color:#5b2fa0;" onclick="switchLyricsPreviewMode('sheet')" title="The notes on the staff: scan a songsheet in, play it, write on it">
+              <i class="fa-solid fa-music mr-1"></i> Sheet
+            </button>
             <button id="lyricsPreviewChoirBtn" class="lhc-pill-button text-sm" style="display:none;background:#f6f3ff;border-color:#ddd3fb;color:#6d28d9;" onclick="switchLyricsPreviewMode('choir')" title="The choir arrangement: who sings what, and where">
               <i class="fa-solid fa-users mr-1"></i> Choir parts
             </button>
@@ -15464,13 +15467,22 @@ function switchLyricsPreviewMode(mode) {
   if (_histBtn) _histBtn.classList.toggle('lhc-pill-button-active', mode === 'history');
   var _choirBtn = document.getElementById('lyricsPreviewChoirBtn');
   if (_choirBtn) _choirBtn.classList.toggle('lhc-pill-button-active', mode === 'choir');
-  // The Edit button edits whatever is on screen, so it has to say which.
+  var _shBtn = document.getElementById('lyricsPreviewSheetBtn');
+  if (_shBtn) _shBtn.classList.toggle('lhc-pill-button-active', mode === 'sheet');
+  // The Edit button edits whatever is on screen, so it has to say which --
+  // on the Sheet tab that is the notes, which have their own page (the
+  // inline attribute is overridden either way, so it must be set back).
   var _edBtn = document.getElementById('lyricsPreviewEditBtn');
   if (_edBtn) {
-    _edBtn.innerHTML = mode === 'choir'
+    _edBtn.innerHTML = mode === 'sheet'
+      ? '<i class="fa-solid fa-pen-to-square mr-1"></i> Edit notes'
+      : mode === 'choir'
       ? '<i class="fa-solid fa-pen-to-square mr-1"></i> Edit parts'
       : '<i class="fa-solid fa-pen-to-square mr-1"></i> Edit';
-    _edBtn.title = mode === 'choir' ? 'Edit the choir arrangement' : 'Edit lyrics inline';
+    _edBtn.title = mode === 'sheet' ? 'Play the notes, or write on them' : mode === 'choir' ? 'Edit the choir arrangement' : 'Edit lyrics inline';
+    _edBtn.onclick = mode === 'sheet'
+      ? function() { if (window.WO && WO.libScore) WO.libScore(); }
+      : function() { lyricsPreviewToggleInlineEdit(true); };
   }
   
   // Show/hide transpose dropdown
@@ -15534,6 +15546,14 @@ function renderLyricsPreviewContent() {
     var _lpTa = document.getElementById('lyricsPreviewEditTextarea');
     if (_lpTa) _lpTa.addEventListener('input', _lpRenderEditLivePreview);
     _sfPaintAppearance();
+    return;
+  }
+
+  // The notes on the staff: the master copy's, drawn by the same card the
+  // songbook draws, and changed on the same page (gotcha 234).
+  if (currentLyricsPreviewMode === 'sheet') {
+    container.innerHTML = (window.WO && WO.libSheetHtml) ? WO.libSheetHtml(currentLyricsPreviewSong) : '';
+    if (window.WO && WO.libSheetMount) WO.libSheetMount();
     return;
   }
 
@@ -20915,6 +20935,34 @@ function _lpHideScrollCue() {
 // inline width beats the stylesheet, so a phone came out of fullscreen with a
 // 95%-wide sheet instead of the full-width one. Clearing the properties hands
 // the decision back to the stylesheet, which is per-breakpoint.
+// ---- the Sheet tab in the song library (2026-12-29) ----
+// The notes are drawn and changed inside the WO module, which reaches back
+// through these three.
+// Drawn again when the notes change under it -- a scan saved, the sheet
+// music page closed.
+window.lpSheetRedraw = function() {
+  if (currentLyricsPreviewMode !== 'sheet' || !currentLyricsPreviewSong) return;
+  if (document.getElementById('lyricsPreviewContent')) renderLyricsPreviewContent();
+};
+// Out of the preview's own full screen first: on the native path nothing
+// outside it is drawn at all, and the fallback class sits at z-index
+// 130000, so the sheet music page would open behind the song.
+window.lpExitFullscreen = function() {
+  var content = document.getElementById('lyricsPreviewModalContent');
+  if (content && (content.classList.contains('lyrics-preview-fullscreen') || content.classList.contains('lp-lyrics-only'))) { _lpRestoreFromFullscreen(); return; }
+  if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }
+};
+// A songsheet attached to the song from the scan, which is outside the
+// preview and so cannot reach these itself.
+window.lpSongDocsChanged = function(id, docs) {
+  var song = currentLyricsPreviewSong;
+  if (!song || song.id !== id) return;
+  song.attachments = docs;
+  if (typeof window._lpSyncMediaBadges === 'function') window._lpSyncMediaBadges(song);
+  if (typeof _lpRenderRailResources === 'function') _lpRenderRailResources(song);
+  if (typeof renderSongs === 'function') renderSongs(true);
+};
+
 function _lpRestoreFromFullscreen() {
   var content = document.getElementById('lyricsPreviewModalContent');
   var btn = document.getElementById('lyricsPreviewFullscreenBtn');
@@ -71498,13 +71546,16 @@ var WO = (function() {
   var _CC_TEMPI = { slow: { bpm: 60, beats: 2, label: 'Slow' }, medium: { bpm: 80, beats: 2, label: 'Medium' }, fast: { bpm: 104, beats: 2, label: 'Fast' } };
   function _ccL() { return window.lhcChords; }
   function _ccLib(base) { return (window.STATE && STATE.songs) ? STATE.songs.find(function(x) { return x && x.id === base; }) : null; }
-  function _ccBook(base) {
+  // master: the master copy's parts whatever songbook is open -- the song
+  // library's Sheet tab is the master copy by definition and must not read a
+  // songbook's own parts from a book left open behind it (2026-12-29).
+  function _ccBook(base, master) {
     var lib = _ccLib(base), ds = lib && lib.display_style;
     if (typeof ds === 'string') { try { ds = JSON.parse(ds); } catch (e) { ds = null; } }
     var bk = _ccL().book(ds && ds.chordBook);
     // the songbook's own written-out parts in the main song's place, unless
     // it is the main song's that are being looked at
-    var own = ds && ds.bookPass && !(_ccS && _ccS.main && _ccS.base === base) ? _ccL().passOwn(ds.bookPass, _ccBookId()) : [];
+    var own = ds && ds.bookPass && !master && !(_ccS && _ccS.main && _ccS.base === base) ? _ccL().passOwn(ds.bookPass, _ccBookId()) : [];
     if (own.length) bk.pass = _ccL().passHere(bk.pass, own, _ccL().passOnly(ds.bookPass, _ccBookId()));
     return bk;
   }
@@ -71516,7 +71567,16 @@ var WO = (function() {
     var lib = _ccLib(base), ds = lib && lib.display_style;
     return ds && typeof ds === 'object' ? _ccL().passOwn(ds.bookPass, _ccBookId()) : [];
   }
-  function _ccSongOf(sid) { return _sbmSongs().find(function(x) { return x && x.id === sid; }) || null; }
+  // The song being looked at: a songbook's copy, or -- in the song library,
+  // where there is no songbook at all -- the library song itself
+  // (2026-12-29). Its id is tried first, which is both cheaper and
+  // unmistakable: a library id is song_<ts>, a songbook entry's is
+  // wo-song-... or sbsong_..., and _sbmSongs() wants an order open.
+  var _ccLibSong = null;
+  function _ccSongOf(sid) {
+    if (_ccLibSong && _ccLibSong.id === sid) return _ccLibSong;
+    return _sbmSongs().find(function(x) { return x && x.id === sid; }) || null;
+  }
   function _ccSteps(song) { return song ? (_sbmStepsOf(song) || 0) : 0; }
   // A chord in the key sung, and back to the words' own key.
   function _ccShown(chord, steps) { return steps ? sbTransposeToken(String(chord), steps) : String(chord); }
@@ -71999,11 +72059,12 @@ var WO = (function() {
   // shown } } }.
   var _ccLiveMem = null;
   // alt: { id, p }, an alternative of a part, looked at in its place.
-  function _ccLive(song, alt) {
+  function _ccLive(song, alt, master) {
     if (!song) return { sig: '', pass: [], spots: {}, tie: {} };
-    var L = _ccL(), S = _ccS, base = _sbBaseSongId(song), steps = _ccSteps(song), main = !!(S && S.main && S.base === base), sheet = _ccSheetOf(song);
-    var raw = _ccScParts(song, _ccBook(base)).filter(function(x) { return x.p; }).map(function(x) { return alt && x.p.id === alt.id ? Object.assign({}, alt.p, { id: alt.id }) : x.p; });
-    var sig = alt ? '' : JSON.stringify([base, steps, main, sheet.rows, raw, ((_ccLib(base) || {}).lyrics || '').length]);
+    master = !!master;   // so none and false are one answer, and share the memo
+    var L = _ccL(), S = _ccS, base = _sbBaseSongId(song), steps = _ccSteps(song), main = !!master || !!(S && S.main && S.base === base), sheet = _ccSheetOf(song);
+    var raw = _ccScParts(song, _ccBook(base, master), master).filter(function(x) { return x.p; }).map(function(x) { return alt && x.p.id === alt.id ? Object.assign({}, alt.p, { id: alt.id }) : x.p; });
+    var sig = alt ? '' : JSON.stringify([base, steps, main, master, sheet.rows, raw, ((_ccLib(base) || {}).lyrics || '').length]);
     if (!alt && _ccLiveMem && _ccLiveMem.sig === sig) return _ccLiveMem;
     var key = _ccPsKeyName(song), out = { sig: sig, pass: [], spots: {}, tie: {} }, tie = { parts: {}, spots: {} };
     // a part from before its words' beside it were kept (said): the song
@@ -73289,12 +73350,25 @@ var WO = (function() {
   // its passages are one page, in the order the song is sung, played through
   // from the first bar to the last; a part with none says so.
   // [{ p, name }] or { gap: a section's key, name } where nobody has written.
-  function _ccScParts(song, book) {
-    var left = book.pass.slice(), out = [];
+  function _ccScParts(song, book, stored) {
+    var left = book.pass.slice(), out = [], secs = _ccPsSecs(song);
     // a songsheet scanned in whole, no section of it known by its words: none
     // of the song's is missing
     var whole = left.some(function(p) { return !p.at && (p.orig || p.chk); });
-    _ccPsSecs(song).forEach(function(s) {
+    var named = function(p) { var s = secs.filter(function(x) { return x.key === p.at; })[0]; return p.name || (s && s.name) || 'A written-out passage'; };
+    // stored: the MASTER COPY, which is the songsheet as it was written, so
+    // its own order is the order. A songbook lays the parts out by the
+    // service's own sections instead -- a part whose section the words have
+    // not goes last there -- and the bars are numbered from the order shown,
+    // which in the song library made "Intro, freely (bars 1-3)" read bars
+    // 76-78 (gotcha 234). Only while a section is missing: with every part in
+    // one, the two orders are the same anyway.
+    if (stored && !left.every(function(p) { return p.at && secs.some(function(x) { return x.key === p.at; }); })) {
+      out = left.map(function(p) { return { p: p, name: named(p) }; });
+      if (!whole) secs.forEach(function(x) { if (!left.some(function(p) { return p.at === x.key; })) out.push({ gap: x.key, name: x.name }); });
+      return out;
+    }
+    secs.forEach(function(s) {
       var mine = left.filter(function(p) { return p.at === s.key; });
       mine.forEach(function(p) { out.push({ p: p, name: p.name || s.name }); });
       if (!mine.length && !whole) out.push({ gap: s.key, name: s.name });
@@ -73344,7 +73418,7 @@ var WO = (function() {
     return _ccScSzMem;
   }
   function _ccScHtml() {
-    var S = _ccS, L = _ccL(), song = _ccSongOf(S.sid), live = _ccScLive(song), parts = _ccScParts(song, live), ps = parts.filter(function(x) { return x.p; }), sz = _ccScSize(), nos = _ccScBars(ps.map(function(x) { return x.p; }));
+    var S = _ccS, L = _ccL(), song = _ccSongOf(S.sid), live = _ccScLive(song), parts = _ccScParts(song, live, !!S.lib), ps = parts.filter(function(x) { return x.p; }), sz = _ccScSize(), nos = _ccScBars(ps.map(function(x) { return x.p; }));
     var named = function(x) { return x.p ? _ccScName(x.name, x.p, nos[x.p.id]) : x.name; };
     var tg = function(act, on, icon, words, title) { return '<button type="button" class="cc-tg__b cc-tg__b--one' + (on ? ' is-on' : '') + '" data-cc-act="' + act + '" aria-pressed="' + on + '" title="' + title + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i> ' + words + '</button>'; };
     var html = '<div class="cc-sc-bar" role="toolbar" aria-label="Sheet music">' +
@@ -73515,7 +73589,7 @@ var WO = (function() {
   function _ccLsChanged(E) { return Object.keys((E && E.parts) || {}).filter(function(id) { return JSON.stringify(E.parts[id].p) !== E.parts[id].from; }); }
   // The page's parts: as the songbook has them, a changed one as its draft is.
   function _ccScLive(song) {
-    var live = _ccLive(song), E = _ccLsOn(), ids = E ? _ccLsChanged(E) : [];
+    var live = _ccLive(song, null, !!(_ccS && _ccS.lib)), E = _ccLsOn(), ids = E ? _ccLsChanged(E) : [];
     if (!ids.length) return live;
     return Object.assign({}, live, { pass: live.pass.map(function(p) { return ids.indexOf(p.id) < 0 ? p : Object.assign({}, E.parts[p.id].p, p.own ? { own: true } : null); }) });
   }
@@ -75943,6 +76017,7 @@ var WO = (function() {
     clearInterval(_ccTickT); _ccTickT = 0;
     _ccStop();
     _ccS = null;
+    document.body.classList.remove('lhc-libsheet');
     if (Object.keys(_ccPfWait).length) _ccPfSend();
     setTimeout(_sbvShMount, 0);   // the sheet under it as it is now
   }
@@ -77553,8 +77628,11 @@ var WO = (function() {
   }
   // What is attached to the song that could be scanned.
   function _sscanCan(r) { var k = r && _sscanOwn(r.url) ? _sscanKind(r.url, '') || _sscanKind(r.title, '') || (r.kind === 'img' ? 'img' : '') : ''; return k === 'doc' ? '' : k; }
-  function sbmScan(i) {
-    var song = _sbmSong(); if (!song) return;
+  // from: the song it is for, where there is no songbook to ask (the song
+  // library's Sheet tab). Everything after reads _ccSongOf(S.sid).
+  function sbmScan(i, from) {
+    if (from) _ccLibSong = from;
+    var song = from || _sbmSong(); if (!song) return;
     _sbmCloseSheet(); _sscanEnd();
     var res = _sbmResources(song), r = i != null ? res[i] : null;
     var S = _sscan = { sid: song.id, base: _sbBaseSongId(song), title: song.title || 'This song', step: 'pick', items: [], have: res.filter(_sscanCan), part: 'piano', to: 'book', def: false, note: '' };
@@ -77585,6 +77663,7 @@ var WO = (function() {
     var S = _sscan, el = document.getElementById('sbmScan'); _sscan = null;
     document.removeEventListener('keydown', _sscanKey, true);
     if (el) el.remove();
+    if (!document.getElementById('sbmSheet')) document.body.classList.remove('lhc-libsheet');
     if (!S) return;
     if (S.desk) S.desk.then(function(d) { d.end(); }, function() {});
     if (S.eye) S.eye.disconnect();
@@ -77920,7 +77999,7 @@ var WO = (function() {
     S.busy = true;
     var go = w.of === 'book' ? _ccOwnWrite(base, function(m) { var o = Object.assign({}, m['~was'] || {}); delete o['~when']; return o; }, function(ps, m) { return !m['~only'] || !!Object.keys(m).length; })
       : Promise.resolve().then(function() { var old = _sscanDs(base).passWas.list, now = _ccL().book(_sscanDs(base).chordBook).pass; return _ccWrite(base, function(b) { return _sscanMainPut(b, old); }, function(b) { return b.pass.length === old.length; }).then(function() { return _sbRecDsWrite(base, function(ds) { if (now.length) ds.passWas = { when: new Date().toISOString(), list: now }; else delete ds.passWas; }); }); });
-    go.then(function() { _ccLiveMem = null; if (_sscan === S) _sscanEnd(); _sbmRender(); showToast('The notes from before are back', 'success'); if (_ccBook(base).pass.length) sbmScore(); }, function(err) { S.busy = false; showToast('Could not put them back: ' + err.message, 'error'); });
+    go.then(function() { _ccLiveMem = null; if (_sscan === S) _sscanEnd(); _ccBack(); showToast('The notes from before are back', 'success'); if (_ccBook(base).pass.length) _ccScoreHere(); }, function(err) { S.busy = false; showToast('Could not put them back: ' + err.message, 'error'); });
   }
   function _sscanSave() {
     var S = _sscan; if (!S || S.busy || !S.res) return;
@@ -77952,13 +78031,14 @@ var WO = (function() {
       var add = S.items.filter(function(it) { return it.file; });
       if (add.length) Promise.all(add.map(function(it) { return uploadToSupabase(it.file, 'songbook').then(function(r) { return r && r.url ? { url: r.url, storagePath: r.path, name: it.name, mimeType: it.file.type } : null; }, function() { return null; }); })).then(function(l) {
         l = l.filter(Boolean); if (!l.length) { showToast('The notes are saved. The file itself could not be attached', 'error'); return; }
-        song.sbFiles = (Array.isArray(song.sbFiles) ? song.sbFiles : []).concat(l); sbAutoSave(); if (_sbmBookOpen()) _sbmRender();
+        if (_ccBookId()) { song.sbFiles = (Array.isArray(song.sbFiles) ? song.sbFiles : []).concat(l); sbAutoSave(); if (_sbmBookOpen()) _sbmRender(); }
+        else _libAttach(S.base, l);
       });
       if (S.def) _sbvShDefSet(S.base, 'song');
       _ccLiveMem = null;
       if (_sscan !== S) return;
-      _sscanEnd(); _sbmRender();
-      sbmScore();
+      _sscanEnd(); _ccBack();
+      _ccScoreHere();
       if (_ccS) { if (to === 'main' && _ccOwnHere(S.base).length) _ccS.main = true; _ccPfOn(true); _ccPaint(); }
       showToast(to === 'book' ? 'Saved for this songbook. Now check it against the sheet' : 'Saved for every songbook. Now check it against the sheet', 'success');
     }).catch(function(err) {
@@ -78140,7 +78220,7 @@ var WO = (function() {
   // words are, read only, in the key sung. Chosen there it is this device's
   // for now; what the songbook opens a song as is the songbook's, for
   // everyone (template.sbSheet: { all: 1 } or { <song>: 1 | 0 }).
-  var _sbvShPick = {}, _sbvShHeld = { of: '', el: {} };
+  var _sbvShPick = {}, _sbvShHeld = {};
   function _sbvShHas(song) { return !!song && _ccBook(_sbBaseSongId(song)).pass.length > 0; }
   function _sbvShSet() { var t = currentOrderData && currentOrderData.template; return t && t.sbSheet && typeof t.sbSheet === 'object' ? t.sbSheet : {}; }
   function _sbvShDef(base) { var m = _sbvShSet(); return m[base] != null ? !!m[base] : !!m.all; }
@@ -78162,24 +78242,43 @@ var WO = (function() {
     _sbvShDefSet(_sbBaseSongId(song), v);
     showToast(v === 'all' ? 'Every song with a sheet opens as its sheet in this songbook, for everyone' : v ? 'This song opens as its sheet in this songbook, for everyone' : 'This song opens as its words in this songbook', 'success');
   }
-  function _sbvShHtml(song) {
-    var base = _sbBaseSongId(song), m = _sbvShSet(), now = m[base] != null ? (m[base] ? 'song' : '') : m.all ? 'all' : '', o = function(v, w) { return '<option value="' + v + '"' + (v === now ? ' selected' : '') + '>' + w + '</option>'; };
-    var live = _ccLive(song), ps = live.pass, nos = _ccScBars(ps);
-    return '<div class="sbm-card sbm-card--words sbv-words sbv-sheet cc" id="sbmWordsCard"><div class="sbv-sh__h"><button type="button" class="cc-btn cc-btn--sm" onclick="WO.sbmScore()"><i class="fa-solid fa-play" aria-hidden="true"></i>Play or change it</button>' +
-      '<span class="cc-tg cc-sc-size" role="group" aria-label="Size of the music"><button type="button" class="cc-tg__b" onclick="WO.sbvShSize(-1)" aria-label="Smaller music" title="Smaller"><i class="fa-solid fa-minus" aria-hidden="true"></i></button><button type="button" class="cc-tg__b" onclick="WO.sbvShSize(1)" aria-label="Bigger music" title="Bigger"><i class="fa-solid fa-plus" aria-hidden="true"></i></button></span>' +
-      '<button type="button" class="cc-btn cc-btn--sm sbv-sh__fs" onclick="WO.sbmFullScreen()" title="The sheet alone, on the whole screen" aria-label="Full screen"><i class="fa-solid fa-expand" aria-hidden="true"></i><span>Full screen</span></button>' +
-      '<label class="sbv-sh__d">Songbook opens on<select class="cc-in" onchange="WO.sbvShDefault(this.value)">' + o('', 'the words') + o('song', 'this song\u2019s sheet') + o('all', 'every song\u2019s sheet') + '</select></label></div>' +
-      '<div class="sbv-sh" data-sh>' + _ccScParts(song, live).map(function(x) {
+  // lib: the song library's Sheet tab, where there is no songbook -- the
+  // master copy's notes, no "Songbook opens on", and the whole-screen view
+  // is the sheet music page's own (2026-12-29).
+  function _sbvShHtml(song, lib) {
+    var base = _sbBaseSongId(song), live = _ccLive(song, null, lib), ps = live.pass, nos = _ccScBars(ps);
+    var size = '<span class="cc-tg cc-sc-size" role="group" aria-label="Size of the music"><button type="button" class="cc-tg__b" onclick="WO.sbvShSize(-1)" aria-label="Smaller music" title="Smaller"><i class="fa-solid fa-minus" aria-hidden="true"></i></button><button type="button" class="cc-tg__b" onclick="WO.sbvShSize(1)" aria-label="Bigger music" title="Bigger"><i class="fa-solid fa-plus" aria-hidden="true"></i></button></span>';
+    var head;
+    if (lib) {
+      head = '<div class="sbv-sh__h"><button type="button" class="cc-btn cc-btn--sm lp-sheet__open" onclick="WO.libScore()"><i class="fa-solid fa-play" aria-hidden="true"></i>Play or change it</button>' + size +
+        '<button type="button" class="cc-btn cc-btn--sm" onclick="WO.libScan()" title="Read a songsheet into these notes"><i class="fa-solid fa-camera" aria-hidden="true"></i><span>Scan a songsheet</span></button>' +
+        '<span class="lp-sheet__m">The master copy \u2014 what every songbook starts from</span></div>';
+    } else {
+      var m = _sbvShSet(), now = m[base] != null ? (m[base] ? 'song' : '') : m.all ? 'all' : '', o = function(v, w) { return '<option value="' + v + '"' + (v === now ? ' selected' : '') + '>' + w + '</option>'; };
+      head = '<div class="sbv-sh__h"><button type="button" class="cc-btn cc-btn--sm" onclick="WO.sbmScore()"><i class="fa-solid fa-play" aria-hidden="true"></i>Play or change it</button>' + size +
+        '<button type="button" class="cc-btn cc-btn--sm sbv-sh__fs" onclick="WO.sbmFullScreen()" title="The sheet alone, on the whole screen" aria-label="Full screen"><i class="fa-solid fa-expand" aria-hidden="true"></i><span>Full screen</span></button>' +
+        '<label class="sbv-sh__d">Songbook opens on<select class="cc-in" onchange="WO.sbvShDefault(this.value)">' + o('', 'the words') + o('song', 'this song\u2019s sheet') + o('all', 'every song\u2019s sheet') + '</select></label></div>';
+    }
+    return '<div class="' + (lib ? 'lp-sheet cc' : 'sbm-card sbm-card--words sbv-words sbv-sheet cc') + '"' + (lib ? '' : ' id="sbmWordsCard"') + '>' + head +
+      '<div class="sbv-sh" data-sh>' + _ccScParts(song, live, lib).map(function(x) {
         return x.p ? '<div class="cc-sc-part"><div class="cc-sc-mark"><span>' + escapeHtml(_ccScName(x.name, x.p, nos[x.p.id])) + '</span></div><div class="cc-ps-music cc-ps-music--read" data-sh-m="' + escapeHtml(x.p.id) + '"></div></div>'
           : '<p class="sbv-sh__gap">' + escapeHtml(x.name) + ': no notes written out</p>';
       }).join('') + '</div></div>';
   }
   function sbvShSize(v) { _ccScSize(_ccScSize() + v); _sbvShMount(); }
-  // The music put in its place; a part drawn already is only put back.
+  // The music put in its place; a part drawn already is only put back. The
+  // songbook's sheet view and the song library's Sheet tab are the same
+  // card, so one pass draws whichever of them is on screen.
   function _sbvShMount() {
-    var box = document.querySelector('#sbmRoot [data-sh]'), song = box && _sbmSong(); if (!box || !song) return;
-    var steps = _ccSteps(song), ps = _ccLive(song).pass, H = _sbvShHeld, bar0 = 0, wait = 0, of = _sbmBookNow() + '|' + song.id;
-    if (H.of !== of) H = _sbvShHeld = { of: of, el: {} };
+    if (_sbmBookOpen()) _sbvShMountIn('#sbmRoot', _sbmSong(), false);
+    if (_ccLibSong) _sbvShMountIn('#lyricsPreviewContent', _ccLibSong, true);
+    if (!_sbvShMount.on) { _sbvShMount.on = true; var t = 0; window.addEventListener('resize', function() { clearTimeout(t); t = setTimeout(_sbvShMount, 160); }); }
+  }
+  function _sbvShMountIn(scope, song, lib) {
+    var box = document.querySelector(scope + ' [data-sh]'); if (!box || !song) return;
+    var steps = _ccSteps(song), ps = _ccLive(song, null, lib).pass, bar0 = 0, wait = 0, of = scope + '|' + _sbmBookNow() + '|' + song.id;
+    var H = _sbvShHeld[scope];
+    if (!H || H.of !== of) H = _sbvShHeld[scope] = { of: of, el: {} };
     ps.forEach(function(p, i) {
       var id = p.id, ph = box.querySelector('[data-sh-m="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]'), was = H.el[id], F = { n: bar0, on: i > 0 && ps[i - 1].meter === p.meter, tempo: !i || ps[i - 1].bpm !== p.bpm }; bar0 += p.bars - (p.pick ? 1 : 0); if (!ph) return;
       if (was && was !== ph && was.__abc) { ph.parentNode.replaceChild(was, ph); ph = was; }
@@ -78190,8 +78289,74 @@ var WO = (function() {
       ph.__k = k; ph.__bar0 = A.bar0;
       setTimeout(function() { _ccPsDraw(ph, A); }, 25 * wait++);
     });
-    if (!_sbvShMount.on) { _sbvShMount.on = true; var t = 0; window.addEventListener('resize', function() { clearTimeout(t); t = setTimeout(_sbvShMount, 160); }); }
   }
+
+  // ---- the Sheet tab in the song library (2026-12-29) ----
+  // The operator, an arrow drawn between Chords and YouTube marked "sheet":
+  // "I want to be able to view the editable notes sheet in the song library,
+  // allow to edit notes just like in songbook". The library song IS the
+  // master copy, so the page opens with no songbook in hand: _ccBookId() is
+  // '' there, which is already what sends every save to the master copy
+  // (_ccPsWhose) and what leaves a songbook's words alone (_ccSayPlan is
+  // null while S.main). Nothing else about the page changes.
+  function libSheetHtml(song) {
+    _ccLibSong = song && song.id ? song : null;
+    if (!_ccLibSong) return '';
+    if (_ccBook(_sbBaseSongId(song), true).pass.length) return _sbvShHtml(song, true);
+    return '<div class="lp-sheet lp-sheet--none cc">' +
+      '<div class="lp-sheet__art" aria-hidden="true"><i class="fa-solid fa-music"></i></div>' +
+      '<h3>No notes written out yet</h3>' +
+      '<p>The notes on the staff \u2014 both hands, as the songsheet has them \u2014 are kept with the song here, so every songbook that sings it starts from them.</p>' +
+      '<div class="lp-sheet__go">' +
+      '<button type="button" class="cc-btn lp-sheet__primary" onclick="WO.libScan()"><i class="fa-solid fa-camera" aria-hidden="true"></i>Scan a songsheet into notes</button>' +
+      '<button type="button" class="cc-btn" onclick="WO.libScore()"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i>Write them out by hand</button>' +
+      '</div>' +
+      '<p class="lp-sheet__fine">A PDF, a photo or a Word file. The notes are read on this device; the words of a photograph are read by AI. About eight seconds a page.</p>' +
+      '</div>';
+  }
+  function libSheetMount() { _sbvShMount(); }
+  // The song library's preview may be in its own full screen, which on the
+  // native path draws nothing else at all, and on the fallback sits at
+  // z-index 130000. Either way the sheet has to come out of it first.
+  function _libLeaveFs() { if (typeof window.lpExitFullscreen === 'function') window.lpExitFullscreen(); }
+  function libScore() {
+    var song = _ccLibSong; if (!song) return;
+    _libLeaveFs();
+    _ccS = { view: 'book', sid: song.id, base: _sbBaseSongId(song), spot: '', chord: '', cardId: '', main: true, lib: true };
+    var was = document.getElementById('sbmSheet'); if (was && !was.__cc) _sbmCloseSheet();
+    document.body.classList.add('lhc-libsheet');
+    _ccScOpen();
+    _ccOpenSheet();
+  }
+  function libScan() {
+    var song = _ccLibSong; if (!song) return;
+    _libLeaveFs();
+    // after, not before: sbmScan ends any scan first, and _sscanEnd takes
+    // the class off again when no sheet of ours is open
+    sbmScan(null, song);
+    if (document.getElementById('sbmScan')) document.body.classList.add('lhc-libsheet');
+  }
+  // The songsheet kept with the library song, as a scan from Add a Song
+  // keeps it: its own documents, written through updateFields so nothing
+  // else in the row is touched (gotcha 8).
+  function _libAttach(base, l) {
+    var lib = _ccLib(base);
+    if (!lib || !window.SBQ_SONGS || !SBQ_SONGS.updateFields) { showToast('The notes are saved. The file itself could not be attached', 'error'); return; }
+    var docs = (Array.isArray(lib.attachments) ? lib.attachments : []).concat(l.map(function(f) {
+      return { url: f.url, name: f.name || 'Scanned songsheet', type: f.mimeType || '', storagePath: f.storagePath || '' };
+    }));
+    SBQ_SONGS.updateFields(base, { attachments: docs }).then(function() {
+      lib.attachments = docs;
+      if (typeof window.lpSongDocsChanged === 'function') window.lpSongDocsChanged(base, docs);
+    }, function() { showToast('The notes are saved. The file itself could not be attached', 'error'); });
+  }
+  // Whichever of the two is showing these notes is drawn again.
+  function _ccBack() {
+    if (_sbmBookOpen()) { _sbmRender(); return; }
+    if (typeof window.lpSheetRedraw === 'function') window.lpSheetRedraw();
+  }
+  // ...and the page is opened from wherever it was asked for.
+  function _ccScoreHere() { if (_ccBookId()) sbmScore(); else libScore(); }
 
   // Put this link on everyone's screen, and on this one.
   function sbmShowEveryone(i) {
@@ -128251,7 +128416,7 @@ var WO = (function() {
     sbmKeyPick: sbmKeyPick, sbmViewPick: sbmViewPick, sbmChords: sbmChords, sbmJam: sbmJam, sbvResAdd: sbvResAdd, sbvResMenu: sbvResMenu,
     sbVerPeek: sbVerPeek, sbvPeekClose: sbvPeekClose,
     sbmView: sbmView, sbmPart: sbmPart, sbmRecord: sbmRecord, sbmEdit: sbmEdit, 
-    sbmContents: sbmContents, sbmMore: sbmMore, sbmChordBook: sbmChordBook, sbmScore: sbmScore, sbmScoreFull: sbmScoreFull, sbmScan: sbmScan, sbmScanClose: sbmScanClose, sbvShDefault: sbvShDefault, sbvShSize: sbvShSize, sbmScroll: sbmScroll, sbmInstRows: sbmInstRows, sbmIrPart: sbmIrPart, sbmIrCapo: sbmIrCapo, sbmInstRowEdit: sbmInstRowEdit, sbmIrFill: sbmIrFill, sbmIrBack: sbmIrBack, sbmIrSave: sbmIrSave, ccClipTake: ccClipTake, ccClipPasted: ccClipPasted, sbmResources: sbmResources, sbmVideos: sbmVideos,
+    sbmContents: sbmContents, sbmMore: sbmMore, sbmChordBook: sbmChordBook, sbmScore: sbmScore, sbmScoreFull: sbmScoreFull, sbmScan: sbmScan, sbmScanClose: sbmScanClose, libSheetHtml: libSheetHtml, libSheetMount: libSheetMount, libScore: libScore, libScan: libScan, sbvShDefault: sbvShDefault, sbvShSize: sbvShSize, sbmScroll: sbmScroll, sbmInstRows: sbmInstRows, sbmIrPart: sbmIrPart, sbmIrCapo: sbmIrCapo, sbmInstRowEdit: sbmInstRowEdit, sbmIrFill: sbmIrFill, sbmIrBack: sbmIrBack, sbmIrSave: sbmIrSave, ccClipTake: ccClipTake, ccClipPasted: ccClipPasted, sbmResources: sbmResources, sbmVideos: sbmVideos,
     sbmOpenResource: sbmOpenResource, sbmOpenExternal: sbmOpenExternal, sbmCloseSheet: sbmCloseSheet,
     sbmShowEveryone: sbmShowEveryone, sbmLinkOpenCur: sbmLinkOpenCur, sbmViewClose: sbmViewClose,
     sbmShareAttach: sbmShareAttach,
@@ -162025,6 +162190,22 @@ body.wo-lbd-phone .ldoc-flbar.ldoc-flbar--page { bottom: calc(74px + env(safe-ar
 .sbv-sh__gap { margin: 6px 0; font: italic 13.5px/1.4 Georgia, serif; color: #6b6558; }
 @media (max-width: 600px) { .sbv-sh__d { margin-left: 0; } .sbv-sh__h { gap: 8px 6px; } }
 @media (max-width: 430px) { .sbv-sh__fs { min-width: 42px; justify-content: center; } .sbv-sh__fs span { display: none; } }
+/* the same sheet, in the song library's Sheet tab (2026-12-29) */
+.lp-sheet.cc { display: block; padding: 2px 0 10px; }
+.lp-sheet .sbv-sh__m { margin-left: auto; font: 600 12.5px/1.3 var(--sbm-font-ui, inherit); color: #6b6558; }
+.lp-sheet__m { margin-left: auto; font: 600 12.5px/1.3 var(--sbm-font-ui, inherit); color: #6b6558; }
+.lp-sheet--none.cc { text-align: center; padding: 26px 16px 22px; }
+.lp-sheet__art { width: 56px; height: 56px; margin: 0 auto 12px; display: flex; align-items: center; justify-content: center; border-radius: 16px; background: #f5f2ff; color: #5b2fa0; font-size: 22px; }
+.lp-sheet--none h3 { margin: 0 0 6px; font: 700 1.05rem/1.3 Georgia, "Times New Roman", serif; color: #1c1a16; }
+.lp-sheet--none p { max-width: 46ch; margin: 0 auto 14px; font-size: 13.5px; line-height: 1.5; color: #4a463c; }
+.lp-sheet__go { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.lp-sheet__primary { background: #5b2fa0; border-color: #5b2fa0; color: #fff; }
+.lp-sheet__fine { margin: 14px auto 0; font-size: 12px; color: #7b756a; }
+/* While the sheet music page is open over the song library, the library's
+   own preview goes under it: the page is 3790 and its scan window 3795,
+   where the preview is a .modal at 10000. */
+body.lhc-libsheet #lyricsPreviewModal { z-index: 3700 !important; }
+@media (max-width: 600px) { .lp-sheet__m { margin-left: 0; flex-basis: 100%; } }
 /* A sheet opened on a wide screen is a card in the middle, not a drawer at the bottom. */
 @media (min-width: 821px) {
   .sbm-sheet { left: 50%; right: auto; bottom: auto; top: 50%; transform: translate(-50%, -50%); width: min(460px, 92vw); max-height: 84vh; border-radius: 18px; }

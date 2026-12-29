@@ -73,7 +73,7 @@ const J = (x) => x === undefined ? null : JSON.parse(JSON.stringify(x));
 const T = (f) => { try { return J(f()); } catch (e) { return 'threw: ' + e.message; } };
 const APP = ['_sscanOwn', '_sscanKind', '_sscanCan', '_sscanText', '_sscanLoud', '_sscanBars', '_sscanDs', '_sscanWas', '_sscanBookPut', '_sscanMainPut', '_sscanBack', '_sscanSave', '_sscanSecs',
   '_ccPfList', '_ccPfAny', '_ccPfWhere', '_ccPfLine', '_ccPfTwins', '_ccPfAgain', '_sscanRepWords', '_ccPfAs', '_ccPfAlso', '_ccPfOff', '_ccPfDone', '_ccPfSend', '_ccPfOn', '_ccPfAct', '_ccPfTo', '_ccPfMarksHtml',
-  '_sbvShHas', '_sbvShSet', '_sbvShDef', '_sbvShOn', '_sbvShPut', '_sbvShDefSet', '_ccBook', '_ccScParts'];
+  '_sbvShHas', '_sbvShSet', '_sbvShDef', '_sbvShOn', '_sbvShPut', '_sbvShDefSet', '_ccBook', '_ccScParts', '_ccBack', '_ccScoreHere'];
 const box = { window: {}, console, Promise, setTimeout, clearTimeout, Date, URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, File: function (b, n, o) { this.name = n; this.type = (o || {}).type; } };
 vm.createContext(box);
 vm.runInContext(PRE + '\n' + ENGINE + `
@@ -101,7 +101,9 @@ vm.runInContext(PRE + '\n' + ENGINE + `
   function uploadToSupabase(f, dir) { writes.push('up ' + dir.replace(/[a-z0-9]+$/, '*') + '/' + f.name); return Promise.resolve(NOPICS ? { error: 'no' } : { url: 'https://x/' + f.name, path: dir + '/' + f.name }); }
   var NOPICS = false, SONG = { id: 'e1', songId: 's1' };
   function showToast(m, k) { said.push(m); }
-  function _sbmRender() { redrawn++; } function _sbmBookOpen() { return true; } function sbmScore() { opened++; _ccS = { sid: 'e1', base: 's1' }; } function _ccPaint() {} function _sscanDraw() {} function _sscanEnd() { _sscan = null; }
+  var BOOKOPEN = true, libOpened = 0, libRedrawn = 0;
+  window.lpSheetRedraw = function() { libRedrawn++; };
+  function _sbmRender() { redrawn++; } function _sbmBookOpen() { return BOOKOPEN; } function sbmScore() { opened++; _ccS = { sid: 'e1', base: 's1' }; } function libScore() { libOpened++; _ccS = { sid: 'e1', base: 's1', main: true, lib: true }; } function _ccPaint() {} function _sscanDraw() {} function _sscanEnd() { _sscan = null; }
   function sbAutoSave() { writes.push('songbook'); } function autoSaveOrder() { writes.push('order'); } function _sbPersistStandaloneTemplate() { writes.push('standalone'); }
   function _ccPfPaint(ids) {} function _ccScDrawn() {} function _ccScAt() { return null; } function _sbmMe() { return 'Ana'; }
 ` + APP.map(fnOrStub).join('\n'), box);
@@ -262,6 +264,14 @@ section('5. the Sheet view');
   const parts = (o) => { box.__B = { pass: [PART(Object.assign({ id: 'w' }, o))] }; return A('_ccScParts(SONG, __B).map(function(x) { return x.p ? x.p.id : "gap " + x.gap; })'); };
   check('a sheet scanned whole leaves no section missing', parts({ at: '' }), ['w']);
   check('one laid out by its words says which are', parts({ at: 'verse 1#1' }), ['w', 'gap verse 2#1']);
+  // The bars are numbered from the order shown, so a part the words have no
+  // section for must not be pushed past the rest: the master copy's "Intro,
+  // freely (bars 1-3)" came out bars 76-78 in the song library (gotcha 234).
+  const some = (list, stored) => { box.__B = { pass: list.map(o => PART(o)) }; return A('_ccScParts(SONG, __B, ' + !!stored + ').map(function(x) { return x.p ? x.p.id : "gap " + x.gap; })'); };
+  check('every part in a section of its own: the words say the order, master copy or not', [some([{ id: 'b', at: 'verse 2#1' }, { id: 'a', at: 'verse 1#1' }]), some([{ id: 'b', at: 'verse 2#1' }, { id: 'a', at: 'verse 1#1' }], true)], [['a', 'b'], ['a', 'b']]);
+  check('a songbook puts a part whose section the words have not last, as it always did', some([{ id: 'i', at: 'intro#1' }, { id: 'a', at: 'verse 1#1' }]), ['a', 'gap verse 2#1', 'i']);
+  check('the master copy keeps the order it was written in, and still says what is missing', some([{ id: 'i', at: 'intro#1' }, { id: 'a', at: 'verse 1#1' }], true), ['i', 'a', 'gap verse 2#1']);
+  check('a part with no name takes its section\u2019s', (() => { box.__B = { pass: [PART({ id: 'i', at: 'intro#1', name: '' }), PART({ id: 'a', at: 'verse 1#1', name: '' })] }; return A('_ccScParts(SONG, __B, true).map(function(x) { return x.name; })'); })(), ['A written-out passage', 'Verse 1', 'Verse 2']);
 }
 
 section('6. the wiring');
@@ -284,6 +294,21 @@ section('6. the wiring');
   check('a correction saved from the page goes to its twins, and one from the editor', /twins\(id, X\.own, one, w, X\.tie\);/.test(body('_ccLsSave')) && /_ccPfTwins\(shown, p0\)/.test(body('_ccPsSave')));
   check('a bar put right is marked no more once it is saved', /out = _ccPfOff\(out, out\.chk\.map/.test(body('_ccLiveKeep')));
   check('and the way in is there', ['sbmScan', 'sbmScanClose', 'sbvShDefault', 'sbvShSize'].every(n => new RegExp('\\b' + n + ': ' + n + '\\b').test(SRC)));
+}
+
+section('7. scanned from the song library, where there is no songbook');
+{
+  const body = (n) => fnSrc(n) || '';
+  // _ccBack draws again whichever of the two is showing these notes, and
+  // _ccScoreHere opens the page the scan was asked from (gotcha 234).
+  A('BOOKOPEN = true; redrawn = 0; libRedrawn = 0; opened = 0; libOpened = 0; HERE = "order_1"; _ccBack(); _ccScoreHere();');
+  check('from a songbook: the song view, and the songbook\u2019s own page', [A('redrawn'), A('libRedrawn'), A('opened'), A('libOpened')], [1, 0, 1, 0]);
+  A('BOOKOPEN = false; redrawn = 0; libRedrawn = 0; opened = 0; libOpened = 0; HERE = ""; _ccBack(); _ccScoreHere();');
+  check('from the library: its Sheet tab, and the library\u2019s own page', [A('redrawn'), A('libRedrawn'), A('opened'), A('libOpened')], [0, 1, 0, 1]);
+  A('HERE = "order_1";');
+  check('the scan is for the song it is handed, not the one in front of a songbook', /function sbmScan\(i, from\) \{\s*if \(from\) _ccLibSong = from;\s*var song = from \|\| _sbmSong\(\);/.test(body('sbmScan')));
+  check('the songsheet goes to the songbook\u2019s copy, or to the library song itself', /if \(_ccBookId\(\)\) \{ song\.sbFiles = [^}]*\}\s*else _libAttach\(S\.base, l\);/.test(body('_sscanSave')));
+  check('and the library song keeps it as a document, nothing else in the row touched', /SBQ_SONGS\.updateFields\(base, \{ attachments: docs \}\)/.test(body('_libAttach')));
 }
 done();
 })();

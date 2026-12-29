@@ -14121,6 +14121,82 @@ the anon key -- verify as `postgres`, not as the app.
     over 4,000 pages made up at random, the printed step over a small document),
     with 32 mutation cases.
 
+234. **The song library has a Sheet tab: the master copy's written-out notes,
+    changed on the songbook's own page.** From the operator (2026-12-29), an
+    arrow drawn between Chords and YouTube marked "sheet": "I want to be able
+    to view the editable notes sheet in the song library, allow to edit notes
+    just like in songbook"; and, circling Scan with Camera in Add a Song,
+    "Scan to notes?". Until then the notes could be reached only from a
+    songbook, so a song added in the library had none and nobody could see
+    the ones it had.
+    - **The library song IS the master copy, so the page opens with no
+      songbook in hand.** That one fact is the whole design: `_ccBookId()` is
+      '' there, which is already what sends every save to the master copy
+      (`_ccPsWhose`) and what leaves a songbook's own words alone
+      (`_ccSayPlan` answers null while `S.main`). `libScore()` sets
+      `_ccS = { view: 'book', sid, base, main: true, lib: true }` and opens
+      the same `#sbmSheet` page the Songbook opens, with every tool on it --
+      Select, Edit parts, Check, Play it in, Auto Scroll, Full screen.
+    - **`_ccSongOf(sid)` tries the library song first** (`_ccLibSong`, held
+      by `libSheetHtml`): a library id is `song_<ts>` and a songbook entry's
+      is `wo-song-...` or `sbsong_...`, so it cannot be mistaken, and
+      `_sbmSongs()` -- which wants an order open -- is never reached. Before
+      this it was an implicit global, assigned and never declared; the page
+      opened on nothing and drew "This song" with no music.
+    - **`_ccBook(base, master)` and `_ccLive(song, alt, master)`** take the
+      master copy whatever songbook is open behind, because the Songs page
+      and a songbook can both be on screen (gotcha 231). `master` is in
+      `_ccLive`'s signature, so the one-slot memo cannot hand a songbook's
+      version to the library.
+    - **The card is the songbook's own** (`_sbvShHtml(song, lib)`): the same
+      parts, drawn by the same `_sbvShMount`, which now draws whichever of
+      the two is on screen (`_sbvShMountIn`, held per place). The library's
+      head has Play or change it, the size, Scan a songsheet and "The master
+      copy -- what every songbook starts from"; no "Songbook opens on", and
+      the whole-screen view is the page's own. With nothing written out it
+      is a card offering the scan or writing them by hand.
+    - **The scan is the Songbook's** (gotcha 224), handed the song it is for:
+      `sbmScan(i, from)`. From the library it saves to the master copy
+      already (`to = _ccBookId() ? S.to : 'main'`), and the songsheet itself
+      is kept as the library song's own document (`_libAttach`, through
+      `updateFields`) rather than as a songbook copy's `sbFiles`.
+    - **`_ccBack()` draws again whichever of the two is showing these notes,
+      and `_ccScoreHere()` opens the page it was asked from.** The scan used
+      to call `_sbmRender()` and `sbmScore()` outright.
+    - **The stack**: the page is 3790 and its scan window 3795, where the
+      preview is a `.modal` at 10000 (and 130000 in its own full screen), so
+      `body.lhc-libsheet` puts `#lyricsPreviewModal` at 3700 and the preview's
+      own full screen is left first (`window.lpExitFullscreen`; native full
+      screen draws nothing outside itself at all). The class goes on in
+      `libScore`, and in `libScan` only AFTER `sbmScan` -- which ends any
+      scan first, and `_sscanEnd` takes the class off when no sheet is open.
+    - **Add a Song's Scan with Camera is unchanged**: it reads the sheet into
+      words and chords for the Lyrics & Chords box (gotchas 125-127, 144,
+      168) and keeps the file as the song's document. The operator chose to
+      have the notes read from the song itself afterwards, where the song
+      exists and the notes have somewhere to save.
+    - **The master copy is the sheet as it was written, so its own order is
+      the order** (`_ccScParts(song, book, stored)`, `stored` from `master` /
+      `_ccS.lib`). A songbook lays the parts out by the service's sections,
+      with one whose section the words have not last -- and the bars in a
+      part's name are numbered from the order shown (gotcha 214), so in the
+      library "Intro, freely (bars 1-3)" read bars 76-78: the song's words
+      have no `[Intro]` and only one `[Bridge]`, while the notes have two of
+      each. It only differs while a section is missing; with every part in
+      one the two orders are the same. The songbook's rule is untouched,
+      which `tools/staff-select-harness.js` pins.
+    - The three the module reaches back through are `window.lpSheetRedraw`,
+      `window.lpExitFullscreen` and `window.lpSongDocsChanged`.
+    - Not done: a songbook's own version of a part is not shown in the
+      library (the master copy is what the library is), and typing a chord
+      name or a word over the notes there stays the notes' own, since there
+      are no songbook words to write into.
+    `tools/library-sheet-harness.js` checks it (44 checks, running the
+    resolution, the master-copy flag, the card, the page, the scan's order,
+    the routing and the attachment against stand-ins), with 19 mutation
+    cases, and `tools/songsheet-scan-harness.js` (the order, and section 7)
+    with 4 more.
+
 ## Quick Commands for Claude Code
 
 ```bash
