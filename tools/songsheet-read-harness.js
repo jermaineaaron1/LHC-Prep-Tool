@@ -314,6 +314,156 @@ section('5. the words of a picture');
   check('one left out: likewise', told(one.slice(0, 6).concat(one.slice(7))), at(one.slice(0, 6).concat(one.slice(7)), beats.slice(0, 6).concat(beats.slice(7))));
 }
 
+// ---- 7. two pages in one photo, and what writing the words are in ----
+// A hymnal opened flat is photographed two pages at once, and the facing page
+// is another hymn. Nothing may be read across the fold, and the song kept is
+// the one whose title is the song's (2026-12-29).
+section('7. two pages photographed at once');
+// The drawn sheet side by side with itself, with a fold between: the left
+// half is page 22 and the right page 23. Only as much of each as the checks
+// need -- reading it is the slowest thing in this file, and it is read once.
+// One line of music on the left and two on the right, both pages level, as a
+// book lies open: so the top staff of each page is the other's neighbour (a
+// staff must not be carried over the fold onto it) and the left page's last
+// line is followed by one ABOVE it (its picture must not be cut to that).
+function spread(gap, pw, hl, hr) {
+  const A = sheet(), w2 = pw * 2 + gap, h2 = Math.max(hl, hr), g = new Uint8Array(w2 * h2).fill(255);
+  for (let y = 0; y < h2; y++) for (let x = 0; x < pw; x++) {
+    if (y < hl) g[y * w2 + x] = A.g[y * W + x];
+    if (y < hr) g[y * w2 + x + pw + gap] = A.g[y * W + x];
+  }
+  return { g, w: w2, h: h2 };
+}
+const TWO = spread(220, 1000, 700, 1240);
+const PG2 = R.page(TWO.g.slice(), TWO.w, TWO.h), P2 = PG2.P;   // one read, not two: it is the slowest thing here
+check('the fold is found', P2.cut > 0, true);
+const toP = (x) => x * P2.w / TWO.w;   // the composite's own pixels, in the levelled picture's
+check('...between the two pages', P2.cut > toP(950) && P2.cut < toP(1320), true);
+check('the staves of each page, and none of the other\u2019s', [P2.staves.filter((q) => !q.side).length, P2.staves.filter((q) => q.side === 1).length], [2, 4]);
+check('no staff runs across the fold', P2.staves.every((q) => (q.side ? q.x0 >= P2.cut : q.x1 <= P2.cut)), true);
+check('one line of music on the left, two on the right', PG2.systems.map((y) => y.staves.length), [2, 2, 2]);
+check('the left page first, then the right', PG2.systems.map((y) => y.side), [0, 1, 1]);
+check('each line keeps to its own page', PG2.systems.every((y) => (y.side ? y.x0 >= P2.cut : y.x1 <= P2.cut)), true);
+// Each line's picture is cut half way to the line above and below. Taken
+// from the other page, the line "below" the left page's last is the right
+// page's first, which lies ABOVE it: the picture is a sliver, or nothing.
+check('and each line\u2019s picture holds its own staves', PG2.systems.map((y, i) => {
+  const c = R.crop(PG2, i), st = y.staves.map((q) => q.T.st.mid);
+  return c.h > 0 && c.w > 0 && c.y0 < Math.min.apply(null, st) - 2 * R.S && c.y0 + c.h > Math.max.apply(null, st) + 2 * R.S;
+}), [true, true, true]);
+// one page alone is never split (pg is the drawn sheet, read in section 1)
+check('one page is not split', pg.P.cut, -1);
+check('nor is a page with a short last line', (() => {
+  const A = sheet(), g = A.g.slice();
+  for (let y = 700; y < A.h; y++) for (let x = 900; x < W; x++) g[y * W + x] = 255;
+  return R.open(g, W, A.h).cut;
+})(), -1);
+
+section('7b. the fold itself');
+const ANY = (s) => { const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s[i] === '#' ? 1 : 0; return a; };
+const band = (n, c) => new Array(n).fill(c).join('');
+// 40 columns of staff, a 40-column fold, 40 more: a spread
+check('a wide band inside the music, music on both sides', R.gutter(ANY(band(40, '#') + band(40, '.') + band(40, '#')), 120), 60);
+// the blank edges of a photograph are not folds
+check('the blank left edge is not one', R.gutter(ANY(band(5, '#') + band(60, '.') + band(120, '#')), 185), -1);
+check('nor a thin gap', R.gutter(ANY(band(40, '#') + band(2, '.') + band(40, '#')), 82), -1);
+check('nor one with little on one side of it', R.gutter(ANY(band(80, '#') + band(40, '.') + band(6, '#')), 126), -1);
+check('the band that splits best, not the widest', R.gutter(ANY(band(4, '#') + band(50, '.') + band(60, '#') + band(30, '.') + band(60, '#')), 204), 129);
+
+section('7c. the writing a row of words is in');
+check('English is kept', R.chinese([{ s: 'Oh' }, { s: 'Lord' }, { s: 'my' }, { s: 'God,' }]), false);
+check('Chinese is not', R.chinese([{ s: '\u4e3b' }, { s: '\u554a,' }, { s: '\u6211' }, { s: '\u795e!' }]), true);
+check('nor Japanese or Korean', [R.chinese([{ s: '\u3042\u308a\u304c\u3068\u3046' }]), R.chinese([{ s: '\uac10\uc0ac' }])], [true, true]);
+check('a verse number before Chinese counts as Chinese', R.chinese([{ s: '1.' }, { s: '\u4e3b' }, { s: '\u554a' }, { s: '\u6211' }]), true);
+check('a word with one Chinese mark in it is still English', R.chinese([{ s: 'Lord' }, { s: 'God' }, { s: '\u4e3b' }]), false);
+check('nothing is nothing', R.chinese([]), false);
+
+section('7d. which lines are this song\u2019s');
+const sysOf = (n) => { const L = []; for (let i = 0; i < n; i++) L.push({ staves: [] }); return L; };
+const pageWith = (titles) => ({ systems: sysOf(titles.length), read: titles.map((t) => (t ? [{ kind: 'title', y: 20, pieces: t.split(' ').map((w, i) => ({ w, x: 100 + i * 60 })) }] : [])) });
+check('a title over a line begins a song', R.titleOf(pageWith(['How Great Thou Art'])[0] || pageWith(['How Great Thou Art']), 0), 'How Great Thou Art');
+check('a line with no title has none', R.titleOf(pageWith(['', '']), 1), '');
+check('a word or two is not a title', R.titleOf(pageWith(['a']), 0), '');
+{
+  const pg = pageWith(['How Great Thou Art', '', '', '', '', 'For the Beauty of the Earth', '', '']);
+  check('the song asked for is kept, the other left', (() => { R.songs([pg], 'How Great Thou Art'); return pg.systems.map((y) => !!y.other); })(),
+    [false, false, false, false, false, true, true, true]);
+  check('...and how many lines were left out', R.songs([pg], 'How Great Thou Art'), 3);
+}
+{
+  const pg = pageWith(['', '', '', '', '', 'For the Beauty of the Earth', '', '']);
+  check('with no title on the first, the first run is kept', (() => { R.songs([pg], 'How Great Thou Art'); return pg.systems.map((y) => !!y.other); })(),
+    [false, false, false, false, false, true, true, true]);
+}
+{
+  const pg = pageWith(['For the Beauty of the Earth', '', 'How Great Thou Art', '']);
+  check('the song may come second', (() => { R.songs([pg], 'How Great Thou Art'); return pg.systems.map((y) => !!y.other); })(),
+    [true, true, false, false]);
+}
+{
+  const pg = pageWith(['How Great Thou Art', '', '', '']);
+  check('one song: nothing is left out', [R.songs([pg], 'How Great Thou Art'), pg.systems.some((y) => y.other)], [0, false]);
+}
+{
+  const pg = pageWith(['How Great Thou Art', 'How Great Thou Art', '']);
+  check('the same title again is a running head, not a new song', R.songs([pg], 'How Great Thou Art'), 0);
+}
+{
+  const pg = { systems: sysOf(3), text: [{ s: 'Another Song', x: 10, y: 10, h: 40 }] };
+  check('a PDF of its own words is left whole', [R.songs([pg], 'How Great Thou Art'), pg.systems.some((y) => y.other)], [0, false]);
+}
+
+section('7e. a sheet with two songs on it and the words twice over');
+// The drawn sheet, read at its desk, with a title printed over its second
+// line and each line's words given again in Chinese under them.
+{
+  function WGS2() {}
+  const got = {}, scope = new WGS2(); scope.__wgs = WGS2; scope.postMessage = (m) => { got[m.id] = m; };
+  readerIn(scope);
+  const ask = (q) => { scope.onmessage({ data: q }); const a = got[q.id]; return a && (a.err || a.ok); };
+  const p0 = ask({ id: 1, act: 'page', gray: SHEET.g.slice().buffer, w: W, h: SHEET.h, text: null });
+  const en = (L) => L.map((w) => ({ w: w[0], x: Math.round((w[1] - 60) / 1380 * 1000 * 0.78) }));
+  const zh = (L) => L.map((w, i) => ({ w: w, x: 120 + i * 90 }));
+  // (whoever reads a picture says well what the words are and badly where:
+  //  a title may be given the same row as the words sung)
+  const say = (t, x) => ({ kind: 'title', y: 500, pieces: t.split(' ').map((w, i) => ({ w, x: x + i * 70 })) });
+  ask({ id: 2, act: 'words', page: 0, rows: [
+    [{ kind: 'lyrics', y: 520, pieces: en([['Bright', 330], ['is', 450], ['the', 570], ['mor-', 850], ['ning', 935], ['ov-', 1050], ['er', 1190]]) },
+     { kind: 'lyrics', y: 640, pieces: zh(['\u660e', '\u4eae', '\u7684', '\u65e9', '\u6668', '\u5728', '\u4e0a']) }],
+    [say('Another Song Entirely', 300),
+     { kind: 'lyrics', y: 520, pieces: en([['Come', 290], ['and', 380], ['walk', 470], ['with', 560], ['me', 740], ['home', 1090]]) },
+     { kind: 'lyrics', y: 640, pieces: zh(['\u4f86', '\u8207', '\u6211', '\u540c', '\u884c', '\u56de', '\u5bb6']) }]] });
+  const O = { part: 'piano', key: 'D', secs: [], words: '', title: 'Bright Is The Morning' };
+  const one = ask({ id: 3, act: 'write', o: O });
+  check('the sheet is shown line by line, the other song\u2019s too', [p0.lines, one.lines.length], [2, 2]);
+  check('...and it says how many lines were another song', one.other, 1);
+  check('nothing is read from the other song\u2019s line', [!!one.lines[0].p, !!one.lines[1].p], [true, false]);
+  check('nor are its notes written out', one.parts.length === 1 && one.parts[0].lines.length === 1);
+  check('the line a part was read from is numbered among them all', one.parts[0].lines[0].l, 0);
+  check('the words are the English, never the Chinese', one.parts[0].words.map((w) => w.w).join(' '), 'Bright is the mor- ning ov- er');
+  check('one row of words under the notes, not two', one.verses, 1);
+  // asked for the other song instead, it is that one that is written out
+  const two = ask({ id: 4, act: 'write', o: Object.assign({}, O, { title: 'Another Song Entirely' }) });
+  check('the song asked for is the one written out', [!!two.lines[0].p, !!two.lines[1].p, two.other], [false, true, 1]);
+  check('...and its line is numbered 1, not 0', two.parts[0].lines[0].l, 1);
+  check('the title over its music is not sung with it', two.parts[0].words.map((w) => w.w).join(' '), 'Come and walk with me home');
+  check('nor is its Chinese row a verse of its own', two.verses, 1);
+}
+
+section('7f. a PDF of its own words, with the Chinese under them');
+{
+  // pg and SHEET.text are section 1's; score() and text() are read-only over
+  // the picture, so they can be run again with more words on the page.
+  // Why a PDF needs no CJK test of its own: a row with no two letters
+  // together is not words and is dropped already.
+  const zh = '\u660e\u4eae\u7684\u65e9\u6668'.split('').map((c, i) => ({ s: c, x: 330 + i * 90, y: 350, w: 30, h: 30 }));
+  pg.text = SHEET.text.concat(zh); pg.read = null;
+  const D2 = R.score([pg]); R.text(D2, [pg]);
+  check('the Chinese row is not one of the rows sung', D2.sys[0].rows.length, 1);
+  check('...and the English one still is', D2.sys[0].rows[0].T.map((t) => t.s).join(' '), 'Bright is the mor ning ov er');
+  pg.text = SHEET.text;
+}
+
 section('6. what the words\u2019 route makes of an answer');
 {
   let ts = null; try { ts = require('typescript'); } catch (e) { try { ts = require(path.join(__dirname, '..', '..', '..', '..', 'node_modules', 'typescript')); } catch (e2) {} }
@@ -325,7 +475,10 @@ section('6. what the words\u2019 route makes of an answer');
   check('one with no number is where it stands; one past the end is nobody\u2019s', f({ lines: [{ rows: [row('a')] }, { n: 9, rows: [row('b')] }] }, 2).map(l => l.length), [1, 0]);
   check('places kept on the picture, empty pieces left out, no row without one', f({ lines: [{ n: 1, rows: [row('x', { y: 4000, pieces: [{ w: ' ', x: 5 }, { w: 'in', x: -20 }, { w: 'out', x: 5000 }, { w: 'odd' }] }), row('', {}), { kind: 'chords', y: 10, pieces: [{ w: 'Am', x: 3 }] }] }] }, 1), [[{ kind: 'lyrics', y: 1000, pieces: [{ w: 'in', x: 0 }, { w: 'out', x: 1000 }] }, { kind: 'chords', y: 10, pieces: [{ w: 'Am', x: 3 }] }]]);
   check('nothing sensible: nothing, never an error', [f(null, 2), f({ lines: 'no' }, 1), f({ lines: [null, { n: 1, rows: 7 }] }, 1)], [[[], []], [[]], [[]]]);
+  check('a title over the music comes back as one, not as words that are sung', f({ lines: [{ n: 1, rows: [{ kind: 'title', y: 20, pieces: [{ w: 'Another', x: 300 }, { w: 'Song', x: 400 }] }, row('sung')] }] }, 1)[0].map(r => r.kind), ['title', 'lyrics']);
+  check('a kind it does not know is words that are sung', f({ lines: [{ n: 1, rows: [row('x', { kind: 'heading' })] }] }, 1)[0][0].kind, 'lyrics');
   const route = fs.readFileSync(path.join(__dirname, '..', 'app', 'api', 'read-sheet-words', 'route.ts'), 'utf8');
+  check('and the route asks for a title, naming a facing page', /kind is title for the NAME OF A SONG/.test(route) && /facing page is another hymn/.test(route));
   check('the route exports nothing a route may not', (route.match(/^export (?:async )?(?:const|function) (\w+)/gm) || []).map(x => x.split(' ').pop()).sort().join(), 'POST,maxDuration,runtime');
   check('it takes no address to fetch, and stores nothing', /\bfetch\(|supabase|\burl\b/i.test(route.replace(/^\s*\/\/.*$/gm, '')), false);
 }

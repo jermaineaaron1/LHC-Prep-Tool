@@ -77874,7 +77874,7 @@ var WO = (function() {
   function _sscanWrite(S) {
     var song = _ccSongOf(S.sid), lib = _ccLib(S.base) || {}; if (!song) return Promise.reject(new Error('the song is not in this songbook any more'));
     var secs = _sscanSecs(song), first = _ccPsSecs(song)[0], bpm = parseInt((/\d{2,3}/.exec(String(lib.tempo || '')) || [])[0], 10) || 0;
-    return S.desk.then(function(d) { return d.ask({ act: 'write', o: { part: S.part, key: lib.key || '', secs: secs, words: secs.map(function(s) { return s.text; }).join(' '), bpm: bpm >= 30 && bpm <= 240 ? bpm : 0, intro: first && !secs.some(function(s) { return s.at === first.key; }) ? first.key : '' } }); }).then(function(r) {
+    return S.desk.then(function(d) { return d.ask({ act: 'write', o: { part: S.part, key: lib.key || '', title: lib.title || song.title || '', secs: secs, words: secs.map(function(s) { return s.text; }).join(' '), bpm: bpm >= 30 && bpm <= 240 ? bpm : 0, intro: first && !secs.some(function(s) { return s.at === first.key; }) ? first.key : '' } }); }).then(function(r) {
       if (_sscan !== S) return;
       S.res = r; S.step = r.parts.some(function(p) { return p.notes.length; }) ? 'check' : 'none'; _sscanDraw();
     });
@@ -77898,7 +77898,7 @@ var WO = (function() {
   function _sscanHtml(S) {
     var btn = function(act, icon, words, cls, more) { return '<button type="button" class="sbm-btn' + (cls ? ' ' + cls : '') + '" data-ssc="' + act + '"' + (more || '') + '>' + (icon ? '<i class="fa-solid ' + icon + '" aria-hidden="true"></i>' : '') + words + '</button>'; };
     var note = S.note ? '<p class="ssc-note" role="alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>' + escapeHtml(S.note) + '</span></p>' : '';
-    if (S.step === 'read') return { b: '<div class="ssc-read" role="status"><i class="fa-solid fa-music" aria-hidden="true"></i><b data-ssc-say>Opening\u2026</b><span class="ssc-bar"><i data-ssc-bar></i></span><p>Ten to twenty seconds a page. Keep this open while it reads.</p></div>', f: btn('close', '', 'Cancel') };
+    if (S.step === 'read') return { b: '<div class="ssc-read" role="status"><i class="fa-solid fa-music" aria-hidden="true"></i><b data-ssc-say>Opening\u2026</b><span class="ssc-bar"><i data-ssc-bar></i></span><p>Ten to twenty seconds a page \u2014 longer for a photo of two pages at once. Keep this open while it reads.</p></div>', f: btn('close', '', 'Cancel') };
     if (S.step === 'none') return { b: '<div class="ssc-read"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><b>No lines of music were found</b><p>It reads printed music on five-line staves: a whole page, flat, sharp and straight on. A page of chords and words has no notes to write out; attach that as a file instead.</p></div>', f: btn('again', 'fa-arrow-left', 'Choose another') };
     if (S.step === 'check') return _sscanCheckHtml(S, btn, note);
     var icon = { pdf: 'fa-file-pdf', img: 'fa-image', docx: 'fa-file-word' }, was = _sscanWas(S.base);
@@ -77927,6 +77927,8 @@ var WO = (function() {
     if (R.reps || R.go) b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span>' + _sscanRepWords(R) + '</span></p>';
     if (S.noWords) b += '<p class="ssc-note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>' + (S.noWords === 'all' ? 'The words could not be read just now, only the notes.' : 'The words of some lines could not be read just now.') + '</span>' + btn('words', 'fa-rotate-right', 'Try again') + '</p>';
     if (S.skipped.length) b += '<p class="ssc-note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>No music was found on page ' + S.skipped.join(', ') + '.</span></p>';
+    if (R.pages2) b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-book-open" aria-hidden="true"></i><span>' + (R.pages2 === 1 ? 'A photo' : R.pages2 + ' photos') + ' held two pages at once. Each page is read by itself, so no line runs across the fold. One page at a time reads better still.</span></p>';
+    if (R.other) b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-scissors" aria-hidden="true"></i><span>' + (R.other === 1 ? 'One line is' : R.other + ' lines are') + ' another song, by the title printed over ' + (R.other === 1 ? 'it' : 'them') + '. ' + (R.other === 1 ? 'It is' : 'They are') + ' left out; the rest of the sheet is below.</span></p>';
     var mv = ((_ccSteps(song) - R.step) % 12 + 12) % 12;
     if (mv) b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-key" aria-hidden="true"></i><span>The sheet is in ' + escapeHtml(R.key) + '. This songbook sings it in ' + escapeHtml(_ccPsKeyName(song) || lib.key || '') + ', so the notes will be shown in that key.</span></p>';
     b += '<div class="ssc-row">' + (R.tune || R.lines.length ? '<label class="ssc-lb">Write out<select class="cc-in" data-ssc-in="part">' + opt('piano', R.tune ? 'The piano, both hands' : 'Both staves', S.part) + opt('tune', R.tune ? 'The sung tune' : 'The top staff', S.part) + '</select></label>' : '') +

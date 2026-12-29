@@ -43,7 +43,7 @@ const CASES = [
   ['reader', 'a bar that does not add up is not marked', "return h >= 0 && B.staves[h].r.c > .8;", "return false;"],
   ['reader', 'the second verse has the first one\u2019s words', "words: (X.W[v] || []).filter(inn).map(mv)", "words: (X.W[0] || []).filter(inn).map(mv)"],
   ['reader', 'the tune has the piano in it', "    if (part === 'tune' && (n > 2 || k < 0 || SY.rows && SY.rows.length)) return [SY.sung || 0, -1];\n", ''],
-  ['reader', 'which line of the sheet a part is from is lost', "else q.lines.push({ t: Math.max(0, e.at - t0), l: D.sys.indexOf(e.B.SY), x: [u, w] });", ""],
+  ['reader', 'which line of the sheet a part is from is lost', "else q.lines.push({ t: Math.max(0, e.at - t0), l: e.B.SY.line != null ? e.B.SY.line : D.sys.indexOf(e.B.SY), x: [u, w] });", ""],
   ['reader', 'the sheet\u2019s own key is dropped when the song says none', "if (M[i].key !== home || !mine) q.key = keyName(M[i].key, minor);", "if (M[i].key !== home) q.key = keyName(M[i].key, minor);"],
   ['reader', 'letters are read as notes', "if (!P.said || h.s > (h.t === 'w' ? .86 : h.t === 'h' ? .7 : .78)) return false;", "return false;"],
   ['reader', 'a note under a word is a letter', "if (!P.said || h.s > (h.t === 'w' ? .86 : h.t === 'h' ? .7 : .78)) return false;", "if (!P.said) return false;"],
@@ -77,6 +77,26 @@ const CASES = [
   ['words', 'a line past the end is an error', "    if (n < 0 || n >= count || !Array.isArray(q.rows)) return;\n", "    if (!Array.isArray(q.rows)) return;\n"],
   ['words', 'a place off the picture is kept', "x: Math.max(0, Math.min(1000, p.x))", "x: p.x"],
   ['words', 'an empty line in the answer is an error', "const q = (l || {}) as", "const q = l as"],
+  // two pages in one photo, and the writing the words are in (gotcha 235)
+  ['reader', 'the fold between two pages is never looked for', "var cut = gutter(any, nc);", "var cut = -1;"],
+  ['reader', 'the staves are followed across the fold all the same', "var out = cut < 0 ? find(0, nc, 0) : find(0, cut, 0).concat(find(cut, nc, 1));", "var out = find(0, nc, 0);"],
+  // (systems() has two side tests of its own; they are belt and braces --
+  //  two pages' staves never share an x range -- so they have no case here.)
+  ['reader', 'a staff is carried on into the facing page', "if (!n || n.side !== s.side || Math.abs(n.mid - s.mid) > near * 1.6) return;", "if (!n || Math.abs(n.mid - s.mid) > near * 1.6) return;"],
+  ['reader', 'a line is cropped as far as the line on the other page', "    if (A && A.side !== SY.side) A = null; if (Z && Z.side !== SY.side) Z = null;\n", ''],
+  ['reader', 'any gap at all is taken for a fold', "      if ((j - i) * CW < 6 * S) continue;\n", ''],
+  ['reader', 'the widest blank band is the fold, wherever it lies', "if (w > best || (w === best && j - i > wide)) { best = w; wide = j - i; at = m; }", "if (j - i > wide) { best = w; wide = j - i; at = m; }"],
+  ['reader', 'a band with music on one side only is a fold', "return at >= 0 && best > n * .2 ? at : -1;", "return at;"],
+  ['reader', 'the words are read again in Chinese under them', "      if (r.kind === 'title' || chinese(L)) return;", "      if (r.kind === 'title') return;"],
+  ['reader', 'a title over the music is sung', "      if (r.kind === 'title' || chinese(L)) return;", "      if (chinese(L)) return;"],
+  ['reader', 'a PDF\u2019s row with no two letters together is sung', "!/[a-z]{2}|^[AIO]\\b/.test(rest.map(function (t) { return t.s; }).join(' '))", 'false'],
+  ['reader', 'the facing page\u2019s hymn is written out with this one', "songs(pages, want); D = score(pages);", "D = score(pages);"],
+  ['reader', 'every line begins a song of its own', "if (!cur || q.t && letters(q.t) !== letters(cur.t)) runs.push(cur = { t: q.t || (cur ? cur.t : ''), L: [] });", "if (!cur || q.t) runs.push(cur = { t: q.t || (cur ? cur.t : ''), L: [] });"],
+  ['reader', 'which song was asked for is not looked at', "var w = letters(want), keep = w && runs.filter(", "var w = '', keep = w && runs.filter("],
+  ['reader', 'a word over the music is a title', "return letters(w).length > 2 ? w : '';", "return w;"],
+  ['reader', 'the sheet is shown as only the lines that were read', "if (!all.length) all = D.sys;", "all = D.sys;"],
+  ['reader', 'a line is numbered by its place among the ones read', "l: e.B.SY.line != null ? e.B.SY.line : D.sys.indexOf(e.B.SY)", "l: D.sys.indexOf(e.B.SY)"],
+  ['words', 'a title row comes back as words that are sung', "r.kind === 'playing' || r.kind === 'title' ? r.kind : 'lyrics'", "r.kind === 'playing' ? r.kind : 'lyrics'"],
 ];
 
 // --only: the cases whose words hold the text, and case 0, while one is worked on

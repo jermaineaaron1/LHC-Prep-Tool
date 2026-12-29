@@ -43,7 +43,7 @@ const MAX_BYTES = 4_000_000;
 const ROW = {
   type: Type.OBJECT,
   properties: {
-    kind: { type: Type.STRING, enum: ['lyrics', 'chords', 'playing'] },
+    kind: { type: Type.STRING, enum: ['lyrics', 'chords', 'playing', 'title'] },
     y: { type: Type.INTEGER },
     verse: { type: Type.STRING },
     pieces: {
@@ -80,6 +80,7 @@ const PROMPT = [
   'Answer one entry in lines for every picture, in the order given, n its number counted from 1.',
   'In each, give every row of text separately, from top to bottom.',
   'kind is lyrics for a row of sung words, chords for a row of PRINTED chord names (never handwritten ones), playing for instructions such as rall., a tempo, mf, To Coda, D.S. al Coda, D.C. al Fine, Fine, and for the number in a bracket over the music (1., 2.).',
+  'kind is title for the NAME OF A SONG printed as a heading over the music, in larger letters than the words sung. Give it only where it is a heading: never a composer or author, never a page number, never a line of the words. A hymnal opened flat is photographed two pages at once, and the facing page is another hymn: its heading tells us where it begins.',
   'y is how far down the picture the row is, 0 the top edge and 1000 the bottom edge.',
   'For each row list its pieces from left to right: w is the text exactly as printed, x is where its middle is across the picture, 0 the left edge and 1000 the right edge.',
   'In lyrics every syllable is a piece of its own; one that is followed by a printed hyphen keeps it (glo-).',
