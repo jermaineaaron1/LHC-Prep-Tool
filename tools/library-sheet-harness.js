@@ -103,8 +103,14 @@ vm.runInContext(`
   function sbmScan(i, from) { scanned = from ? from.id : 'front'; SCANWIN = { id: 'sbmScan' }; }
   function _sbmRender() { redrawn++; }
   function showToast(m) {}
-  var SBQ_SONGS = { updateFields: function(id, patch) { WROTE = { id: id, patch: patch }; return Promise.resolve(); } };
+  var SBQ_SONGS = { updateFields: function(id, patch) { WROTE = { id: id, patch: patch }; STORED[id] = JSON.parse(JSON.stringify(patch.attachments)); return Promise.resolve(); } };
   window.SBQ_SONGS = SBQ_SONGS;
+  // the row as it is stored, apart from this device's own copy, so reading it
+  // first and reading it back both mean something (gotcha 236)
+  var STORED = {};
+  window._supabase = { from: function() { return { select: function() { return { eq: function(c, id) { return { maybeSingle: function() {
+    return Promise.resolve({ data: { attachments: (STORED[id] || []).slice() } });
+  } }; } }; } }; } };
   window.lpSheetRedraw = function() { libRedrawn++; };
   window.lpExitFullscreen = function() { fsLeft++; };
   window.lpSongDocsChanged = function(id, docs) { DOCSTOLD = { id: id, n: docs.length }; };
@@ -170,12 +176,7 @@ A('BOOKOPEN = false; HERE = ""; redrawn = 0; libRedrawn = 0; BOOKSCORE = 0; CLAS
 check('the library: its Sheet tab, and the library\u2019s page', [A('redrawn'), A('libRedrawn'), A('BOOKSCORE'), A('document.body.classList.contains("lhc-libsheet")')], [0, 1, 0, true]);
 A('BOOKOPEN = true; HERE = "order_1";');
 
-section('7. the songsheet kept with the library song');
-A('songs.s1.attachments = [{ url: "old", name: "Before" }]; WROTE = null; DOCSTOLD = null; _libAttach("s1", [{ url: "u1", name: "Sheet.pdf", storagePath: "p/1", mimeType: "application/pdf" }]);');
-check('written through updateFields, so nothing else in the row is touched', J('WROTE && WROTE.patch.attachments.map(function(a) { return a.name; })'), ['Before', 'Sheet.pdf']);
-check('the one it is for', A('WROTE && WROTE.id'), 's1');
-A('await0 = null;');
-section('8. the song library\u2019s own side');
+section('7. the song library\u2019s own side');
 const SHEETBTN = /<button id="lyricsPreviewSheetBtn"[\s\S]{0,400}?switchLyricsPreviewMode\('sheet'\)/;
 check('the tab is there', SHEETBTN.test(SRC));
 check('right after Chords, where the operator drew it',
@@ -212,4 +213,20 @@ check('the scan window gives the stack back only when no sheet of ours is open',
   /if \(!document\.getElementById\('sbmSheet'\)\) document\.body\.classList\.remove\('lhc-libsheet'\);/.test(body('_sscanEnd')));
 check('and closing the page gives it back too', /document\.body\.classList\.remove\('lhc-libsheet'\);/.test(body('_ccClosed')));
 
-done();
+// Awaited, so it comes last: the attach reads the row, writes it and reads it
+// back (gotcha 236), and this file is otherwise synchronous.
+(async () => {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  section('8. the songsheet kept with the library song');
+  A('songs.s1.attachments = []; STORED.s1 = [{ url: "old", name: "Before" }]; WROTE = null; DOCSTOLD = null;');
+  A('_libAttach("s1", [{ url: "u1", name: "Sheet.pdf", storagePath: "p/1", mimeType: "application/pdf" }]);');
+  await wait(20);
+  check('written through updateFields, so nothing else in the row is touched', J('WROTE && WROTE.patch.attachments.map(function(a) { return a.name; })'), ['Before', 'Sheet.pdf']);
+  check('the one it is for', A('WROTE && WROTE.id'), 's1');
+  // this device's cached list is not what is written: another device's
+  // document would be dropped and one it removed put back (gotcha 181)
+  check('the documents come from the row, not from this device\u2019s copy', A('songs.s1.attachments.map(function(a) { return a.name; })'), ['Before', 'Sheet.pdf']);
+  check('and the library page is told, once the row is seen to hold it', J('DOCSTOLD'), { id: 's1', n: 2 });
+  A('await0 = null;');
+  done();
+})();

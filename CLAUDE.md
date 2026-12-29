@@ -14326,6 +14326,45 @@ the anon key -- verify as `postgres`, not as the app.
     section 8 checks the app's side, with 5 cases in
     `tools/mutation-test.js`.
 
+236. **The scanned sheet is kept with the song before the window closes, and
+    the row is read back.** From the operator (2026-12-29): the sheet they had
+    just scanned was not among the song's documents. The file had uploaded
+    (`songbook/...jpg`, timed 09:01:57) and `songs.attachments` was still `[]`.
+    - **It was fire and forget.** `_sscanSave` STARTED the upload-and-attach
+      and then, in the same turn, called `_sscanEnd()`, `_ccBack()` and
+      `_ccScoreHere()`. So the attach finished a second or two later with the
+      window already gone and the sheet music being drawn, and its only word
+      for a failure was `showToast(...)` -- which flies past while somebody is
+      looking at their notes. Nothing was read back, so a write that touched
+      no row (RLS, a wrong id) answered exactly as one that did, and nothing
+      was ever tried again. Which of those happened on the day cannot now be
+      told, and that is the point: no trace was kept.
+    - **`_sscanKeepSheet(S, song)`** does the uploading and attaching and is
+      WAITED FOR: the window stays up until it is done, and its answer
+      `{ why, l }` decides what the closing toast says. `why` empty is the
+      ordinary "Saved for every songbook..."; otherwise the toast says "The
+      notes are saved, but the sheet itself is not kept with the song: <why>"
+      for 14 seconds with **Try again**, which calls `_sscanAttachAgain(base,
+      l)` -- the file is left in storage, so a second try sends nothing again.
+      That word is said whether or not the window is still there (closed
+      while it was being kept is the one case nobody would otherwise learn
+      of); only the window's own tidying up is skipped then. The notes are
+      never held up by it: they are already written by then.
+    - **`_libAttach` answers a promise, reads the row FIRST and reads it
+      BACK.** First, because the documents are written whole and this device's
+      cached list would put back one another device has removed and drop one
+      it has added (gotcha 181); back, because that is the only way to know
+      the row took it (`add.every(f => got.some(q => q.url === f.url))`).
+      `lib.attachments` and `window.lpSongDocsChanged` are only told once the
+      stored row has been seen to hold it.
+    - A songbook's own copy keeps the file in `song.sbFiles` through
+      `sbAutoSave()`, as before; the library row is not touched then.
+    `tools/songsheet-scan-harness.js` section 9 runs it against a stand-in
+    songs table that can fail its read, fail its write, or take a write and
+    keep nothing: 12 of its 16 checks fail on the source before, and
+    `tools/library-sheet-harness.js` section 8 drives `_libAttach` itself.
+    9 cases in `tools/mutation-test.js`.
+
 ## Quick Commands for Claude Code
 
 ```bash

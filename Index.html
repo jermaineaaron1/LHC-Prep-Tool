@@ -78043,20 +78043,25 @@ var WO = (function() {
       var old = L.book(_sscanDs(S.base).chordBook).pass;
       return (old.length ? _sbRecDsWrite(S.base, function(ds) { ds.passWas = { when: when, list: old }; }) : Promise.resolve()).then(function() { return _ccWrite(S.base, function(b) { return _sscanMainPut(b, ps); }, function(b) { return there(b.pass); }); });
     }).then(function() {
-      // the sheet itself, attached to the song
-      var add = S.items.filter(function(it) { return it.file; });
-      if (add.length) Promise.all(add.map(function(it) { return uploadToSupabase(it.file, 'songbook').then(function(r) { return r && r.url ? { url: r.url, storagePath: r.path, name: it.name, mimeType: it.file.type } : null; }, function() { return null; }); })).then(function(l) {
-        l = l.filter(Boolean); if (!l.length) { showToast('The notes are saved. The file itself could not be attached', 'error'); return; }
-        if (_ccBookId()) { song.sbFiles = (Array.isArray(song.sbFiles) ? song.sbFiles : []).concat(l); sbAutoSave(); if (_sbmBookOpen()) _sbmRender(); }
-        else _libAttach(S.base, l);
-      });
       if (S.def) _sbvShDefSet(S.base, 'song');
       _ccLiveMem = null;
-      if (_sscan !== S) return;
-      _sscanEnd(); _ccBack();
-      _ccScoreHere();
-      if (_ccS) { if (to === 'main' && _ccOwnHere(S.base).length) _ccS.main = true; _ccPfOn(true); _ccPaint(); }
-      showToast(to === 'book' ? 'Saved for this songbook. Now check it against the sheet' : 'Saved for every songbook. Now check it against the sheet', 'success');
+      // The sheet itself is kept with the song while the window is still
+      // open, and WAITED FOR: it used to be started and left to itself, so a
+      // write that did not land said so in a toast that flew past while the
+      // notes were being looked at, and the file sat in storage named by
+      // nothing (2026-12-29).
+      return _sscanKeepSheet(S, song).then(function(q) {
+        var base = S.base, here = _sscan === S;
+        if (here) {
+          _sscanEnd(); _ccBack();
+          _ccScoreHere();
+          if (_ccS) { if (to === 'main' && _ccOwnHere(base).length) _ccS.main = true; _ccPfOn(true); _ccPaint(); }
+        }
+        // A sheet that was not kept is said whether or not the window is
+        // still there: that is the one case nobody would otherwise learn of.
+        if (q.why) { showToast('The notes are saved, but the sheet itself is not kept with the song: ' + q.why, 'error', q.l.length ? { action: 'Try again', duration: 14000, onAction: function() { _sscanAttachAgain(base, q.l); } } : { duration: 14000 }); return; }
+        if (here) showToast(to === 'book' ? 'Saved for this songbook. Now check it against the sheet' : 'Saved for every songbook. Now check it against the sheet', 'success');
+      });
     }).catch(function(err) {
       if (_sscan !== S) { showToast('The songsheet could not be saved: ' + err.message, 'error'); return; }
       S.busy = false; S.note = 'Could not save it: ' + err.message + '. Nothing has changed; try again.'; _sscanDraw();
@@ -78353,18 +78358,49 @@ var WO = (function() {
     if (document.getElementById('sbmScan')) document.body.classList.add('lhc-libsheet');
   }
   // The songsheet kept with the library song, as a scan from Add a Song
-  // keeps it: its own documents, written through updateFields so nothing
-  // else in the row is touched (gotcha 8).
+  // keeps it: one of the song's own documents, written through updateFields
+  // so nothing else in the row is touched (gotcha 8). The row is read FIRST,
+  // so a document another device added since this page loaded is not dropped
+  // and one it removed is not put back (gotcha 181), and read BACK after,
+  // because a write that touched no row answers just as one that did. It
+  // answers a promise: whoever asks waits for it (gotcha 236).
   function _libAttach(base, l) {
-    var lib = _ccLib(base);
-    if (!lib || !window.SBQ_SONGS || !SBQ_SONGS.updateFields) { showToast('The notes are saved. The file itself could not be attached', 'error'); return; }
-    var docs = (Array.isArray(lib.attachments) ? lib.attachments : []).concat(l.map(function(f) {
-      return { url: f.url, name: f.name || 'Scanned songsheet', type: f.mimeType || '', storagePath: f.storagePath || '' };
-    }));
-    SBQ_SONGS.updateFields(base, { attachments: docs }).then(function() {
-      lib.attachments = docs;
-      if (typeof window.lpSongDocsChanged === 'function') window.lpSongDocsChanged(base, docs);
-    }, function() { showToast('The notes are saved. The file itself could not be attached', 'error'); });
+    var lib = _ccLib(base), sup = window._supabase;
+    if (!lib) return Promise.reject(new Error('the song is not in the library on this device'));
+    if (!sup || !window.SBQ_SONGS || !SBQ_SONGS.updateFields) return Promise.reject(new Error('the song library is not ready'));
+    var add = l.map(function(f) { return { url: f.url, name: f.name || 'Scanned songsheet', type: f.mimeType || '', storagePath: f.storagePath || '' }; });
+    var list = function(r) { return r && !r.error && r.data && Array.isArray(r.data.attachments) ? r.data.attachments : null; };
+    var read = function() { return sup.from('songs').select('attachments').eq('id', base).maybeSingle(); };
+    return read().then(function(r) {
+      var had = list(r); if (!had) throw new Error('the song\u2019s documents could not be read');
+      return SBQ_SONGS.updateFields(base, { attachments: had.concat(add) });
+    }).then(read).then(function(r) {
+      var got = list(r);
+      if (!got || !add.every(function(f) { return got.some(function(q) { return q && q.url === f.url; }); })) throw new Error('the song did not keep it');
+      lib.attachments = got;
+      if (typeof window.lpSongDocsChanged === 'function') window.lpSongDocsChanged(base, got);
+      return got;
+    });
+  }
+  // -> { why: '' when it was kept, else why; l: what was uploaded, to try
+  // again with -- the file is left in storage so a second try need not send
+  // it twice }
+  function _sscanKeepSheet(S, song) {
+    var add = S.items.filter(function(it) { return it.file; });
+    if (!add.length) return Promise.resolve({ why: '', l: [] });
+    return Promise.all(add.map(function(it) {
+      return uploadToSupabase(it.file, 'songbook').then(function(r) { return r && r.url ? { url: r.url, storagePath: r.path, name: it.name, mimeType: it.file.type } : null; }, function() { return null; });
+    })).then(function(l) {
+      l = l.filter(Boolean);
+      if (!l.length) return { why: 'it could not be uploaded', l: [] };
+      if (_ccBookId()) { song.sbFiles = (Array.isArray(song.sbFiles) ? song.sbFiles : []).concat(l); sbAutoSave(); if (_sbmBookOpen()) _sbmRender(); return { why: '', l: l }; }
+      return _libAttach(S.base, l).then(function() { return { why: '', l: l }; }, function(e) { return { why: (e && e.message) || 'it could not be attached', l: l }; });
+    });
+  }
+  function _sscanAttachAgain(base, l) {
+    _libAttach(base, l).then(function() { showToast('The sheet is kept with the song', 'success'); }, function(e) {
+      showToast('It still could not be kept with the song: ' + ((e && e.message) || 'no reason given'), 'error', { action: 'Try again', duration: 14000, onAction: function() { _sscanAttachAgain(base, l); } });
+    });
   }
   // Whichever of the two is showing these notes is drawn again.
   function _ccBack() {

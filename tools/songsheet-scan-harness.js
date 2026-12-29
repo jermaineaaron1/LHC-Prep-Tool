@@ -73,7 +73,8 @@ const J = (x) => x === undefined ? null : JSON.parse(JSON.stringify(x));
 const T = (f) => { try { return J(f()); } catch (e) { return 'threw: ' + e.message; } };
 const APP = ['_sscanOwn', '_sscanKind', '_sscanCan', '_sscanText', '_sscanLoud', '_sscanBars', '_sscanDs', '_sscanWas', '_sscanBookPut', '_sscanMainPut', '_sscanBack', '_sscanSave', '_sscanSecs',
   '_ccPfList', '_ccPfAny', '_ccPfWhere', '_ccPfLine', '_ccPfTwins', '_ccPfAgain', '_sscanRepWords', '_ccPfAs', '_ccPfAlso', '_ccPfOff', '_ccPfDone', '_ccPfSend', '_ccPfOn', '_ccPfAct', '_ccPfTo', '_ccPfMarksHtml',
-  '_sbvShHas', '_sbvShSet', '_sbvShDef', '_sbvShOn', '_sbvShPut', '_sbvShDefSet', '_ccBook', '_ccScParts', '_ccBack', '_ccScoreHere'];
+  '_sbvShHas', '_sbvShSet', '_sbvShDef', '_sbvShOn', '_sbvShPut', '_sbvShDefSet', '_ccBook', '_ccScParts', '_ccBack', '_ccScoreHere',
+  '_libAttach', '_sscanKeepSheet', '_sscanAttachAgain'];
 const box = { window: {}, console, Promise, setTimeout, clearTimeout, Date, URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, File: function (b, n, o) { this.name = n; this.type = (o || {}).type; } };
 vm.createContext(box);
 vm.runInContext(PRE + '\n' + ENGINE + `
@@ -106,6 +107,20 @@ vm.runInContext(PRE + '\n' + ENGINE + `
   function _sbmRender() { redrawn++; } function _sbmBookOpen() { return BOOKOPEN; } function sbmScore() { opened++; _ccS = { sid: 'e1', base: 's1' }; } function libScore() { libOpened++; _ccS = { sid: 'e1', base: 's1', main: true, lib: true }; } function _ccPaint() {} function _sscanDraw() {} function _sscanEnd() { _sscan = null; }
   function sbAutoSave() { writes.push('songbook'); } function autoSaveOrder() { writes.push('order'); } function _sbPersistStandaloneTemplate() { writes.push('standalone'); }
   function _ccPfPaint(ids) {} function _ccScDrawn() {} function _ccScAt() { return null; } function _sbmMe() { return 'Ana'; }
+  // a stand-in songs table: the row as it is stored, apart from the page's
+  // own copy, so a read-back means something
+  var stored = {}, READFAIL = '', WRITEFAIL = '', DROPWRITE = false, docsTold = null;
+  window._supabase = { from: function() { return { select: function() { return { eq: function(c, id) { return { maybeSingle: function() {
+    return Promise.resolve(READFAIL ? { error: READFAIL } : { data: { attachments: (stored[id] || []).slice() } });
+  } }; } }; } }; } };
+  window.SBQ_SONGS = { updateFields: function(id, patch) {
+    if (WRITEFAIL) return Promise.reject(new Error(WRITEFAIL));
+    writes.push('songs');
+    if (!DROPWRITE) stored[id] = JSON.parse(JSON.stringify(patch.attachments));
+    return Promise.resolve({ success: true });
+  } };
+  window.lpSongDocsChanged = function(b, d) { docsTold = d.map(function(f) { return f.name; }); };
+  var SBQ_SONGS = window.SBQ_SONGS;   // a top-level var in the page is a global there too
 ` + APP.map(fnOrStub).join('\n'), box);
 const A = (code) => T(() => vm.runInContext(code, box));
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
@@ -317,8 +332,8 @@ section('7. scanned from the song library, where there is no songbook');
   check('from the library: its Sheet tab, and the library\u2019s own page', [A('redrawn'), A('libRedrawn'), A('opened'), A('libOpened')], [0, 1, 0, 1]);
   A('HERE = "order_1";');
   check('the scan is for the song it is handed, not the one in front of a songbook', /function sbmScan\(i, from\) \{\s*if \(from\) _ccLibSong = from;\s*var song = from \|\| _sbmSong\(\);/.test(body('sbmScan')));
-  check('the songsheet goes to the songbook\u2019s copy, or to the library song itself', /if \(_ccBookId\(\)\) \{ song\.sbFiles = [^}]*\}\s*else _libAttach\(S\.base, l\);/.test(body('_sscanSave')));
-  check('and the library song keeps it as a document, nothing else in the row touched', /SBQ_SONGS\.updateFields\(base, \{ attachments: docs \}\)/.test(body('_libAttach')));
+  check('the songsheet goes to the songbook\u2019s copy, or to the library song itself', /if \(_ccBookId\(\)\) \{ song\.sbFiles = [\s\S]*?sbAutoSave\(\);[\s\S]*?\n\s*return _libAttach\(S\.base, l\)/.test(body('_sscanKeepSheet')));
+  check('and the library song keeps it as a document, nothing else in the row touched', /SBQ_SONGS\.updateFields\(base, \{ attachments: had\.concat\(add\) \}\)/.test(body('_libAttach')));
 }
 section('8. a photo of two pages, and another song on it');
 {
@@ -332,6 +347,73 @@ section('8. a photo of two pages, and another song on it');
   check('one line or many, said as such', /R\.other === 1 \? 'One line is' : R\.other \+ ' lines are'/.test(body('_sscanCheckHtml')));
   check('a line nothing was read from is not shown to be checked', /if \(!l\.p \|\| !S\.pics\[i\]\) return '';/.test(body('_sscanCheckHtml')));
   check('and two pages take longer to read', /longer for a photo of two pages at once/.test(SRC));
+}
+
+section('9. the sheet is kept with the song, or said not to be');
+// It used to be started and left to itself: a write that did not land said so
+// in a toast that flew past, and the file sat in storage named by nothing
+// (gotcha 236).
+{
+  const res = { parts: [{ name: 'Verse 1', at: '', from: 0, to: 0, meter: '4/4', bpm: 80, bars: 1, notes: [NOTE(64, 0)], words: [], over: [], dyn: [], step: 0, chk: [], lines: [] }], lines: [] };
+  const start = (o) => {
+    A('songs = { s1: { id: "s1", display_style: {}, attachments: [] } }; stored = { s1: ' + JSON.stringify((o && o.had) || []) + ' };'
+      + ' writes = []; said = []; opened = 0; libOpened = 0; _ccS = null; REFUSE = ""; NOPICS = ' + (!!(o && o.nopics)) + ';'
+      + ' READFAIL = "' + ((o && o.readfail) || '') + '"; WRITEFAIL = "' + ((o && o.writefail) || '') + '"; DROPWRITE = ' + (!!(o && o.dropwrite)) + ';'
+      + ' docsTold = null; HERE = "' + ((o && o.here) || '') + '"; BOOKOPEN = false; SONG = { id: "e1", songId: "s1" };');
+    box.__S = { sid: 'e1', base: 's1', step: 'check', items: [{ name: 'hymn 22.jpg', file: { name: 'hymn 22.jpg', type: 'image/jpeg' } }], pics: [], res, to: 'main' };
+    A('_sscan = __S;');
+  };
+  // kept, with what the song already had
+  start({ had: [{ url: 'https://x/old.pdf', name: 'An older sheet' }] });
+  A('_sscanSave()'); await wait(60);
+  check('the sheet is one of the song\u2019s documents, after the ones it had', A('stored.s1.map(function(f) { return f.name; })'), ['An older sheet', 'hymn 22.jpg']);
+  check('kept with its address and where it is stored', A('stored.s1[1]'), { url: 'https://x/hymn 22.jpg', name: 'hymn 22.jpg', type: 'image/jpeg', storagePath: 'songbook/hymn 22.jpg' });
+  check('this device\u2019s copy and the library page are told', [A('songs.s1.attachments.length'), A('docsTold')], [2, ['An older sheet', 'hymn 22.jpg']]);
+  check('the notes first, then the file, then the row', [A('writes'), A('_sscan'), A('libOpened')], [['main', 'up */hymn 22.jpg', 'songs'], null, 1]);
+  check('and nothing is said about it going wrong', A('said.filter(function(m) { return /not kept/.test(m); })'), []);
+  // what another device added since is not dropped
+  start({ had: [] });
+  A('_sscan = __S; stored.s1 = [{ url: "https://x/added.pdf", name: "Added elsewhere" }];');
+  A('_sscanSave()'); await wait(60);
+  check('a document another device added meanwhile is not written over', A('stored.s1.map(function(f) { return f.name; })'), ['Added elsewhere', 'hymn 22.jpg']);
+  // the write is refused
+  start({ writefail: 'permission denied' });
+  A('_sscanSave()'); await wait(60);
+  check('a write refused: the notes are still saved, and it says so plainly', [A('_ccBook("s1").pass.length'), A('said.filter(function(m) { return /not kept with the song/.test(m); }).length')], [1, 1]);
+  check('...naming the reason', A('said.join(" | ").indexOf("permission denied") > -1'), true);
+  // the write touched no row, and answered as if it had
+  start({ dropwrite: true });
+  A('_sscanSave()'); await wait(60);
+  check('a write that touched no row is caught by reading it back', A('said.filter(function(m) { return /did not keep it/.test(m); }).length'), 1);
+  check('...and this device does not pretend it has it', A('songs.s1.attachments.length'), 0);
+  // the row cannot be read at all
+  start({ readfail: 'no connection' });
+  A('_sscanSave()'); await wait(60);
+  check('a row that cannot be read is not written over', [A('stored.s1'), A('said.filter(function(m) { return /could not be read/.test(m); }).length')], [[], 1]);
+  // a second try needs no second upload
+  start({ writefail: 'permission denied' });
+  A('_sscanSave()'); await wait(60);
+  A('WRITEFAIL = ""; writes = []; said = [];');
+  A('_sscanAttachAgain("s1", [{ url: "https://x/hymn 22.jpg", storagePath: "songbook/hymn 22.jpg", name: "hymn 22.jpg", mimeType: "image/jpeg" }])');
+  await wait(40);
+  check('trying again attaches it without sending the file twice', [A('stored.s1.map(function(f) { return f.name; })'), A('writes'), A('said')], [['hymn 22.jpg'], ['songs'], ['The sheet is kept with the song']]);
+  // a songbook keeps it on its own copy, not on the library song
+  start({ here: 'order_1' });
+  A('_sscanSave()'); await wait(60);
+  check('from a songbook it goes on the songbook\u2019s copy, and the library row is untouched', [A('SONG.sbFiles.map(function(f) { return f.name; })'), A('stored.s1'), A('writes.indexOf("songbook") > -1')], [['hymn 22.jpg'], [], true]);
+  // nothing to attach
+  start({});
+  box.__S.items = [{ name: 'one already here', kind: 'img', url: 'https://x/a.jpg' }];
+  A('_sscan = __S;'); A('_sscanSave()'); await wait(60);
+  check('a sheet already on the song is not uploaded again, and nothing is said', [A('writes.filter(function(w) { return w === "up songbook" || w === "songs"; })'), A('said.filter(function(m) { return /not kept/.test(m); })')], [[], []]);
+  // the window closed while it was being kept: that is the one time nobody
+  // would otherwise learn it had not been
+  start({ writefail: 'permission denied' });
+  A('_sscanSave(); _sscan = null;'); await wait(60);
+  check('a sheet not kept is said even after the window has gone', A('said.filter(function(m) { return /not kept with the song/.test(m); }).length'), 1);
+  start({});
+  A('_sscanSave(); _sscan = null;'); await wait(60);
+  check('...but a sheet that was kept says nothing to nobody', [A('stored.s1.length'), A('said')], [1, []]);
 }
 
 done();
