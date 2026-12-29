@@ -73364,8 +73364,12 @@ var WO = (function() {
     // the words' chords are matched to its notes, stay `at`'s -- moving that
     // one Ending to ending#1 cut its chord names in the 25 Dec songbook from
     // a full progression three times over to a single G (gotcha 234).
-    var done = {}; left.forEach(function(p) { if (p.name) done[_ccSecFold(p.name)] = true; });
-    var gapOk = function(x) { return !whole && !done[_ccSecFold(x.name)]; };
+    // A name without the bars _ccScName writes into it, so one can be
+    // compared with a section's: "Ending (bars 87-96)" and "Ending" are one
+    // name. Kept inside, because six harnesses slice this function alone.
+    var fold = function(t) { return String(t == null ? '' : t).replace(/\s*\(bars?\s[^)]*\)\s*$/i, '').replace(/\s+/g, ' ').trim().toLowerCase(); };
+    var done = {}; left.forEach(function(p) { if (p.name) done[fold(p.name)] = true; });
+    var gapOk = function(x) { return !whole && !done[fold(x.name)]; };
     // stored: the MASTER COPY, which is the songsheet as it was written, so
     // its own order is the order. A songbook lays the parts out by the
     // service's own sections instead -- a part whose section the words have
@@ -73451,9 +73455,6 @@ var WO = (function() {
     }).join('') + (ps.length ? '' : '<p class="cc-takes__none">Nothing is written out yet.</p>') + '</div>' + (_ccLsHtml() || _ccSeeHtml(song, live));
     return html + '<div class="cc-foot"><button type="button" class="cc-btn" data-cc-act="back"><i class="fa-solid fa-arrow-left"></i>All chord cards</button></div>';
   }
-  // A name without the bars _ccScName writes into it, for comparing one
-  // with a section's: "Ending (bars 87-96)" and "Ending" are one name.
-  function _ccSecFold(s) { return String(s == null ? '' : s).replace(/\s*\(bars?\s[^)]*\)\s*$/i, '').replace(/\s+/g, ' ').trim().toLowerCase(); }
   // A part named with its bars ("Ending (bars 87\u201396)") is named with the
   // bars it has now: more or fewer before it, and in it, change them.
   function _ccScName(name, p, before) {

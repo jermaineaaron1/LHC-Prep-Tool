@@ -14186,7 +14186,9 @@ the anon key -- verify as `postgres`, not as the app.
       one the two orders are the same. The songbook's rule is untouched,
       which `tools/staff-select-harness.js` pins.
     - **A section a part is NAMED for is written out, whatever it was filed
-      under** (`_ccSecFold`, `gapOk` in `_ccScParts`). Wonderful Child's
+      under** (`fold` and `gapOk`, both inside `_ccScParts` -- six harnesses
+      slice that function on its own, and a helper beside it is not sliced
+      with it). Wonderful Child's
       Ending is the `[Ending]` section's music and the transcription filed it
       at `chorus#3`, so the library offered to write out an Ending it already
       had. Only the OFFER goes by the name. **Moving the part's `at` instead
