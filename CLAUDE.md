@@ -14185,6 +14185,18 @@ the anon key -- verify as `postgres`, not as the app.
       each. It only differs while a section is missing; with every part in
       one the two orders are the same. The songbook's rule is untouched,
       which `tools/staff-select-harness.js` pins.
+    - **A section a part is NAMED for is written out, whatever it was filed
+      under** (`fold` and `gapOk`, both inside `_ccScParts` -- six harnesses
+      slice that function on its own, and a helper beside it is not sliced
+      with it). Wonderful Child's
+      Ending is the `[Ending]` section's music and the transcription filed it
+      at `chorus#3`, so the library offered to write out an Ending it already
+      had. Only the OFFER goes by the name. **Moving the part's `at` instead
+      is what it looks like it should be and is wrong**: `at` also says which
+      of the words' chords `passTie` matches to the notes, and measured on
+      the 25 Dec songbook, `at: 'ending#1'` cut the Ending's chord names from
+      G, D7, G, F#mb5, Fdim, C, A7, D7, G three times over to a single G.
+      The band's music is not a label to tidy.
     - The three the module reaches back through are `window.lpSheetRedraw`,
       `window.lpExitFullscreen` and `window.lpSongDocsChanged`.
     - Not done: a songbook's own version of a part is not shown in the
@@ -14194,8 +14206,8 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/library-sheet-harness.js` checks it (44 checks, running the
     resolution, the master-copy flag, the card, the page, the scan's order,
     the routing and the attachment against stand-ins), with 19 mutation
-    cases, and `tools/songsheet-scan-harness.js` (the order, and section 7)
-    with 4 more.
+    cases, and `tools/songsheet-scan-harness.js` (the order, the offer, and
+    section 7) with 8 more.
 
 ## Quick Commands for Claude Code
 

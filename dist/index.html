@@ -73356,6 +73356,20 @@ var WO = (function() {
     // of the song's is missing
     var whole = left.some(function(p) { return !p.at && (p.orig || p.chk); });
     var named = function(p) { var s = secs.filter(function(x) { return x.key === p.at; })[0]; return p.name || (s && s.name) || 'A written-out passage'; };
+    // A section a part is NAMED for is written out, whatever it was filed
+    // under: the Ending of "Jesus What a Wonderful Child" is the [Ending]
+    // section's music, and the transcription filed it with the last chorus,
+    // so the song library offered to write out an Ending it already had.
+    // Only the OFFER is decided this way. Where a part sits, and which of
+    // the words' chords are matched to its notes, stay `at`'s -- moving that
+    // one Ending to ending#1 cut its chord names in the 25 Dec songbook from
+    // a full progression three times over to a single G (gotcha 234).
+    // A name without the bars _ccScName writes into it, so one can be
+    // compared with a section's: "Ending (bars 87-96)" and "Ending" are one
+    // name. Kept inside, because six harnesses slice this function alone.
+    var fold = function(t) { return String(t == null ? '' : t).replace(/\s*\(bars?\s[^)]*\)\s*$/i, '').replace(/\s+/g, ' ').trim().toLowerCase(); };
+    var done = {}; left.forEach(function(p) { if (p.name) done[fold(p.name)] = true; });
+    var gapOk = function(x) { return !whole && !done[fold(x.name)]; };
     // stored: the MASTER COPY, which is the songsheet as it was written, so
     // its own order is the order. A songbook lays the parts out by the
     // service's own sections instead -- a part whose section the words have
@@ -73365,13 +73379,13 @@ var WO = (function() {
     // one, the two orders are the same anyway.
     if (stored && !left.every(function(p) { return p.at && secs.some(function(x) { return x.key === p.at; }); })) {
       out = left.map(function(p) { return { p: p, name: named(p) }; });
-      if (!whole) secs.forEach(function(x) { if (!left.some(function(p) { return p.at === x.key; })) out.push({ gap: x.key, name: x.name }); });
+      secs.forEach(function(x) { if (!left.some(function(p) { return p.at === x.key; }) && gapOk(x)) out.push({ gap: x.key, name: x.name }); });
       return out;
     }
     secs.forEach(function(s) {
       var mine = left.filter(function(p) { return p.at === s.key; });
       mine.forEach(function(p) { out.push({ p: p, name: p.name || s.name }); });
-      if (!mine.length && !whole) out.push({ gap: s.key, name: s.name });
+      if (!mine.length && gapOk(s)) out.push({ gap: s.key, name: s.name });
       left = left.filter(function(p) { return p.at !== s.key; });
     });
     return out.concat(left.map(function(p) { return { p: p, name: p.name || 'A written-out passage' }; }));

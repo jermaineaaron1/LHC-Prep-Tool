@@ -271,6 +271,16 @@ section('5. the Sheet view');
   check('every part in a section of its own: the words say the order, master copy or not', [some([{ id: 'b', at: 'verse 2#1' }, { id: 'a', at: 'verse 1#1' }]), some([{ id: 'b', at: 'verse 2#1' }, { id: 'a', at: 'verse 1#1' }], true)], [['a', 'b'], ['a', 'b']]);
   check('a songbook puts a part whose section the words have not last, as it always did', some([{ id: 'i', at: 'intro#1' }, { id: 'a', at: 'verse 1#1' }]), ['a', 'gap verse 2#1', 'i']);
   check('the master copy keeps the order it was written in, and still says what is missing', some([{ id: 'i', at: 'intro#1' }, { id: 'a', at: 'verse 1#1' }], true), ['i', 'a', 'gap verse 2#1']);
+  // The offer to write a section out is decided by a part's NAME as well as
+  // its `at`: the Ending of Wonderful Child is the [Ending] section's music,
+  // filed with the last chorus, and the library offered to write out an
+  // Ending it already had. Moving its `at` instead cut its chord names in
+  // the 25 Dec songbook from a full progression to one chord, so only the
+  // offer goes by the name (gotcha 234).
+  check('a section a part is named for is not offered to be written out', some([{ id: 'e', at: 'verse 1#1', name: 'Verse 2' }]), ['e']);
+  check('...the bars written into the name are no part of it', some([{ id: 'e', at: 'verse 1#1', name: 'Verse 2 (bars 5\u20138)' }]), ['e']);
+  check('...a part named for nothing in the words still leaves the offer', some([{ id: 'e', at: 'verse 1#1', name: 'Tag' }]), ['e', 'gap verse 2#1']);
+  check('...and the master copy\u2019s own order does the same', some([{ id: 'i', at: 'intro#1', name: 'Verse 2' }], true), ['i', 'gap verse 1#1']);
   check('a part with no name takes its section\u2019s', (() => { box.__B = { pass: [PART({ id: 'i', at: 'intro#1', name: '' }), PART({ id: 'a', at: 'verse 1#1', name: '' })] }; return A('_ccScParts(SONG, __B, true).map(function(x) { return x.name; })'); })(), ['A written-out passage', 'Verse 1', 'Verse 2']);
 }
 
