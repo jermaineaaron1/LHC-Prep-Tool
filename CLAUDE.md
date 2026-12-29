@@ -582,7 +582,8 @@ than a bash heredoc, which quietly eats a level of backslashes.
     it becomes a **Special** service), the readings, the usual Traditional
     parts to add (Holy Communion before, during and after...), and Confirm. Each document says
     when it was added and its year's lectionary letter ("2024 · Year B"),
-    and is renamed in place; the preview goes full screen. The year chips
+    and is renamed in place; the preview goes full screen; its ⋯ ends in a
+    red **Delete**, asked first (what goes, what stays). The year chips
     are the box's tabs: **This Year · 2026** first and open at first (the
     coming service's year), holding this year's liturgy beside that year's
     documents -- the coming Sunday and, once its order is made, the in-use
@@ -5670,6 +5671,20 @@ the anon key -- verify as `postgres`, not as the app.
       its top. A desk keeps its row of buttons with Preview in words.
       Measured at 375px: the name 195px wide (it had about 70) and two lines,
       the three buttons 92px tall beside it. Harness section 40.
+    - **A file is deleted from its ⋯** (the operator, 2026-12-29, "Delete"
+      written under Share on that menu: "please allow to delete added liturgy
+      files"; the only way was a button in the preview window). Last on the
+      menu, red (`spDocAct` 'del' -> `spDeleteDoc`; an app file's Delete red
+      too); the preview's Delete (`lfDelete`) is the same one. The question
+      says what goes (`_spDeleteSays`): for a Google Doc only the link here;
+      an app file made from it, and services using that, stay (the app file
+      becomes a row of its own, `_spAppRow`); a picture goes from Memories
+      too (gotcha 228). `_litDelete` deletes the row, SEES it gone, and only
+      then deletes the file, unless another item uses it. The item is off the
+      list meanwhile, or a save already waiting would write it back, and on it
+      again if the database kept it. The older `deleteItem` (Memories' Delete)
+      waits for neither. `tools/delete-library-file-harness.js` (32 checks),
+      with 11 mutation cases.
 
 105. **The Slide Editor is a window, and the console's vertical band is
     zero-sum.** From the operator (2026-11-15), on a marked-up screenshot of
