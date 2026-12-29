@@ -8847,6 +8847,21 @@ const CASES = [
     s => s.replace("R.other === 1 ? 'One line is' : R.other + ' lines are'", () => "R.other + ' lines are'")],
   ["songsheet-scan-harness.js", "a two-page photo is said to take as long as one page",
     s => s.replace("Ten to twenty seconds a page \\u2014 longer for a photo of two pages at once.", () => "Ten to twenty seconds a page.")],
+  // the scanned sheet is kept with the song, or said not to be (gotcha 236)
+  ["songsheet-scan-harness.js", "the sheet is left to attach itself after the window has gone",
+    s => s.replace("      return _sscanKeepSheet(S, song).then(function(q) {", () => "      _sscanKeepSheet(S, song); return Promise.resolve({ why: '', l: [] }).then(function(q) {")],
+  ["songsheet-scan-harness.js", "the song's documents are written from this device's copy, not from the row",
+    s => s.replace("      var had = list(r); if (!had) throw new Error('the song\\u2019s documents could not be read');", () => "      var had = Array.isArray(lib.attachments) ? lib.attachments : [];")],
+  ["songsheet-scan-harness.js", "the row is never read back after the write",
+    s => s.replace("    }).then(read).then(function(r) {", () => "    }).then(function() { return { data: { attachments: add } }; }).then(function(r) {")],
+  ["songsheet-scan-harness.js", "a write that touched no row passes for one that did",
+    s => s.replace("      if (!got || !add.every(function(f) { return got.some(function(q) { return q && q.url === f.url; }); })) throw new Error('the song did not keep it');", () => "      if (!got) throw new Error('the song did not keep it');")],
+  ["songsheet-scan-harness.js", "a sheet that was not kept is not offered a second try",
+    s => s.replace("q.l.length ? { action: 'Try again', duration: 14000, onAction: function() { _sscanAttachAgain(base, q.l); } }", () => "{ duration: 14000 }")],
+  ["songsheet-scan-harness.js", "nothing is said when the sheet was not kept with the song",
+    s => s.replace("        if (q.why) { showToast('The notes are saved, but the sheet itself is not kept with the song: '", () => "        if (false) { showToast('The notes are saved, but the sheet itself is not kept with the song: '")],
+  ["songsheet-scan-harness.js", "a sheet not kept while the window was closing is never spoken of",
+    s => s.replace("        var base = S.base, here = _sscan === S;\r\n        if (here) {", () => "        var base = S.base, here = _sscan === S;\r\n        if (!here) return;\r\n        if (here) {")],
 ];
 
 let caught = 0, missed = 0, stale = 0;
