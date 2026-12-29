@@ -130114,6 +130114,36 @@ var LiturgyModule = (function() {
     return false;
   }
 
+  // An item deleted for good: its row, seen gone, and only then its file --
+  // kept while another item uses it. It is off this device's list at once, so
+  // a save already waiting cannot write it back; and on it again when the
+  // database did not let it go.
+  function _litDelete(id) {
+    var at = liturgyItems.findIndex(function(x) { return x.id === id; }), it = liturgyItems[at], sb = SBQ_LITURGY._sb();
+    if (!it) return Promise.resolve(false);
+    if (!sb) return Promise.reject(new Error('the database cannot be reached'));
+    liturgyItems.splice(at, 1);
+    return Promise.resolve(sb.from('liturgy_items').delete().eq('id', id).select('id')).then(function(r) {
+      if (r.error) throw new Error(r.error.message);
+      if ((r.data || []).length) return;
+      // Nothing deleted: refused, or another device had deleted it already.
+      return Promise.resolve(sb.from('liturgy_items').select('id').eq('id', id)).then(function(b) {
+        if (b.error) throw new Error(b.error.message);
+        if ((b.data || []).length) throw new Error('it is still there');
+      });
+    }).then(function() {
+      liturgyItems = liturgyItems.filter(function(x) { return x.id !== id; });
+      var ours = it.storageProvider === 'supabase' || String(it.fileUrl || '').indexOf('supabase.co') !== -1;
+      var used = liturgyItems.some(function(x) { return x.storagePath === it.storagePath || (it.fileUrl && x.fileUrl === it.fileUrl); });
+      if (it.storagePath && ours && !used) deleteFromSupabase(it.storagePath);
+      return true;
+    }).catch(function(e) {
+      if (!getItem(id)) liturgyItems.splice(Math.min(at, liturgyItems.length), 0, it);
+      saveItems();
+      throw e;
+    });
+  }
+
   // Get item by ID
   function getItem(id) {
     return liturgyItems.find(function(item) { return item.id === id; });
@@ -136631,7 +136661,7 @@ var LiturgyModule = (function() {
       '<div class="sp-doc2__top">' + _lfBadge(k) + '<span class="sp-doc__t"><b>' + _lfE(name) + '</b>' + meta + '</span>' +
         '<span class="svp-row__acts">' + _spOpenBtn(it, name) +
           '<button type="button" class="svp-ic" data-id="' + id + '" onclick="LiturgyModule.lfShareItem(this.dataset.id)" aria-label="' + _lfE('Share ' + name) + '" title="Share"><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i></button>' +
-          '<button type="button" class="sp-doc2__more" data-id="' + id + '" onclick="LiturgyModule.spDocMenu(this, this.dataset.id)" aria-haspopup="menu" aria-label="' + _lfE('More for ' + name) + '" title="Preview, rename, year, share">' +
+          '<button type="button" class="sp-doc2__more" data-id="' + id + '" onclick="LiturgyModule.spDocMenu(this, this.dataset.id)" aria-haspopup="menu" aria-label="' + _lfE('More for ' + name) + '" title="Preview, rename, year, share, delete">' +
             '<i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button></span></div>' +
       (state ? '<div class="sp-doc2__state">' + state + '</div>' : '') +
       (uses.length ? '<div class="sp-uses">' + uses.map(_spUseRowHtml).join('') + '</div>' : '') + '</li>';
@@ -136706,19 +136736,19 @@ var LiturgyModule = (function() {
     if (!r) return;
     _spUseOpen([r], id, { another: true });
   }
-  // ⋯ on a row: a document's preview, rename, year and share; an app file's
-  // preview, Sundays (or year), share and delete.
+  // ⋯ on a row: a document's preview, rename, year, share and delete; an app
+  // file's preview, Sundays (or year), share and delete.
   function spDocMenu(btn, id) {
     var old = document.getElementById('spDocMenu');
     if (old) { var same = old.getAttribute('data-for') === id; _spFloatClose('spDocMenu'); if (same) return; }
     var it = getItem(id), row = it ? null : _spRow(id);
     if ((!it && !row) || !btn) return;
-    var item = function(act, icon, label) {
-      return '<button type="button" role="menuitem" data-act="' + act + '" onclick="LiturgyModule.spDocAct(this)"><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + _lfE(label) + '</button>';
+    var item = function(act, icon, label, rm) {
+      return '<button type="button" role="menuitem"' + (rm ? ' class="is-danger"' : '') + ' data-act="' + act + '" onclick="LiturgyModule.spDocAct(this)"><i class="fa-solid ' + icon + '" aria-hidden="true"></i>' + _lfE(label) + '</button>';
     };
     _spFloat(btn, 'spDocMenu', it
-      ? item('preview', 'fa-eye', 'Preview') + (_spKind(it) === 'files' ? item('label', 'fa-tag', 'Label and service') : item('rename', 'fa-pen', 'Rename')) + item('year', 'fa-folder', 'Change its year') + item('share', 'fa-share-nodes', 'Share')
-      : item('apreview', 'fa-eye', 'Preview') + item('days', 'fa-calendar-check', LL_SUNDAYS[_sp.occ] ? 'Sundays & year' : 'Year') + item('ashare', 'fa-share-nodes', 'Share') + item('adel', 'fa-trash-can', 'Delete'), id);
+      ? item('preview', 'fa-eye', 'Preview') + (_spKind(it) === 'files' ? item('label', 'fa-tag', 'Label and service') : item('rename', 'fa-pen', 'Rename')) + item('year', 'fa-folder', 'Change its year') + item('share', 'fa-share-nodes', 'Share') + item('del', 'fa-trash-can', 'Delete', true)
+      : item('apreview', 'fa-eye', 'Preview') + item('days', 'fa-calendar-check', LL_SUNDAYS[_sp.occ] ? 'Sundays & year' : 'Year') + item('ashare', 'fa-share-nodes', 'Share') + item('adel', 'fa-trash-can', 'Delete', true), id);
   }
   function spDocAct(b) {
     var m = document.getElementById('spDocMenu'), id = m && m.getAttribute('data-for'), act = b && b.getAttribute('data-act');
@@ -136728,6 +136758,7 @@ var LiturgyModule = (function() {
     else if (act === 'rename') spRename(id);
     else if (act === 'label') mfEdit(id);
     else if (act === 'share') lfShareItem(id);
+    else if (act === 'del') spDeleteDoc(id);
     else if (act === 'year') {
       // Its year menu, from the row's own year chip.
       var chip = Array.prototype.filter.call(document.querySelectorAll('#liturgyServicePanel .sp-ychip'), function(x) { return x.getAttribute('data-id') === id; })[0];
@@ -137707,6 +137738,39 @@ var LiturgyModule = (function() {
     showToast(to === 'liturgy' ? 'Moved to Liturgy Documents' : 'Moved to ' + SP_FILES_LABEL, 'success');
     if (_sp.occ === it.occasionId) { _sp.res = to === 'liturgy' ? 'liturgy' : 'files'; renderService(); }
     _lfRefreshSoon();
+  }
+  // Delete, at the foot of a file's ⋯ and in its preview (2026-12-29, the
+  // operator, on that menu: "please allow to delete added liturgy files").
+  // The question says what goes and what stays: a Google Doc is only a link
+  // here; a Liturgy App File made from the document, and any service using
+  // it, stay as they are. made: how many were, null when it is not known
+  // (its service's page is not the one open).
+  function _spDeleteSays(it, made) {
+    var url = String(it.fileUrl || ''), stored = !!it.storagePath || url.indexOf('supabase.co') !== -1, s = [];
+    if (_spGdocId(url)) s.push('Only the link in this app goes. The Google Doc itself stays in Google Drive.');
+    else if (/^https?:/i.test(url) && !stored) s.push('Only the link in this app goes, not what it links to.');
+    if (made == null) s.push('A Liturgy App File made from it stays, and services using one are not changed.');
+    else if (made) s.push((made > 1 ? 'The Liturgy App Files' : 'The Liturgy App File') + ' made from it stay' + (made > 1 ? '' : 's') + ' in this list, and services using ' + (made > 1 ? 'them' : 'it') + ' are not changed.');
+    if (_spKind(it) === 'files') s.push(_mfScope(it).kind === 'season' ? 'It goes from every service of its season, and from Memories.' : 'It goes from Memories too.');
+    else if (_spKind(it) === 'lcd') s.push('Services that already have it keep their own copy.');
+    s.push('This is for everyone, and it cannot be undone.');
+    return s.join(' ');
+  }
+  function spDeleteDoc(id) {
+    var it = getItem(id);
+    if (!it) return;
+    var name = it.title || it.fileName || 'Untitled', kind = _spKind(it), yr = _mfYearOf(it);
+    window.lhcAskDelete({ title: 'Delete this ' + (kind === 'liturgy' ? 'document' : kind === 'links' ? 'link' : kind === 'lcd' ? 'LCD material' : 'file') + '?',
+      detail: name + (yr && name.indexOf(yr) === -1 ? ' (' + yr + ')' : ''), detailIcon: kind === 'links' ? 'fa-link' : 'fa-file-lines',
+      message: _spDeleteSays(it, kind !== 'liturgy' ? 0 : _spData && _spData.occ === it.occasionId && !_spData.svlGone ? _spFilesOf(id).length : null) }).then(function(yes) {
+      if (!yes || !getItem(id)) return;
+      return _litDelete(id).then(function(done) { if (done) showToast('Deleted “' + name + '”', 'success'); },
+        function(e) { showToast('Could not delete it: ' + ((e && e.message) || e), 'error'); }).then(function() {
+        renderSidebarFolderTree();
+        if (_currentOccasion) renderOccasionItems('');
+        _mfRefresh();
+      });
+    });
   }
   function spDeleteReady(id) {
     var r = (_spData && _spData.rows || []).filter(function(x) { return x.id === id; })[0];
@@ -141301,7 +141365,7 @@ var LiturgyModule = (function() {
     _lfRefreshSoon();
     showToast('Moved to ' + (occ ? occ.label : 'that service'), 'success');
   }
-  function lfDelete(id) { lfCloseViewer(); confirmDelete(id); }
+  function lfDelete(id) { lfCloseViewer(); spDeleteDoc(id); }
 
   // ── Sharing ─────────────────────────────────────────────────────────
   function _lfLink(target) {
