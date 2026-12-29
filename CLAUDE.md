@@ -13801,8 +13801,16 @@ the anon key -- verify as `postgres`, not as the app.
       note that was not there; the ordinary notes as they were.
     - The upbeat a piece opens with may be one quaver (`shorter`): it was
       written as a whole bar, and every bar number after it was one out.
-    - The reader's address has a version (`_SSCAN_SRC`, `?v=3`): raise it with
-      every change to the reader, or a device may go on with the old one.
+    - The reader's address carries a version (`_SSCAN_SRC`, `?v=3`), and it
+      does NOT have to be raised with every change to the reader -- measured
+      2026-12-29, when a rewrite of it reached every device under the version
+      it already had. No shipped offline worker has ever kept a same-origin
+      script of ours: `_swRoute` answers `null` for anything that is not the
+      shell, `/vendor/`, an icon or the manifest, and
+      `tools/offline-service-harness.js` pins that for this very address. On
+      top of that Vercel serves `public/` as `max-age=0, must-revalidate`
+      with an ETag, so the browser asks every time. Raise it only if that
+      routing or those headers change.
     `tools/repeats-harness.js` (62 checks) with 22 mutation cases; the page's
     list and Erase are section 14b of `tools/sheet-music-lasso-harness.js`.
 
