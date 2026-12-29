@@ -20,7 +20,7 @@ export function linesOf(raw: unknown, count: number): Row[][] {
         .map((p) => ({ w: p.w.trim().slice(0, 40), x: Math.max(0, Math.min(1000, p.x)) }));
       if (!pieces.length || !Number.isFinite(r.y)) return;
       out[n].push({
-        kind: r.kind === 'chords' || r.kind === 'playing' ? r.kind : 'lyrics',
+        kind: r.kind === 'chords' || r.kind === 'playing' || r.kind === 'title' ? r.kind : 'lyrics',
         y: Math.max(0, Math.min(1000, r.y)),
         ...(r.verse ? { verse: String(r.verse).slice(0, 12) } : {}),
         pieces,

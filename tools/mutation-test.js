@@ -8814,6 +8814,17 @@ const CASES = [
     s => s.replace("  if (currentLyricsPreviewMode !== 'sheet' || !currentLyricsPreviewSong) return;\r\n", () => "")],
   ["library-sheet-harness.js", "the card is laid out as a flex column by the shared .cc rule",
     s => s.replace(".lp-sheet.cc { display: block;", () => ".lp-sheet.ccx { display: block;")],
+  // a photo of two pages, and another song on it (gotcha 235)
+  ["songsheet-scan-harness.js", "the reader is never told which song is being scanned",
+    s => s.replace("title: lib.title || song.title || '',", () => "")],
+  ["songsheet-scan-harness.js", "nothing is said when a photo held two pages",
+    s => s.replace("    if (R.pages2) b += '<p class=\"ssc-note ssc-note--say\"><i class=\"fa-solid fa-book-open\"", () => "    if (false) b += '<p class=\"ssc-note ssc-note--say\"><i class=\"fa-solid fa-book-open\"")],
+  ["songsheet-scan-harness.js", "nothing is said about the lines left out as another song",
+    s => s.replace("    if (R.other) b += '<p class=\"ssc-note ssc-note--say\"><i class=\"fa-solid fa-scissors\"", () => "    if (false) b += '<p class=\"ssc-note ssc-note--say\"><i class=\"fa-solid fa-scissors\"")],
+  ["songsheet-scan-harness.js", "one line left out is said as if it were many",
+    s => s.replace("R.other === 1 ? 'One line is' : R.other + ' lines are'", () => "R.other + ' lines are'")],
+  ["songsheet-scan-harness.js", "a two-page photo is said to take as long as one page",
+    s => s.replace("Ten to twenty seconds a page \\u2014 longer for a photo of two pages at once.", () => "Ten to twenty seconds a page.")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

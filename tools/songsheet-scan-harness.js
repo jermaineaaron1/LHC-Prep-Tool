@@ -320,5 +320,19 @@ section('7. scanned from the song library, where there is no songbook');
   check('the songsheet goes to the songbook\u2019s copy, or to the library song itself', /if \(_ccBookId\(\)\) \{ song\.sbFiles = [^}]*\}\s*else _libAttach\(S\.base, l\);/.test(body('_sscanSave')));
   check('and the library song keeps it as a document, nothing else in the row touched', /SBQ_SONGS\.updateFields\(base, \{ attachments: docs \}\)/.test(body('_libAttach')));
 }
+section('8. a photo of two pages, and another song on it');
+{
+  const body = (n) => fnSrc(n) || '';
+  // The reader is told which song is being scanned, so it can tell this
+  // song's lines from the facing page's (gotcha 235).
+  check('the write step is told the song\u2019s name', /title: lib\.title \|\| song\.title \|\| ''/.test(body('_sscanWrite')));
+  check('the check step says a photo held two pages', /if \(R\.pages2\) b \+=[\s\S]*?held two pages at once/.test(body('_sscanCheckHtml')));
+  check('...and that each page is read by itself', /no line runs across the fold/.test(body('_sscanCheckHtml')));
+  check('it says how many lines were another song', /if \(R\.other\) b \+=[\s\S]*?another song, by the title printed over/.test(body('_sscanCheckHtml')));
+  check('one line or many, said as such', /R\.other === 1 \? 'One line is' : R\.other \+ ' lines are'/.test(body('_sscanCheckHtml')));
+  check('a line nothing was read from is not shown to be checked', /if \(!l\.p \|\| !S\.pics\[i\]\) return '';/.test(body('_sscanCheckHtml')));
+  check('and two pages take longer to read', /longer for a photo of two pages at once/.test(SRC));
+}
+
 done();
 })();

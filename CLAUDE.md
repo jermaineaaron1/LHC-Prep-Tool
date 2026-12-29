@@ -14209,6 +14209,100 @@ the anon key -- verify as `postgres`, not as the app.
     cases, and `tools/songsheet-scan-harness.js` (the order, the offer, and
     section 7) with 8 more.
 
+235. **A photograph of a hymnal opened flat holds two pages and often two
+    songs; each page is read by itself, and the facing song is left out.**
+    From the operator (2026-12-29), having scanned How Great Thou Art out of
+    a bilingual hymnal: "it didn't do a really good job. Also omit the
+    chinese lyrics, I just need to the top english lyrics". The photo (4000
+    x 2250, a book held open on a table) was page 22 AND page 23: How Great
+    Thou Art on the left, For the Beauty of the Earth on the right -- except
+    the top right block, which is How Great Thou Art's last line, carried
+    over. Read whole, it came out one piece of music in 3/4 of 36 bars with
+    15 of them not adding up, and 4 words.
+    - **The reader followed its staves straight across the fold.** `staves()`
+      walks a path column by column and `carry()` extends a staff to a
+      neighbour's reach, so one page's staff ran into the other's and the two
+      hymns were read as one line of music. Measured: a staff from x 632 to
+      3456 of a 3989-wide picture, one "line" with 22 bar lines.
+    - **The fold** (`gutter(any, nc)`, pure) is the band of columns inside
+      the music with NO five-line match anywhere down it (`any[c]`, taken off
+      `sc` in the same pass that scores the staff rows, so it costs nothing).
+      Of the candidate bands it takes the one that SPLITS best -- `min(left,
+      right)` staff columns, ties to the wider -- not the widest, since a
+      photograph has blank bands at its edges and whatever else was on the
+      table beside the book: on this photo the widest band was the gap
+      between a sheet of paper at the left edge and the page, and taking it
+      found no gutter at all. At least 6 staff spaces wide, and a fifth of
+      the staff on each side.
+    - **Then the staff search runs once a side** (`find(cA, cB, side)`, the
+      dynamic program bounded by column). The cost is the same, not double:
+      it is linear in columns, and the `sc`/`sg` precompute is shared. Each
+      staff carries `side`, `P.staves` is sorted by (side, mid), and
+      `carry()`, `systems()`'s pairing and its lost-in-a-fold joiner all
+      refuse to cross. `SY.side` rides on the system, so `crop()` and
+      `text()` never take the line above or below from the other page --
+      without that the left page's last line is cropped down to the right
+      page's first, which lies ABOVE it, and its picture is a sliver with no
+      staff in it. One page alone gives `P.cut` -1 and nothing changes.
+      The two side tests in `systems()` -- the pairing and the lost-in-a-fold
+      joiner -- are belt and braces and have no mutation case: two pages'
+      staves never share an x range, so neither can fire. They are kept
+      because `carry()`'s own guard is what makes that true.
+    - **A new title ends the song** (the operator chose this: "Read all the
+      pages but ignore the song with a different title onwards"). The words'
+      route gained `kind: 'title'` -- the name of a song printed as a heading
+      over the music, in larger letters than the words, never a composer, a
+      page number or a line of words -- and `songs(pages, want)` cuts the
+      lines into runs at every line whose title differs from the run's. The
+      run kept is the one whose title is the song's (`o.title`, which the
+      app now passes: `lib.title || song.title`), else the first; the rest
+      are marked `SY.other` and `score()` leaves them out. **That rule is
+      better than "the left page"**: this song's last line is the first line
+      of the RIGHT page, above the other hymn's title, so the whole hymn is
+      kept and only the three lines under "For the Beauty of the Earth" go.
+    - **A line left out is still shown** on the sheet: `parts()` builds
+      `lines` from every system across every page, in the order the pictures
+      were made, so `R.lines[i]` stays in step with the scan's `S.pics[i]`.
+      A dropped one has no `p`, which the check step already skips. For that,
+      a system carries `SY.line`, its number among ALL of them, and a part's
+      `lines[].l` uses it -- `D.sys.indexOf` would be the number among the
+      ones kept, and `_sscanSave` files the line pictures by it.
+    - **Only what somebody read off the pictures says where a title is**: a
+      PDF's own words are not searched for one, so a PDF is never cut. A
+      photograph is where spreads happen.
+    - **The Chinese is left out** (the operator: "I just need the top english
+      lyrics"; asked, they chose to keep every English verse). A bilingual
+      hymnal prints each line again underneath in another writing;
+      `chinese(L)` is true when more than 40% of a row's letters are CJK or
+      Kana or Hangul, and such a row is dropped in `heard()` BEFORE `sight()`
+      lays the rows onto the ink -- left in, they take ink rows the English
+      ones need. That is the ONLY place it is tested: a PDF's own rows go
+      through `text()`, which already drops a row with no two letters
+      together, so a second test there never fires. Never when CJK is all
+      there is: a Chinese-only sheet keeps its words.
+    - **It is slower.** A two-page photo is two pages of music to read: 8s
+      before, 15s after on a desk, because the split FINDS the staves that
+      were being merged away (9 before, 15 after). The window says so.
+    - **What this does NOT fix, measured on that photo**: an SATB hymn's bar
+      lines. `across()` fires at nearly every chord -- two parts a sixth
+      apart with the stem between them fill the staff exactly as a bar line
+      does, 21 such columns a staff against 4 real bar lines -- and `bars()`
+      wants the same column in both staves, which a bowed page does not give
+      (the same bar line measured 12-25px apart in the treble and the bass).
+      So the left page alone still reads 11 of 16 bars as not adding up. It
+      is a real piece of OMR work and is not attempted here; a PDF from a
+      music program, or one page at a time flat and square on, reads far
+      better.
+    `tools/songsheet-read-harness.js` sections 7-7f check it: the split end to
+    end over a drawn spread (one line of music on the left and two on the
+    right, both pages level, so a staff carried over the fold and a picture
+    cut to the line above it are both caught), `gutter`, `chinese`, `titleOf`
+    and `songs` run on their own, then a whole desk run of a sheet with a
+    title over its second line and the words given again in Chinese. 17 cases
+    in `tools/songsheet-read-mutations.js`; `tools/songsheet-scan-harness.js`
+    section 8 checks the app's side, with 5 cases in
+    `tools/mutation-test.js`.
+
 ## Quick Commands for Claude Code
 
 ```bash

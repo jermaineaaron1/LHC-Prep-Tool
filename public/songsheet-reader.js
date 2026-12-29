@@ -151,6 +151,29 @@
   // may start and stop anywhere: it is worth what its columns score over a
   // bar, so it ends where the lines do.
   var CW = 8;
+  // Two pages photographed at once: the gutter is the widest band of columns
+  // inside the music with no staff anywhere down it, with a good deal of
+  // staff on either side. Nothing is read across it -- staves, lines of music
+  // and bars all stop at it -- or one page's staff runs on into the other's
+  // and two songs are read as one (2026-12-29).
+  function gutter(any, nc) {
+    var a = 0, z = nc - 1, i, j, at = -1, best = 0, wide = 0, n = 0, pre = new Int32Array(nc + 1);
+    while (a < nc && !any[a]) a++;
+    while (z > a && !any[z]) z--;
+    if (z - a < 24) return -1;
+    for (i = 0; i < nc; i++) { pre[i + 1] = pre[i] + (any[i] ? 1 : 0); }
+    n = pre[z + 1] - pre[a];
+    // The run that SPLITS best, not the widest: a photograph has blank bands
+    // at its edges too, and whatever else was on the table beside the book.
+    for (i = a; i <= z; i = j) {
+      if (any[i]) { j = i + 1; continue; }
+      for (j = i; j <= z && !any[j]; j++);
+      if ((j - i) * CW < 6 * S) continue;
+      var m = i + ((j - i) >> 1), l = pre[m] - pre[a], r = n - l, w = Math.min(l, r);
+      if (w > best || (w === best && j - i > wide)) { best = w; wide = j - i; at = m; }
+    }
+    return at >= 0 && best > n * .2 ? at : -1;
+  }
   function staves(P, th) {
     var t = thin(P.d, P.w, P.h, th, Math.round(S * .42)), w = P.w, h = P.h, nc = Math.floor(w / CW), x, y, c;
     // How much line there is near each row, a block of columns at a time.
@@ -169,24 +192,35 @@
       }
       sc[c * h + y] = top; sg[c * h + y] = at;
     }
-    var out = [], OFF = .34;
-    for (var turn = 0; turn < 40; turn++) {
-      var V = new Float32Array(nc * h), from = new Int8Array(nc * h).fill(9), bestV = 0, bc = -1, byy = -1;
-      for (c = 0; c < nc; c++) for (y = 2; y < h - 2; y++) {
-        var i = c * h + y, b = 0, f = 9;
-        if (c) for (var e = -2; e <= 2; e++) { var pv = V[i - h + e] - Math.abs(e) * .04; if (pv > b) { b = pv; f = e; } }
-        var val = b + sc[i] - OFF; if (val < 0) { val = 0; f = 9; }
-        V[i] = val; from[i] = f; if (val > bestV) { bestV = val; bc = c; byy = y; }
+    // Is there a staff anywhere down this column? (what the gutter is read from)
+    var any = new Uint8Array(nc);
+    for (c = 0; c < nc; c++) for (y = 1; y < h - S * 4.5; y++) if (sc[c * h + y] > .55) { any[c] = 1; break; }
+    var OFF = .34, V = new Float32Array(nc * h), from = new Int8Array(nc * h);
+    function find(cA, cB, side) {
+      var out = [];
+      for (var turn = 0; turn < 40; turn++) {
+        V.fill(0, cA * h, cB * h); from.fill(9, cA * h, cB * h);
+        var bestV = 0, bc = -1, byy = -1;
+        for (c = cA; c < cB; c++) for (y = 2; y < h - 2; y++) {
+          var i = c * h + y, b = 0, f = 9;
+          if (c > cA) for (var e = -2; e <= 2; e++) { var pv = V[i - h + e] - Math.abs(e) * .04; if (pv > b) { b = pv; f = e; } }
+          var val = b + sc[i] - OFF; if (val < 0) { val = 0; f = 9; }
+          V[i] = val; from[i] = f; if (val > bestV) { bestV = val; bc = c; byy = y; }
+        }
+        if (bestV < 12) break;
+        var path = [], cy = byy; c = bc;
+        while (c >= cA) { var q = c * h + cy; path.unshift([c, cy, gaps[sg[q]]]); var ff = from[q]; if (ff === 9 || V[q] <= 0) break; cy += ff; c--; }
+        // Nothing else is looked for where this one is.
+        path.forEach(function (p) { for (var yy = Math.max(0, Math.round(p[1] - S * 4.6)); yy <= Math.min(h - 1, Math.round(p[1] + S * 4.6)); yy++) sc[p[0] * h + yy] = -1; });
+        if (path.length * CW < S * 14) continue;
+        var st = settle(path, L2, h, bestV / path.length); st.side = side; out.push(st);
       }
-      if (bestV < 12) break;
-      var path = [], cy = byy; c = bc;
-      while (c >= 0) { var q = c * h + cy; path.unshift([c, cy, gaps[sg[q]]]); var ff = from[q]; if (ff === 9 || V[q] <= 0) break; cy += ff; c--; }
-      // Nothing else is looked for where this one is.
-      path.forEach(function (p) { for (var yy = Math.max(0, Math.round(p[1] - S * 4.6)); yy <= Math.min(h - 1, Math.round(p[1] + S * 4.6)); yy++) sc[p[0] * h + yy] = -1; });
-      if (path.length * CW < S * 14) continue;
-      out.push(settle(path, L2, h, bestV / path.length));
+      return out;
     }
-    out.sort(function (a, b) { return a.mid - b.mid; });
+    var cut = gutter(any, nc);
+    P.cut = cut < 0 ? -1 : cut * CW;
+    var out = cut < 0 ? find(0, nc, 0) : find(0, cut, 0).concat(find(cut, nc, 1));
+    out.sort(function (a, b) { return (a.side - b.side) || (a.mid - b.mid); });
     // A staff's own stray copies (a beam and four lines) are short and score
     // less than their neighbours.
     var wide = pct(out.map(function (s) { return s.x1 - s.x0; }), .5);
@@ -216,7 +250,7 @@
     var L = P.staves, near = 17 * S;
     for (var pass = 0; pass < 2; pass++) L.forEach(function (s, i) {
       [L[i - 1], L[i + 1], L[i - 2], L[i + 2]].forEach(function (n) {
-        if (!n || Math.abs(n.mid - s.mid) > near * 1.6) return;
+        if (!n || n.side !== s.side || Math.abs(n.mid - s.mid) > near * 1.6) return;
         [-1, 1].forEach(function (side) {
           var lack = side < 0 ? s.x0 - n.x0 : n.x1 - s.x1; if (lack < CW * 3) return;
           var end = side < 0 ? s.x0 + CW * 2 : s.x1 - CW * 2, a = s.at(end), b = n.at(end), ys = [], gs = [], seen = 0, m = Math.round(lack / CW);
@@ -274,8 +308,8 @@
     var L = P.staves, out = [], cur = null;
     L.forEach(function (s, i) {
       var tied = false, n = L[i - 1];
-      if (n && s.mid - n.mid < 24 * S) for (var x = Math.max(n.x0, s.x0) - 1.6 * S; x <= Math.min(n.x0, s.x0) + 2.6 * S && !tied; x++) if (through(P, n, s, x) > .82) tied = true;
-      if (tied) cur.staves.push(i); else { cur = { staves: [i] }; out.push(cur); }
+      if (n && n.side === s.side && s.mid - n.mid < 24 * S) for (var x = Math.max(n.x0, s.x0) - 1.6 * S; x <= Math.min(n.x0, s.x0) + 2.6 * S && !tied; x++) if (through(P, n, s, x) > .82) tied = true;
+      if (tied) cur.staves.push(i); else { cur = { staves: [i], side: s.side }; out.push(cur); }
     });
     out.forEach(function (sy) { bars(P, sy); });
     // The stroke down the edge may be lost in a fold: staves whose bars fall
@@ -283,7 +317,7 @@
     for (var i = 1; i < out.length; i++) {
       var a = out[i - 1], b = out[i], la = L[a.staves[a.staves.length - 1]], fb = L[b.staves[0]];
       var A = a.bars.filter(function (q) { return !q.open; }), B = b.bars.filter(function (q) { return !q.open; });
-      if (fb.mid - la.mid < 18 * S && A.length > 1 && B.length > 1 && B.filter(function (q) { return A.some(function (z) { return Math.abs(z.x - q.x) < .8 * S; }); }).length >= Math.min(A.length, B.length)) {
+      if (la.side === fb.side && fb.mid - la.mid < 18 * S && A.length > 1 && B.length > 1 && B.filter(function (q) { return A.some(function (z) { return Math.abs(z.x - q.x) < .8 * S; }); }).length >= Math.min(A.length, B.length)) {
         a.staves = a.staves.concat(b.staves); out.splice(i, 1); i--; bars(P, a);
       }
     }
@@ -960,7 +994,7 @@
       return ![z - 1, z + 1].some(function (i) { var p = sy.bars[i]; return p && (i < z ? b.x - p.xb : p.x - b.xb) < 3 * S && (stemmy[z][1] > stemmy[i][1] && stemmy[z][1] >= Q.length * .5); });
     });
     repeats(P, sy, bars);
-    var SY = { staves: [], x0: sy.x0, x1: sy.x1, bars: bars };
+    var SY = { staves: [], x0: sy.x0, x1: sy.x1, bars: bars, side: sy.side };
     sy.staves.forEach(function (i, k) {
       var T = P.strips[i], x0 = sy.x0 - T.x0, bx = bars.map(function (b) { return b.x - T.x0; });
       var cl = clef(T, x0, x0 + 5.5 * S), ks = signs(T, cl.t, cl.x2 || x0 + 3 * S, bx[0]), st = Q[k].st, hd = Q[k].hd;
@@ -1157,8 +1191,35 @@
     for (var t = first ? 12 : 24; t < BL; t += 12) { var L = solveBar(SY, b, t), c = mean1(L) + (t % 24 ? .1 : 0); if (!best || c < best.c - .01) best = { c: c, len: t, st: L }; }
     return best && best.c < full - .7 && best.c < .7 ? best : null;
   }
+  // A photograph may hold more than one song: the facing page of a hymnal is
+  // another hymn, and its lines are no part of this one. Where a title is
+  // printed over a line, a song begins there; the one kept is the one whose
+  // title is the song's, else the first, and the rest are read no further
+  // (2026-12-29). Only what somebody read off the pictures says where a title
+  // is; a PDF's own words do not, so a PDF is left whole.
+  function titleOf(pg, si) {
+    var R = pg.read && pg.read[si]; if (!R) return '';
+    var out = [];
+    R.forEach(function (r) { if (r && r.kind === 'title') (r.pieces || []).forEach(function (q) { if (q && q.w) out.push(String(q.w).trim()); }); });
+    var w = plain(out.join(' ')).replace(/\s+/g, ' ').trim();
+    return letters(w).length > 2 ? w : '';
+  }
+  function songs(pages, want) {
+    var L = [], runs = [], cur = null;
+    (pages || []).forEach(function (pg) { if (!pg) return; pg.systems.forEach(function (SY, si) { SY.other = false; L.push({ SY: SY, t: titleOf(pg, si) }); }); });
+    if (!L.length) return 0;
+    L.forEach(function (q) {
+      if (!cur || q.t && letters(q.t) !== letters(cur.t)) runs.push(cur = { t: q.t || (cur ? cur.t : ''), L: [] });
+      cur.L.push(q.SY);
+    });
+    if (runs.length < 2) return 0;
+    var w = letters(want), keep = w && runs.filter(function (r) { var t = letters(r.t); return t && (t === w || t.indexOf(w) >= 0 || w.indexOf(t) >= 0); })[0];
+    keep = keep || runs[0];
+    var n = 0; runs.forEach(function (r) { if (r !== keep) r.L.forEach(function (SY) { SY.other = true; n++; }); });
+    return n;
+  }
   function score(pages) {
-    var sys = []; pages.forEach(function (p, i) { if (p) p.systems.forEach(function (SY) { SY.page = i; sys.push(SY); }); });
+    var sys = [], line = 0; pages.forEach(function (p, i) { if (p) p.systems.forEach(function (SY) { SY.page = i; SY.line = line++; if (!SY.other) sys.push(SY); }); });
     // Every staff of a line shows the same key; the reading most agree on.
     sys.forEach(function (SY) { var v = {}; SY.staves.forEach(function (s) { v[s.signs.n] = (v[s.signs.n] || 0) + 1 + s.signs.s * .01; }); SY.key = +Object.keys(v).sort(function (a, b) { return v[b] - v[a]; })[0] || 0; });
     sys.forEach(function (SY) { SY.keys = {}; var v = {}; SY.staves.forEach(function (s) { s.turns.forEach(function (q) { var k = q.bar + ':' + q.n; v[k] = (v[k] || 0) + 1; }); }); Object.keys(v).forEach(function (k) { if (v[k] >= SY.staves.length * .5 && +k.split(':')[1] !== SY.key) SY.keys[k.split(':')[0]] = +k.split(':')[1]; }); });
@@ -1231,6 +1292,18 @@
       B.notes.forEach(function (n) { n.at = n.t + B.off; });
     });
     return { bars: out, sys: sys };
+  }
+
+  // A bilingual hymnal prints each line of words again underneath in another
+  // writing, and the song is sung in one of them. Rows that are mostly CJK are
+  // left out of what somebody else read off a picture, before those rows are
+  // laid onto the ink (2026-12-29). A PDF's own words need no such test: a row
+  // of them is already dropped unless it has two letters together.
+  var CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af\uff01-\uff60]/;
+  function chinese(L) {
+    var n = 0, m = 0;
+    (L || []).forEach(function (t) { String(t && t.s != null ? t.s : t).split('').forEach(function (c) { if (/\s/.test(c)) return; m++; if (CJK.test(c)) n++; }); });
+    return m > 0 && n > m * .4;
   }
 
   // ---------- the words, the chord names and how it is played ----------
@@ -1323,7 +1396,9 @@
     var P = pg.P, SY = pg.systems[si], x0 = Math.max(0, Math.round(SY.x0 - 2 * S)), x1 = Math.min(P.w, Math.round(SY.x1 + S));
     function first(Y) { return Y.staves[0].T.st.mid; } function last(Y) { return Y.staves[Y.staves.length - 1].T.st.mid; }
     function between(a, b) { var hi = a ? last(a) + 4.5 * S : first(b) - 15 * S, lo = b ? first(b) - 5 * S : last(a) + 15 * S; if (!a) lo = first(b) - 9 * S; if (!b) hi = last(a) + 9 * S; if (a && b && lo - hi > 14 * S) return null; return clear(P, x0, x1, hi, lo); }
-    var A = pg.systems[si - 1], Z = pg.systems[si + 1], y0 = A && between(A, SY), y1 = Z && between(SY, Z); if (y0 == null) y0 = between(null, SY); if (y1 == null) y1 = between(SY, null);
+    var A = pg.systems[si - 1], Z = pg.systems[si + 1];
+    if (A && A.side !== SY.side) A = null; if (Z && Z.side !== SY.side) Z = null;
+    var y0 = A && between(A, SY), y1 = Z && between(SY, Z); if (y0 == null) y0 = between(null, SY); if (y1 == null) y1 = between(SY, null);
     y0 = Math.max(0, Math.round(y0)); y1 = Math.min(P.h, Math.round(y1)); var w = x1 - x0, h = y1 - y0, g = new Uint8Array(w * h);
     for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) g[y * w + x] = 255 - Math.round(Math.min(1, P.d[(y + y0) * P.w + x + x0] / P.ink) * 255);
     return SY.crop = { g: g, w: w, h: h, x0: x0, y0: y0 };
@@ -1335,6 +1410,7 @@
     (R || []).forEach(function (r) {
       var y = c.y0 + (+r.y || 0) / 1000 * c.h, h = 1.7 * S, L = (r.pieces || []).filter(function (q) { return q && q.w; }).map(function (q) { var x = c.x0 + (+q.x || 0) / 1000 * c.w, w = String(q.w).length * .45 * h; return { s: plain(q.w).trim(), x: x - w / 2, x2: x + w / 2, y: y, h: h }; }).filter(function (t) { return t.s; }); if (!L.length) return;
       var g = belongs({ x: (SY.x0 + SY.x1) / 2, y: y }); for (var k = 1; k < 9 && g < 0; k++) { g = belongs({ x: (SY.x0 + SY.x1) / 2, y: y + k * S * .5 }); if (g < 0) g = belongs({ x: (SY.x0 + SY.x1) / 2, y: y - k * S * .5 }); }
+      if (r.kind === 'title' || chinese(L)) return;
       if (r.verse && r.kind === 'lyrics' && !/^\d+[.)]?$/.test(L[0].s)) L.unshift({ s: String(r.verse).replace(/\D+$/, '') + '.', x: L[0].x - 2 * S, x2: L[0].x - S, y: y, h: h });
       // ("Glo-ry" given as one is two, each to a note of its own)
       if (r.kind === 'lyrics') L = [].concat.apply([], L.map(function (t) { var w = t.s.replace(/([^\W\d_])-(?=[^\W\d_])/g, '$1- ').split(' '), n = t.s.length, at = 0; return w.length < 2 ? [t] : w.map(function (q) { var o = { s: q, x: t.x + (t.x2 - t.x) * at / n, x2: t.x + (t.x2 - t.x) * (at + q.length) / n, y: t.y, h: t.h }; at += q.length; return o; }); }));
@@ -1483,6 +1559,7 @@
       var P = pg.P, all = pg.text ? tokens(P, pg.text) : [], S0 = pg.systems;
       S0.forEach(function (SY, si) {
         var bars = D.bars.filter(function (B) { return B.SY === SY; }), st = SY.staves.map(function (s) { return s.T.st; }), prev = si ? S0[si - 1] : null, next = S0[si + 1];
+        if (prev && prev.side !== SY.side) prev = null; if (next && next.side !== SY.side) next = null;
         SY.lyr = []; SY.names = []; SY.played = []; SY.roads = [];
         function yOf(k, x, line) { var a = st[k].at(x); return a.y + line * a.g; }
         function belongs(t) {
@@ -1822,19 +1899,23 @@
         // where on that line its bars are (x, in thousandths across)
         q.lines = []; F.E.forEach(function (e, n) {
           if (e.m < i || e.m > j) return; var g = q.lines[q.lines.length - 1], was = F.E[n - 1], k = e.B.SY.crop || { x0: e.B.SY.x0, w: e.B.SY.x1 - e.B.SY.x0 }, u = ((e.B.b ? e.B.SY.bars[e.B.b - 1].xb : e.B.SY.x0) - k.x0) / k.w * 1000, w = (e.B.SY.bars[e.B.b].x - k.x0) / k.w * 1000;
-          if (g && was && was.B.SY === e.B.SY && was.B.i === e.B.i - 1) { if (was.m === e.m) g.x[g.x.length - 1] = w; else { g.x[g.x.length - 1] = u; g.x.push(w); } } else q.lines.push({ t: Math.max(0, e.at - t0), l: D.sys.indexOf(e.B.SY), x: [u, w] });
+          if (g && was && was.B.SY === e.B.SY && was.B.i === e.B.i - 1) { if (was.m === e.m) g.x[g.x.length - 1] = w; else { g.x[g.x.length - 1] = u; g.x.push(w); } } else q.lines.push({ t: Math.max(0, e.at - t0), l: e.B.SY.line != null ? e.B.SY.line : D.sys.indexOf(e.B.SY), x: [u, w] });
         });
         out.push(q); z++; i = j + 1;
       }
     });
-    // The sheet line by line, to look at beside what was read.
-    var lines = D.sys.map(function (SY) {
+    // The sheet line by line, to look at beside what was read: every line of
+    // it, in the order the pictures were made, another song's included (it is
+    // shown with nothing read from it).
+    var all = []; (pages || []).forEach(function (p) { if (p) p.systems.forEach(function (SY) { all.push(SY); }); });
+    if (!all.length) all = D.sys;
+    var lines = all.map(function (SY) {
       var L = E0.filter(function (e) { return e.B.SY === SY; }), c = SY.crop || { x0: SY.x0, w: SY.x1 - SY.x0 };
-      if (!L.length) return { page: SY.page, bars: [] };
+      if (!L.length) return { page: SY.page, bars: [], other: !!SY.other };
       var a = L[0].m, b = L[L.length - 1].m, q = cut(X0, a, b, 0), t0 = X0.M[a].t; if (a === b && L[0].off) q.pick = 0;
       return { page: SY.page, from: X0.M[a].no, to: X0.M[b].no, p: q, bars: L.map(function (e) { var B = e.B, u = B.b ? SY.bars[B.b - 1].xb : SY.x0, z = SY.bars[B.b].x; return { t: e.at - t0, no: B.no, bad: bad(X0.M[e.m]), a: (u - c.x0) / c.w, b: (z - c.x0) / c.w }; }) };
     });
-    return { parts: out, lines: lines, doubts: X0.M.filter(bad).length, tune: D.sys.some(function (SY) { return SY.staves.length > 2 && SY.staves.some(function (q) { return q.paired; }); }), sung: V > 1 || X.W[0].length > 0, bars: X0.M.length, key: keyName(home, minor), signs: home, step: step, bpm: bpm, verses: V, meter: X0.M[Math.min(1, X0.M.length - 1)].meter, found: P.filter(function (p) { return p.share; }).length, reps: D.reps.length, go: D.go ? D.go.words : '' };
+    return { parts: out, lines: lines, other: all.filter(function (SY) { return SY.other; }).length, pages2: (pages || []).filter(function (p) { return p && p.P && p.P.cut > 0; }).length, doubts: X0.M.filter(bad).length, tune: D.sys.some(function (SY) { return SY.staves.length > 2 && SY.staves.some(function (q) { return q.paired; }); }), sung: V > 1 || X.W[0].length > 0, bars: X0.M.length, key: keyName(home, minor), signs: home, step: step, bpm: bpm, verses: V, meter: X0.M[Math.min(1, X0.M.length - 1)].meter, found: P.filter(function (p) { return p.share; }).length, reps: D.reps.length, go: D.go ? D.go.words : '' };
   }
 
   // ---------- a desk to work at ----------
@@ -1845,7 +1926,7 @@
   //   words { page, rows: a list of rows a line }
   //   write { part, key, secs, words, bpm } -> parts()
   function desk() {
-    var pages = [], D = null, told = false;
+    var pages = [], D = null, told = false, want = null;
     return function (q) {
       if (q.act === 'hello') return {};
       if (q.act === 'page') {
@@ -1856,12 +1937,12 @@
         return { lines: pg.systems.length, words: !!pg.text, crops: pg.systems.map(function (SY, i) { var c = crop(pg, i); return { g: c.g, w: c.w, h: c.h }; }) };
       }
       if (q.act === 'words') { if (pages[q.page] && !pages[q.page].text) { pages[q.page].read = q.rows; D = null; } return {}; }
-      if (q.act === 'write') { if (!D) { D = score(pages); told = false; } if (!told) { text(D, pages); told = true; } return parts(D, q.o || {}, pages); }
+      if (q.act === 'write') { var o = q.o || {}; if (!D || want !== (o.title || '')) { want = o.title || ''; songs(pages, want); D = score(pages); told = false; } if (!told) { text(D, pages); told = true; } return parts(D, o, pages); }
       throw new Error('not a step');
     };
   }
 
-  var api = { S: S, plan: plan, play: play, repeats: repeats, endings: endings, bare: bare, spot: spot, at: at, room: room, threads: threads, hairs: hairs, graces: graces, smallHead: smallHead, smallStem: smallStem, smallSign: smallSign, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf, desk: desk };
+  var api = { S: S, gutter: gutter, chinese: chinese, songs: songs, titleOf: titleOf, plan: plan, play: play, repeats: repeats, endings: endings, bare: bare, spot: spot, at: at, room: room, threads: threads, hairs: hairs, graces: graces, smallHead: smallHead, smallStem: smallStem, smallSign: smallSign, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf, desk: desk };
   root.LhcSongsheet = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // In a worker: { id, act, ... } in, { id, ok } or { id, err } out.
