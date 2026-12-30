@@ -75463,8 +75463,8 @@ var WO = (function() {
     var wide = o.a == null || o.b == null || o.b <= o.a || o.b - o.a > .6;
     var cur = wide ? '' : '<i class="cc-ps-orig__cur" style="left:' + (o.a * 100).toFixed(1) + '%;width:' + ((o.b - o.a) * 100).toFixed(1) + '%"></i>';
     return '<div class="cc-ps-orig"><div class="cc-ps-orig__hd"><b>The songsheet</b>' +
-      '<span class="cc-ps-orig__w">' + (cur ? 'bar ' + o.no + ' is marked' : 'the line you are on') + '</span>' + tg + '</div>' +
-      '<div class="cc-ps-orig__im"><span><img src="' + escapeHtml(o.src) + '" alt="The line of the songsheet these notes were read from">' + cur + '</span></div></div>';
+      '<span class="cc-ps-orig__w">' + (cur ? 'bar ' + o.no + ' is marked' : 'the line you are on') + '</span>' + _ccPfZoomHtml() + tg + '</div>' +
+      '<div class="cc-ps-orig__im"><span' + _ccPfZoomSpan() + '><img src="' + escapeHtml(o.src) + '" alt="The line of the songsheet these notes were read from">' + cur + '</span></div></div>';
   }
   // Which picture of the sheet shows the part's bar `b0` (counted from 0),
   // and where that bar sits across it. A scan not saved yet has its pictures
@@ -78802,14 +78802,75 @@ var WO = (function() {
     var bar = _ccL().passBar(p.meter), k = Math.round((t - L[i].t) / bar), x = L[i].x || [];
     return { i: i, u: L[i].u, t: L[i].t, x: x, bar: bar, k: k, end: L[i + 1] ? L[i + 1].t : p.bars * bar };
   }
+  // ---- the songsheet's own picture, zoomed ----
+  // The operator, 2026-12-30: "allow to zoom in and out the preview". One
+  // setting for both strips -- the Check one over the notes and the
+  // editor's -- kept on the device. The marks on the picture are placed by
+  // their share of it, so widening the span zooms them with it.
+  var _CC_ZOOMS = [1, 1.5, 2, 3, 4, 6];
+  function _ccPfZoom() {
+    var v; try { v = parseFloat(localStorage.getItem('lhc_cc_sheet_zoom')); } catch (e) { v = 0; }
+    return _CC_ZOOMS.indexOf(v) > -1 ? v : 1;
+  }
+  function _ccPfZoomSet(z) { try { localStorage.setItem('lhc_cc_sheet_zoom', String(z)); } catch (e) {} }
+  function _ccPfZoomStep(d) {
+    var z = _ccPfZoom(), i = _CC_ZOOMS.indexOf(z);
+    if (!d) { _ccPfZoomSet(1); return 1; }
+    i = Math.max(0, Math.min(_CC_ZOOMS.length - 1, i + d));
+    _ccPfZoomSet(_CC_ZOOMS[i]); return _CC_ZOOMS[i];
+  }
+  // what the picture's span wears, and the buttons that change it
+  function _ccPfZoomSpan() { var z = _ccPfZoom(); return z > 1 ? ' class="is-zoom" style="width:' + (z * 100) + '%"' : ''; }
+  function _ccPfZoomHtml() {
+    var z = _ccPfZoom(), i = _CC_ZOOMS.indexOf(z);
+    var b = function (d, icon, lab, off) {
+      return '<button type="button" class="cc-mini" data-cc-act="pf-zoom" data-v="' + d + '" aria-label="' + lab + '" title="' + lab + '"' +
+        (off ? ' disabled' : '') + '><i class="fa-solid ' + icon + '" aria-hidden="true"></i></button>';
+    };
+    return '<span class="cc-pf-z">' + b(-1, 'fa-magnifying-glass-minus', 'Smaller', i <= 0) +
+      '<button type="button" class="cc-pf-z__n" data-cc-act="pf-zoom" data-v="0" title="Back to the whole line">' + Math.round(z * 100) + '%</button>' +
+      b(1, 'fa-magnifying-glass-plus', 'Bigger', i >= _CC_ZOOMS.length - 1) + '</span>';
+  }
+  // The picture fits by its HEIGHT, so a share of the box is not a share of
+  // what is on screen: 150% of the box was 2.8 times the line as seen. The
+  // markup's width is a first guess that keeps a repaint from flashing; once
+  // the picture is laid out this sets the span to that many times the width
+  // it fits at, so the per-cent means what it says.
+  function _ccPfZoomApply() {
+    var z = _ccPfZoom();
+    var boxes = document.querySelectorAll('#ccRoot .cc-pf__im, #sbmSheet .cc-pf__im, #sbmSheet .cc-ps-orig__im');
+    Array.prototype.forEach.call(boxes, function (box) {
+      var sp = box.querySelector('span'), img = sp && sp.querySelector('img');
+      if (!sp || !img) return;
+      sp.classList.remove('is-zoom'); sp.style.width = '';
+      if (z <= 1) return;
+      var fit = img.getBoundingClientRect().width;
+      if (!fit) { sp.classList.add('is-zoom'); sp.style.width = (z * 100) + '%'; return; }
+      sp.classList.add('is-zoom');
+      sp.style.width = Math.round(fit * z) + 'px';
+    });
+  }
+  // Zoomed in, the bar being looked at is what should be on screen.
+  function _ccPfSight() {
+    setTimeout(function () {
+      _ccPfZoomApply();
+      var box = document.querySelector('#ccRoot .cc-pf__im, #sbmSheet .cc-pf__im, #sbmSheet .cc-ps-orig__im');
+      if (!box) return;
+      var m = box.querySelector('i.is-cur') || box.querySelector('.cc-ps-orig__cur') || box.querySelector('i');
+      if (!m) { box.scrollLeft = 0; return; }
+      var b = box.getBoundingClientRect(), r = m.getBoundingClientRect();
+      box.scrollLeft += (r.left + r.width / 2) - (b.left + b.width / 2);
+      box.scrollTop += (r.top + r.height / 2) - (b.top + b.height / 2);
+    }, 30);
+  }
   function _ccPfInner() {
     var S = _ccS, q = S.pf, ps = _ccScLive(_ccSongOf(S.sid)).pass, p = ps.filter(function(x) { return x.id === q.id; })[0], all = _ccPfList(ps); if (!p) return '';
     var o = _ccPfLine(p, q.t), bar = _ccL().passBar(p.meter), nos = _ccScBars(ps), no = nos[p.id] + Math.floor(q.t / bar + 0.01) + (p.pick ? 0 : 1), said = p.pick && q.t < bar - 0.01 ? 'the pickup' : 'bar ' + no, here = (p.chk || []).some(function(k) { return k.t === q.t; });
     var at = function(t) { var k = Math.round((t - o.t) / bar), a = o.x[k], b = o.x[k + 1]; return a == null || b == null || b <= a ? null : 'left:' + (a / 10) + '%;width:' + ((b - a) / 10) + '%'; };
     var marks = !o ? '' : (p.chk || []).filter(function(k) { return k.t >= o.t - 0.01 && k.t < o.end - 0.01 && k.t !== q.t; }).map(function(k) { var a = at(k.t); return a ? '<i style="' + a + '"></i>' : ''; }).join('') + (at(q.t) ? '<i class="is-cur' + (here ? '' : ' is-ok') + '" style="' + at(q.t) + '"></i>' : '');
     var b = function(act, v, icon, words, cls, off) { return '<button type="button" class="cc-btn cc-btn--sm' + (cls || '') + '" data-cc-act="' + act + '" data-v="' + v + '"' + (off ? ' disabled' : '') + '>' + (icon ? '<i class="fa-solid ' + icon + '" aria-hidden="true"></i>' : '') + words + '</button>'; };
-    return (o ? '<div class="cc-pf__im"><span><img src="' + escapeHtml(_ccPfUrl(o.u)) + '" alt="The songsheet, the line with ' + said + '">' + marks + '</span></div>' : '<p class="cc-pf__none">There is no picture of the songsheet for this part.</p>') +
-      '<div class="cc-pf__r"><b>' + escapeHtml(String(p.name || 'This part').replace(/\s*\(bars? [^)]*\)$/i, '')) + ', ' + said + '</b>' +
+    return (o ? '<div class="cc-pf__im"><span' + _ccPfZoomSpan() + '><img src="' + escapeHtml(_ccPfUrl(o.u)) + '" alt="The songsheet, the line with ' + said + '">' + marks + '</span></div>' : '<p class="cc-pf__none">There is no picture of the songsheet for this part.</p>') +
+      '<div class="cc-pf__r"><b>' + escapeHtml(String(p.name || 'This part').replace(/\s*\(bars? [^)]*\)$/i, '')) + ', ' + said + '</b>' + _ccPfZoomHtml() +
       (here ? b('pf-ok', '', 'fa-check', 'It is right', ' cc-pf__ok') : '') + b('pf-step', '-1', 'fa-chevron-left', '', '', false).replace('<button', '<button aria-label="The bar before" title="The bar before"') + b('pf-step', '1', 'fa-chevron-right', '', '', false).replace('<button', '<button aria-label="The next bar" title="The next bar"') +
       (all.length ? b('pf-next', '', '', 'Next<span class="cc-pf__w"> to check</span> <em>' + all.length + '</em>', ' cc-btn--go') : '<span class="cc-pf__done"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Every marked bar is checked</span>') + '</div>';
   }
@@ -78831,6 +78892,7 @@ var WO = (function() {
     // the same line still: its picture stays, only the marks move
     if (im && old && im.src === was) im.replaceWith(old);
     el.innerHTML = ''; while (t.firstChild) el.appendChild(t.firstChild);
+    _ccPfSight();
     var ps = _ccScLive(_ccSongOf(S.sid)).pass, n = document.querySelector('#ccRoot [data-cc-act="pf-on"] .cc-pf__n'), left = _ccPfList(ps).length;
     if (n) { n.textContent = left; n.hidden = !left; }
     ps.forEach(function(p) {
@@ -78853,6 +78915,8 @@ var WO = (function() {
   }
   function _ccPfAct(act, v) {
     var S = _ccS, ps = _ccScLive(_ccSongOf(S.sid)).pass, q = S.pf;
+    // the picture's own size, in either strip
+    if (act === 'pf-zoom') { _ccPfZoomStep(+v || 0); if (S.view === 'pedit' && S.pd) _ccPsRedraw(); else _ccPfPaint(); _ccPfZoomApply(); _ccPfSight(); return; }
     if (act === 'pf-on') { S.scKeep = _ccScAt(); if (q) _ccPfOn(false); else _ccPfOn(true); _ccPaint(); if (S.pf) { S.scKeep = { id: S.pf.id, t: S.pf.t, f: 0.12 }; _ccScDrawn(null); } return; }
     if (!q) return;
     var i = ps.findIndex(function(p) { return p.id === q.id; }), all = _ccPfList(ps), after = function(k) { var j = ps.findIndex(function(p) { return p.id === k.id; }); return j > i || (j === i && k.t > q.t + 0.01); };
@@ -78866,6 +78930,7 @@ var WO = (function() {
       var next = all.filter(after)[0], w = _ccPfWhere(ps[i], q.t);
       ps.forEach(function(p, j) { var ts = (p.chk || []).filter(function(k) { return j === i ? k.t === q.t : w && _ccPfWhere(p, k.t) === w; }).map(function(k) { return k.t; }); if (ts.length) _ccPfDone(p.id, ts); });
       if (next) _ccPfTo(next.id, next.t, true); else _ccPfPaint([q.id]);
+      _ccPfSight();
     }
   }
   // Bars looked at: marked no more, here at once and on the song a moment
@@ -177317,6 +177382,20 @@ window.LHC_Offline = (function () {
   @media (hover: none) and (pointer: coarse) {
     .asm-read-btn { padding: 6px 13px; }   /* a finger, not a mouse */
   }
+</style>
+<style id="lhc-sheet-zoom-css">
+/* The songsheet's picture, zoomed: the span is widened and the box scrolls.
+   The marks on it are placed by their share of the span, so they follow. */
+.cc-pf-z { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; vertical-align: middle; }
+.cc-pf-z .cc-mini { width: 26px; height: 26px; }
+.cc-pf-z__n { min-width: 46px; height: 26px; padding: 0 4px; font: 600 11.5px/1 inherit; color: #3f3a30;
+  background: #fff; border: 1px solid #ded7c9; border-radius: 6px; cursor: pointer; }
+.cc-pf-z__n:hover { background: #f6f2e9; }
+.cc-pf__im span.is-zoom, .cc-ps-orig__im span.is-zoom { max-width: none; }
+.cc-pf__im span.is-zoom img, .cc-ps-orig__im span.is-zoom img { width: 100%; max-width: none; max-height: none; height: auto; }
+.cc-pf__im, .cc-ps-orig__im { overflow: auto; }
+.cc-ps-orig__im span.is-zoom img { min-width: 0; }
+@media (max-width: 640px) { .cc-pf-z { margin-left: 2px; } .cc-pf-z__n { min-width: 40px; } }
 </style>
 <style id="lhc-pedit-orig-css">
 /* The songsheet's own line, over the staff, while its notes are put right. */

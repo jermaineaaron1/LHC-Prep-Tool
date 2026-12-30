@@ -8954,6 +8954,21 @@ const CASES = [
     s => s.replace("    var wide = o.a == null || o.b == null || o.b <= o.a || o.b - o.a > .6;", () => "    var wide = o.a == null || o.b == null || o.b <= o.a;")],
   ["scan-edit-notes-harness.js", "turning the songsheet off hides its button too",
     s => s.replace("    if (!on) return '<div class=\"cc-ps-orig is-off\">' + tg + '</div>';", () => "    if (!on) return '';")],
+  // the songsheet's picture, zoomed (gotcha 243)
+  ["scan-edit-notes-harness.js", "a size the device offers is not among them",
+    s => s.replace("  var _CC_ZOOMS = [1, 1.5, 2, 3, 4, 6];", () => "  var _CC_ZOOMS = [1];")],
+  ["scan-edit-notes-harness.js", "a size nobody offers is taken from the device",
+    s => s.replace("    return _CC_ZOOMS.indexOf(v) > -1 ? v : 1;", () => "    return v || 1;")],
+  ["scan-edit-notes-harness.js", "bigger runs off the end of the sizes",
+    s => s.replace("    i = Math.max(0, Math.min(_CC_ZOOMS.length - 1, i + d));", () => "    i = i + d;")],
+  ["scan-edit-notes-harness.js", "the per-cent button does not go back to the whole line",
+    s => s.replace("    if (!d) { _ccPfZoomSet(1); return 1; }", () => "    if (!d) return _ccPfZoom();")],
+  ["scan-edit-notes-harness.js", "the picture's span is never widened",
+    s => s.replace("  function _ccPfZoomSpan() { var z = _ccPfZoom(); return z > 1 ? ' class=\"is-zoom\" style=\"width:' + (z * 100) + '%\"' : ''; }", () => "  function _ccPfZoomSpan() { return ''; }")],
+  ["scan-edit-notes-harness.js", "the buttons carry a name the page does not read",
+    s => s.replace("data-cc-act=\"pf-zoom\" data-v=\"' + d + '\"", () => "data-cc-act=\"pf-zoom\" data-d=\"' + d + '\"")],
+  ["scan-edit-notes-harness.js", "the strip leaves the zoom off its picture",
+    s => s.replace("'<div class=\"cc-ps-orig__im\"><span' + _ccPfZoomSpan() + '>", () => "'<div class=\"cc-ps-orig__im\"><span>")],
 ];
 
 let caught = 0, missed = 0, stale = 0;
