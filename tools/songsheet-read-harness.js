@@ -649,8 +649,18 @@ section('8c. two voices a second apart');
   check('the upper head on the RIGHT is one chord\u2019s second, not two voices', cut([[518, 160, 2], [503, 169, 1]]), ['109..190']);
   check('heads too far apart to be side by side are left alone', cut([[503, 160, 2], [560, 169, 1]]), ['109..190']);
   check('heads more than a step or two apart are left alone', cut([[503, 130, 6], [518, 169, 1]]), ['109..190']);
-  check('a short stem is never cut', cut([[503, 150, 2], [518, 158, 1]], 140, 175), ['140..175']);
+  // short, but with a pair that would otherwise qualify: only the span says no
+  check('a short stem is never cut', cut([[503, 160, 2], [518, 164, 1]], 140, 185), ['140..185']);
+  // a head at an end, AND a pair in the middle: only the end says no
+  check('a head at an end stops it even with a pair in the middle',
+    cut([[503, 115, 4], [503, 160, 2], [518, 169, 1]]), ['109..190']);
+  // the lower half 15px, under the 1.2 spaces a stem needs
+  check('a half too short to be a stem stops it', cut([[503, 160, 2], [518, 175, 1]]), ['109..190']);
   check('one head alone leaves it alone', cut([[503, 160, 2]]), ['109..190']);
+  // The cut has to REACH the chords: read from the source, since a drawn
+  // pair makes one ink blob and there is nothing to cut end to end.
+  check('chords() reads the stems through the cut', /\n  function chords\(T, st, hd, bars\) \{[\s\S]{0,120}unmerge\(st, hd\)\.forEach\(function \(s\) \{/.test(RSRC), true);
+
 }
 
 done();

@@ -14699,8 +14699,12 @@ the anon key -- verify as `postgres`, not as the app.
       met again in the same file.
     `tools/songsheet-read-harness.js` section 8c runs `unmerge` over the
     real stem and heads and over every way it must refuse, plus the
-    overshoot end to end; 9 of its checks fail on the reader before. 9
-    mutation cases.
+    overshoot end to end, and reads `chords()`'s own source for the call --
+    without that, a mutation that stops the cut being CALLED is invisible to
+    checks that run it directly. 12 of its checks fail on the reader before.
+    8 mutation cases. The non-pair overshoot limit (`.9` of a space) is NOT
+    among them: it is the rule as it already stood, and a drawn figure for
+    it is read as no head at all, so a case for it could not be caught.
 
 ## Quick Commands for Claude Code
 

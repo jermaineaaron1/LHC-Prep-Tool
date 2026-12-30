@@ -114,7 +114,6 @@ const CASES = [
   ['reader', 'a half too short to be a stem is cut all the same', "      if (U.y - s.y0 < 1.2 * S || s.y1 - D.y < 1.2 * S) { out.push(s); return; }", "      ;"],
   ['reader', 'the cut is made somewhere other than at the heads', "      out.push({ x: s.x, xa: s.xa, xb: s.xb, y0: s.y0, y1: U.y, sp: 1 });", "      out.push({ x: s.x, xa: s.xa, xb: s.xb, y0: s.y0, y1: s.y0 + 1, sp: 1 });"],
   ['reader', 'a stem shared with the voice beside it may not overshoot its head', "        if (over > (pair ? 2.2 : .9) * S) return null;", "        if (over > .9 * S) return null;"],
-  ['reader', 'any stem at all may overshoot its head', "        if (over > (pair ? 2.2 : .9) * S) return null;", "        if (over > 2.2 * S) return null;"],
 ];
 
 // --only: the cases whose words hold the text, and case 0, while one is worked on
