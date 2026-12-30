@@ -80,7 +80,9 @@ function staff(P, st, clef, key, notes, x0, x1, time) {
   P.glyph(clef, x0 + 40, P.row(st, 0));
   const off = clef === 'F' ? -2 : 0; let x = x0 + 88;
   [8, 5].slice(0, key).forEach((p) => { P.glyph('sharp', x, P.row(st, p + off)); x += 20; });
-  if (time) { P.glyph('d4', x + 26, P.row(st, 0)); P.glyph('d4', x + 26, P.row(st, 0) + 2 * S); }
+  // 'tight': the signature set hard against the clef, as a worn hymnal has
+  // it, where the clef's own matched width can overshoot onto it.
+  if (time) { const tx = time === 'tight' ? x0 + 70 : x + 26; P.glyph('d4', tx, P.row(st, 0)); P.glyph('d4', tx, P.row(st, 0) + 2 * S); }
   notes.forEach((n, i) => {
     const up = n.up != null ? n.up : (n.p[0] + n.p[n.p.length - 1]) / 2 < 4, ys = n.p.map((p) => P.row(st, p));
     ys.forEach((y, j) => {
@@ -661,6 +663,61 @@ section('8c. two voices a second apart');
   // pair makes one ink blob and there is nothing to cut end to end.
   check('chords() reads the stems through the cut', /\n  function chords\(T, st, hd, bars\) \{[\s\S]{0,120}unmerge\(st, hd\)\.forEach\(function \(s\) \{/.test(RSRC), true);
 
+}
+
+// ---- 9. the metre, line after line (gotcha 244) ----
+// The operator, 2026-12-30: a hymnal's 4/4 came out 3/4 from its third line
+// on, so the app played most of the hymn in the wrong metre. Two things did
+// it: the clef's matched width overshot onto the printed signature, so the
+// search began just past it; and a metre change with NOTHING printed cost a
+// flat 3, which a line's own fit easily beat.
+section('9. the metre holds across the lines');
+{
+  // four one-staff lines: the first prints 4/4 and fills it, the rest hold
+  // only three quarters each, so 3/4 fits them better bar by bar.
+  const P9 = page(1760), x0 = 90, x1 = 1410;
+  const four = [N(170, [0], 4), N(260, [1], 4), N(350, [2], 4), N(440, [3], 4),
+                N(610, [2], 4), N(700, [1], 4), N(790, [0], 4), N(880, [1], 4),
+                N(1050, [2], 4), N(1140, [3], 4), N(1230, [2], 4), N(1320, [1], 4)];
+  // the lines after it as missed notes leave them: the first bar fills four
+  // quarters, the two after it hold only three. Nothing is printed on them,
+  // so only the cost of changing metre keeps them with the line before -- and
+  // that cost has to grow with the line, or three bars of evidence beat it.
+  const three = [N(170, [0], 4), N(260, [1], 4), N(350, [2], 4), N(440, [3], 4),
+                 N(610, [2], 4), N(760, [1], 4), N(910, [0], 4),
+                 N(1050, [2], 4), N(1200, [3], 4), N(1350, [2], 4)];
+  [130, 530, 930, 1330].forEach((st, i) => {
+    staff(P9, st, 'G', 0, i ? three : four, x0, x1, i === 0);
+    P9.box(x0, st, x0 + 3, st + 4 * S);
+    P9.box(528.5, st, 531.5, st + 4 * S);
+    P9.box(968.5, st, 971.5, st + 4 * S);
+    P9.box(x1 - 3, st, x1, st + 4 * S);
+  });
+  const pg9 = R.page(P9.g.slice(), W, P9.H), D9 = R.score([pg9]);
+  const metres = pg9.systems.map((sy) => sy.run && sy.run.meter);
+  check('the first line reads the printed 4/4', (pg9.systems[0].run || {}).seen, '4/4');
+  check('...and every line after it stays 4/4', metres.join(' '), metres.map(() => '4/4').join(' '));
+  check('(there are four lines to hold)', pg9.systems.length, 4);
+}
+
+section('9b. the signature is looked for before the clef\'s matched end');
+{
+  // Measured on that hymnal: a bass staff's clef matched x 108-138 while its
+  // printed signature stood at x 123 (S = 16) -- the clef's own width
+  // overshot onto it, so a search beginning at the clef's end started PAST
+  // the signature and missed every one. Without that reading, 9's cost rule
+  // has nothing to hold on to and locks the page to whatever the bars vote
+  // for, which was 3/4 throughout.
+  // A drawn clef always matches cleanly, so no drawing reproduces the
+  // overshoot (tried: a smeared clef, at three widths and three signature
+  // positions -- old and new agreed on every one). What is pinned is the
+  // back-off itself, which must be a space or more.
+  const line = (RSRC.match(/var tx = Math\.round\(\(ks\.n[^;]*;/) || [''])[0];
+  const back = (line.match(/- ([\d.]+) \* S\), tm = timesig/) || [])[1];
+  check('a back-off is taken from the clef\'s end', !!back, true);
+  check('...of a space or more', +back >= 1, true);
+  const wide = (line.match(/tx \+ ([\d.]+) \* S/) || [])[1];
+  check('...and the window still reaches as far past the clef as it did', +wide - +back >= 5.5, true);
 }
 
 done();
