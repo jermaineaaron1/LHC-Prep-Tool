@@ -14706,6 +14706,35 @@ the anon key -- verify as `postgres`, not as the app.
     among them: it is the rule as it already stood, and a drawn figure for
     it is read as no head at all, so a case for it could not be caught.
 
+243. **The songsheet's picture zooms, and the per-cent means what it says.**
+    From the operator (2026-12-30), circling the Check strip's picture of the
+    sheet: "allow to zoom in and out the preview".
+    - **One setting for BOTH strips**, kept on the device
+      (`lhc_cc_sheet_zoom`, `_ccPfZoom` / `_ccPfZoomStep`, the sizes
+      `_CC_ZOOMS`): the Check strip over the notes (gotcha 224) and the
+      editor's (gotcha 241) show the same line from the same page, so one
+      zoom serves both and following it between them needs nothing.
+    - A size the page does not offer is read as the whole line, because
+      localStorage is editable by anyone at the machine.
+    - **The marks need no work.** A bar is marked as a share of the picture
+      (`left`/`width` in per cent), so widening the span zooms the marks with
+      it, and the box simply scrolls.
+    - **The picture fits by its HEIGHT, not its width** (`max-height: 30vh`),
+      so a share of the BOX is not a share of what is on screen: measured,
+      the first step to "150%" made the line **2.8 times** the size it had
+      been, because at fit it was 487px in a 931px box. `_ccPfZoomApply` sets
+      the span to that many times the width it FITS at, in px, once the
+      picture is laid out; the markup's per-cent width stays as a first guess
+      so a repaint does not flash. Measured after: 487 -> 731 -> 975 -> 1462,
+      which is 1.5, 2 and 3 exactly.
+    - **The buttons carry `data-v`**, not `data-d`: the dispatcher reads
+      `+b.getAttribute('data-v')` for every `pf-` act, so `data-d` arrived as
+      0 and every press meant "back to the whole line" -- the zoom did
+      nothing at all and said 100% while doing it. The harness pins the
+      attribute's name.
+    `tools/scan-edit-notes-harness.js` section 7 runs the sizes, the steps and
+    their ends, the span, the buttons and the strip; 7 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

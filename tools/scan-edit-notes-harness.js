@@ -71,7 +71,8 @@ if (EXPECT_BROKEN) {
 // ---- the engine, for normPass/passBar/passT ----
 const ENGINE = (() => { const i = SRC.indexOf('window.lhcChords = (function() {'); const j = SRC.indexOf('\n})();', i); return i < 0 || j < 0 ? '' : SRC.slice(i, j + 6); })();
 const FNS = ['_sscanPartFor', '_sscanSlice', '_sscanPark', '_sscanUnpark', '_sscanMount', '_sscanEditLine', '_sscanTookEdit', '_sscanReline',
-  '_ccPsScanNow', '_ccPsOrigOn', '_ccPsOrigSet', '_ccPsOrigHtml', '_ccPsOrigLine', '_ccPfLine', '_ccPfUrl'].map(inFn).join('\n');
+  '_ccPsScanNow', '_ccPsOrigOn', '_ccPsOrigSet', '_ccPsOrigHtml', '_ccPsOrigLine', '_ccPfLine', '_ccPfUrl',
+  '_ccPfZoom', '_ccPfZoomSet', '_ccPfZoomStep', '_ccPfZoomSpan', '_ccPfZoomHtml'].map(inFn).join('\n');
 
 const box = { console, Promise, setTimeout, Date, JSON, Object, Array, String, Number, Math, RegExp, Error, isNaN, parseInt, parseFloat };
 box.window = box;
@@ -251,6 +252,8 @@ section('6. the songsheet, in the editor');
   const g = (code) => A(code);
   // a parked scan: two lines of one part, each with its own picture
   // the device's own setting, which the strip's toggle keeps
+  // the sizes as the page itself lists them, not a copy
+  A((SRC.match(/^  var _CC_ZOOMS = \[[^\]]*\];/m) || ['var _CC_ZOOMS = [];'])[0]);
   A(`var _ls = {}; localStorage = { getItem: function (k) { return k in _ls ? _ls[k] : null; }, setItem: function (k, v) { _ls[k] = String(v); } };`);
   A(`_sscanParked = { pics: [{ src: 'blob:line-1' }, { src: 'blob:line-2' }],
        res: { parts: [{ from: 1, to: 8, name: 'Verse 1' }],
@@ -282,6 +285,43 @@ section('6. the songsheet, in the editor');
   check('the editor puts the strip above the staff', /html \+= _ccPsOrigHtml\(D\);\r?\n\s*if \(st\) return html \+ _ccStEditHtml/.test(EDHTML), true);
   check('a part from no songsheet shows no strip',
     g(`_ccPsOrigHtml({ p: _ccL().normPass({ id: 'x', meter: '4/4', bars: 2, notes: [] }), cur: 0 })`), '');
+}
+
+// ---- 7. the songsheet's picture, zoomed (gotcha 243) ----
+// The operator, 2026-12-30: "allow to zoom in and out the preview". One
+// setting for both strips, kept on the device; the marks are placed by their
+// share of the picture, so widening its span zooms them with it.
+section('7. zooming the songsheet');
+{
+  const z = (code) => A(code);
+  A(`_ccPfZoomSet(1);`);
+  check('it starts at the whole line', z('_ccPfZoom()'), 1);
+  check('...and the span wears no width', z('_ccPfZoomSpan()'), '');
+  check('bigger steps up', [z('_ccPfZoomStep(1)'), z('_ccPfZoom()')], [1.5, 1.5]);
+  check('...and the span is widened to match', z('_ccPfZoomSpan()'), ' class="is-zoom" style="width:150%"');
+  z('_ccPfZoomStep(1); _ccPfZoomStep(1); _ccPfZoomStep(1); _ccPfZoomStep(1);');
+  check('it stops at the largest', z('_ccPfZoom()'), 6);
+  check('...and cannot go past it', z('_ccPfZoomStep(1)'), 6);
+  check('smaller steps down', z('_ccPfZoomStep(-1)'), 4);
+  check('the per-cent button goes back to the whole line', z('_ccPfZoomStep(0)'), 1);
+  check('...and cannot go under it', z('_ccPfZoomStep(-1)'), 1);
+  // the dispatcher reads data-v, so that is what the buttons must carry
+  check('the buttons carry the value the page reads', /data-cc-act="pf-zoom" data-v="/.test(z('_ccPfZoomHtml()')), true);
+  check('the buttons say the size', /<button[^>]*data-v="0"[^>]*>100%<\/button>/.test(z('_ccPfZoomHtml()')), true);
+  check('...and smaller is greyed at the whole line', /data-v="-1"[^>]*disabled/.test(z('_ccPfZoomHtml()')), true);
+  z('_ccPfZoomSet(6);');
+  check('...and bigger is greyed at the largest', /data-v="1"[^>]*disabled/.test(z('_ccPfZoomHtml()')), true);
+  // section 6 left the scan unparked; put one back for the strip itself
+  A(`_sscanParked = { pics: [{ src: 'blob:line-1' }],
+       res: { parts: [{ from: 1, to: 8, name: 'Verse 1' }],
+              lines: [{ p: {}, from: 1, to: 4, bars: [{ no: 1, a: 0, b: .24 }] }] } };`);
+  z('_ccPfZoomSet(2);');
+  check('the strip carries the zoom into its picture', /<span class="is-zoom" style="width:200%"><img/.test(z('(DS.cur = 0, _ccPsOrigHtml(DS))')), true);
+  check('...and its buttons', /data-cc-act="pf-zoom"/.test(z('_ccPsOrigHtml(DS)')), true);
+  z('_ccPfZoomSet(1);');
+  // a size nobody offers is not taken from the device
+  z(`localStorage.setItem('lhc_cc_sheet_zoom', '37')`);
+  check('a size the page does not offer reads as the whole line', z('_ccPfZoom()'), 1);
 }
 
 done();
