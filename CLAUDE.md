@@ -14365,6 +14365,84 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/library-sheet-harness.js` section 8 drives `_libAttach` itself.
     9 cases in `tools/mutation-test.js`.
 
+237. **One person edits a song at a time, and every other screen is told
+    within seconds.** From the operator (2026-12-30): "I accidentally
+    overwritten her version of Auld Lang Syne. I did it because I didn't see
+    the changes that she made ... when some edits the master copy in the songs
+    library and if another user is also at the same song, same page (editing
+    page) please warn the person that it's edited or being edited and lock the
+    editing window and mention it's because someone else is editing. And also
+    make sure the new version gets refresh fast so the users can see the
+    changes"; and, of Margaret, "when she adds a song, she has to do it twice".
+    Read off the live data first: `song_versions` for Auld Lang Syne is EMPTY,
+    so it was no "Overwrite the Master Copy" (that always keeps what it
+    replaces, gotcha 46) but a plain library save, which keeps nothing. Its
+    words are in no order, songbook or log -- **unrecoverable**, and that is
+    the measure of the fault.
+    - **The Edit Song form wrote every column but the words blind.**
+      `updateForm` guarded `lyrics` (gotcha 95) and sent `title`, `artist`,
+      `key`, `theme`, `season`, `style`, `tempo`, `youtube`, `attachments`,
+      `scripture`, `bpm`, `time_signature` and `service_suitability` straight
+      from the form's own copy, with no read and no check. A form opened
+      before somebody else's save wrote their work away without a word. Now
+      `opts.opened` carries every FORM_COLUMN as the form opened on it, the
+      stored row is READ first, and `lhcSongFieldsMerge` (pure, beside
+      `SBQ_SONGS`) settles each column by gotcha 196's rule: not changed here
+      -> take what is stored and do not write it; changed only here -> write
+      it; changed both ways to the same value -> nothing to do; changed both
+      ways differently -> a CLASH, and **nothing at all is written** (code
+      `changed`, `e.fields` naming the columns, `e.stored` the row), so the
+      form keeps its values and the person chooses. A column missing from
+      `opened` is left as stored, never written blind. `lhcSongFieldSame`
+      compares by kind: the words by `sameWords`, a list in order, a document
+      whatever order jsonb gives its keys (gotcha 120), nothing and '' as one
+      nothing. **Two contracts, told apart**: `opts.opened` is "write only what
+      changed here"; `opts.openedLyrics` alone is the older "guard the words,
+      write the rest", kept for a caller that knows no better. A save with
+      nothing of its own writes nothing, so `last_edited` does not move and
+      no device is told of a change there was none of.
+      **`display_style` is read and merged on every path**, since it is
+      written whole (gotcha 92).
+    - **The form holds the song, as the inline lyrics editor has since
+      2026-11-13.** `_asmEditLock` claims `sbedit:<song>` through
+      `WO.sbLibHold`; refused, the window OPENS and is locked
+      (`_asmSetEditLocked`): a banner naming who has it, every field and
+      button disabled but the ways out (`data-asm-keep` on the X and Cancel,
+      which keep their look while the rest go grey). **The hold is given back
+      in `closeModal` itself**, not on the buttons: a hold nothing releases
+      locks that song for everybody until the page is reloaded.
+    - **A change landing while the form is open is said, never applied under
+      the person** (`window.lhcSongEditedElsewhere`, and
+      `window.lpSayChangedElsewhere` for the preview's inline editor): who,
+      what they changed in words, that saving now would put theirs in your
+      place, with **See theirs** (fill the form again from the song as it
+      stands) and **Keep mine**. A window already locked keeps the plainer
+      word rather than both. The preview NOT being typed in simply shows the
+      new words with a toast.
+    - **The library listens** (`_sfStartSongLive`, on `lhc-song-library`, the
+      channel LCD Projection already used): it was broadcast for the words
+      alone and only the LCD listened, so the Songs page showed a stale song
+      until the whole app was reloaded -- which is how one person came to
+      overwrite another's without ever seeing it.
+      `_announceSongChange(id, lyrics, cols)` now names the columns written
+      and who wrote them; `_sfSongChanged` takes the words from the news and
+      reads anything else back (`SBQ_SONGS.getOne`), then redraws the list,
+      the stats, the LCD's library and whoever has the song open. A song this
+      device has never seen makes it read the library.
+    - **"She has to add a song twice"**: `saveNewSong` hung its hand-over off
+      `loadSongs().then(...)` with no rejection path, so on a weak connection
+      the song was created, the toast said "Song added successfully!", and it
+      never reached the section or songbook it was being added from. There is
+      no duplicate in the library because she then added the song that was
+      already there. The hand-over now runs either way, says when the library
+      could not be read again, and puts the song this device just made into
+      `STATE.songs` itself so the hand-over can find it.
+    `tools/song-edit-guard-harness.js` checks it (71 checks: the merge field
+    kind by field kind, `updateForm` against a stand-in songs table as two
+    devices, the library taking a change in, the lock and both warnings over a
+    small DOM, and the hand-over run with the read failing; 66 of them fail on
+    the source before), with 14 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
