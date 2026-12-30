@@ -3117,8 +3117,11 @@ const CASES = [
   ['songs-data-loss-harness.js', 'the Edit Song form writes the whole row again',
     s => s.replace('    SBQ_SONGS.updateForm(songData, { opened: _asmOpenedFor(songId), openedLyrics: _asmOpenedLyrics }).then(function(result) {', '    SBQ_SONGS.update(songData).then(function(result) {')],
   ['songs-data-loss-harness.js', 'the form writes the choir parts flag it never knew',
+    // Every path that builds the patch, since which one a caller takes
+    // depends on what it knows (gotcha 238's restructure).
     s => s.replace("      SBQ_SONGS.FORM_COLUMNS.forEach(function(k) { all[k] = row[k]; });", "      Object.keys(row).forEach(function(k) { if (k !== 'id') all[k] = row[k]; });")
-          .replace("      var m = lhcSongFieldsMerge(row, d, opened, SBQ_SONGS.FORM_COLUMNS);", "      var m = lhcSongFieldsMerge(row, d, opened, SBQ_SONGS.FORM_COLUMNS); Object.keys(row).forEach(function(k) { if (k !== 'id') m.patch[k] = row[k]; });")],
+          .replace("        SBQ_SONGS.FORM_COLUMNS.forEach(function(k) { m.patch[k] = row[k]; });", "        Object.keys(row).forEach(function(k) { if (k !== 'id') m.patch[k] = row[k]; });")
+          .replace("        m = lhcSongFieldsMerge(row, d, opened, SBQ_SONGS.FORM_COLUMNS);", "        m = lhcSongFieldsMerge(row, d, opened, SBQ_SONGS.FORM_COLUMNS); Object.keys(row).forEach(function(k) { if (k !== 'id') m.patch[k] = row[k]; });")],
   ['songs-data-loss-harness.js', 'the appearance controls replace the whole style',
     s => s.replace("  currentDisplayStyle = Object.assign({}, (currentDisplayStyle && typeof currentDisplayStyle === 'object') ? currentDisplayStyle : {},\r\n    { lyricFont: lf,", "  currentDisplayStyle = Object.assign({}, {},\r\n    { lyricFont: lf,")],
   ['songs-data-loss-harness.js', 'a standalone book forgets its Choir / Lyrics view on save',
