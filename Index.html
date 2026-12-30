@@ -12194,7 +12194,7 @@ Amazing grace, how sweet the sound"></textarea>
           </span>
           Edit Song
         </h3>
-        <button id="closeEditSongBtn" class="lhc-pill-button" title="Close" style="flex-shrink:0;"><i class="fa-solid fa-xmark"></i></button>
+        <button id="closeEditSongBtn" class="lhc-pill-button" title="Close" style="flex-shrink:0;" data-asm-keep="1"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
       <input type="hidden" id="editSongId">
@@ -12517,7 +12517,7 @@ Amazing grace, how sweet the sound"></textarea>
         </button>
         <div class="asm-validity" aria-live="polite"></div>
         <div style="display:flex;gap:8px;align-items:center;">
-          <button id="cancelEditSongBtn" class="lhc-pill-button"><i class="fa-solid fa-xmark mr-1"></i> Cancel</button>
+          <button id="cancelEditSongBtn" class="lhc-pill-button" data-asm-keep="1"><i class="fa-solid fa-xmark mr-1"></i> Cancel</button>
           <button id="saveEditSongBtn" class="roster-action-btn primary"><i class="fa-solid fa-floppy-disk mr-1"></i> Save Changes</button>
         </div>
       </div>
@@ -15832,6 +15832,44 @@ function _lpRenderEditLivePreview() {
 // text. Does not call refreshSongSlidesInOrder(): that's only for keeping an
 // ALREADY-OPEN Worship Order in sync while editing from within an order/
 // songbook context, which the other lyrics-only editors don't do either.
+// Somebody else saved this song while its preview is open here. The words
+// are not swapped under a person who is typing: the editor says so and
+// offers theirs, exactly as the Edit Song form does (gotcha 237).
+window.lpSayChangedElsewhere = function(song, who, cols) {
+  if (!song || !currentLyricsPreviewSong || currentLyricsPreviewSong.id !== song.id) return;
+  var modal = document.getElementById('lyricsPreviewModal');
+  if (!modal || !modal.classList.contains('show')) return;
+  var editing = !!STATE.lyricsPreviewEditMode;
+  var body = modal.querySelector('.modal-content') || modal;
+  var bar = document.getElementById('lpChangedNotice');
+  if (!editing) {
+    // Not being typed in: the preview simply shows the new words, and says so
+    // quietly rather than in a bar that has to be dismissed.
+    if (bar) bar.remove();
+    if (typeof renderLyricsPreviewContent === 'function') renderLyricsPreviewContent();
+    showToast((who ? who + ' just updated ' : 'Somebody just updated ') + '\u201c' + (song.title || 'this song') + '\u201d', 'info', { duration: 6000 });
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'lpChangedNotice';
+    body.insertBefore(bar, body.firstChild);
+  }
+  bar.className = 'asm-notice asm-notice--changed';
+  bar.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> '
+    + (who ? '<strong>' + escapeHtml(who) + '</strong> just changed this song' : 'This song was just changed somewhere else')
+    + '. Saving now would put yours in their place. '
+    + '<button type="button" class="asm-notice__btn" onclick="lpSeeTheirs()">See theirs</button>'
+    + '<button type="button" class="asm-notice__btn asm-notice__btn--ghost" onclick="lpKeepMine()">Keep mine</button>';
+};
+window.lpSeeTheirs = function() {
+  var bar = document.getElementById('lpChangedNotice'); if (bar) bar.remove();
+  lyricsPreviewToggleInlineEdit(false);
+  if (typeof renderLyricsPreviewContent === 'function') renderLyricsPreviewContent();
+  showToast('The song as it stands is showing. What you had typed is gone from the editor.', 'info', { duration: 7000 });
+};
+window.lpKeepMine = function() { var bar = document.getElementById('lpChangedNotice'); if (bar) bar.remove(); };
+
 function lyricsPreviewToggleInlineEdit(enter) {
   var song = currentLyricsPreviewSong;
   if (!song) return;
@@ -23540,6 +23578,8 @@ var _asmEditingKey = '';
 // The words the edit form was opened with: the save writes them only if they
 // were changed in the form (SBQ_SONGS.updateForm).
 var _asmOpenedLyrics = null;
+var _asmOpenedRow = null;      // every field as the Edit Song form opened on it
+var _asmOpenedId = '';
 
 // Matches a key to one of a dropdown's options by note rather than by
 // spelling. Used by both forms: the scan fills the add form through it, and
@@ -33034,6 +33074,17 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     }
     // Closed without saving: whatever wanted the new song does not get one.
     if (modalId === 'addSongModal') window._lhcNewSongThen = null;
+    // The Edit Song form holds the song while it is open (gotcha 237), so
+    // every way out of it -- the X, Cancel, the backdrop, a save that closed
+    // it -- gives the song back to whoever wants it next. In closeModal
+    // rather than on the buttons: a hold nothing releases locks that song
+    // for everybody until this page is reloaded.
+    if (modalId === 'editSongModal') {
+      _asmOpenedRow = null; _asmOpenedId = ''; _asmEditLocked = false;
+      var _n = document.getElementById('asmEditNotice'); if (_n) _n.remove();
+      if (modal) _asmSetEditLocked(modal, false, '');
+      if (window.WO && typeof WO.sbLibLetGo === 'function') WO.sbLibLetGo();
+    }
   }
 
   function generateOrderTitle(date) {
@@ -37573,6 +37624,10 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     // Kept so the save can tell "no key" from "a key I could not display".
     _asmEditingKey = String(song.key || '');
     _asmOpenedLyrics = String(song.lyrics || '');
+    // Every field as it stands now, so the save writes only what was changed
+    // in this form and leaves another device's edits alone (gotcha 237).
+    _asmOpenedRow = (typeof songToRow === 'function') ? songToRow(song) : null;
+    _asmOpenedId = song.id;
     $('editSongTempo').value = song.tempo || '';
     $('editSongTheme').value = song.theme || '';
     // Migration-backed fields. bpm uses '' rather than 0 for unset.
@@ -37622,7 +37677,108 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     }
 
     openModal('editSongModal');
+    // Somebody else editing this song: the window opens, says who has it and
+    // takes no typing, rather than letting two people write over each other
+    // (the operator, 2026-12-30). The hold is given back by closeModal.
+    _asmEditLock(song);
   }
+
+  // ---- one person edits a song at a time ----------------------------------
+  // The inline lyrics editor has held the song since 2026-11-13; this form
+  // never did, so two people could each have it open and the last to save
+  // won every field (gotcha 237).
+  var _asmEditLocked = false;
+  function _asmEditLock(song) {
+    var W = window.WO, box = document.getElementById('editSongModal');
+    if (!box) return;
+    var mine = !W || typeof W.sbLibHold !== 'function' || W.sbLibHold(song);
+    _asmEditLocked = !mine;
+    var who = (!mine && typeof W.sbEditWho === 'function') ? W.sbEditWho(song.id) : 'Someone else';
+    _asmSetEditLocked(box, !mine, who);
+  }
+  function _asmSetEditLocked(box, on, who) {
+    box.classList.toggle('asm-locked', !!on);
+    var fields = box.querySelectorAll('input, textarea, select, button');
+    Array.prototype.forEach.call(fields, function(el) {
+      if (el.hasAttribute('data-asm-keep')) return;   // Cancel, and the X
+      if (on) { if (!el.disabled) { el.disabled = true; el.setAttribute('data-asm-off', '1'); } }
+      else if (el.getAttribute('data-asm-off')) { el.disabled = false; el.removeAttribute('data-asm-off'); }
+    });
+    var bar = box.querySelector('#asmEditNotice');
+    if (!on) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'asmEditNotice';
+      var head = box.querySelector('.modal-content') || box;
+      head.insertBefore(bar, head.firstChild);
+    }
+    bar.className = 'asm-notice asm-notice--locked';
+    bar.innerHTML = '<i class="fa-solid fa-lock"></i> <strong>' + escapeHtml(who) + '</strong> is editing this song right now, so it cannot be changed here. '
+      + 'It is yours as soon as they close it.';
+  }
+
+  // What the Edit Song form opened on, for this song only: a row remembered
+  // for another song is no comparison at all, and writing against it would
+  // make every field look changed.
+  function _asmOpenedFor(id) {
+    return (_asmOpenedRow && _asmOpenedId === id) ? _asmOpenedRow : null;
+  }
+  var _ASM_FIELD_NAMES = { title: 'The title', artist: 'The artist', theme: 'The themes', key: 'The key',
+    tempo: 'The tempo', style: 'The style', season: 'The seasons', lyrics: 'The words',
+    scripture: 'The scripture', youtube: 'The videos', attachments: 'The documents',
+    time_signature: 'The time signature', bpm: 'The tempo in beats', service_suitability: 'What it suits' };
+  function _asmFieldName(col) { return _ASM_FIELD_NAMES[col] || col; }
+
+  // ---- somebody else saved this song while it is open here ---------------
+  // Called from the library's live listener. The window says so rather than
+  // changing under the person: nothing they have typed is touched, and See
+  // theirs fills the form again from what is stored (gotcha 237).
+  window.lhcSongEditedElsewhere = function(song, p, cols) {
+    if (!song || !song.id) return;
+    var who = (p && p.who) ? String(p.who) : '';
+    // the Edit Song form
+    var box = document.getElementById('editSongModal');
+    if (box && box.classList.contains('show') && _asmOpenedId === song.id) _asmSayChanged(box, song, who, cols);
+    // the preview's inline Lyrics editor, which has the words open
+    if (typeof window.lpSayChangedElsewhere === 'function') {
+      try { window.lpSayChangedElsewhere(song, who, cols); } catch (e) { console.error(e); }
+    }
+  };
+  function _asmSayChanged(box, song, who, cols) {
+    var names = (cols || []).map(_asmFieldName).filter(Boolean);
+    var bar = document.getElementById('asmEditNotice');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'asmEditNotice';
+      var head = box.querySelector('.modal-content') || box;
+      head.insertBefore(bar, head.firstChild);
+    }
+    if (bar.classList.contains('asm-notice--locked')) return;   // already read-only: that word is plainer
+    bar.className = 'asm-notice asm-notice--changed';
+    bar.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> '
+      + (who ? '<strong>' + escapeHtml(who) + '</strong> just changed this song' : 'This song was just changed somewhere else')
+      + (names.length ? ' (' + escapeHtml(names.join(', ')).toLowerCase() + ')' : '')
+      + '. Saving now would put yours in their place. '
+      + '<button type="button" class="asm-notice__btn" onclick="asmSeeTheirs()">See theirs</button>'
+      + '<button type="button" class="asm-notice__btn asm-notice__btn--ghost" onclick="asmKeepMine()">Keep mine</button>';
+  }
+  // Fills the form again from the song as it now stands, so what is on screen
+  // is what is stored and a save after it writes nothing of anybody else's.
+  function asmSeeTheirs() {
+    var id = _asmOpenedId;
+    var fresh = (STATE.songs || []).find(function(x) { return x && x.id === id; });
+    if (!fresh) { closeModal('editSongModal'); return; }
+    openEditSongModal(fresh);
+    showToast('The form now shows the song as it stands. What you had typed is gone from it.', 'info', { duration: 7000 });
+  }
+  // Their change stays stored; this form goes on with what was typed, and the
+  // save will refuse any field they changed that was changed here too.
+  function asmKeepMine() {
+    var bar = document.getElementById('asmEditNotice');
+    if (bar && !bar.classList.contains('asm-notice--locked')) bar.remove();
+  }
+  window.asmSeeTheirs = asmSeeTheirs;
+  window.asmKeepMine = asmKeepMine;
 
   // Small readers for the migration-backed fields, shared by add and edit so
   // the two forms cannot diverge.
@@ -37744,7 +37900,7 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     showLoader(true);
     // Only the columns the form owns (SBQ_SONGS.updateForm): a full-row write
     // blanked the choir parts flag, the use count and the dates.
-    SBQ_SONGS.updateForm(songData, { openedLyrics: _asmOpenedLyrics }).then(function(result) {
+    SBQ_SONGS.updateForm(songData, { opened: _asmOpenedFor(songId), openedLyrics: _asmOpenedLyrics }).then(function(result) {
       // Words left as they were opened were not written: the list keeps the
       // song's own, which the refetch below brings.
       if (result && result.wordsKept) { var _was = (STATE.songs || []).find(function(x) { return x && x.id === songId; }); if (_was) songData.lyrics = _was.lyrics; }
@@ -37761,13 +37917,17 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
     }).catch(function(err) {
       console.error(err);
       if (err && err.code === 'changed') {
-        // Nothing was written. The form stays open with its words, and the
-        // song's own are the ones it now counts as opened on, so a second
-        // Save is a choice made knowing.
+        // Nothing was written. The form stays open with its values, and what
+        // is stored becomes what it counts as opened on, so a second Save is
+        // a choice made knowing.
         _asmOpenedLyrics = String(err.stored || '');
+        if (err.row) _asmOpenedRow = Object.assign({}, _asmOpenedRow || {}, err.row);
         var _s = (STATE.songs || []).find(function(x) { return x && x.id === songId; });
         if (_s) _s.lyrics = err.stored || '';
-        showToast('These words were changed somewhere else since you opened this song, so nothing was saved. Your words are still in the form: Save again to put yours in their place, or Cancel to keep theirs.', 'warning', { duration: 12000 });
+        var names = (err.fields || []).map(_asmFieldName).filter(Boolean);
+        var what = names.length ? names.join(', ') : 'This song';
+        showToast(what + (names.length === 1 ? ' was' : ' were') + ' changed somewhere else since you opened this song, so nothing was saved. '
+          + 'Yours are still in the form: Save again to put yours in their place, or Cancel to keep theirs.', 'warning', { duration: 14000 });
         return;
       }
       showToast('Failed to update song', 'error');
@@ -38969,14 +39129,31 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
         window.resetNewSongData();
       }
 
-      loadSongs().then(function() {
-        // Refresh WO song popup if it's open so the new song appears immediately
+      // The hand-over runs whether or not the library could be read again:
+      // it used to hang off loadSongs()'s `then` alone, so on a weak
+      // connection the song was created, the toast said so, and it never
+      // reached the section or songbook it was being added from -- which is
+      // why somebody adding a song had to do it twice (gotcha 237). The song
+      // this device just made is put into the list itself, so the hand-over
+      // can find it even with the read gone.
+      var _hand = function() {
         var popup = document.getElementById('woSongPopup');
         if (popup && popup.classList.contains('show') && window.WO) {
           if (window.WO.woPopupPopulateFilters) window.WO.woPopupPopulateFilters();
           if (window.WO.woPopupApplyFilters)   window.WO.woPopupApplyFilters();
         }
-        if (typeof _then === 'function') { try { _then(songData.id); } catch (e) { console.error(e); } }
+        if (typeof _then !== 'function') return;
+        var have = (STATE.songs || []).some(function(s) { return s && s.id === songData.id; });
+        if (!have) {
+          var mine = (typeof normalizeSong === 'function') ? normalizeSong(songData) : songData;
+          if (mine) { STATE.songs = (STATE.songs || []).concat([mine]); window.STATE = STATE; }
+        }
+        try { _then(songData.id); } catch (e) { console.error(e); }
+      };
+      loadSongs().then(_hand, function(err) {
+        console.error(err);
+        showToast('The song was added, but the library could not be read again just now.', 'warning', { duration: 8000 });
+        _hand();
       });
     }).catch(function(err) {
       console.error(err);
@@ -39018,6 +39195,9 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
       // to pick up songs added or edited later, since loadSongs() is the one
       // place the library is refreshed.
       if (typeof WO !== 'undefined' && WO.lcdRefreshLibrary) WO.lcdRefreshLibrary();
+      // Listening starts once there is a client to listen with; it is a
+      // no-op after the first time.
+      _sfStartSongLive();
       $('backendStatus').textContent = 'Backend: Connected ✓';
       $('backendStatus').style.color = '#86efac';
       // Deep link: ?song=SONG_ID → open that song's preview (standalone, not paired with ?media=)
@@ -41673,6 +41853,59 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   window.showAllSongs = showAllSongs;   // Expose for All Songs button
   window.clearSongSearch = clearSongSearch; // Expose for Clear button
   window.showToast = showToast; // Expose globally for other modules
+  // ---- a song changed on another device ----------------------------------
+  // The library listens on the same channel LCD Projection does, so a song
+  // somebody else edits appears here within a second or two rather than at
+  // the next reload of the whole app -- which is how one person came to
+  // overwrite another's work without ever seeing it (gotcha 237).
+  var _sfLiveCh = null, _sfLiveAt = {};
+  function _sfSongChanged(p) {
+    if (!p || !p.id) return;
+    var songs = STATE.songs || [];
+    var s = songs.find(function(x) { return x && x.id === p.id; });
+    if (!s) { loadSongs(); return; }                  // a song added elsewhere
+    _sfLiveAt[p.id] = p.at || Date.now();
+    // The words come with the news; anything else is read back, since the
+    // broadcast says only WHICH columns moved.
+    var cols = Array.isArray(p.cols) ? p.cols : (p.lyrics == null ? [] : ['lyrics']);
+    var words = p.lyrics == null ? null : String(p.lyrics);
+    var wordsMoved = words != null && !SBQ_SONGS.sameWords(s.lyrics, words);
+    if (wordsMoved) s.lyrics = words;
+    var others = cols.filter(function(k) { return k !== 'lyrics'; });
+    var done = function() {
+      _sfSongLiveRedraw(s, p, cols);
+    };
+    if (!others.length) { done(); return; }
+    SBQ_SONGS.getOne ? SBQ_SONGS.getOne(p.id).then(function(fresh) {
+      if (fresh) { Object.keys(fresh).forEach(function(k) { if (k !== 'id') s[k] = fresh[k]; }); }
+      done();
+    }, done) : done();
+  }
+  function _sfSongLiveRedraw(s, p, cols) {
+    if (typeof renderSongs === 'function') renderSongs(_sfListIsShowing());
+    if (typeof renderSongStats === 'function') renderSongStats();
+    if (typeof WO !== 'undefined' && WO.lcdRefreshLibrary) WO.lcdRefreshLibrary();
+    // The song open in front of somebody: its preview, and the window they
+    // may be typing in, which must say so rather than quietly change under
+    // them (window.lhcSongEditedElsewhere).
+    if (typeof window.lhcSongEditedElsewhere === 'function') {
+      try { window.lhcSongEditedElsewhere(s, p, cols); } catch (e) { console.error(e); }
+    }
+  }
+  function _sfStartSongLive() {
+    try {
+      if (_sfLiveCh) return;
+      var sb = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+      if (!sb) return;
+      _sfLiveCh = sb.channel('lhc-song-library', { config: { broadcast: { self: false } } });
+      _sfLiveCh.on('broadcast', { event: 'song-lyrics-changed' }, function(msg) {
+        _sfSongChanged(msg && msg.payload);
+      }).subscribe();
+    } catch (e) { _sfLiveCh = null; }
+  }
+  window.lhcSongLiveStart = _sfStartSongLive;
+  window.lhcSongChangedHere = _sfSongChanged;
+
   window.setActiveView = setActiveView; // Expose for top nav bar (per screenshot 297/298)
   // Songs and orders read again where the reader stands, for the offline
   // bar's Refresh (window.lhcRefreshHere): loadAllData without its toast and
@@ -46715,6 +46948,40 @@ window.lhcPrayerDoc = (function() {
   return { parse: parse, startYear: startYear, pdfLines: pdfLines, head: head };
 })();
 
+// A song's fields, merged the way an order's row is (gotcha 196): a field
+// this form did not change takes whatever is stored, so another device's
+// edit to it is never written over; a field changed here goes in while
+// nobody else changed it; changed on both sides to different values is a
+// CLASH, and the whole save is refused rather than half of it written.
+// Pure, so tools/song-field-merge-harness.js can run it.
+function lhcSongFieldSame(col, a, b) {
+  if (a == null && b == null) return true;
+  if (col === 'lyrics') return SBQ_SONGS.sameWords(a, b);
+  var plain = function(x) { return x === null || x === undefined || x === '' || (Array.isArray(x) && !x.length); };
+  if (plain(a) && plain(b)) return true;
+  if (typeof a === 'object' || typeof b === 'object') return window.lhcJsonSame ? window.lhcJsonSame(a, b) : JSON.stringify(a) === JSON.stringify(b);
+  return String(a) === String(b);
+}
+function lhcSongFieldsMerge(mine, stored, opened, cols) {
+  var patch = {}, clashes = [], took = [], unknown = [];
+  (cols || []).forEach(function(k) {
+    var m = mine ? mine[k] : undefined, d = stored ? stored[k] : undefined;
+    var base = (opened && Object.prototype.hasOwnProperty.call(opened, k)) ? opened[k] : undefined;
+    // No record of what this form opened on for that field: it cannot be
+    // told whether the form changed it, and writing it blind is the whole
+    // fault being fixed -- so it is left as stored.
+    if (!(opened && Object.prototype.hasOwnProperty.call(opened, k))) { unknown.push(k); return; }
+    var changedHere = !lhcSongFieldSame(k, m, base);
+    var changedThere = !lhcSongFieldSame(k, d, base);
+    if (!changedHere) { if (changedThere) took.push(k); return; }      // theirs stands
+    if (!changedThere) { patch[k] = m; return; }                       // only mine moved
+    if (lhcSongFieldSame(k, m, d)) return;                             // both, to the same thing
+    clashes.push(k);
+  });
+  return { patch: patch, clashes: clashes, took: took, unknown: unknown };
+}
+window.lhcSongFieldsMerge = lhcSongFieldsMerge;
+
 var SBQ_SONGS = {
   _sb: function() { return getSupabaseClient(); },
 
@@ -46725,6 +46992,18 @@ var SBQ_SONGS = {
       .then(function(r) {
         if (r.error) throw new Error(r.error.message);
         return (r.data || []).map(normalizeSongFromSupabase).filter(Boolean);
+      });
+  },
+
+  // One song, read fresh and normalised as getAll normalises: for taking in
+  // a change another device made without reading the whole library.
+  getOne: function(id) {
+    var sb = SBQ_SONGS._sb();
+    if (!sb || !id) return Promise.reject(new Error('Supabase not ready'));
+    return sb.from('songs').select('*').eq('id', id).maybeSingle()
+      .then(function(r) {
+        if (r.error) throw new Error(r.error.message);
+        return r.data ? normalizeSongFromSupabase(r.data) : null;
       });
   },
 
@@ -46788,46 +47067,79 @@ var SBQ_SONGS = {
   FORM_COLUMNS: ['title', 'artist', 'theme', 'key', 'tempo', 'style', 'season', 'lyrics', 'scripture', 'youtube', 'attachments',
                  'time_signature', 'bpm', 'service_suitability'],
   APPEARANCE_KEYS: ['lyricFont', 'lyricSize', 'lyricColor', 'chordFont', 'chordSize', 'chordColor'],
-  // opts.openedLyrics: the words the form opened on. Words left as they were
-  // opened are not written -- written, they put back anything saved to the
-  // song since the form opened -- and words changed here AND stored changed
-  // since are refused (code 'changed', the stored words on it) rather than
-  // either being lost (review, 2026-11-13).
+  // opts.opened: every FORM_COLUMN as the form opened on it, so the save
+  // writes only what was changed HERE. It used to write the whole set from
+  // the form's own copy and check the words alone, so a key, theme, title or
+  // link another device had set since was silently written over -- which is
+  // how Margaret's Auld Lang Syne went on 2026-12-29 (gotcha 237). A field
+  // changed on both sides to different values is a clash: nothing at all is
+  // written (code 'changed', e.fields naming them, e.stored the row), so the
+  // form keeps its values and the person chooses.
+  // opts.openedLyrics is still read, for a caller that knows only the words.
   updateForm: function(song, opts) {
     var sb = SBQ_SONGS._sb();
     if (!sb) return Promise.reject(new Error('Supabase not ready'));
-    var row = songToRow(song), id = row.id, patch = {};
+    var row = songToRow(song), id = row.id;
     if (!id) return Promise.reject(new Error('updateForm needs a song id'));
-    SBQ_SONGS.FORM_COLUMNS.forEach(function(k) { patch[k] = row[k]; });
-    patch.last_edited = new Date().toISOString();
-    var opened = (opts && opts.openedLyrics != null) ? String(opts.openedLyrics) : null;
-    var untouched = opened != null && SBQ_SONGS.sameWords(row.lyrics, opened);
-    if (untouched) delete patch.lyrics;
+    var o = opts || {};
+    var opened = o.opened && typeof o.opened === 'object' ? o.opened : null;
+    if (!opened && o.openedLyrics != null) opened = { lyrics: String(o.openedLyrics) };
     var look = (song.display_style && typeof song.display_style === 'object') ? song.display_style : null;
     var eraGiven = Object.prototype.hasOwnProperty.call(song, 'era');
-    var cols = [];
+    var cols = SBQ_SONGS.FORM_COLUMNS.slice();
     if (look || eraGiven) cols.push('display_style');
-    if (opened != null && !untouched) cols.push('lyrics');
-    var styled = !cols.length ? Promise.resolve() : sb.from('songs').select(cols.join(',')).eq('id', id).maybeSingle().then(function(r) {
+    // Two contracts, told apart on purpose. `opened` is the full set and
+    // means "write only what changed here". `openedLyrics` alone is the
+    // older one -- guard the words, write the rest -- and is kept for a
+    // caller that knows no better; the Edit Song form passes the full set.
+    var wordsOnly = !o.opened && o.openedLyrics != null;
+    // Read whatever has to be compared with, and nothing is ever written
+    // without that read: `display_style` is written WHOLE, so the stored one
+    // is the only safe base for it (gotcha 92), whichever contract applies.
+    if (!opened && !look && !eraGiven) {
+      var all = {};
+      SBQ_SONGS.FORM_COLUMNS.forEach(function(k) { all[k] = row[k]; });
+      return SBQ_SONGS._formWrite(sb, id, all, song, { clashes: [], took: [] });
+    }
+    return sb.from('songs').select(cols.join(',')).eq('id', id).maybeSingle().then(function(r) {
       if (r.error) throw new Error(r.error.message);
       var d = r.data || {};
-      if (cols.indexOf('lyrics') !== -1 && !SBQ_SONGS.sameWords(d.lyrics, opened) && !SBQ_SONGS.sameWords(d.lyrics, row.lyrics)) {
-        var e = new Error('the words were changed somewhere else since this form opened');
-        e.code = 'changed'; e.stored = d.lyrics || ''; throw e;
+      var m;
+      if (!opened) {
+        // No record of what was opened on at all: every column as before.
+        m = { patch: {}, clashes: [], took: [], unknown: [] };
+        SBQ_SONGS.FORM_COLUMNS.forEach(function(k) { m.patch[k] = row[k]; });
+      } else {
+        m = lhcSongFieldsMerge(row, d, opened, SBQ_SONGS.FORM_COLUMNS);
+        // The older contract: every other column is this form's, as it was.
+        if (wordsOnly) m.unknown.forEach(function(k) { m.patch[k] = row[k]; });
+        if (m.clashes.length) {
+          var e = new Error('changed somewhere else since this form opened: ' + m.clashes.join(', '));
+          e.code = 'changed'; e.fields = m.clashes; e.stored = d.lyrics == null ? '' : d.lyrics; e.row = d; throw e;
+        }
       }
-      if (cols.indexOf('display_style') === -1) return;
-      var cur = (d.display_style && typeof d.display_style === 'object') ? d.display_style : {};
-      patch.display_style = _songStyleWithEra(look ? SBQ_SONGS.withAppearance(cur, look) : cur, song);
+      if (look || eraGiven) {
+        var cur = (d.display_style && typeof d.display_style === 'object') ? d.display_style : {};
+        m.patch.display_style = _songStyleWithEra(look ? SBQ_SONGS.withAppearance(cur, look) : cur, song);
+      }
+      return SBQ_SONGS._formWrite(sb, id, m.patch, song, m);
     });
+  },
+  _formWrite: function(sb, id, patch, song, m) {
+    // Nothing of this form's own changed: no write at all, so `last_edited`
+    // does not move and no other device is told of a change there was none of.
+    var keys = Object.keys(patch);
+    if (!keys.length) return Promise.resolve({ success: true, row: {}, wordsKept: true, took: m.took, wrote: [] });
+    patch.last_edited = new Date().toISOString();
     var write = function() { return sb.from('songs').update(patch).eq('id', id); };
-    return styled.then(write).then(function(r) {
+    return write().then(function(r) {
       // the scripture column, on a database from before it
       if (r.error && r.error.message && r.error.message.indexOf('scripture') >= 0) { delete patch.scripture; return write(); }
       return r;
     }).then(function(r) {
       if (r.error) throw new Error(r.error.message);
-      if (patch.lyrics !== undefined) SBQ_SONGS._announceSongChange(id, patch.lyrics);
-      return { success: true, row: patch, wordsKept: untouched };
+      SBQ_SONGS._announceSongChange(id, patch.lyrics === undefined ? null : patch.lyrics, keys);
+      return { success: true, row: patch, wordsKept: patch.lyrics === undefined, took: m.took, wrote: keys };
     });
   },
   // The same words, as far as a reader can tell (pure): line endings and
@@ -46875,15 +47187,23 @@ var SBQ_SONGS = {
   // no table replication enabled server-side, and it matches the channel
   // pattern already used elsewhere in this file. Best-effort — a failure here
   // must never break the save that just succeeded.
-  _announceSongChange: function(id, lyrics) {
+  // `cols` names the columns that were written, so a change to a key, a
+  // theme or a link is told of too -- it used to be sent only for the words,
+  // and only LCD Projection listened, so the song library showed a stale song
+  // until the whole app was reloaded (gotcha 237). `who` is the device's
+  // name, for the word the other screens show.
+  _announceSongChange: function(id, lyrics, cols) {
     try {
       var sb = SBQ_SONGS._sb();
       if (!sb || !id) return;
+      var who = '';
+      try { who = String((window.localStorage && localStorage.getItem('lhc_sbm_me')) || ''); } catch (e) {}
       var ch = sb.channel('lhc-song-library', { config: { broadcast: { self: false } } });
       ch.subscribe(function(status) {
         if (status !== 'SUBSCRIBED') return;
         ch.send({ type: 'broadcast', event: 'song-lyrics-changed',
-                  payload: { id: id, lyrics: lyrics == null ? null : String(lyrics), at: Date.now() } })
+                  payload: { id: id, lyrics: lyrics == null ? null : String(lyrics), at: Date.now(),
+                             cols: Array.isArray(cols) ? cols : null, who: who } })
           .then(function() { try { sb.removeChannel(ch); } catch (e) {} })
           .catch(function() { try { sb.removeChannel(ch); } catch (e) {} });
       });
@@ -46914,6 +47234,10 @@ var SBQ_SONGS = {
     return sb.from('songs').update(clean).eq('id', id)
       .then(function(r) {
         if (r.error) throw new Error(r.error.message);
+        // Said on the same channel as every other change, so a cover, a
+        // document or a flag set here shows on the other screens within
+        // seconds rather than at the next reload (gotcha 237).
+        SBQ_SONGS._announceSongChange(id, clean.lyrics === undefined ? null : clean.lyrics, Object.keys(clean));
         return { success: true };
       });
   },
@@ -128516,7 +128840,8 @@ var WO = (function() {
     sbmEdReorder: sbmEdReorder, sbmEdDragStart: sbmEdDragStart, sbmEdDragOver: sbmEdDragOver, sbmEdDrop: sbmEdDrop,
     sbmEdDragEnd: sbmEdDragEnd, sbmEdPreview: sbmEdPreview, sbmEdCancel: sbmEdCancel, sbmEdSave: sbmEdSave,
     sbmEdToText: sbmEdToText, sbOpenPartsDialog: sbOpenPartsDialog,
-    sbLibHold: sbLibHold, sbLibLetGo: sbLibLetGo, sbEditMayWrite: _sbEditMayWrite,
+    sbLibHold: sbLibHold, sbLibLetGo: sbLibLetGo, sbEditMayWrite: _sbEditMayWrite, sbEditWho: _sbEditWho,
+    sbEditLockedByOther: function(base) { return !!base && edIsLockedByOther(_sbEditKey(base)); },
     sbVoiceWrite: _sbVoiceWrite, sbLinesSig: _sbLinesSig,
     sbTranspose: sbTranspose,
     sbFlushSave: sbFlushSave,
@@ -176587,6 +176912,34 @@ window.LHC_Offline = (function () {
   @media (hover: none) and (pointer: coarse) {
     .asm-read-btn { padding: 6px 13px; }   /* a finger, not a mouse */
   }
+</style>
+<style id="lhc-song-lock-css">
+/* One person edits a song at a time: the word that says so, and the window
+   that cannot be typed in while somebody else has it (gotcha 237). Its own
+   block, at the top level, so it is not a phone-only rule (gotcha 114). */
+.asm-notice { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; font-size: .92rem; line-height: 1.45;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.asm-notice i { flex: 0 0 auto; }
+.asm-notice--locked { background: #fef3c7; border: 1px solid #f59e0b; color: #78350f; }
+.asm-notice--changed { background: #fee2e2; border: 1px solid #ef4444; color: #7f1d1d; }
+.asm-notice__btn { margin-left: auto; padding: 5px 12px; border-radius: 8px; border: 1px solid currentColor;
+  background: rgba(255,255,255,.75); color: inherit; font: inherit; font-size: .86rem; cursor: pointer; }
+.asm-notice__btn + .asm-notice__btn { margin-left: 6px; }
+.asm-notice__btn:hover { background: #fff; }
+.asm-notice__btn--ghost { background: transparent; }
+/* Nothing in a locked form takes a pointer but the ways out of it. */
+#editSongModal.asm-locked .modal-body { opacity: .62; }
+#editSongModal.asm-locked input,
+#editSongModal.asm-locked textarea,
+#editSongModal.asm-locked select { cursor: not-allowed; }
+/* A disabled button that still looks live is worse than no lock: it reads as
+   the app ignoring a press. The two ways out keep their look. */
+#editSongModal.asm-locked button[disabled] { opacity: .45; filter: grayscale(.6); cursor: not-allowed; }
+#editSongModal.asm-locked button[data-asm-keep] { opacity: 1; filter: none; cursor: pointer; }
+@media (max-width: 640px) {
+  .asm-notice { font-size: .86rem; padding: 9px 11px; }
+  .asm-notice__btn { margin-left: 0; }
+}
 </style>
 <style id="lhc-phone-fit-css">
 /* ================================================================

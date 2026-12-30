@@ -745,7 +745,10 @@ console.log('\n[service liturgies]');
     has(/var _then = window\._lhcNewSongThen;\r?\n\s*window\._lhcNewSongThen = null;/) &&
     SRC.indexOf('var _then = window._lhcNewSongThen;') > 0 &&
     SRC.indexOf('var _then = window._lhcNewSongThen;') < SRC.indexOf("closeModal('addSongModal');", SRC.indexOf('var _then = window._lhcNewSongThen;')) &&
-    has(/if \(typeof _then === 'function'\) \{ try \{ _then\(songData\.id\); \} catch \(e\) \{ console\.error\(e\); \} \}/));
+    // Since 2026-12-30 the hand-over is its own function, run whether or not
+    // the library could be read again (gotcha 237).
+    has(/try \{ _then\(songData\.id\); \} catch \(e\) \{ console\.error\(e\); \}/) &&
+    has(/loadSongs\(\)\.then\(_hand, function\(err\) \{/));
   check('...and a form closed without saving hands nothing over',
     has(/if \(modalId === 'addSongModal'\) window\._lhcNewSongThen = null;/));
   check('the pickers\' rows are told apart by a firmer border',

@@ -110,7 +110,12 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the fixes 
       removeChannel() {}
     };
   }
-  const songs = sb => new Function('getSupabaseClient', top('_songStyleWithEra') + '\n' + top('songToRow') + '\n' + sbqSrc.replace(/^\n/, '') + '\nreturn SBQ_SONGS;')(() => sb);
+  // updateForm merges field by field since 2026-12-30 (gotcha 237), so the
+  // pure merge it leans on comes in with it.
+  const songs = sb => new Function('getSupabaseClient',
+    'window = { lhcJsonSame: function(a, b) { return JSON.stringify(a) === JSON.stringify(b); } };\n'
+    + top('lhcSongFieldSame') + '\n' + top('lhcSongFieldsMerge') + '\n'
+    + top('_songStyleWithEra') + '\n' + top('songToRow') + '\n' + sbqSrc.replace(/^\n/, '') + '\nreturn SBQ_SONGS;')(() => sb);
   let row = { id: 's1', title: 'T', lyrics: 'theirs, saved at half past', display_style: { recInstruments: 4 } };
   let sb = fakeSb(row), S = songs(sb);
   let r = await S.updateForm({ id: 's1', title: 'New', lyrics: 'as opened at nine', era: '1990s' }, { openedLyrics: 'as opened at nine' });
@@ -130,7 +135,7 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the fixes 
   check('words changed only here are written (line endings are not a change)', row.lyrics === 'mine, typed at ten');
   check('the same words, pure', S.sameWords('a\r\nb  \n', 'a\nb') && !S.sameWords('a', 'b') && S.sameWords(null, ''));
   check('the form remembers what it opened on and hands it to the save',
-    /_asmOpenedLyrics = String\(song\.lyrics \|\| ''\);/.test(fn('openEditSongModal')) && /SBQ_SONGS\.updateForm\(songData, \{ openedLyrics: _asmOpenedLyrics \}\)/.test(fn('saveEditSong')));
+    /_asmOpenedLyrics = String\(song\.lyrics \|\| ''\);/.test(fn('openEditSongModal')) && /SBQ_SONGS\.updateForm\(songData, \{ opened: _asmOpenedFor\(songId\), openedLyrics: _asmOpenedLyrics \}\)/.test(fn('saveEditSong')));
   check('...and a refusal keeps the form open and says so', /err && err\.code === 'changed'[^]*?_asmOpenedLyrics = String\(err\.stored \|\| ''\);[^]*?showToast\([^]*?'warning'[^]*?return;/.test(fn('saveEditSong')));
 
   console.log('\n4. The song library\'s lyrics save checks what is stored');
@@ -237,7 +242,7 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the fixes 
   check('the song lock channel runs with no order open',
     /if \(!sb\) return;[^]*?_edEnsureSongChannel\(sb\);\n\s*if \(!oid\) \{ _edEnsureTimers\(\); return; \}/.test(ens) && /_edEnsureTimers\(\);\n  \}$/.test(ens) && /\n  function _edEnsureTimers\(\) \{\n    if \(!_edTimers\) \{/.test(SRC));
   check('the WO module hands the library its write, signature and hold',
-    /sbLibHold: sbLibHold, sbLibLetGo: sbLibLetGo, sbEditMayWrite: _sbEditMayWrite,\n\s*sbVoiceWrite: _sbVoiceWrite, sbLinesSig: _sbLinesSig,/.test(SRC));
+    /sbLibHold: sbLibHold, sbLibLetGo: sbLibLetGo, sbEditMayWrite: _sbEditMayWrite,[\s\S]{0,200}sbVoiceWrite: _sbVoiceWrite, sbLinesSig: _sbLinesSig,/.test(SRC));
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

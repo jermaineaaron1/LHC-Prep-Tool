@@ -99,7 +99,11 @@ function fakeSb(row, opts) {
   await S2.updateForm({ id: 'song_2', title: 'T', scripture: 'Jn 1' });
   check('a database without the scripture column: saved without it', row2.title === 'T' && !('scripture' in row2));
   check('withAppearance keeps every other key (pure)', J(S.withAppearance({ a: 1, lyricFont: 'x' }, { lyricFont: 'y', other: 2 })) === J({ a: 1, lyricFont: 'y' }));
-  check('the form\'s Save goes through it', /SBQ_SONGS\.updateForm\(songData(, \{ openedLyrics: _asmOpenedLyrics \})?\)\.then/.test(fn('saveEditSong')) && !/SBQ_SONGS\.update\(songData\)/.test(fn('saveEditSong')));
+  check('the form\'s Save goes through it', /SBQ_SONGS\.updateForm\(songData(, \{[^}]*\})?\)\.then/.test(fn('saveEditSong')) && !/SBQ_SONGS\.update\(songData\)/.test(fn('saveEditSong')));
+  // Since 2026-12-30 it also hands over every field as the form opened on it,
+  // so another device's edit to a field this form did not touch is not
+  // written over (gotcha 237).
+  check('...with the whole row it opened on, not the words alone', /updateForm\(songData, \{ opened: _asmOpenedFor\(songId\)/.test(fn('saveEditSong')));
   check('...and the list shown at once keeps the song\'s other style keys', /merged\.display_style = (_songStyleWithEra\()?SBQ_SONGS\.withAppearance\(prev\.display_style, saved\.display_style\)(, saved\))?;/.test(fn('_applySavedSongLocally')));
 
   console.log('\n2. The appearance controls keep the other keys');
