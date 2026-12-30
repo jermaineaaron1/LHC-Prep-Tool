@@ -97,6 +97,14 @@ const CASES = [
   ['reader', 'the sheet is shown as only the lines that were read', "if (!all.length) all = D.sys;", "all = D.sys;"],
   ['reader', 'a line is numbered by its place among the ones read', "l: e.B.SY.line != null ? e.B.SY.line : D.sys.indexOf(e.B.SY)", "l: D.sys.indexOf(e.B.SY)"],
   ['words', 'a title row comes back as words that are sung', "r.kind === 'playing' || r.kind === 'title' ? r.kind : 'lyrics'", "r.kind === 'playing' ? r.kind : 'lyrics'"],
+  // bar lines on a leaning page (gotcha 240)
+  ['reader', 'the staves must agree on the very same column', "if (Math.abs(z.x - q.x) < 1.4 * q.g && (!m", "if (Math.abs(z.x - q.x) < 0.08 * q.g && (!m"],
+  ['reader', 'a column as wide as a notehead counts as a bar line', "      if (r - l + 1 > .62 * g) continue;", "      if (r - l + 1 > 6 * g) continue;"],
+  ['reader', 'ink beside the column does not rule it out', "      if (Math.max(lo, hi) >= .3) continue;", "      if (Math.max(lo, hi) >= 9) continue;"],
+  ['reader', 'ink on one side alone is enough to call it clear', "      if (Math.max(lo, hi) >= .3) continue;", "      if (Math.min(lo, hi) >= .3) continue;"],
+  ['reader', 'a stem that carries on out of the system is a bar line', "      if (past >= .45) continue;", "      if (past >= 99) continue;"],
+  ['reader', 'the side facing the next staff is asked too', "spikes(P, col.map(function (f) { return f[k]; }), s, x0, k === 0, k === n - 1)", "spikes(P, col.map(function (f) { return f[k]; }), s, x0, true, true)"],
+  ['reader', 'the spikes are never matched across the staves at all', "    var SK = L.map(function (s, k) { return spikes(P,", "    var SK = []; var SKx = L.map(function (s, k) { return spikes(P,"],
 ];
 
 // --only: the cases whose words hold the text, and case 0, while one is worked on

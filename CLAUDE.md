@@ -14539,6 +14539,72 @@ the anon key -- verify as `postgres`, not as the app.
     cases. Three of those first passed against checks too weak to tell the
     mutation from the truth -- gotcha 124's lesson, met again.
 
+240. **A bar line is a narrow spike with clear paper either side; the two
+    staves of a photographed page do not agree on its column.** From the
+    operator (2026-12-30), comparing two songs: "the Jesus What a Wonderful
+    child came out really good, but the How Great Thou Art is really bad".
+    Wonderful Child was never scanned -- its `orig` is empty on all nine
+    parts, because it was typed in by hand from a PDF (gotcha 213) -- so the
+    two are hand-work and a photograph, not two scans. How Great Thou Art is
+    a photograph of a bilingual SATB hymnal, and it was bad: 24 of its 32
+    bars flagged, "Verse 1" holding 110 notes in 3 bars.
+    - **`bars()` found ONE bar line in a system that prints six.** It scores
+      a column by `across()` on every staff and keeps it only where `full >=
+      need` -- every staff filled at the very same x. Measured on that page:
+      in two of its three systems there were **no columns at all** where both
+      staves were filled at one x. The same bar line sat 5 to 17px apart in
+      the treble and the bass, because a page photographed at any angle
+      leans. With one bar a system the meter solver had nothing to work from
+      and chose 9/8 for a page that prints 4/4.
+    - **Three hypotheses were measured and dropped before the right one.**
+      A shear: the best lean over the staff's height was 2 to 4px and moved
+      the count of filled columns by two, so the lean is not in the probe.
+      Over-detection alone: there are 17 to 20 filled columns a staff, but
+      they are not the problem -- the agreement test is. Ink outside the
+      staff: it separates the bass's columns and not the treble's.
+    - **What separates them is the column's SHAPE** (`spikes`). A bar line is
+      a third of a space wide with the ink either side under .2; every other
+      column that filled the height was wider, or sat in a run of ink. Both
+      sides must be clear -- ink on one side alone is a notehead. Measured on
+      that page, narrow (`<= .62` of a space) plus clear (`< .3` within `.85`
+      of a space) gave EXACTLY the three bar lines of each staff of each
+      system, in both staves, with nothing else.
+    - **...and a bar line stops at the staff.** A stem carries on out of the
+      system, so the side FACING OUT is asked (above the top staff, below the
+      bottom one) over a short band from the staff's edge: every bar line
+      measured under .15 there, a tenor stem 1.00. Only the outward side: a
+      bar line through a brace runs on towards the staff below, and text
+      printed above a staff reaches .33 in a band further out, which is why
+      the wider band of the third dropped hypothesis was no use.
+    - **The staves are matched within a space and a half**, not at one x.
+      That tolerance is the whole fix; everything above is what makes it safe
+      to be that loose.
+    - It only ADDS to what `bars()` already found, so a clean PDF -- where
+      the old route works and a braced bar line runs between the staves -- is
+      untouched. A system of ONE staff is unchanged too: there `need` is 1,
+      so every filled column was already a bar line.
+    - **Measured** on the page itself: 1 bar a system -> 4, the meter 9/8 ->
+      4/4 (what it prints), 11 bars -> 19, 182 notes -> 220. On eight other
+      photographed systems the bar count moved toward the truth on every one
+      (How Great Thou Art's first system 2 -> 4 with 4/4 against a printed
+      4/4; its second 1 -> 3; the end of For the Beauty of the Earth 2 -> 5
+      against 5 drawn). No harness lost a check.
+    - Still bad, and said rather than left to be found: an SATB hymn
+      photographed off a bowed page still misreads rhythms inside the bars,
+      and a scan is only as good as the photograph. A PDF from a notation
+      program reads at about 98%.
+    `tools/songsheet-read-harness.js` section 8 draws a two-staff system whose
+    bar lines are inside each staff and offset by 0, 16 and 22px, with a
+    chord that fills the height, a stem with a notehead on one side, a stem
+    that leaves the system, and bar lines that run on into the brace; section
+    8b hands `spikes` a column profile and a page of its own, because a shape
+    cannot always be drawn to test one rule -- **a run of ink wider than the
+    lean overlaps its own copy in the other staff, and the older same-column
+    test then passes it whatever `spikes` says**. 14 of its checks fail on the
+    reader before. 7 mutation cases in `tools/songsheet-read-mutations.js`,
+    four of which first passed against a sheet too clean to tell them from
+    the truth -- gotcha 124's lesson, twice in two days.
+
 ## Quick Commands for Claude Code
 
 ```bash

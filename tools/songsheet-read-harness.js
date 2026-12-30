@@ -483,4 +483,106 @@ section('6. what the words\u2019 route makes of an answer');
   check('it takes no address to fetch, and stores nothing', /\bfetch\(|supabase|\burl\b/i.test(route.replace(/^\s*\/\/.*$/gm, '')), false);
 }
 
+// ---- 8. a leaning page: the staves disagree on where the bar line is ----
+// A hymnal photographed at any angle leans, so the same bar line sits at a
+// different x in the treble and the bass -- measured 5 to 17px apart on one
+// real page. Bar lines drawn INSIDE each staff, as a hymn prints them, so
+// nothing runs through the gap for the reader to lean on.
+function leaning(off, stem, brace) {
+  const P = page(700), x0 = 90, x1 = 1410, a = 150, b = a + 270;
+  const q = (xs, ps) => xs.map((x, i) => N(x, [ps[i]], 4));
+  staff(P, a, 'G', 2, q([300, 390, 480], [1, 2, 3]).concat(q([700, 790, 880], [4, 3, 2]), q([1100, 1190, 1280], [3, 2, 1])), x0, x1, true);
+  staff(P, b, 'F', 2, q([300, 480], [5, 6]).concat(q([700, 880], [7, 6]), q([1100, 1280], [5, 4])), x0, x1, true);
+  P.box(x0, a, x0 + 3, b + 4 * S);
+  // the two interior bar lines, each drawn only within its own staff, the
+  // lower staff's shifted left by `off`. With `brace` each runs on into the
+  // gap as a piano score's does -- which is why only the side facing OUT of
+  // the system may be asked whether the ink carries on past the staff.
+  [610, 1010].forEach((x) => {
+    P.box(x - 1.5, a, x + 1.5, a + 4 * S + (brace ? 1.6 * S : 0));
+    P.box(x - off - 1.5, b - (brace ? 1.6 * S : 0), x - off + 1.5, b + 4 * S);
+  });
+  // two things that fill a staff's height and are NOT bar lines, at the same
+  // column in both staves, so only their shape can tell them apart:
+  // a chord from the bottom line to the top, as wide as its noteheads
+  [[820, a], [820 - off, b]].forEach((q) => {
+    P.head(q[0], P.row(q[1], 0)); P.head(q[0], P.row(q[1], 8));
+    P.box(q[0] - 1.2, P.row(q[1], 8), q[0] + 1.2, P.row(q[1], 0));
+  });
+  // and a thin stem across the staff with a notehead on ONE side of it
+  [[1150, a], [1150 - off, b]].forEach((q) => {
+    P.box(q[0] - 1.2, q[1], q[0] + 1.2, q[1] + 4 * S);
+    P.head(q[0] - 0.62 * S, P.row(q[1], 1));
+  });
+  P.box(x1 - 3, a, x1, a + 4 * S); P.box(x1 - 3 - off, b, x1 - off, b + 4 * S);
+  // a note at each staff's far edge whose stem crosses the whole staff and
+  // carries on OUT of the system -- the top staff's up, the bass's down --
+  // with its head beside the stem, as an engraver draws it
+  if (stem) {
+    P.head(970 - 0.6 * S, P.row(a, 0)); P.box(970 - 1.2, a - 1.5 * S, 970 + 1.2, P.row(a, 0));
+    P.head(970 - off + 0.6 * S, P.row(b, 8)); P.box(970 - off - 1.2, P.row(b, 8), 970 - off + 1.2, b + 4 * S + 1.5 * S);
+  }
+  return { g: P.g, h: P.H };
+}
+const barsAt = (off, stem, brace) => {
+  const Q = leaning(off, stem, brace), g = R.page(Q.g.slice(), W, Q.h, null);
+  if (!g || !g.systems.length) return [];
+  // the reader works in its own levelled pixels, so this comes back to the
+  // page's own (as the two-page section's toP does)
+  return (g.systems[0].bars || []).filter((q) => !q.open).map((q) => Math.round(q.x * W / g.P.w));
+};
+section('8. a leaning page: the staves disagree on the column');
+const near = (got, want, tol) => want.every((x) => got.some((q) => Math.abs(q - x) <= (tol || 26)));
+{
+  const lv = barsAt(0);
+  check('level: both interior bar lines are found', near(lv, [610, 1010]), true);
+  const le = barsAt(16);
+  check('leaning 16px: both are still found', near(le, [602, 1002]), true);
+  check('...and no more than the bar lines drawn', le.length <= 3, true);
+  const hard = barsAt(22);
+  check('leaning 22px: still found', near(hard, [599, 999]), true);
+  // a lone stem that fills the height must not be taken for one
+  check('a chord that fills the staff is no bar line', le.some((q) => Math.abs(q - 812) <= 20), false);
+  check('a stem with a notehead on one side of it is no bar line', le.some((q) => Math.abs(q - 1142) <= 20), false);
+  const br = barsAt(16, false, true);
+  check('a leaning bar line that runs on into the brace is found', near(br, [602, 1002]), true);
+  const st = barsAt(16, true);
+  check('a stem that crosses the staff and leaves it is no bar line', st.some((q) => Math.abs(q - 970) <= 20), false);
+  check('...and the real bar lines are still found beside it', near(st, [602, 1002]), true);
+}
+
+// ---- 8b. what makes a column a bar line, column by column ----
+// spikes() is handed the staff's own run of across() readings, so the shapes
+// it has to tell apart can be written out exactly. (Drawn on a page they
+// cannot: a run of ink wider than the lean overlaps its own copy in the
+// other staff, and then the older same-column test passes it anyway.)
+section('8b. what makes a column a bar line');
+{
+  const WD = 400, HT = 160, YT = 40, GP = 16;
+  const blank = () => ({ d: new Float64Array(WD * HT), w: WD, h: HT, ink: 1 });
+  const paintAbove = (P, x) => { for (let j = Math.round(YT - 0.95 * GP); j <= Math.round(YT - 0.08 * GP); j++) for (let i = x - 1; i <= x + 1; i++) P.d[j * WD + i] = 1; };
+  const paintBelow = (P, x) => { for (let j = Math.round(YT + 4 * GP + 0.08 * GP); j <= Math.round(YT + 4 * GP + 0.95 * GP); j++) for (let i = x - 1; i <= x + 1; i++) P.d[j * WD + i] = 1; };
+  const ST = { x0: 0, x1: WD - 1, at: () => ({ y: YT, g: GP }) };
+  // a column profile: the floor everywhere, with the given runs laid over it
+  const prof = (runs) => { const a = new Array(WD).fill(0.15); runs.forEach((q) => { for (let i = q[0]; i <= q[1]; i++) a[i] = q[2]; }); return a; };
+  // a reader without it must fail these, not throw out of the whole run
+  const at = (P, a, up, dn) => {
+    try { return R.spikes(P || blank(), a, ST, 0, up === undefined ? true : up, dn === undefined ? true : dn).map((q) => q.x); }
+    catch (e) { return 'spikes() threw: ' + e.message; }
+  };
+  const SPIKE = [[100, 104, 0.95], [102, 102, 1]];
+  check('a narrow column with clear paper either side is a bar line', at(null, prof(SPIKE)), [102]);
+  check('...as wide as a notehead, it is not', at(null, prof([[90, 114, 0.95], [102, 102, 1]])), []);
+  check('...with ink on both sides, it is not', at(null, prof(SPIKE.concat([[92, 99, 0.6], [105, 112, 0.6]]))), []);
+  check('...with ink on one side only, it is not', at(null, prof(SPIKE.concat([[92, 99, 0.6]]))), []);
+  check('...with clear paper a space and a half out, it still is', at(null, prof(SPIKE.concat([[70, 80, 0.9]]))), [102]);
+  const up = blank(); paintAbove(up, 102);
+  check('ink carrying on above the top staff rules it out', at(up, prof(SPIKE), true, false), []);
+  check('...but not when that side faces the staff above it', at(up, prof(SPIKE), false, true), [102]);
+  const dn = blank(); paintBelow(dn, 102);
+  check('ink carrying on below the bottom staff rules it out', at(dn, prof(SPIKE), false, true), []);
+  check('...but not when that side faces the staff below it', at(dn, prof(SPIKE), true, false), [102]);
+  check('a column that does not fill the staff is never one', at(null, prof([[100, 104, 0.88]])), []);
+}
+
 done();

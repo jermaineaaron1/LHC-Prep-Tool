@@ -323,6 +323,39 @@
     }
     return out;
   }
+  // A bar line is a NARROW spike of ink with clear paper either side of it.
+  // A stem, or a chord that happens to fill the staff's height, is wider or
+  // sits in a run of ink. Measured on a photographed hymnal: every bar line
+  // was a third of a space wide with under .2 of ink either side, while
+  // every other column that filled the height was wider or had ink beside
+  // it. `a` is that staff's own run of across() readings, from x0.
+  function spikes(P, a, s, x0, up, dn) {
+    var out = [], i, t;
+    for (i = 0; i < a.length; i++) {
+      if (!(a[i] > .9)) continue;
+      for (t = -5; t <= 5; t++) if (a[i + t] !== undefined && a[i + t] > a[i]) break;
+      if (t <= 5) continue;
+      if (out.length && i - out[out.length - 1].i <= 5) continue;
+      var g = s.at(i + x0).g, l = i, r = i;
+      while (l > 0 && a[l - 1] > .5) l--;
+      while (r < a.length - 1 && a[r + 1] > .5) r++;
+      if (r - l + 1 > .62 * g) continue;
+      var win = Math.max(3, Math.round(.85 * g)), lo = 1, hi = 1;
+      for (t = 1; t <= win; t++) { if (a[l - t] !== undefined) lo = Math.min(lo, a[l - t]); if (a[r + t] !== undefined) hi = Math.min(hi, a[r + t]); }
+      // BOTH sides must be clear: ink on one side alone is a notehead.
+      if (Math.max(lo, hi) >= .3) continue;
+      // A bar line stops at the staff; a stem carries on out of it. Only the
+      // side that faces OUT of the system is asked, since a bar line through
+      // a brace runs on towards the staff below. Measured on that hymnal:
+      // every bar line under .15, a stem 1.00.
+      var y = s.at(i + x0), past = 0;
+      if (up) past = Math.max(past, stroke(P, i + x0, y.y - .95 * g, i + x0, y.y - .08 * g));
+      if (dn) past = Math.max(past, stroke(P, i + x0, y.y + 4 * g + .08 * g, i + x0, y.y + 4 * g + .95 * g));
+      if (past >= .45) continue;
+      out.push({ i: i, x: i + x0, g: g });
+    }
+    return out;
+  }
   function bars(P, sy) {
     var L = sy.staves.map(function (i) { return P.staves[i]; }), x0 = Math.max.apply(null, L.map(function (s) { return s.x0; })), x1 = Math.min.apply(null, L.map(function (s) { return s.x1; })), n = L.length, x, k;
     var col = [], gap = [];
@@ -345,6 +378,26 @@
     // (One at the end that does, where the rest do not, is a hymn's.)
     sy.pairs = joins.map(function (v) { return v > 0 && v >= most * .5 && v * 3 >= lone.length; });
     var P2 = inner.filter(function (p) { return sy.pairs.every(function (j, i) { return !j || gap[p.x][i] > .85; }); }).map(function (p) { return { x: p.x + x0, s: p.s }; });
+    // The staves of a hymn seldom agree on the column: a page photographed
+    // at any angle leans, and that lean measured 5 to 17px between the two
+    // staves of one system, so the test above -- both staves filled at the
+    // very same x -- found nothing at all on it. The spikes are matched
+    // within a space and a half instead.
+    var SK = L.map(function (s, k) { return spikes(P, col.map(function (f) { return f[k]; }), s, x0, k === 0, k === n - 1); });
+    (SK[0] || []).forEach(function (q) {
+      if (q.x - x0 <= 2.5 * S) return;
+      var at = [q.x];
+      var ok = SK.slice(1).every(function (o) {
+        var m = null;
+        o.forEach(function (z) { if (Math.abs(z.x - q.x) < 1.4 * q.g && (!m || Math.abs(z.x - q.x) < Math.abs(m.x - q.x))) m = z; });
+        if (m) at.push(m.x);
+        return !!m;
+      });
+      if (!ok) return;
+      var mid = at.reduce(function (a, b) { return a + b; }, 0) / at.length;
+      if (!P2.some(function (z) { return Math.abs(z.x - mid) < 1.4 * q.g; })) P2.push({ x: mid, s: 1 });
+    });
+    P2.sort(function (a, b) { return a.x - b.x; });
     // Two close together are one double bar.
     var B = [];
     P2.forEach(function (p) { var q = B[B.length - 1]; if (q && p.x - q.xb < 1.3 * S) { q.xb = p.x; q.dbl = true; } else B.push({ x: p.x, xb: p.x, dbl: false }); });
@@ -1942,7 +1995,7 @@
     };
   }
 
-  var api = { S: S, gutter: gutter, chinese: chinese, songs: songs, titleOf: titleOf, plan: plan, play: play, repeats: repeats, endings: endings, bare: bare, spot: spot, at: at, room: room, threads: threads, hairs: hairs, graces: graces, smallHead: smallHead, smallStem: smallStem, smallSign: smallSign, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf, desk: desk };
+  var api = { spikes: spikes, S: S, gutter: gutter, chinese: chinese, songs: songs, titleOf: titleOf, plan: plan, play: play, repeats: repeats, endings: endings, bare: bare, spot: spot, at: at, room: room, threads: threads, hairs: hairs, graces: graces, smallHead: smallHead, smallStem: smallStem, smallSign: smallSign, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf, desk: desk };
   root.LhcSongsheet = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // In a worker: { id, act, ... } in, { id, ok } or { id, err } out.
