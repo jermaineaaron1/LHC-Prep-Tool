@@ -14735,6 +14735,58 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/scan-edit-notes-harness.js` section 7 runs the sizes, the steps and
     their ends, the span, the buttons and the strip; 7 mutation cases.
 
+244. **The metre is read once and held: the printed time signature is looked
+    for before the clef's matched end, and an unprinted change costs the
+    whole line.** From the operator (2026-12-30), of How Great Thou Art
+    scanned from their hymnal: "the notes are similar and lyrics too ... but
+    the tempo differs", and "the timing in the starting bars does not add up
+    to 4/4".
+    - **The page was innocent.** Measured on it: C major throughout (no
+      sharps or flats on any system; the only ♯ is a courtesy one), 4/4, a
+      three-eighth pickup, then "God," a dotted quarter and five eighths --
+      exactly four beats, six syllables; the bar after it five syllables
+      filling four beats. What was wrong was the read: **five of its eight
+      lines came out 3/4**, so most of the hymn played in the wrong metre.
+    - **Two faults, and only both together fix it** (measured on the
+      operator's own photo): the printed 4/4 was never accepted, so every
+      line fell back to guessing from what its bars added up to; and a metre
+      change with nothing printed cost a flat 3, which a line's own fit beat.
+      Fixing the cost alone made it WORSE -- all seven lines 3/4, since the
+      guess then locks. Fixing both: 4/4 throughout, 30 of 34 bars a bar
+      long, against 7 of 25 before.
+    - **The clef's matched width overshoots onto the signature.** Measured: a
+      bass staff's clef matched x 108-138 while its printed 4/4 stood at x
+      123 (S = 16), so a search beginning at the clef's end started PAST it.
+      The search now backs off 1.2 spaces and reaches as far past the clef as
+      it did. A signature cannot lie inside a clef, so looking back costs
+      nothing.
+    - **A metre change is ALWAYS printed**, so one with nothing printed must
+      outweigh the line's own fit -- and that fit is summed over the line's
+      bars, so a flat cost is outvoted by any long line. It is now
+      `3 + 1.2 * bars`, which scales with the same thing the fit does.
+    - **A drawn clef always matches cleanly, so no drawing reproduces the
+      overshoot** (tried: a smeared clef at three widths against three
+      signature positions -- the old and new readers agreed on every one).
+      Section 9b pins the back-off itself and records the measurement;
+      section 9 draws four lines, the first printing 4/4 and filling it and
+      the rest left ambiguous by missed notes, and is only discriminating
+      when the lines are long enough -- with two bars a line the old flat
+      cost passes it too.
+    - **A photo's EXIF orientation is not in its pixels.** The uploaded
+      sheet is stored with orientation 3, so the browser (and the app's scan)
+      sees it the right way up while PIL, Node and anything else reading the
+      bytes sees it upside down. A whole afternoon's diagnosis -- that the
+      reader could not pair the treble and bass staves on this hymnal -- was
+      an artefact of reading it inverted: the right way up it pairs them
+      correctly (15 staves, 7 systems, G/F). Call `ImageOps.exif_transpose`
+      before measuring anything.
+    - **In this hymnal the lyrics sit BETWEEN a system's two staves** (three
+      verses of English and three of Chinese), so the within-system gap is
+      the BIG one (344-372 dots) and the gap to the next system the small
+      one (175-185). Do not assume the opposite.
+    `tools/songsheet-read-harness.js` sections 9 and 9b; 3 mutation cases in
+    `tools/songsheet-read-mutations.js`.
+
 ## Quick Commands for Claude Code
 
 ```bash

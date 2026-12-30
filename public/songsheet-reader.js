@@ -1095,7 +1095,12 @@
       var cl = clef(T, x0, x0 + 5.5 * S), ks = signs(T, cl.t, cl.x2 || x0 + 3 * S, bx[0]), st = Q[k].st, hd = Q[k].hd;
       // After a double bar the key may be another.
       var turns = []; bars.forEach(function (b, z) { if (z === bars.length - 1) return; var x = b.xb - T.x0 + 3, q = signs(T, cl.t, x, Math.min(x + 9 * S, bx[z + 1])); if (q.n && q.s / Math.abs(q.n) > .62 && (b.dbl || Math.abs(q.n) > 1)) turns.push({ bar: z + 1, n: q.n, x: x, x2: q.x }); });
-      var tx = Math.round((ks.n ? ks.x : cl.x2 || x0) - .2 * S), tm = timesig(T, tx, Math.round(tx + 6 * S)); if (tm && tm.s <= .62) tm = null;
+      // The clef's matched width can overshoot onto what follows -- measured
+      // on a hymnal, the bass staves' clefs ended 12 to 20 dots past the
+      // printed signature, so the search began just after it and every one
+      // was missed. A signature cannot lie inside the clef, so looking a
+      // space further back costs nothing and finds them.
+      var tx = Math.round((ks.n ? ks.x : cl.x2 || x0) - 1.2 * S), tm = timesig(T, tx, Math.round(tx + 7 * S)); if (tm && tm.s <= .62) tm = null;
       SY.staves.push({ time: tm, turns: turns, i: i, T: T, x0: x0, bx: bx, clef: cl, signs: ks, stems: st, hd: hd, paired: !!(sy.pairs[k] || sy.pairs[k - 1]) });
     });
     return SY;
@@ -1243,7 +1248,10 @@
   function cost(SY, b, BL) { var c = 0, n = 0; SY.staves.forEach(function (s) { var ev = s.cs.filter(function (q) { return q.bar === b; }).concat(s.rs.filter(function (r) { return r.bar === b; })).sort(function (x, y) { return x.hx - y.hx; }); if (!ev.length) return; c += Math.min(4, staffBar(ev, BL, null).c); n++; }); return n ? c / n : 0; }
   function meters(sys) {
     // What is printed after the key, and what the bars themselves add up to,
-    // line by line; it seldom changes, so a change has to be worth it.
+    // line by line; it seldom changes, so a change has to be worth it. A
+    // change is ALWAYS printed, so one with nothing printed must outweigh
+    // the whole line's own fit, which grows with its bars -- a flat 3 let a
+    // hymnal's 4/4 slide to 3/4 from its third line on, every line of it.
     var all = Object.keys(METERS).map(Number), prev = null, back = [];
     sys.forEach(function (SY) {
       var votes = {}; SY.staves.forEach(function (s) { var t = s.time; if (t) votes[t.t] = (votes[t.t] || 0) + t.s; });
@@ -1251,7 +1259,7 @@
       SY.seen = k && votes[k] > SY.staves.length * .53 ? k : null; SY.sure = k ? votes[k] / SY.staves.length : 0;
       var say = SY.seen && SY.seen.split('/'), sl = say ? Math.round(say[0] * 96 / say[1]) : 0;
       SY.costs = all.map(function (BL) { var c = 0; SY.bars.forEach(function (_, b) { c += cost(SY, b, BL); }); return c - (BL === sl ? (1 + .4 * SY.bars.length) * 1.5 : 0) + (BL === 192 || BL === 36 || BL === 120 || BL === 84 ? .6 : 0); });
-      var row = all.map(function (_, i) { var best = { c: prev ? 1e9 : 0, from: -1 }; if (prev) all.forEach(function (_, j) { var c = prev[j].c + (i === j ? 0 : SY.seen ? 1 : 3); if (c < best.c) best = { c: c, from: j }; }); return { c: best.c + SY.costs[i], from: best.from }; });
+      var row = all.map(function (_, i) { var best = { c: prev ? 1e9 : 0, from: -1 }; if (prev) all.forEach(function (_, j) { var c = prev[j].c + (i === j ? 0 : SY.seen ? 1 : 3 + 1.2 * SY.bars.length); if (c < best.c) best = { c: c, from: j }; }); return { c: best.c + SY.costs[i], from: best.from }; });
       back.push(row); prev = row;
     });
     if (!prev) return;
