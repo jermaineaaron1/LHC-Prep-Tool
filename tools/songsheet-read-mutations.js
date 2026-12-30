@@ -105,6 +105,16 @@ const CASES = [
   ['reader', 'a stem that carries on out of the system is a bar line', "      if (past >= .45) continue;", "      if (past >= 99) continue;"],
   ['reader', 'the side facing the next staff is asked too', "spikes(P, col.map(function (f) { return f[k]; }), s, x0, k === 0, k === n - 1)", "spikes(P, col.map(function (f) { return f[k]; }), s, x0, true, true)"],
   ['reader', 'the spikes are never matched across the staves at all', "    var SK = L.map(function (s, k) { return spikes(P,", "    var SK = []; var SKx = L.map(function (s, k) { return spikes(P,"],
+  // two voices a second apart (gotcha 242)
+  ['reader', 'the merged stem is never cut in two', "    unmerge(st, hd).forEach(function (s) {", "    st.forEach(function (s) {"],
+  ['reader', 'a short stem is cut as readily as a long one', "      if (span <= 3 * S) { out.push(s); return; }", "      if (span <= 0) { out.push(s); return; }"],
+  ['reader', 'a stem with a head at its own end is cut too', "      if (end || !mid.length) { out.push(s); return; }", "      if (!mid.length) { out.push(s); return; }"],
+  ['reader', 'which head is on the left says nothing', "      if (U === D || !(U.x < D.x) || D.x - U.x < .4 * S || D.x - U.x > 1.6 * S) { out.push(s); return; }", "      if (U === D) { out.push(s); return; }"],
+  ['reader', 'heads any distance apart are a side-by-side pair', "      if (D.y - U.y > 1.3 * S) { out.push(s); return; }", "      ;"],
+  ['reader', 'a half too short to be a stem is cut all the same', "      if (U.y - s.y0 < 1.2 * S || s.y1 - D.y < 1.2 * S) { out.push(s); return; }", "      ;"],
+  ['reader', 'the cut is made somewhere other than at the heads', "      out.push({ x: s.x, xa: s.xa, xb: s.xb, y0: s.y0, y1: U.y, sp: 1 });", "      out.push({ x: s.x, xa: s.xa, xb: s.xb, y0: s.y0, y1: s.y0 + 1, sp: 1 });"],
+  ['reader', 'a stem shared with the voice beside it may not overshoot its head', "        if (over > (pair ? 2.2 : .9) * S) return null;", "        if (over > .9 * S) return null;"],
+  ['reader', 'any stem at all may overshoot its head', "        if (over > (pair ? 2.2 : .9) * S) return null;", "        if (over > 2.2 * S) return null;"],
 ];
 
 // --only: the cases whose words hold the text, and case 0, while one is worked on

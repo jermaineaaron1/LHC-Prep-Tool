@@ -14646,6 +14646,62 @@ the anon key -- verify as `postgres`, not as the app.
     songsheet, and pins where the strip goes into the editor; 9 of its checks
     fail on the source before. 6 mutation cases.
 
+242. **Two voices a second apart share a stem column, and neither is read.**
+    From the operator (2026-12-30), after gotcha 240: "I noticed that the
+    notes are similar and lyrics too which is a big improvement, but the
+    tempo differs". The rhythm was the complaint; the cause was that moments
+    were being lost, and a lost moment leaves a hole that draws as a rest.
+    - **MEASURE THE EVENTS, not the heads.** The reader found 46 heads in a
+      staff that prints about 34, so "missing noteheads" was the wrong frame.
+      Counting the ink blobs independently (a 15x9 window over 86% full,
+      clustered, then blobs within 22px treated as one moment) gave 112
+      printed moments on that page, of which **101 got a chord: 90%**. That
+      number, not the head count, is what to improve.
+    - **An engraver cannot stack two heads a second apart**, so the upper
+      voice's head goes LEFT and the lower one's RIGHT. The upper's stem
+      rises from its head's RIGHT edge and the lower's falls from its head's
+      LEFT edge -- **the same column** -- so the two read as ONE long stem
+      with both heads stranded in its middle. `side()` wants a head within
+      .9 of a space of the stem's end, so neither voice is read and the
+      moment vanishes. Measured on that page: the stem at x 813 ran y 109 to
+      190 with its heads at y 160 and 169, and both directions were refused
+      with "no head at the stem end" -- which happened 20 times on the page.
+    - **`unmerge(st, hd)` cuts such a stem in two**, at its heads. What makes
+      it safe to cut is the engraving's own signature, not the length: the
+      two heads SIDE BY SIDE (.4 to 1.6 of a space apart across), within 1.3
+      of a space vertically, **the upper one on the LEFT**, with no head at
+      either end of the stem and each half still 1.2 of a space long. A
+      single chord that happens to hold a second is drawn the other way
+      round -- on an up-stem the UPPER head is displaced to the stem's right
+      -- so `U.x < D.x` is what tells the two apart, and it is the whole
+      guard.
+    - **...and where only ONE of the pair had a stem found**, the stem it is
+      read on is the pair's and overshoots its head. `side()` allows an
+      overshoot of 2.2 spaces instead of .9 when another head sits beside
+      this one (the same side-by-side test). A split stem also skips the
+      "head at the tip" test, since its tip is a real stem end by
+      construction.
+    - **Measured** on that page: moments read 90% -> **92%** (101 -> 103 of
+      112), notes 220 -> 226, staff-bars with a hole 59% -> 55%, and **bar 1
+      of the first system is now exactly right** -- 6+2+2+2+2+2 for "God,
+      When I in awe-some", the bar the operator circled, where before it
+      read 6+2+_+2+4+2 with a hole. On eight other photographed systems the
+      bar counts are unchanged and two gained a note; one CROP with no
+      printed time signature moved its guess from 7/8 to 2/4, both wrong
+      (the whole page reads 4/4, which is right).
+    - **Still missing: 9 of 112**, a long tail with no single cause -- weak
+      hollow heads read at the wrong step, stems lost under a flag, heads
+      merged into the staff's own ink. Said rather than left to be found.
+    - A drawn test sheet CANNOT reproduce this: two heads overlapping as
+      much as the engraving's do make one ink blob, so `heads()` finds one
+      and there is nothing to cut. The rule is asked directly instead, with
+      the numbers measured off the hymnal -- gotcha 240's section 8b lesson,
+      met again in the same file.
+    `tools/songsheet-read-harness.js` section 8c runs `unmerge` over the
+    real stem and heads and over every way it must refuse, plus the
+    overshoot end to end; 9 of its checks fail on the reader before. 9
+    mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

@@ -526,21 +526,63 @@
   }
   // Heads and stems put together. A stem goes up from the right of its heads
   // or down from their left, and runs on well past the last of them.
+  // Two voices a second apart are engraved with their heads SIDE BY SIDE,
+  // and then the upper voice's stem (on its head's right) and the lower
+  // voice's (on its head's left) fall in the same column and are read as one
+  // long stem with both heads stranded in its middle. `side()` wants a head
+  // at the stem's end, so neither voice is read at all and the moment is
+  // lost: measured on a photographed hymnal, that was 8 of the 11 printed
+  // moments the reader missed. Such a stem is cut in two at its heads.
+  function unmerge(st, hd) {
+    var out = [];
+    st.forEach(function (s) {
+      var span = s.y1 - s.y0;
+      if (span <= 3 * S) { out.push(s); return; }
+      var near = hd.filter(function (h) {
+        return h.t !== 'w' && h.s > .5 && Math.abs(h.x - s.x) < 1.05 * S && h.y > s.y0 && h.y < s.y1;
+      });
+      // a head at either end is an ordinary stem, however long
+      var end = near.some(function (h) { return Math.abs(h.y - s.y0) <= .9 * S || Math.abs(h.y - s.y1) <= .9 * S; });
+      var mid = near.filter(function (h) { return h.y > s.y0 + .9 * S && h.y < s.y1 - .9 * S; });
+      if (end || !mid.length) { out.push(s); return; }
+      var U = mid[0], D = mid[0];
+      mid.forEach(function (h) { if (h.y < U.y) U = h; if (h.y > D.y) D = h; });
+      // The signature is the engraving's own: the two heads SIDE BY SIDE, a
+      // second or so apart, the upper one on the left (its stem goes up from
+      // its right, the lower one's down from its left, and those two columns
+      // are the same). Stacked heads are one chord on one stem, not this.
+      if (U === D || !(U.x < D.x) || D.x - U.x < .4 * S || D.x - U.x > 1.6 * S) { out.push(s); return; }
+      if (D.y - U.y > 1.3 * S) { out.push(s); return; }
+      // each half must still be long enough to be a stem at all
+      if (U.y - s.y0 < 1.2 * S || s.y1 - D.y < 1.2 * S) { out.push(s); return; }
+      out.push({ x: s.x, xa: s.xa, xb: s.xb, y0: s.y0, y1: U.y, sp: 1 });
+      out.push({ x: s.x, xa: s.xa, xb: s.xb, y0: D.y, y1: s.y1, sp: 1 });
+    });
+    return out;
+  }
   function chords(T, st, hd, bars) {
     var out = [], used = [];
-    st.forEach(function (s) {
+    unmerge(st, hd).forEach(function (s) {
       if (bars.some(function (b) { return Math.abs(b - s.x) < 5; })) return;
       function side(dir) {
         var near = hd.filter(function (h) { var dx = (s.x - h.x) / S * dir; return h.t !== 'w' && dx > .3 && dx < .95 && h.y > s.y0 - .5 * S && h.y < s.y1 + .5 * S; });
         if (!near.length) return null;
         near.sort(function (a, b) { return dir > 0 ? b.y - a.y : a.y - b.y; });
         // The head at the stem's foot.
-        var foot = near[0], end = dir > 0 ? s.y1 : s.y0; if (Math.abs(foot.y - end) > .9 * S) return null;
+        var foot = near[0], end = dir > 0 ? s.y1 : s.y0, over = Math.abs(foot.y - end);
+        // Where only ONE of the two side-by-side voices had a stem of its
+        // own found, the stem it is read on is the pair's and overshoots
+        // this head. The other head beside it says so.
+        var pair = hd.some(function (h) {
+          return h !== foot && h.t !== 'w' && h.s > .5 && Math.abs(h.y - foot.y) < 1.3 * S &&
+            Math.abs(h.x - foot.x) > .4 * S && Math.abs(h.x - foot.x) < 1.6 * S;
+        });
+        if (over > (pair ? 2.2 : .9) * S) return null;
         near = near.filter(function (h) { return h.s > .5 && ledgers(T, h) > .6; }); if (!near.length) return null;
         // Those at the free end are its flag or its beam.
         var tip = dir > 0 ? s.y0 : s.y1, L = [near[0]];
         near.slice(1).forEach(function (h) { if (Math.abs(h.y - tip) > (h.s > .8 ? 1.6 : 2.2) * S) L.push(h); });
-        if (Math.abs(near[0].y - tip) < 1.7 * S) return null;
+        if (!s.sp && Math.abs(near[0].y - tip) < 1.7 * S) return null;
         var fs = 0, hs = 0; L.forEach(function (h) { if (h.t === 'f') fs += h.s; else hs += h.s; });
         L = L.filter(function (h) { return (h.t === 'f') === (fs >= hs); });
         L = stacked(T, s, dir, L, tip);
@@ -1995,7 +2037,7 @@
     };
   }
 
-  var api = { spikes: spikes, S: S, gutter: gutter, chinese: chinese, songs: songs, titleOf: titleOf, plan: plan, play: play, repeats: repeats, endings: endings, bare: bare, spot: spot, at: at, room: room, threads: threads, hairs: hairs, graces: graces, smallHead: smallHead, smallStem: smallStem, smallSign: smallSign, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf, desk: desk };
+  var api = { unmerge: unmerge, spikes: spikes, S: S, gutter: gutter, chinese: chinese, songs: songs, titleOf: titleOf, plan: plan, play: play, repeats: repeats, endings: endings, bare: bare, spot: spot, at: at, room: room, threads: threads, hairs: hairs, graces: graces, smallHead: smallHead, smallStem: smallStem, smallSign: smallSign, UP: UP, DOWN: DOWN, open: open, systems: systems, stems: stems, heads: heads, chords: chords, row: row, clef: clef, signs: signs, timesig: timesig, readSystem: readSystem, read1: read1, raster: raster, like: like, page: page, score: score, solveBar: solveBar, text: text, crop: crop, parts: parts, signsOf: signsOf, desk: desk };
   root.LhcSongsheet = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // In a worker: { id, act, ... } in, { id, ok } or { id, err } out.

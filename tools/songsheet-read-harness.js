@@ -585,4 +585,72 @@ section('8b. what makes a column a bar line');
   check('a column that does not fill the staff is never one', at(null, prof([[100, 104, 0.88]])), []);
 }
 
+// ---- 8c. two voices a second apart, their heads side by side ----
+// An engraver cannot stack two heads a second apart, so the upper voice's
+// head goes LEFT and the lower one's RIGHT. The upper's stem rises from its
+// head's right edge and the lower's falls from its head's left edge -- the
+// same column -- so the two are read as one long stem with both heads
+// stranded in its middle, and neither voice is read at all.
+function twoVoice(gap, both, chord) {
+  const P = page(620), x0 = 90, x1 = 1410, a = 200;
+  const q = (xs, ps) => xs.map((x, i) => N(x, [ps[i]], 4));
+  staff(P, a, 'G', 2, q([300, 400, 500], [1, 2, 3]).concat(q([1000, 1100, 1200], [3, 2, 1])), x0, x1, true);
+  P.box(x0, a, x0 + 3, a + 4 * S); P.box(x1 - 3, a, x1, a + 4 * S);
+  // the pair at x 700: upper head left, lower head right, `gap` steps apart
+  const X = 700, up = P.row(a, 4), dn = P.row(a, 4 - gap);
+  if (chord) {
+    // ONE chord holding a second: on an up-stem the engraver displaces the
+    // UPPER head to the stem's right, so the upper head is on the RIGHT --
+    // the other way round from two voices, which is what tells them apart
+    P.head(X, dn); P.head(X + 1.2 * S, up);
+    P.box(X + 0.6 * S - 1.2, up - 3.4 * S, X + 0.6 * S + 1.2, dn);
+  } else {
+    P.head(X, up); P.head(X + 1.2 * S, dn);
+    // The two stems share a column, so what is there to be read is ONE
+    // stroke from the upper voice's tip to the lower voice's, with both
+    // heads stranded in its middle -- which is what the photograph gives.
+    if (both) P.box(X + 0.6 * S - 1.2, up - 3.4 * S, X + 0.6 * S + 1.2, dn + 3.4 * S);
+    else P.box(X + 0.6 * S - 1.2, up - 3.4 * S, X + 0.6 * S + 1.2, dn + 0.9 * S);
+  }
+  return { g: P.g, h: P.H };
+}
+const voiced = (gap, both, chord) => {
+  const Q = twoVoice(gap, both, chord), g = R.page(Q.g.slice(), W, Q.h, null);
+  if (!g || !g.systems.length) return [];
+  const st = g.systems[0].staves[0], T = st.T;
+  return (st.cs || []).map((c) => Math.round(((c.hx === undefined ? c.heads[0].x : c.hx) + T.x0) * W / g.P.w));
+};
+section('8c. two voices a second apart');
+{
+  const near = (got, x) => got.some((q) => Math.abs(q - x) <= 26);
+  const one = voiced(1, false);
+  check('the other notes are read', [near(one, 300), near(one, 1200)], [true, true]);
+  // only the upper voice's stem found: the stem it shares overshoots its head
+  check('with only one stem found, the voice on it is still read', near(one, 707), true);
+  // ONE chord holding a second is drawn the other way round, and stays one
+  const ch = voiced(1, false, true);
+  check('a single chord holding a second stays one chord', ch.filter((q) => Math.abs(q - 707) <= 30).length, 1);
+  // The cut itself, handed the stem and heads the photograph gives: drawing
+  // a pair whose heads overlap as much as the engraving's do makes one ink
+  // blob, so the rule is asked directly. These are the numbers measured off
+  // the hymnal (S is 16 there): heads 15px apart across, 9 down.
+  const cut = (hs, y0, y1) => {
+    const st = [{ x: 512, xa: 511, xb: 513, y0: y0 === undefined ? 109 : y0, y1: y1 === undefined ? 190 : y1 }];
+    const hd = hs.map((h) => ({ x: h[0], y: h[1], p: h[2], t: 'f', s: 0.9 }));
+    try { return R.unmerge(st, hd).map((q) => Math.round(q.y0) + '..' + Math.round(q.y1)); }
+    catch (e) { return 'unmerge() threw: ' + e.message; }
+  };
+  check('the merged stem is cut at its two heads', cut([[503, 160, 2], [518, 169, 1]]), ['109..160', '169..190']);
+  check('...and both halves are marked as a cut', (() => {
+    try { return R.unmerge([{ x: 512, xa: 511, xb: 513, y0: 109, y1: 190 }],
+      [{ x: 503, y: 160, p: 2, t: 'f', s: .9 }, { x: 518, y: 169, p: 1, t: 'f', s: .9 }]).every((q) => q.sp === 1); }
+    catch (e) { return String(e.message); } })(), true);
+  check('a head at the stem\u2019s own end leaves it alone', cut([[503, 115, 2], [518, 169, 1]]), ['109..190']);
+  check('the upper head on the RIGHT is one chord\u2019s second, not two voices', cut([[518, 160, 2], [503, 169, 1]]), ['109..190']);
+  check('heads too far apart to be side by side are left alone', cut([[503, 160, 2], [560, 169, 1]]), ['109..190']);
+  check('heads more than a step or two apart are left alone', cut([[503, 130, 6], [518, 169, 1]]), ['109..190']);
+  check('a short stem is never cut', cut([[503, 150, 2], [518, 158, 1]], 140, 175), ['140..175']);
+  check('one head alone leaves it alone', cut([[503, 160, 2]]), ['109..190']);
+}
+
 done();
