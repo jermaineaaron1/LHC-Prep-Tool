@@ -73315,6 +73315,7 @@ var WO = (function() {
   function _ccStDo(act, v, d) {
     var S = _ccS, D = S && S.pd, L = _ccL(); if (!D || D.on === 'grid') return false;
     var is = _ccStChosen(D), many = is.length > 1, bar = L.passBar(D.p.meter);
+    if (act === 'ps-orig') { _ccPsOrigSet(!_ccPsOrigOn()); _ccPsRedraw(); return true; }
     if (act === 'ps-tool') { D.tool = v === 'select' ? 'select' : 'write'; if (D.tool === 'write') { D.sel = -1; D.pick = false; D.many = null; } _ccPsRedraw(); return true; }
     if (act === 'ps-grow') {
       var all = v === 'none' ? [] : L.passGrow(D.p, is, v);
@@ -75437,6 +75438,56 @@ var WO = (function() {
     return out;
   }
   // Writing the notes.
+  // ---- the songsheet beside the notes, while they are put right ----
+  // The operator, 2026-12-30: "In editing mode, I want to be able to compare
+  // the original so I can refer". A scanned passage keeps a picture of each
+  // line of the sheet (gotcha 224), so the editor shows the line the cursor
+  // is on, with the bar it is in marked on the picture.
+  function _ccPsOrigOn() { try { return localStorage.getItem('lhc_cc_pedit_orig') !== '0'; } catch (e) { return true; } }
+  function _ccPsOrigSet(on) { try { localStorage.setItem('lhc_cc_pedit_orig', on ? '1' : '0'); } catch (e) {} }
+  // The scan, if one is parked. Named through typeof: the scan lives in
+  // another block, and a bare mention throws wherever the two are apart.
+  function _ccPsScanNow() { return typeof _sscanParked === 'undefined' ? null : _sscanParked; }
+  function _ccPsOrigHtml(D) {
+    var p = D && D.p, L = _ccL();
+    if (!p || !(p.orig && p.orig.length) && !(D.scan && _ccPsScanNow())) return '';
+    var on = _ccPsOrigOn();
+    var tg = '<button type="button" class="cc-btn cc-btn--sm cc-ps-orig__tg" data-cc-act="ps-orig" aria-pressed="' + on + '">' +
+      '<i class="fa-solid fa-' + (on ? 'eye-slash' : 'image') + '" aria-hidden="true"></i>' + (on ? 'Hide the songsheet' : 'Show the songsheet') + '</button>';
+    if (!on) return '<div class="cc-ps-orig is-off">' + tg + '</div>';
+    var bar = L.passBar(p.meter), t = Math.max(0, D.cur || 0), b0 = Math.floor(t / bar + 0.01);
+    var o = _ccPsOrigLine(D, b0);
+    if (!o || !o.src) return '<div class="cc-ps-orig is-off">' + tg + '</div>';
+    // A scan that found few bar lines puts one bar across most of the line:
+    // that marks nothing, so it is left unmarked rather than said wrongly.
+    var wide = o.a == null || o.b == null || o.b <= o.a || o.b - o.a > .6;
+    var cur = wide ? '' : '<i class="cc-ps-orig__cur" style="left:' + (o.a * 100).toFixed(1) + '%;width:' + ((o.b - o.a) * 100).toFixed(1) + '%"></i>';
+    return '<div class="cc-ps-orig"><div class="cc-ps-orig__hd"><b>The songsheet</b>' +
+      '<span class="cc-ps-orig__w">' + (cur ? 'bar ' + o.no + ' is marked' : 'the line you are on') + '</span>' + tg + '</div>' +
+      '<div class="cc-ps-orig__im"><span><img src="' + escapeHtml(o.src) + '" alt="The line of the songsheet these notes were read from">' + cur + '</span></div></div>';
+  }
+  // Which picture of the sheet shows the part's bar `b0` (counted from 0),
+  // and where that bar sits across it. A scan not saved yet has its pictures
+  // in hand (object URLs); a saved one has them in storage, as `orig`.
+  function _ccPsOrigLine(D, b0) {
+    var p = D.p, L = _ccL(), S = _ccPsScanNow(), sc = D.scan;
+    if (sc && S && S.res && S.res.lines) {
+      var part = S.res.parts && S.res.parts[sc.k]; if (!part) return null;
+      var no = (part.from || 1) + b0, out = null;
+      S.res.lines.forEach(function (l, i) {
+        if (out || !l.p || !S.pics[i]) return;
+        if (no < l.from || no > l.to) return;
+        var q = (l.bars || []).filter(function (x) { return x.no === no; })[0];
+        out = { src: S.pics[i].src, no: no, a: q ? q.a : null, b: q ? q.b : null };
+      });
+      return out;
+    }
+    if (!p.orig || !p.orig.length) return null;
+    var o = _ccPfLine(p, b0 * L.passBar(p.meter));
+    if (!o) return null;
+    var k = Math.round(b0 - o.t / L.passBar(p.meter)), a = o.x[k], b = o.x[k + 1];
+    return { src: _ccPfUrl(o.u), no: b0 + (p.pick ? 0 : 1), a: a == null ? null : a / 1000, b: b == null ? null : b / 1000 };
+  }
   function _ccPsEditHtml() {
     var S = _ccS, D = S.pd, p = D.p, L = _ccL(), song = _ccSongOf(S.sid);
     var secs = _ccPsSecs(song), beatW = L.passBeat(p.meter) === 6 ? 'dotted-quarter' : 'quarter-note', touch = _ccPrGeo().rh > 15;
@@ -75464,6 +75515,7 @@ var WO = (function() {
     var st = D.on !== 'grid';
     html += '<div class="cc-row cc-ps-on"><span class="cc-ps-l">Write on</span>' + _ccPsSegHtml('ps-on', [['staff', 'The staff'], ['grid', 'The note grid']], st ? 'staff' : 'grid', 'Write on') +
       (st ? '<span class="cc-ps-g"><span class="cc-ps-l">Beats</span>' + _ccPsSegHtml('ps-grid', [[4, 'Quarters'], [2, '8ths'], [1, '16ths']].concat(L.passBeat(p.meter) === 4 ? [['tri', 'Triplets']] : []), D.tri ? 'tri' : D.grid, 'The places a note can go') + '</span>' + _ccNamesBtn() : '<label class="cc-ps-show"><input type="checkbox" data-cc-in="ps-music"' + (D.music ? ' checked' : '') + '> Show the music as it is written</label>') + (D.isNew && has ? _ccPsFillHtml(D) : '') + _ccInsBtn() + '</div>';
+    html += _ccPsOrigHtml(D);
     if (st) return html + _ccStEditHtml(D, touch);
     if (D.music) html += '<div class="cc-ps-music cc-ps-music--edit" data-ps-music></div>';
     // the tools
@@ -177265,6 +177317,20 @@ window.LHC_Offline = (function () {
   @media (hover: none) and (pointer: coarse) {
     .asm-read-btn { padding: 6px 13px; }   /* a finger, not a mouse */
   }
+</style>
+<style id="lhc-pedit-orig-css">
+/* The songsheet's own line, over the staff, while its notes are put right. */
+.cc-ps-orig { margin: 10px 0 2px; }
+.cc-ps-orig.is-off { margin: 6px 0 0; }
+.cc-ps-orig__hd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; font-size: 13px; }
+.cc-ps-orig__hd b { font-size: 13px; }
+.cc-ps-orig__w { color: #6b7280; }
+.cc-ps-orig__tg { margin-left: auto; }
+.cc-ps-orig__im { overflow-x: auto; -webkit-overflow-scrolling: touch; background: #fbfaf7; border: 1px solid #e5e0d6; border-radius: 10px; padding: 6px; }
+.cc-ps-orig__im > span { position: relative; display: block; min-width: 100%; }
+.cc-ps-orig__im img { display: block; width: 100%; min-width: 620px; height: auto; }
+.cc-ps-orig__cur { position: absolute; top: 0; bottom: 0; background: rgba(16, 123, 76, .16); border-left: 2px solid #107b4c; border-right: 2px solid #107b4c; pointer-events: none; }
+@media (max-width: 640px) { .cc-ps-orig__im img { min-width: 520px; } }
 </style>
 <style id="lhc-song-lock-css">
 /* One person edits a song at a time: the word that says so, and the window
