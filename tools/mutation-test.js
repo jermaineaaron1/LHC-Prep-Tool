@@ -8920,6 +8920,27 @@ const CASES = [
     s => s.replace("      if (m.cols) _sbVerLibTake(lib, m.cols);", () => "      ;")],
   ["song-history-harness.js", "history grows for ever",
     s => s.replace("          if (!Array.isArray(all) || all.length <= SBQ_SONGS.SONG_HISTORY_KEEP) return;", () => "          return;")],
+  // editing the scanned notes before they are saved (gotcha 239)
+  ["scan-edit-notes-harness.js", "a line takes the pickup of a part it is not the start of",
+    s => s.replace("    if (a > 0) delete out.pick;", () => "    ;")],
+  ["scan-edit-notes-harness.js", "a line is matched to a part by its last bar, not its first",
+    s => s.replace("      if (p && line.from >= p.from && line.from <= p.to) return i;", () => "      if (p && line.to >= p.from && line.to <= p.to) return i;")],
+  ["scan-edit-notes-harness.js", "the scan is ended rather than parked, so its pictures go",
+    s => s.replace("    _sscanPark();\r\n    _ccScoreHere();", () => "    _sscanEnd();\r\n    _ccScoreHere();")],
+  ["scan-edit-notes-harness.js", "a part that gained bars is not said to have drifted from its pictures",
+    s => s.replace("    R.parts[sc.k].drift = R.parts[sc.k].bars !== was;", () => "    R.parts[sc.k].drift = false;")],
+  ["scan-edit-notes-harness.js", "the lines of an edited part are left as the reader drew them",
+    s => s.replace("      l.p = _sscanSlice(part, a, Math.min(b, Math.max(a, part.bars - 1)), L);", () => "      ;")],
+  ["scan-edit-notes-harness.js", "an edited line is not marked",
+    s => s.replace("      l.edited = true;", () => "      ;")],
+  ["scan-edit-notes-harness.js", "a visit that changed nothing still marks the lines",
+    s => s.replace("      var moved = JSON.stringify(L.normPass(Object.assign({}, D.p))) !== D.scan.shown;", () => "      var moved = true;")],
+  ["scan-edit-notes-harness.js", "leaving the editor strands the scan instead of putting it up again",
+    s => s.replace("      if (scan) { S.pd = null; S.draft = null; _sbmCloseSheet(); if (!_sscanUnpark()) { S.view = 'book'; _ccPaint(); } return; }", () => "      if (scan) { S.pd = null; S.draft = null; S.view = 'book'; _ccPaint(); return; }")],
+  ["scan-edit-notes-harness.js", "the editor reads the song's own notes instead of the ones handed to it",
+    s => s.replace("    if (opts && opts.pass) p = L.normPass(opts.pass);", () => "    if (false) p = null;")],
+  ["scan-edit-notes-harness.js", "the review's Edit is wired to nothing",
+    s => s.replace("    else if (act === 'edit') _sscanEditLine(i);", () => "    ;")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

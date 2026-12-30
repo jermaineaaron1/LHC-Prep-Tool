@@ -75214,10 +75214,14 @@ var WO = (function() {
   // Writing one: the stored passage moved to the key sung (it is kept at
   // the key it was written in), or a new one for a section (at), its chords
   // and words filled in to start from.
-  function _ccPsEdit(id, at) {
+  // `opts.pass` is a passage handed in rather than read off the song -- the
+  // scan's review editing its notes before they are saved (gotcha 239) --
+  // and `opts.scan` says where to put it back.
+  function _ccPsEdit(id, at, opts) {
     var S = _ccS, L = _ccL(), song = _ccSongOf(S.sid), steps = _ccSteps(song);
     var live = id ? _ccLive(song) : null, was = id ? _ccLiveOne(song, id) : null, p;
-    if (was) p = L.normPass(_ccPsShown(was, steps, L.passKey(_ccPsKeyOf(was, song, steps))));
+    if (opts && opts.pass) p = L.normPass(opts.pass);
+    else if (was) p = L.normPass(_ccPsShown(was, steps, L.passKey(_ccPsKeyOf(was, song, steps))));
     else {
       var sec = at ? _ccPsSecs(song).filter(function(x) { return x.key === at; })[0] : null;
       var lib = ((window.STATE && window.STATE.songs) || []).filter(function(x) { return x && x.id === S.base; })[0], pl = _ccPlay();
@@ -75233,7 +75237,13 @@ var WO = (function() {
     S.pd = { p: p, isNew: !was, sel: -1, cur: L.passLead(p), len: 2, dot: false, tri: false, grid: 2, hand: 'auto', hist: [], fut: [], music: true, speed: 1, flats: K.flats, set: !was && _ccStPref() === 'grid', on: _ccStPref(), tool: was && p.notes.length ? 'select' : 'write', many: null, K: K, pick: false, wsel: null, words: false, mk: '', fills: {}, tie: was ? { bars: p.bars, live: was.over || [], had: live.tie[id].had, d: live.tie[id].d } : null };
     // what is typed over it is changed in the songbook too (_ccSayPlan)
     if (was) { S.pd.names = _ccSayNames(live.tie[id], was); S.pd.q = L.passTag(p, S.pd.names); S.pd.qs = {}; }
-    if (!was && p.notes.length) S.pd.fills[_ccPsSig(p)] = pl.beats;
+    if (!was && p.notes.length && !(opts && opts.pass)) S.pd.fills[_ccPsSig(p)] = pl.beats;
+    if (opts && opts.scan) {
+      // Notes read off a songsheet, not the song's: they go back to the
+      // review, not to the database, and the editor says so.
+      S.pd.scan = opts.scan;
+      S.pd.tool = p.notes.length ? 'select' : 'write';
+    }
     S.draft = { dirty: false }; S.toTop = true; S.prCenter = true;
     _ccPaint();
   }
@@ -75278,6 +75288,20 @@ var WO = (function() {
     var S = _ccS, D = S && S.pd; if (!D) return Promise.resolve(false);
     var L = _ccL(), song = _ccSongOf(S.sid);
     if (!D.p.notes.length) { showToast('Add a note first', ''); return Promise.resolve(false); }
+    // Scanned notes go back to the review and are saved with the rest of the
+    // scan, not on their own (gotcha 239).
+    if (D.scan) {
+      // Nothing written on them: back as they were, and the line is not
+      // marked as edited for a visit that changed nothing.
+      var moved = JSON.stringify(L.normPass(Object.assign({}, D.p))) !== D.scan.shown;
+      var took = !moved || _sscanTookEdit(D, L.normPass(Object.assign({}, D.p)));
+      _ccStop(); S.pd = null; S.draft = null;
+      if (!took) { showToast('The scan is no longer open, so the notes were not kept', 'error'); S.view = 'book'; _ccPaint(); return Promise.resolve(false); }
+      _sbmCloseSheet();
+      if (!_sscanUnpark()) { S.view = 'book'; _ccPaint(); return Promise.resolve(false); }
+      showToast(moved ? 'Put into the scan. Save it when every line reads right' : 'Nothing was changed', moved ? 'success' : '');
+      return Promise.resolve(true);
+    }
     var one = L.normPass(Object.assign({}, D.p, { when: new Date().toISOString(), by: D.p.by || _ccMe() }));
     if (!one.name.trim()) one.name = _ccPsWhere(one, song) || 'A written-out passage';
     var here = function(x) { return x.id === one.id && x.when === one.when; }, plan = null, also = [], said = '';
@@ -75316,7 +75340,12 @@ var WO = (function() {
   // Leaving the editor: asked first when something is not saved.
   function _ccPsLeave() {
     var S = _ccS; if (!S) return;
-    var go = function() { _ccStop(); var back = S.pd && !S.pd.isNew && S.pass ? S.pass.id : ''; S.pd = null; S.draft = null; if (S.scBack) { _ccScOpen(back); _ccPaint(); } else if (back) _ccPsOpen(back); else { S.view = 'book'; _ccPaint(); } };
+    var scan = S.pd && S.pd.scan;
+    var go = function() {
+      _ccStop();
+      // Scanned notes: back to the review, with nothing of this sitting kept.
+      if (scan) { S.pd = null; S.draft = null; _sbmCloseSheet(); if (!_sscanUnpark()) { S.view = 'book'; _ccPaint(); } return; }
+      var back = S.pd && !S.pd.isNew && S.pass ? S.pass.id : ''; S.pd = null; S.draft = null; if (S.scBack) { _ccScOpen(back); _ccPaint(); } else if (back) _ccPsOpen(back); else { S.view = 'book'; _ccPaint(); } };
     if (!_ccDirty()) { go(); return; }
     _sbmAskUnsaved({ title: 'Save this passage?', msg: 'You have written notes that are not saved yet.' }).then(function(a) {
       if (a === 'save') _ccPsSave(); else if (a === 'discard') go();
@@ -75412,8 +75441,13 @@ var WO = (function() {
     var S = _ccS, D = S.pd, p = D.p, L = _ccL(), song = _ccSongOf(S.sid);
     var secs = _ccPsSecs(song), beatW = L.passBeat(p.meter) === 6 ? 'dotted-quarter' : 'quarter-note', touch = _ccPrGeo().rh > 15;
     var has = secs.some(function(s) { return s.key === p.at; }), there = D.isNew && p.at ? _ccBook(S.base).pass.filter(function(x) { return x.at === p.at; }) : [];
+    // Notes read off a songsheet, being put right before the scan is saved
+    // (gotcha 239): the editor says whose they are and where they go back to.
+    var scanBar = D.scan ? '<div class="cc-wo cc-wo--scan"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i><span class="cc-wo__t"><b>Scanned notes \u2014 not saved yet</b>' +
+      '<small>Every tool here works on them. Done puts them back in the scan; the scan is what saves them.</small></span>' +
+      '<button type="button" class="cc-btn cc-btn--sm" data-cc-act="ps-cancel">Back without keeping</button></div>' : '';
     // a new one beside notes already written there: said, with the way to them
-    var html = (there.length ? '<div class="cc-wo cc-wo--have"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span class="cc-wo__t"><b>' + escapeHtml(p.name || 'This part') + ' is already written out</b><small>' + escapeHtml(L.passBarsText(there[0])) + '. This is a new one, begun from the plain chords.</small></span>' +
+    var html = scanBar + (D.scan ? '' : there.length ? '<div class="cc-wo cc-wo--have"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span class="cc-wo__t"><b>' + escapeHtml(p.name || 'This part') + ' is already written out</b><small>' + escapeHtml(L.passBarsText(there[0])) + '. This is a new one, begun from the plain chords.</small></span>' +
       '<button type="button" class="cc-btn cc-btn--sm cc-btn--primary" data-cc-act="pass-have" data-id="' + escapeHtml(there[0].id) + '">Open the written one</button></div>' : '') + '<details class="cc-ps-set"' + (D.set ? ' open' : '') + ' data-ps-set><summary>' + escapeHtml(p.name || 'A new passage') + ' <small>' + escapeHtml(p.meter + ' · ' + p.bpm + ' a minute · ' + L.passBarsText(p)) + '</small><span class="cc-ps-chg">Change</span></summary>' +
       '<div class="cc-ps-grid2">' +
       '<label class="cc-field"><span class="cc-field__l">Name</span><input class="cc-in" data-cc-in="ps-name" maxlength="60" value="' + escapeHtml(p.name) + '" placeholder="Intro · the run into verse 2"></label>' +
@@ -75462,7 +75496,8 @@ var WO = (function() {
   }
   function _ccPsFootHtml(D) {
     return '<div class="cc-foot"><button type="button" class="cc-btn" data-cc-act="ps-cancel"><i class="fa-solid fa-arrow-left"></i>' + (D.isNew ? 'All chord cards' : 'Back') + '</button>' +
-      '<button type="button" class="cc-btn cc-btn--primary" data-cc-act="ps-save"' + (D.p.notes.length ? '' : ' disabled') + '><i class="fa-solid fa-check"></i>Save</button></div>';
+      '<button type="button" class="cc-btn cc-btn--primary" data-cc-act="ps-save"' + (D.p.notes.length ? '' : ' disabled') + '><i class="fa-solid fa-check"></i>' +
+        (D.scan ? 'Done \u2014 back to the scan' : 'Save') + '</button></div>';
   }
   function _ccPsBarAt(D) { var n = Math.floor(D.cur / _ccL().passBar(D.p.meter)) + (D.p.pick ? 0 : 1); return n ? 'at bar ' + n : 'in the pickup'; }
   // Written on the staff: its own tools straight over it, the rest under it.
@@ -78106,6 +78141,13 @@ var WO = (function() {
     _sbmCloseSheet(); _sscanEnd();
     var res = _sbmResources(song), r = i != null ? res[i] : null;
     var S = _sscan = { sid: song.id, base: _sbBaseSongId(song), title: song.title || 'This song', step: 'pick', items: [], have: res.filter(_sscanCan), part: 'piano', to: 'book', def: false, note: '' };
+    _sscanMount(S);
+    if (r && _sscanCan(r)) { S.items.push({ name: r.title, kind: _sscanCan(r), url: r.url }); _sscanRead(); } else _sscanDraw();
+  }
+  // The window itself. Its own function so it can be put up again after the
+  // notes have been edited on the sheet (gotcha 239) without reading the
+  // songsheet a second time.
+  function _sscanMount(S) {
     var el = document.createElement('div'); el.id = 'sbmScan'; el.className = 'sbm ssc';
     el.innerHTML = '<div class="ssc-card cc" role="dialog" aria-modal="true" aria-label="Scan a songsheet"><div class="ssc-h"><span class="ssc-h__i" aria-hidden="true"><i class="fa-solid fa-music"></i></span><div class="ssc-h__t"><b>Scan a songsheet</b><small>' + escapeHtml(S.title) + '</small></div>' +
       '<button type="button" class="sbm-btn ssc-x" data-ssc="close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="ssc-b" data-ssc-b></div><div class="ssc-f" data-ssc-f></div>' +
@@ -78117,7 +78159,112 @@ var WO = (function() {
     el.addEventListener('dragleave', function(e) { if (e.target === el || !el.contains(e.relatedTarget)) el.classList.remove('is-over'); });
     el.addEventListener('drop', function(e) { el.classList.remove('is-over'); if (!_sscan || _sscan.step !== 'pick' || !e.dataTransfer) return; e.preventDefault(); _sscanAdd(e.dataTransfer.files); });
     document.addEventListener('keydown', _sscanKey, true);
-    if (r && _sscanCan(r)) { S.items.push({ name: r.title, kind: _sscanCan(r), url: r.url }); _sscanRead(); } else _sscanDraw();
+  }
+
+  // ---- editing the notes before they are saved (gotcha 239) --------------
+  // The operator, a bracket drawn round a line of the written-out music in
+  // the review and "Edit": "I want to be able to edit from here. I want the
+  // full editing functioning". So the review hands the line's own part to
+  // the sheet's editor -- every tool, nothing rebuilt -- and takes it back.
+  // The scan is PARKED meanwhile: its state, its pictures and the reader at
+  // its desk all stay, so coming back costs nothing and reads nothing again.
+  var _sscanParked = null;
+  function _sscanPark() {
+    var S = _sscan; if (!S) return null;
+    var el = document.getElementById('sbmScan');
+    document.removeEventListener('keydown', _sscanKey, true);
+    if (S.eye) { S.eye.disconnect(); S.eye = null; }
+    if (el) el.remove();
+    _sscan = null; _sscanParked = S;
+    return S;
+  }
+  function _sscanUnpark() {
+    var S = _sscanParked; _sscanParked = null;
+    if (!S) return false;
+    _sscanEnd();                       // anything else open goes first
+    _sscan = S;
+    _sscanMount(S);
+    _sscanDraw();
+    return true;
+  }
+  // The review's Edit, on one line: the part that line belongs to goes to
+  // the sheet's own editor, in the key this songbook sings, with the line's
+  // first bar in front. Nothing is saved: the editor hands the part back.
+  function _sscanEditLine(i) {
+    var S = _sscan; if (!S || S.step !== 'check') return;
+    var R = S.res, line = R.lines[i], k = _sscanPartFor(R.parts, line);
+    if (k < 0) { showToast('That line is not part of the song being written out', ''); return; }
+    var L = _ccL(), song = _ccSongOf(S.sid);
+    if (!song) { showToast('The song is not in this songbook any more', 'error'); return; }
+    var steps = _ccSteps(song), src = R.parts[k];
+    var shown = L.normPass(_ccPsShown(src, steps, L.passKey(_ccPsKeyOf(src, song, steps))));
+    _sscanPark();
+    _ccScoreHere();
+    if (!_ccS) { _sscanUnpark(); showToast('The sheet music could not be opened', 'error'); return; }
+    _ccPsEdit(null, src.at || '', { pass: shown, scan: { k: k, line: i, step: src.step, shown: JSON.stringify(shown) } });
+    _ccPaint();
+  }
+  // Back from the editor with the notes changed: into the scanned part, and
+  // every line of that part drawn again from it so the review still reads
+  // against the pictures.
+  function _sscanTookEdit(D, one) {
+    var S = _sscanParked, sc = D.scan; if (!S || !sc) return false;
+    var L = _ccL(), R = S.res, src = R.parts[sc.k]; if (!src) return false;
+    var back = L.normPass(_ccPsShown(one, sc.step, L.passKey(_ccPsKeyOf(one, _ccSongOf(S.sid), sc.step))));
+    var was = src.bars;
+    R.parts[sc.k] = Object.assign({}, src, back, { id: src.id, name: src.name, at: src.at, from: src.from, to: src.to, step: sc.step });
+    R.parts[sc.k].chk = [];                 // what was looked at is no longer in doubt
+    S.edited = S.edited || {}; S.edited[sc.k] = true;
+    // The pictures cannot change, so a part that gained or lost bars no
+    // longer lines up with them: said rather than drawn as though it did.
+    R.parts[sc.k].drift = R.parts[sc.k].bars !== was;
+    _sscanReline(S, sc.k);
+    return true;
+  }
+  // The lines of one part, drawn again from the part as it now stands.
+  function _sscanReline(S, k) {
+    var R = S.res, part = R.parts[k], L = _ccL();
+    (R.lines || []).forEach(function(l, i) {
+      if (!l || _sscanPartFor(R.parts, l) !== k) return;
+      var a = l.from - part.from, b = l.to - part.from;
+      if (a < 0 || b < a) return;
+      l.p = _sscanSlice(part, a, Math.min(b, Math.max(a, part.bars - 1)), L);
+      l.bars = (l.bars || []).map(function(x) { return Object.assign({}, x, { bad: false }); });
+      l.edited = true;
+    });
+  }
+  // Which saved part a line's bars fall in (pure). -1 for a line that
+  // belongs to none, which is a line of another song or of no section.
+  function _sscanPartFor(parts, line) {
+    if (!line) return -1;
+    for (var i = 0; i < (parts || []).length; i++) {
+      var p = parts[i];
+      if (p && line.from >= p.from && line.from <= p.to) return i;
+    }
+    return -1;
+  }
+  // A part's bars, from the a-th to the b-th of its own, as a passage of its
+  // own: what one line of the review draws beside its picture (pure). Times
+  // are moved to that bar's start, so the line reads from bar 1.
+  function _sscanSlice(p, a, b, L) {
+    L = L || _ccL();
+    var bar = L.passBar(p.meter), s0 = a * bar, s1 = (b + 1) * bar, e = 0.01;
+    var inRange = function(t) { return t >= s0 - e && t < s1 - e; };
+    var move = function(list, keep) {
+      return (list || []).filter(function(x) { return inRange(x.t); }).map(function(x) {
+        return Object.assign({}, x, { t: L.passT(x.t - s0) }, keep ? keep(x) : null);
+      });
+    };
+    var out = Object.assign({}, p, {
+      id: 'l', bars: Math.max(1, b - a + 1),
+      notes: (p.notes || []).filter(function(n) { return inRange(n.s); })
+        .map(function(n) { return Object.assign({}, n, { s: L.passT(n.s - s0) }); }),
+      marks: move(p.marks), words: move(p.words), over: move(p.over), dyn: move(p.dyn),
+      rep: move(p.rep)
+    });
+    // A pickup belongs to the part's own first bar and to no other line.
+    if (a > 0) delete out.pick;
+    return L.normPass(out);
   }
   function _sscanKey(e) {
     if (!_sscan || e.key !== 'Escape' || document.getElementById('lhcAsk') || document.querySelector('.lhc-ask-backdrop, .lhc-asktoast')) return;
@@ -78379,7 +78526,7 @@ var WO = (function() {
     var opt = function(v, w, now) { return '<option value="' + v + '"' + (v === now ? ' selected' : '') + '>' + w + '</option>'; };
     var have = _ccBook(S.base).pass.length, to = _ccBookId() ? S.to : 'main', b = note;
     b += '<p class="ssc-sum"><b>' + many(R.bars, 'bar') + '</b> in ' + many(R.lines.length, 'line') + ' \u00b7 ' + escapeHtml(L.passChordWords ? L.passChordWords(R.key) : R.key) + ' \u00b7 ' + escapeHtml(R.meter) + (R.bpm ? ' \u00b7 ' + R.bpm + ' a minute' : '') + '</p>';
-    b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-list-check" aria-hidden="true"></i><span>' + (R.doubts ? '<b>' + many(R.doubts, 'bar') + '</b> ' + (R.doubts === 1 ? 'was' : 'were') + ' hard to read and ' + (R.doubts === 1 ? 'is' : 'are') + ' marked. ' : '') + 'Look over the rest too: a clean PDF comes out nearly right, a photo needs more putting right. Rolled chords and tremolos are not read yet; add those by hand. Save it, then correct it on the sheet music with each line of the original beside it.</span></p>';
+    b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-list-check" aria-hidden="true"></i><span>' + (R.doubts ? '<b>' + many(R.doubts, 'bar') + '</b> ' + (R.doubts === 1 ? 'was' : 'were') + ' hard to read and ' + (R.doubts === 1 ? 'is' : 'are') + ' marked. ' : '') + 'Look over the rest too: a clean PDF comes out nearly right, a photo needs more putting right. Rolled chords and tremolos are not read yet; add those by hand. <b>Edit the notes</b> on any line puts that part on the staff with every tool, and brings it back here \u2014 nothing is saved until you save the scan.</span></p>';
     if (R.reps || R.go) b += '<p class="ssc-note ssc-note--say"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span>' + _sscanRepWords(R) + '</span></p>';
     if (S.noWords) b += '<p class="ssc-note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>' + (S.noWords === 'all' ? 'The words could not be read just now, only the notes.' : 'The words of some lines could not be read just now.') + '</span>' + btn('words', 'fa-rotate-right', 'Try again') + '</p>';
     if (S.skipped.length) b += '<p class="ssc-note"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>No music was found on page ' + S.skipped.join(', ') + '.</span></p>';
@@ -78392,7 +78539,12 @@ var WO = (function() {
     b += R.lines.map(function(l, i) {
       if (!l.p || !S.pics[i]) return '';
       var bad = l.bars.filter(function(x) { return x.bad; }), pct = function(v) { return (Math.max(0, Math.min(1, v)) * 100).toFixed(1) + '%'; };
-      return '<section class="ssc-line"><h4>' + _sscanBars(l.from, l.to).replace(/^./, function(c) { return c.toUpperCase(); }) + (bad.length ? '<em>Check ' + bad.map(function(x) { return x.no || 'the pickup'; }).filter(function(n, k, a) { return a.indexOf(n) === k; }).join(', ') + '</em>' : '') + '</h4>' +
+      var k = _sscanPartFor(R.parts, l), drift = k > -1 && R.parts[k] && R.parts[k].drift;
+      return '<section class="ssc-line' + (l.edited ? ' is-edited' : '') + '"><h4>' + _sscanBars(l.from, l.to).replace(/^./, function(c) { return c.toUpperCase(); }) +
+        (bad.length ? '<em>Check ' + bad.map(function(x) { return x.no || 'the pickup'; }).filter(function(n, k2, a) { return a.indexOf(n) === k2; }).join(', ') + '</em>' : '') +
+        (l.edited ? '<em class="ssc-ed">Edited</em>' : '') +
+        (k > -1 ? '<button type="button" class="sbm-btn ssc-edit" data-ssc="edit" data-i="' + i + '"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>Edit the notes</button>' : '') + '</h4>' +
+        (drift ? '<p class="ssc-note ssc-note--say ssc-drift"><i class="fa-solid fa-arrows-left-right" aria-hidden="true"></i><span>This part has a different number of bars since it was edited, so the music below no longer lines up with the picture beside it. It is right; the pairing is not.</span></p>' : '') +
         '<div class="ssc-orig"><img src="' + S.pics[i].src + '" alt="The sheet, ' + _sscanBars(l.from, l.to) + '">' + bad.map(function(x) { return '<i style="left:' + pct(x.a) + ';width:' + pct(x.b - x.a) + '"></i>'; }).join('') + '</div><div class="cc-ps-music cc-ps-music--read" data-ssc-m="' + i + '"></div></section>';
     }).join('');
     var f = '<div class="ssc-save"><label class="ssc-lb">Save for<select class="cc-in" data-ssc-in="to">' + (_ccBookId() ? opt('book', 'This songbook only', to) : '') + opt('main', 'Every songbook (master copy)', to) + '</select></label>' +
@@ -78438,6 +78590,7 @@ var WO = (function() {
     else if (act === 'read') _sscanRead();
     else if (act === 'again') { S.step = 'pick'; S.items = []; if (S.desk) S.desk.then(function(d) { d.end(); }, function() {}); S.desk = null; _sscanDraw(); }
     else if (act === 'words') { b.disabled = true; S.desk.then(function(d) { S.step = 'read'; _sscanDraw(); _sscanSay(S, 'Reading the words\u2026', 0.82); return _sscanAsk(S, d); }).then(function() { return _sscanWrite(S); }).catch(function(err) { if (_sscan === S) { S.step = 'check'; _sscanDraw(); showToast('Could not read the words: ' + err.message, 'error'); } }); }
+    else if (act === 'edit') _sscanEditLine(i);
     else if (act === 'save') _sscanSave();
     else if (act === 'back') _sscanBack();
   }
@@ -177127,6 +177280,18 @@ window.LHC_Offline = (function () {
 .asm-notice__btn + .asm-notice__btn { margin-left: 6px; }
 .asm-notice__btn:hover { background: #fff; }
 .asm-notice__btn--ghost { background: transparent; }
+/* Editing the scanned notes before they are saved (gotcha 239): the review's
+   button on every line, what it marks, and the editor's word for whose the
+   notes are. At the top level, not inside a phone block (gotcha 114). */
+.ssc-edit { margin-left: auto; padding: 4px 11px; border-radius: 8px; border: 1px solid #0f766e;
+  background: #fff; color: #0f766e; font-size: .78rem; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.ssc-edit:hover { background: #f0fdfa; }
+.ssc-line > h4 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ssc-line.is-edited { outline: 2px solid #99f6e4; outline-offset: 3px; border-radius: 10px; }
+.ssc-ed { background: #0f766e; color: #fff; border-radius: 999px; padding: 1px 8px; font-style: normal; font-size: .66rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.ssc-drift { margin: 6px 0 0; }
+.cc-wo--scan { background: #ecfdf5; border-color: #34d399; }
+@media (max-width: 640px) { .ssc-edit { margin-left: 0; } }
 /* Nothing in a locked form takes a pointer but the ways out of it. */
 #editSongModal.asm-locked .modal-body { opacity: .62; }
 #editSongModal.asm-locked input,
