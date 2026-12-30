@@ -16229,15 +16229,35 @@ function _sfFormatWhen(iso) {
 // The song's earlier main versions -- what the library song was each time
 // its words and key were replaced from a service's Songbook (gotcha 46) --
 // each with a Restore.
+// The song's own history: every save kept what it replaced (gotcha 238), so
+// each row says when, who by, and what a Restore would put back. An entry
+// from before the history was kept carries only the words and the key, and
+// says so rather than promising more.
 function _sfKeptMainHtml(kept) {
   if (!kept || !kept.length) return '';
-  return '<div class="sf-hist-kept"><div class="sf-hist-kept__h"><i class="fa-solid fa-crown" aria-hidden="true"></i>Earlier main versions</div>' +
+  return '<div class="sf-hist-kept"><div class="sf-hist-kept__h"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>This song\'s history</div>' +
+    '<p class="sf-hist-kept__note">Each one is the song as it stood before a save. Restore puts it back; what the song is now is kept here too, so a restore can be undone.</p>' +
     kept.slice().reverse().map(function(v) {
+      var when = v.created_at ? _sfFormatWhen(v.created_at) : '';
+      var what = (v.changed && v.changed.length)
+        ? 'Puts back its ' + escapeHtml(_sfWordList(v.changed))
+        : (v.whole ? 'The same as the song now' : 'Its words and key');
       return '<div class="sf-hist-kept__row"><span class="sf-hist-kept__t"><b>' + escapeHtml(v.name) + '</b>' +
-        (v.original ? '<em>Original</em>' : '') + (v.key ? '<small>Key ' + escapeHtml(v.key) + '</small>' : '') + '</span>' +
-        '<button type="button" class="sf-hist-kept__btn" data-restore-vid="' + escapeHtml(v.id) + '">' +
+        (v.original ? '<em>Original</em>' : '') +
+        (v.by ? '<em class="sf-hist-kept__by">' + escapeHtml(v.by) + '</em>' : '') +
+        (v.key ? '<small>Key ' + escapeHtml(v.key) + '</small>' : '') +
+        '<small class="sf-hist-kept__what">' + what + '</small></span>' +
+        '<button type="button" class="sf-hist-kept__btn" data-restore-vid="' + escapeHtml(v.id) + '"' +
+          (v.changed && !v.changed.length && v.whole ? ' disabled' : '') + '>' +
           '<i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Restore</button></div>';
     }).join('') + '</div>';
+}
+// "its title, themes and words"
+function _sfWordList(words) {
+  var w = (words || []).slice();
+  if (!w.length) return '';
+  if (w.length === 1) return w[0];
+  return w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1];
 }
 function _sfBindKeptMain(song, container) {
   container.querySelectorAll('[data-restore-vid]').forEach(function(btn) {
@@ -16272,7 +16292,8 @@ function _sfRenderHistoryPanel(song, container) {
   Promise.all([usagePromise, keptPromise.catch(function() { return []; })]).then(function(res) {
     var u = res[0] || {}, kept = res[1] || [];
     kept.forEach(function(v) {
-      events.push({ at: v.created_at, icon: 'fa-crown', kind: 'Main version replaced', detail: 'The song as it was is kept as “' + v.name + '”' });
+      events.push({ at: v.created_at, icon: 'fa-clock-rotate-left', kind: v.by ? 'Edited by ' + v.by : 'Edited',
+        detail: 'The song as it was before that save is kept, and can be put back' });
     });
     (u.orders || []).forEach(function(o) {
       events.push({
@@ -16310,8 +16331,8 @@ function _sfRenderHistoryPanel(song, container) {
         '<time>' + (e.at ? escapeHtml(_sfFormatWhen(e.at)) : 'No date recorded') + '</time></span></li>';
     });
     html += '</ol><p class="sf-hist-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> ' +
-      'This is an activity timeline drawn from orders, songbooks and the song\'s own edit stamps. ' +
-      'Field-by-field change history is not recorded.</p></div>';
+      'Drawn from orders, songbooks and the song\'s own saves. Every save keeps the song as it was, ' +
+      'up to ' + ((window.SBQ_SONGS && SBQ_SONGS.SONG_HISTORY_KEEP) || 40) + ' of them; the oldest go after that.</p></div>';
     container.innerHTML = html;
     _sfBindKeptMain(song, container);
   }).catch(function() {
@@ -47120,7 +47141,11 @@ var SBQ_SONGS = {
       }
       if (look || eraGiven) {
         var cur = (d.display_style && typeof d.display_style === 'object') ? d.display_style : {};
-        m.patch.display_style = _songStyleWithEra(look ? SBQ_SONGS.withAppearance(cur, look) : cur, song);
+        var next = _songStyleWithEra(look ? SBQ_SONGS.withAppearance(cur, look) : cur, song);
+        // Only when it really moved: written every time, a save that changed
+        // nothing still stamped last_edited, told every other device of a
+        // change there was none of, and kept a history row of nothing.
+        if (!lhcSongFieldSame('display_style', next, cur)) m.patch.display_style = next;
       }
       return SBQ_SONGS._formWrite(sb, id, m.patch, song, m);
     });
@@ -47132,14 +47157,21 @@ var SBQ_SONGS = {
     if (!keys.length) return Promise.resolve({ success: true, row: {}, wordsKept: true, took: m.took, wrote: [] });
     patch.last_edited = new Date().toISOString();
     var write = function() { return sb.from('songs').update(patch).eq('id', id); };
-    return write().then(function(r) {
+    // The song as it was, kept before it is written over (gotcha 238). Only
+    // once there is really something to write: a save that changes nothing
+    // has already returned above.
+    return SBQ_SONGS.keepBefore(id).then(function(h) {
+      SBQ_SONGS._lastHistory = h;
+      return write();
+    }).then(function(r) {
       // the scripture column, on a database from before it
       if (r.error && r.error.message && r.error.message.indexOf('scripture') >= 0) { delete patch.scripture; return write(); }
       return r;
     }).then(function(r) {
       if (r.error) throw new Error(r.error.message);
       SBQ_SONGS._announceSongChange(id, patch.lyrics === undefined ? null : patch.lyrics, keys);
-      return { success: true, row: patch, wordsKept: patch.lyrics === undefined, took: m.took, wrote: keys };
+      return { success: true, row: patch, wordsKept: patch.lyrics === undefined, took: m.took, wrote: keys,
+               history: SBQ_SONGS._lastHistory || null };
     });
   },
   // The same words, as far as a reader can tell (pure): line endings and
@@ -47222,6 +47254,99 @@ var SBQ_SONGS = {
   // destructive everywhere else: a {id, title, attachments} payload silently
   // blanks lyrics, key, theme and the rest. Attaching a document or a media
   // link must not be able to do that.
+  // ---- a song's history -------------------------------------------------
+  // Every save to a song in the library keeps the song as it was first, so
+  // an edit can be put back. `song_versions` already held a song's earlier
+  // MAIN versions (gotcha 46); these are the same rows, with the whole song
+  // in `row` -- the columns the form owns, its appearance, when it was
+  // edited and who by -- since a library save changes more than the words
+  // and the key, and none of the rest was kept anywhere (gotcha 238).
+  SONG_HISTORY_KEEP: 40,
+  _verRowOk: null,
+  _verRowProbe: null,
+  // The `row` column, probed once. Without it the song as it was is still
+  // kept, with its words and key alone, as an earlier main version always was.
+  _verRowCol: function() {
+    if (SBQ_SONGS._verRowOk !== null) return Promise.resolve(SBQ_SONGS._verRowOk);
+    if (SBQ_SONGS._verRowProbe) return SBQ_SONGS._verRowProbe;
+    var sb = SBQ_SONGS._sb();
+    if (!sb) return Promise.resolve(false);
+    SBQ_SONGS._verRowProbe = sb.from('song_versions').select('row').limit(1).then(function(r) {
+      SBQ_SONGS._verRowOk = !r.error;
+      return SBQ_SONGS._verRowOk;
+    }, function() { SBQ_SONGS._verRowOk = false; return false; });
+    return SBQ_SONGS._verRowProbe;
+  },
+  // What a history row holds of the song (pure).
+  _verSnap: function(row, who) {
+    var snap = { at: new Date().toISOString(), by: who || '', cols: {} };
+    SBQ_SONGS.FORM_COLUMNS.forEach(function(k) { snap.cols[k] = row ? row[k] : null; });
+    snap.cols.display_style = row ? row.display_style : null;
+    snap.wasEdited = row ? (row.last_edited || '') : '';
+    return snap;
+  },
+  // The song as it stands, kept before it is written over. It never fails a
+  // save: whoever asks is told it could not be kept and goes on, because a
+  // save refused for want of a history entry helps nobody.
+  // -> { kept: true, id } | { kept: false, why } | { kept: false, same: true }
+  keepBefore: function(id, opts) {
+    var sb = SBQ_SONGS._sb(), o = opts || {};
+    if (!sb || !id) return Promise.resolve({ kept: false, why: 'the database is not ready' });
+    var who = '';
+    try { who = String((window.localStorage && localStorage.getItem('lhc_sbm_me')) || ''); } catch (e) {}
+    return SBQ_SONGS._verRowCol().then(function(hasRow) {
+      var cols = SBQ_SONGS.FORM_COLUMNS.concat(['display_style', 'last_edited']).join(',');
+      return sb.from('songs').select(cols).eq('id', id).maybeSingle().then(function(r) {
+        if (r.error || !r.data) throw new Error(r.error ? r.error.message : 'the song could not be read');
+        var row = r.data;
+        var snap = SBQ_SONGS._verSnap(row, who);
+        var keep = { song_id: id, name: SBQ_SONGS._verHistName(), made_from: 'library',
+                     lyrics: String(row.lyrics || ''), rich_lyrics: null, transpose_steps: 0 };
+        if (hasRow) keep.row = snap;
+        // The same song kept twice over is no history at all.
+        return sb.from('song_versions').select('id, lyrics' + (hasRow ? ', row' : '')).eq('song_id', id)
+          .order('created_at', { ascending: false }).limit(1).then(function(last) {
+            var prev = (!last.error && (last.data || [])[0]) || null;
+            if (prev && SBQ_SONGS._verSame(prev, keep, hasRow)) return { kept: false, same: true };
+            return sb.from('song_versions').insert(keep).select().then(function(w) {
+              if (w.error || !(w.data || []).length) throw new Error(w.error ? w.error.message : 'the database kept nothing');
+              SBQ_SONGS._verPrune(id);
+              return { kept: true, id: w.data[0].id, at: snap.at };
+            });
+          });
+      });
+    }).catch(function(e) { return { kept: false, why: (e && e.message) || 'no answer' }; });
+  },
+  _verHistName: function(d) {
+    d = d || new Date();
+    return 'Before ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' +
+      d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  },
+  // Two history rows holding the same song (pure).
+  _verSame: function(prev, keep, hasRow) {
+    if (!SBQ_SONGS.sameWords(prev.lyrics, keep.lyrics)) return false;
+    if (!hasRow) return true;
+    var a = (prev.row && prev.row.cols) || null, b = (keep.row && keep.row.cols) || null;
+    if (!a || !b) return false;
+    return Object.keys(b).every(function(k) { return lhcSongFieldSame(k, a[k], b[k]); });
+  },
+  // The oldest beyond what is kept, dropped. Never waited on: history that
+  // grew too long is nobody's emergency.
+  _verPrune: function(id) {
+    var sb = SBQ_SONGS._sb(); if (!sb) return;
+    try {
+      sb.from('song_versions').select('id, created_at').eq('song_id', id).eq('made_from', 'library')
+        .order('created_at', { ascending: false }).then(function(r) {
+          if (r.error) return;
+          var all = r.data;
+          if (!Array.isArray(all) || all.length <= SBQ_SONGS.SONG_HISTORY_KEEP) return;
+          var old = all.slice(SBQ_SONGS.SONG_HISTORY_KEEP).map(function(v) { return v.id; });
+          // A query runs when it is awaited, so the `then` is what fires it.
+          sb.from('song_versions').delete().in('id', old).then(function() {}, function() {});
+        }, function() {});
+    } catch (e) {}
+  },
+
   updateFields: function(id, patch) {
     var sb = SBQ_SONGS._sb();
     if (!sb) return Promise.reject(new Error('Supabase not ready'));
@@ -47252,15 +47377,22 @@ var SBQ_SONGS = {
       });
   },
 
-  updateLyrics: function(id, lyrics) {
+  // The song as it was is kept first, so the words can be put back
+  // (gotcha 238). `opts.noHistory` is for a caller that keeps its own --
+  // the Songbook's Overwrite the Master Copy already does.
+  updateLyrics: function(id, lyrics, opts) {
     var sb = SBQ_SONGS._sb();
     if (!sb) return Promise.reject(new Error('Supabase not ready'));
-    return sb.from('songs').update({ lyrics: lyrics }).eq('id', id)
-      .then(function(r) {
-        if (r.error) throw new Error(r.error.message);
-        SBQ_SONGS._announceSongChange(id, lyrics);
-        return { success: true };
-      });
+    var first = (opts && opts.noHistory) ? Promise.resolve({ kept: false, skipped: true })
+                                         : SBQ_SONGS.keepBefore(id);
+    return first.then(function(h) {
+      return sb.from('songs').update({ lyrics: lyrics }).eq('id', id)
+        .then(function(r) {
+          if (r.error) throw new Error(r.error.message);
+          SBQ_SONGS._announceSongChange(id, lyrics, ['lyrics']);
+          return { success: true, history: h };
+        });
+    });
   },
 
   incrementUseCount: function(id) {
@@ -87662,6 +87794,51 @@ var WO = (function() {
   function _sbVerIsKept(v) {
     return !!v && (v.made_from === 'library' || (!v.made_from && /^Before \d/.test(String(v.name || ''))));
   }
+  // "its title, themes and words" (pure).
+  function _sbVerList(words) {
+    var w = (words || []).slice();
+    if (!w.length) return '';
+    if (w.length === 1) return w[0];
+    return w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1];
+  }
+  // What differs between a kept song and the song as it stands, in words
+  // somebody reads (pure but for the names). It says what a Restore would
+  // put back, so nobody has to guess what is inside a dated entry.
+  var _SB_VER_FIELD_WORDS = { title: 'title', artist: 'artist', theme: 'themes', key: 'key', tempo: 'tempo',
+    style: 'style', season: 'seasons', lyrics: 'words', scripture: 'scripture', youtube: 'videos',
+    attachments: 'documents', time_signature: 'time signature', bpm: 'beats a minute',
+    service_suitability: 'what it suits', display_style: 'appearance' };
+  function _sbVerChangedSince(snap, lib) {
+    var cols = (snap && snap.cols) || null;
+    if (!cols || !lib) return [];
+    var now = (typeof songToRow === 'function') ? songToRow(lib) : null;
+    if (!now) return [];
+    var out = [];
+    Object.keys(cols).forEach(function(k) {
+      if (cols[k] === undefined) return;
+      var word = _SB_VER_FIELD_WORDS[k];
+      if (!word) return;
+      var mine = (k === 'display_style') ? lib.display_style : now[k];
+      if (!window.lhcSongFieldSame || !lhcSongFieldSame(k, cols[k], mine)) out.push(word);
+    });
+    return out;
+  }
+  // Where a restore last wrote the whole song, for the word it announces.
+  var _sbVerBackCols = null;
+  // The library song on this device, brought in line with what was just
+  // written, so the list and the preview do not go on showing the old title.
+  function _sbVerLibTake(lib, cols) {
+    if (!lib || !cols) return;
+    var map = { title: 'title', artist: 'artist', theme: 'theme', key: 'key', tempo: 'tempo', style: 'style',
+                season: 'season', lyrics: 'lyrics', scripture: 'scripture', youtube: 'youtube',
+                attachments: 'attachments', time_signature: 'timeSignature', bpm: 'bpm',
+                service_suitability: 'serviceSuitability', display_style: 'display_style' };
+    Object.keys(cols).forEach(function(k) {
+      if (cols[k] === undefined || !map[k]) return;
+      lib[map[k]] = cols[k];
+      if (k === 'style') lib.category = cols[k];
+    });
+  }
   function _sbVerKeepName(d) {
     d = d || new Date();
     return 'Main until ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' +
@@ -87715,7 +87892,16 @@ var WO = (function() {
     return sup.from('song_versions').insert(keepRow).select().then(function(r) {
       if (r.error || !(r.data || []).length) throw new Error(r.error ? r.error.message : 'the song as it is could not be kept first');
       keep = r.data[0];
-      return SBQ_SONGS.updateFields(base, { lyrics: m.lyrics, key: m.key, last_edited: nowIso });
+      // A history row carries the whole song as it was (gotcha 238), so the
+      // title, themes, season, videos and documents go back with the words.
+      // An earlier main version from before that carries only the two.
+      var patch = { lyrics: m.lyrics, key: m.key, last_edited: nowIso };
+      if (m.cols) Object.keys(m.cols).forEach(function(k) {
+        if (k === 'lyrics' || k === 'key' || m.cols[k] === undefined) return;
+        patch[k] = m.cols[k];
+      });
+      _sbVerBackCols = m.cols ? Object.keys(patch) : null;
+      return SBQ_SONGS.updateFields(base, patch);
     }).then(function() {
       written = true;
       return sup.from('songs').select('lyrics, key').eq('id', base).maybeSingle();
@@ -87723,8 +87909,9 @@ var WO = (function() {
       if (r.error || !r.data || String(r.data.lyrics || '') !== m.lyrics || String(r.data.key || '') !== m.key) {
         throw new Error('the song library did not keep the change' + (r.error ? ' (' + r.error.message + ')' : ''));
       }
-      SBQ_SONGS._announceSongChange(base, m.lyrics);
+      SBQ_SONGS._announceSongChange(base, m.lyrics, _sbVerBackCols || ['lyrics', 'key']);
       lib.lyrics = m.lyrics; lib.key = m.key; lib.lastEdited = nowIso;
+      if (m.cols) _sbVerLibTake(lib, m.cols);
       if (!d) return [];
       return Promise.all(others.map(function(v) {
         var p = _sbVerRebase(v, d, m.key); p.updated_at = nowIso;
@@ -87825,11 +88012,21 @@ var WO = (function() {
       var v = _sbVerById(base, vid);
       if (!v) { showToast('That version is no longer there', 'error'); return false; }
       var m = _sbVerMainOf(v.lyrics, v.transpose_steps, lib.key, lib.key);
-      if (_sbVerNorm(m.lyrics) === _sbVerNorm(lib.lyrics) && m.key === String(lib.key || '').trim()) { showToast('The song already has these words, in this key', 'info'); return false; }
+      // A history row carries the whole song as it was (gotcha 238), so the
+      // restore puts every field back, and "already like this" asks about all
+      // of them rather than the words and key alone.
+      var snap = (v.row && typeof v.row === 'object' && v.row.cols) ? v.row : null;
+      if (snap) m.cols = snap.cols;
+      var changed = snap ? _sbVerChangedSince(snap, lib) : null;
+      var sameNow = snap ? !changed.length
+        : (_sbVerNorm(m.lyrics) === _sbVerNorm(lib.lyrics) && m.key === String(lib.key || '').trim());
+      if (sameNow) { showToast(snap ? 'The song is already as it was then' : 'The song already has these words, in this key', 'info'); return false; }
       var title = lib.title || 'This song';
-      return _sbVerMasterWarn({ title: 'Overwrite the Master Copy with “' + v.name + '”?', song: title, from: String(lib.key || '').trim(), to: m.key,
-        message: 'The master copy of “' + title + '” in the song library goes back to “' + v.name + '”. Every new service starts from the master. ' +
-          'Services already planned keep their own copies, and the master as it is now is kept under Past versions too.' }).then(function(yes) {
+      var what = (changed && changed.length) ? 'It puts back its ' + _sbVerList(changed) + '. ' : '';
+      return _sbVerMasterWarn({ title: 'Put “' + title + '” back to “' + v.name + '”?', song: title, from: String(lib.key || '').trim(), to: m.key,
+        message: 'The master copy of “' + title + '” in the song library goes back to how it was then. ' + what +
+          'Every new service starts from the master. ' +
+          'Services already planned keep their own copies, and the master as it is now is kept in the song\u2019s history too.' }).then(function(yes) {
         if (!yes) return false;
         return _sbVerReplaceMain(base, lib, m).then(function(r) {
           var song = _sbmSong(); if (song && _sbBaseSongId(song) === base) _sbVerReshow(song);
@@ -87858,7 +88055,10 @@ var WO = (function() {
         var kept = (list || []).filter(_sbVerIsKept);
         return kept.map(function(v, i) {
           var m = _sbVerMainOf(v.lyrics, v.transpose_steps, lib && lib.key, lib && lib.key);
-          return { id: v.id, name: v.name, created_at: v.created_at, key: m.key, original: i === 0 };
+          var snap = (v.row && typeof v.row === 'object') ? v.row : null;
+          return { id: v.id, name: v.name, created_at: v.created_at, key: m.key, original: i === 0,
+                   by: snap ? (snap.by || '') : '', whole: !!(snap && snap.cols),
+                   changed: snap ? _sbVerChangedSince(snap, lib) : [] };
         });
       });
     }).catch(function() { return []; });
@@ -178555,7 +178755,13 @@ window.LHC_Offline = (function () {
   .sf-hist-kept__t em { font-style:normal; padding:1px 7px; border-radius:999px; background:#0f1f3d; color:#fff; font-size:.62rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
   .sf-hist-kept__t small { color:var(--sf-muted,#5f6b91); font-size:.72rem; }
   .sf-hist-kept__btn { flex:none; min-height:34px; padding:0 12px; border-radius:9px; border:1px solid #c9a227; background:#fff; color:#7a5a0c; font-size:.76rem; font-weight:700; cursor:pointer; }
-  .sf-hist-kept__btn:disabled { opacity:.5; }
+  .sf-hist-kept__btn:disabled { opacity:.5; cursor:default; }
+  /* The song's own history (gotcha 238): what each entry would put back, and
+     who made the save it came before. */
+  .sf-hist-kept__note { margin:0 0 8px; color:#7a5a0c; font-size:.74rem; line-height:1.45; }
+  .sf-hist-kept__t { align-items:baseline; }
+  .sf-hist-kept__t .sf-hist-kept__by { background:#e8ddc0; color:#5a4408; }
+  .sf-hist-kept__what { flex:1 1 100%; color:#7a5a0c; font-size:.72rem; }
   .sf-hist-loading { margin:0; padding:22px; text-align:center; color:var(--sf-muted,#5f6b91); font-size:.8rem; }
   .sf-hist-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
   .sf-hist-item { display:flex; align-items:flex-start; gap:11px; padding:11px 2px; position:relative; }

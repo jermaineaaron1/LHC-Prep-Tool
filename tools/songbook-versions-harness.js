@@ -249,10 +249,13 @@ console.log('\nThe wiring');
     has(/return sup\.from\('song_versions'\)\.select\('id'\)\.eq\('id', v\.id\);/) && has(/throw new Error\('the database did not keep it'/));
   check('making it the main version keeps the song as it was first, then writes only its words and key',
     has(/keepRow = Object\.assign\(\{ song_id: base, name: keepName, made_from: 'library' \}/) &&
-    has(/SBQ_SONGS\.updateFields\(base, \{ lyrics: m\.lyrics, key: m\.key, last_edited: nowIso \}\)/) &&
+    // Since 2026-12-30 the patch starts from those three and takes the
+     // whole song from a history row's snapshot where there is one (238).
+     has(/var patch = \{ lyrics: m\.lyrics, key: m\.key, last_edited: nowIso \};/) &&
+     has(/return SBQ_SONGS\.updateFields\(base, patch\);/) &&
     !has(/SBQ_SONGS\.update\(\{[^)]*m\.lyrics/));
   check('and reads the song back, and tells the open orders', has(/sup\.from\('songs'\)\.select\('lyrics, key'\)\.eq\('id', base\)\.maybeSingle\(\)/) &&
-    has(/SBQ_SONGS\._announceSongChange\(base, m\.lyrics\);/));
+    has(/SBQ_SONGS\._announceSongChange\(base, m\.lyrics, _sbVerBackCols \|\| \['lyrics', 'key'\]\);/));
   check('a restore writes the earlier version back the same way, keeping the song as it is first',
     has(/function sbVerRestoreMain\(base, vid\) \{/) && has(/var m = _sbVerMainOf\(v\.lyrics, v\.transpose_steps, lib\.key, lib\.key\);/) &&
     (SRC.match(/_sbVerReplaceMain\(base, lib, m\)\.then/g) || []).length === 2);

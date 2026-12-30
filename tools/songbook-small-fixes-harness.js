@@ -88,15 +88,21 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the fixes 
   const sbqSrc = SRC.slice(sStart, SRC.indexOf('\n};', sStart) + 3);
   function fakeSb(row, o) {
     o = o || {};
-    const log = [];
+    const log = [], kept = [];
     return {
-      log,
+      log, kept,
       from(table) {
         const q = { table, op: 'select', patch: null, cols: '' };
         const api = {
           select(c) { q.cols = c || ''; return api; },
           update(p) { q.op = 'update'; q.patch = JSON.parse(JSON.stringify(p)); return api; },
           eq() { return api; }, maybeSingle() { return api; }, single() { return api; },
+          // The history writer (gotcha 238): a keep is not a write to the
+          // song, so it is answered and kept out of the log.
+          order() { return api; },
+          limit() { return Promise.resolve({ error: null, data: [] }); },
+          insert(r) { kept.push(r); return { select() { return Promise.resolve({ error: null, data: [{ id: 'v' + kept.length }] }); } }; },
+          delete() { return { in() { return { then(ok) { return Promise.resolve({ error: null }).then(ok); } }; } }; },
           then(res, rej) {
             log.push(q);
             if (q.op === 'update') { Object.assign(row, q.patch); return Promise.resolve({ error: null }).then(res, rej); }

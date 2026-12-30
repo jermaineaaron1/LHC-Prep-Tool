@@ -47,9 +47,9 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the fix is
 
 // A fake Supabase that keeps one song row and records every write.
 function fakeSb(row, opts) {
-  const o = opts || {}, log = [];
+  const o = opts || {}, log = [], kept = [];
   const sb = {
-    log,
+    log, kept,
     from(table) {
       const q = { table, op: 'select', patch: null, filters: [] };
       const api = {
@@ -57,6 +57,13 @@ function fakeSb(row, opts) {
         update(p) { q.op = 'update'; q.patch = JSON.parse(JSON.stringify(p)); return api; },
         eq(k, v) { q.filters.push([k, v]); return api; },
         maybeSingle() { return api; }, single() { return api; },
+        // The history writer (gotcha 238) probes the `row` column, reads the
+        // newest kept row and inserts one. None of it is a write to the song,
+        // so it is answered and not logged among them.
+        order() { return api; },
+        limit() { return Promise.resolve({ error: null, data: [] }); },
+        insert(r) { kept.push(r); return { select() { return Promise.resolve({ error: null, data: [{ id: 'v' + kept.length }] }); } }; },
+        delete() { return { in() { return { then(ok) { return Promise.resolve({ error: null }).then(ok); } }; } }; },
         then(res, rej) {
           log.push(q);
           if (q.op === 'update') {
@@ -80,7 +87,7 @@ function fakeSb(row, opts) {
   const row = { id: 'song_1', title: 'Old', lyrics: 'old', voice_layout: 'two-part', use_count: 7, date_added: '2026-01-01', last_used: 'Sun Nov 08 2026',
     display_style: { lyricFont: 'Lato', recInstruments: 5, recInstrumentNames: { 'instrument-4': 'Cello' }, partColours: { women: '#ff0000' } } };
   const sb = fakeSb(row);
-  const S = new Function('getSupabaseClient', top('_songStyleWithEra') + '\n' + top('songToRow') + '\n' + sbqSrc.replace(/^\n/, '') + '\nreturn SBQ_SONGS;')(() => sb);
+  const S = new Function('getSupabaseClient', 'var window = { lhcJsonSame: function(a, b) { return JSON.stringify(a) === JSON.stringify(b); } };\n' + top('lhcSongFieldSame') + '\n' + top('lhcSongFieldsMerge') + '\n' + top('_songStyleWithEra') + '\n' + top('songToRow') + '\n' + sbqSrc.replace(/^\n/, '') + '\nreturn SBQ_SONGS;')(() => sb);
   const form = { id: 'song_1', title: 'New title', artist: 'A', category: 'Hymn', key: 'G', lyrics: 'new words', youtube: ['https://youtu.be/x'], attachments: [],
     display_style: { lyricFont: 'Georgia', lyricSize: '', lyricColor: '#1f2937', chordFont: '', chordSize: '', chordColor: '#991b1b' } };
   const r = await S.updateForm(form);
@@ -95,7 +102,7 @@ function fakeSb(row, opts) {
   check('it reports success', r && r.success === true);
   const row2 = { id: 'song_2', voice_layout: null, display_style: {} };
   const sb2 = fakeSb(row2, { noScripture: true });
-  const S2 = new Function('getSupabaseClient', top('_songStyleWithEra') + '\n' + top('songToRow') + '\n' + sbqSrc.replace(/^\n/, '') + '\nreturn SBQ_SONGS;')(() => sb2);
+  const S2 = new Function('getSupabaseClient', 'var window = { lhcJsonSame: function(a, b) { return JSON.stringify(a) === JSON.stringify(b); } };\n' + top('lhcSongFieldSame') + '\n' + top('lhcSongFieldsMerge') + '\n' + top('_songStyleWithEra') + '\n' + top('songToRow') + '\n' + sbqSrc.replace(/^\n/, '') + '\nreturn SBQ_SONGS;')(() => sb2);
   await S2.updateForm({ id: 'song_2', title: 'T', scripture: 'Jn 1' });
   check('a database without the scripture column: saved without it', row2.title === 'T' && !('scripture' in row2));
   check('withAppearance keeps every other key (pure)', J(S.withAppearance({ a: 1, lyricFont: 'x' }, { lyricFont: 'y', other: 2 })) === J({ a: 1, lyricFont: 'y' }));

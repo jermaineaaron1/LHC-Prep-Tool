@@ -89,7 +89,7 @@ vm.createContext(box);
 
 // A stand-in songs table: what is STORED, apart from any page's own copy.
 const PRELUDE = `
-  var stored = {}, reads = 0, writes = [], told = [], READFAIL = '', WRITEFAIL = '';
+  var stored = {}, reads = 0, writes = [], told = [], kept = [], READFAIL = '', WRITEFAIL = '';
   var COLS = ['title','artist','theme','key','tempo','style','season','lyrics','scripture','youtube','attachments','time_signature','bpm','service_suitability','display_style','last_edited'];
   function songToRow(s) {
     var r = {};
@@ -100,14 +100,37 @@ const PRELUDE = `
   function normalizeSong(s) { return Object.assign({}, s); }
   function _songStyleWithEra(ds, song) { return Object.assign({}, ds || {}); }
   function getSupabaseClient() {
-    return { from: function() { return {
-      select: function(cols) { return { eq: function(c, id) { return { maybeSingle: function() {
-        reads++;
-        if (READFAIL) return Promise.resolve({ error: { message: READFAIL } });
-        var row = stored[id] || {}, out = {};
-        String(cols).split(',').forEach(function(k) { out[k] = row[k]; });
-        return Promise.resolve({ data: out });
-      } }; } }; },
+    return { from: function(name) {
+      // The history table is its own (gotcha 238): a keep is not a write to
+      // the song, and counting it among them would hide what a save wrote.
+      if (name === 'song_versions') return {
+        select: function() { var q = { limit: function() { return Promise.resolve({ data: [], error: null }); } };
+                             q.eq = function() { return q; }; q.order = function() { return q; }; return q; },
+        insert: function(row) { kept.push(row); return { select: function() { return Promise.resolve({ data: [{ id: 'v' + kept.length }], error: null }); } }; },
+        delete: function() { return { in: function() { return { then: function(ok) { return Promise.resolve({ error: null }).then(ok); } }; } }; }
+      };
+      return {
+      select: function(cols) {
+        // limit and order for the history writer: its probe of the row
+        // column, and its read of the newest kept row (gotcha 238). No
+        // backticks in here: this stub lives inside a template literal.
+        var none = function() { return Promise.resolve({ data: [], error: null }); };
+        var chain = { limit: none, order: function() { return chain; } };
+        chain.eq = function(c, id) {
+          var inner = { limit: none, order: function() { return inner; } };
+          inner.maybeSingle = function() {
+            reads++;
+            if (READFAIL) return Promise.resolve({ error: { message: READFAIL } });
+            var row = stored[id] || {}, out = {};
+            String(cols).split(',').forEach(function(k) { out[k.trim()] = row[k.trim()]; });
+            return Promise.resolve({ data: out });
+          };
+          return inner;
+        };
+        return chain;
+      },
+      insert: function() { return { select: function() { return Promise.resolve({ data: [{ id: 'v1' }], error: null }); } }; },
+      delete: function() { return { in: function() { return { then: function(ok) { return Promise.resolve().then(ok); } }; } }; },
       update: function(patch) { return { eq: function(c, id) {
         if (WRITEFAIL) return Promise.resolve({ error: { message: WRITEFAIL } });
         writes.push(Object.keys(patch).filter(function(k) { return k !== 'last_edited'; }).sort());
