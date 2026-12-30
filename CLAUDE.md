@@ -14494,6 +14494,51 @@ the anon key -- verify as `postgres`, not as the app.
     first, the cap, what changed since in words, the restore's write and the
     panel; 40 fail on the source before), with 10 mutation cases.
 
+239. **The scan's review edits its notes before they are saved: the line's
+    part goes to the sheet's own editor and comes back.** From the operator
+    (2026-12-30), a red bracket drawn round a line of the written-out music
+    in the review and "Edit" beside it: "I want to be able to edit from here.
+    I want the full editing functioning and make the experience smooth and
+    easy to do editing."
+    - **Until now the only way to put a scan right was to SAVE it** -- over
+      whatever notes the song had -- and then correct it on the sheet music
+      (gotcha 224's Check). The review could only be looked at.
+    - **Nothing of the editor is rebuilt.** It is a mode of the sheet page
+      with its own draft (`_ccS.view === 'pedit'`, `S.pd`), so the review
+      hands it the part and takes it back: every tool, the keys, the staff,
+      the lyrics, the triplets, play-in. `_ccPsEdit(id, at, opts)` takes
+      `opts.pass`, a passage handed in rather than read off the song, and
+      `opts.scan`, which says where to put it back.
+    - **The scan is PARKED, not ended** (`_sscanPark` / `_sscanUnpark`): its
+      state, its pictures and the reader at its desk all stay, so coming back
+      reads nothing again -- a two-page photo is a minute of reading. The
+      window itself is built by `_sscanMount(S)`, which `sbmScan` and the
+      unpark both use, so it can be put up again as it was.
+    - **A line is edited through its PART**, since that is what is saved:
+      `_sscanPartFor` matches a line to the part it STARTS in, and the part
+      is shown in the key this songbook sings (`_ccPsShown`) and moved back
+      to the sheet's own key on return. A line of no part says so rather
+      than opening nothing.
+    - **Back in the review, the lines of that part are drawn again from it**
+      (`_sscanReline` over `_sscanSlice`, pure: a part's bars a..b as a
+      passage of its own, the words, chord names and signs of those bars
+      with them; a pickup belongs to the part's first bar and to no other
+      line). What was looked at is no longer marked as hard to read.
+    - **The pictures cannot change**, so a part that gained or lost bars no
+      longer lines up with them: the line says so (`drift`) rather than
+      being drawn as though it did.
+    - **Nothing is written to the database.** `_ccPsSave` returns on
+      `D.scan` before `one`, `_ccPsWhose` and either write is reached; the
+      scan is what saves. A visit that changed nothing marks no line as
+      edited (`D.scan.shown`, the passage as it was handed over). Leaving by
+      Back puts the review up with nothing kept, after the editor's usual
+      unsaved-changes ask.
+    `tools/scan-edit-notes-harness.js` checks it (46 checks: the matching,
+    the slicing, parking, the hand-off in the right key, both ways back, and
+    the review's markup; 40 fail on the source before), with 10 mutation
+    cases. Three of those first passed against checks too weak to tell the
+    mutation from the truth -- gotcha 124's lesson, met again.
+
 ## Quick Commands for Claude Code
 
 ```bash
