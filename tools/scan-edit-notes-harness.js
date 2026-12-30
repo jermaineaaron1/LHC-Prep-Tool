@@ -70,7 +70,8 @@ if (EXPECT_BROKEN) {
 
 // ---- the engine, for normPass/passBar/passT ----
 const ENGINE = (() => { const i = SRC.indexOf('window.lhcChords = (function() {'); const j = SRC.indexOf('\n})();', i); return i < 0 || j < 0 ? '' : SRC.slice(i, j + 6); })();
-const FNS = ['_sscanPartFor', '_sscanSlice', '_sscanPark', '_sscanUnpark', '_sscanMount', '_sscanEditLine', '_sscanTookEdit', '_sscanReline'].map(inFn).join('\n');
+const FNS = ['_sscanPartFor', '_sscanSlice', '_sscanPark', '_sscanUnpark', '_sscanMount', '_sscanEditLine', '_sscanTookEdit', '_sscanReline',
+  '_ccPsScanNow', '_ccPsOrigOn', '_ccPsOrigSet', '_ccPsOrigHtml', '_ccPsOrigLine', '_ccPfLine', '_ccPfUrl'].map(inFn).join('\n');
 
 const box = { console, Promise, setTimeout, Date, JSON, Object, Array, String, Number, Math, RegExp, Error, isNaN, parseInt, parseFloat };
 box.window = box;
@@ -240,5 +241,47 @@ check('the styles are their own block at the top level', (() => {
   for (const ch of SRC.slice(SRC.indexOf('>', st) + 1, i)) { if (ch === '{') d++; else if (ch === '}') d--; }
   return d;
 })(), 0);
+
+// ---- the songsheet beside the notes being put right (gotcha 241) ----
+// The operator, 2026-12-30: "In editing mode, I want to be able to compare
+// the original so I can refer." A scan not saved yet has the pictures of its
+// lines in hand; a saved passage has them in storage, as `orig`.
+section('6. the songsheet, in the editor');
+{
+  const g = (code) => A(code);
+  // a parked scan: two lines of one part, each with its own picture
+  // the device's own setting, which the strip's toggle keeps
+  A(`var _ls = {}; localStorage = { getItem: function (k) { return k in _ls ? _ls[k] : null; }, setItem: function (k, v) { _ls[k] = String(v); } };`);
+  A(`_sscanParked = { pics: [{ src: 'blob:line-1' }, { src: 'blob:line-2' }],
+       res: { parts: [{ from: 1, to: 8, name: 'Verse 1' }],
+              lines: [{ p: {}, from: 1, to: 4, bars: [{ no: 1, a: 0, b: .24 }, { no: 2, a: .24, b: .5 }] },
+                      { p: {}, from: 5, to: 8, bars: [{ no: 5, a: .02, b: .3 }] }] } };`);
+  A(`var DS = { p: _ccL().normPass({ id: 'l', meter: '4/4', bars: 8, notes: [] }), cur: 0, scan: { k: 0 } };`);
+  check('the first bar: the first line\u2019s picture, marked where that bar is',
+    g(`(function(){ var o = _ccPsOrigLine(DS, 0); return [o.src, o.no, o.a, o.b]; })()`), ['blob:line-1', 1, 0, 0.24]);
+  check('the second bar: the same picture, further along',
+    g(`(function(){ var o = _ccPsOrigLine(DS, 1); return [o.src, o.no, o.a]; })()`), ['blob:line-1', 2, 0.24]);
+  check('a bar on the next line: that line\u2019s picture',
+    g(`(function(){ var o = _ccPsOrigLine(DS, 4); return [o.src, o.no]; })()`), ['blob:line-2', 5]);
+  check('a bar no line holds: nothing', g(`_ccPsOrigLine(DS, 40)`), null);
+  check('the strip names the bar it marked', /bar 2 is marked/.test(g(`(DS.cur = 16, _ccPsOrigHtml(DS))`)), true);
+  check('...and carries that line\u2019s picture', /blob:line-1/.test(g(`(DS.cur = 16, _ccPsOrigHtml(DS))`)), true);
+  // a bar across most of the line marks nothing: the scan placed no bar lines
+  A(`_sscanParked.res.lines[0].bars = [{ no: 1, a: .02, b: .99 }];`);
+  check('a bar across most of the line is not marked', /is marked/.test(g(`(DS.cur = 0, _ccPsOrigHtml(DS))`)), false);
+  check('...and the picture is still shown', /blob:line-1/.test(g(`(DS.cur = 0, _ccPsOrigHtml(DS))`)), true);
+  // turned off, only the way back on
+  A(`_ccPsOrigSet(false);`);
+  check('turned off: the picture goes, the button stays', [/<img/.test(g(`_ccPsOrigHtml(DS)`)), /Show the songsheet/.test(g(`_ccPsOrigHtml(DS)`))], [false, true]);
+  A(`_ccPsOrigSet(true);`);
+  // a part with no sheet behind it at all
+  A(`_sscanParked = null;`);
+  // where it goes on the page: read from the editor's own source, since
+  // running the whole editor needs more of the page than this harness has
+  const EDHTML = inFn('_ccPsEditHtml') || '';
+  check('the editor puts the strip above the staff', /html \+= _ccPsOrigHtml\(D\);\r?\n\s*if \(st\) return html \+ _ccStEditHtml/.test(EDHTML), true);
+  check('a part from no songsheet shows no strip',
+    g(`_ccPsOrigHtml({ p: _ccL().normPass({ id: 'x', meter: '4/4', bars: 2, notes: [] }), cur: 0 })`), '');
+}
 
 done();

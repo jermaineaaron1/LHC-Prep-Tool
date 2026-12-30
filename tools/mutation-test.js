@@ -8941,6 +8941,19 @@ const CASES = [
     s => s.replace("    if (opts && opts.pass) p = L.normPass(opts.pass);", () => "    if (false) p = null;")],
   ["scan-edit-notes-harness.js", "the review's Edit is wired to nothing",
     s => s.replace("    else if (act === 'edit') _sscanEditLine(i);", () => "    ;")],
+  // the songsheet beside the notes in the editor (gotcha 241)
+  ["scan-edit-notes-harness.js", "the strip is never put in the editor",
+    s => s.replace("    html += _ccPsOrigHtml(D);", () => "    ;")],
+  ["scan-edit-notes-harness.js", "a scan not saved yet has nowhere to find its pictures",
+    s => s.replace("    var p = D.p, L = _ccL(), S = _ccPsScanNow(), sc = D.scan;", () => "    var p = D.p, L = _ccL(), S = null, sc = D.scan;")],
+  ["scan-edit-notes-harness.js", "any line of the sheet will do, not the one holding the bar",
+    s => s.replace("        if (no < l.from || no > l.to) return;", () => "        ;")],
+  ["scan-edit-notes-harness.js", "the bar is counted from the sheet's first, not the part's",
+    s => s.replace("      var no = (part.from || 1) + b0, out = null;", () => "      var no = b0, out = null;")],
+  ["scan-edit-notes-harness.js", "a bar across the whole line is marked all the same",
+    s => s.replace("    var wide = o.a == null || o.b == null || o.b <= o.a || o.b - o.a > .6;", () => "    var wide = o.a == null || o.b == null || o.b <= o.a;")],
+  ["scan-edit-notes-harness.js", "turning the songsheet off hides its button too",
+    s => s.replace("    if (!on) return '<div class=\"cc-ps-orig is-off\">' + tg + '</div>';", () => "    if (!on) return '';")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

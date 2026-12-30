@@ -14605,6 +14605,47 @@ the anon key -- verify as `postgres`, not as the app.
     four of which first passed against a sheet too clean to tell them from
     the truth -- gotcha 124's lesson, twice in two days.
 
+241. **The songsheet sits beside the notes while they are put right.** From
+    the operator (2026-12-30), on the scan's editor: "I want to be able to
+    compare the original so I can refer, also I want to be able to select a
+    note or a range of notes and easily drag up and down to transpose it, or
+    drag it to the left or right in another bar, and also change the tempo
+    (crotchet, quaver, minim, dotted, etc.) Also allow to change the lyrics
+    from here too."
+    - **Four of the five were already there**, and the fifth was the one
+      worth building. Select and Write (`ps-tool`), the note lengths and
+      Dotted and Triplet (`ps-len`, `_CC_LENS` -- on the operator's own
+      screenshot), words (`ps-word`, and a press on a word's row), and
+      `_ccStMovedAll`, which drags a whole selection up or down to transpose
+      and left or right into another bar. What the editor had NEVER shown is
+      the page the notes were read from: `D.scan` reached only the banner,
+      the save and the way back (gotcha 239).
+    - **`_ccPsOrigHtml(D)`** puts that line over the staff, with the bar the
+      cursor is in marked on it, and a toggle kept on the device
+      (`lhc_cc_pedit_orig`). `_ccPsOrigLine(D, b0)` finds it TWO ways,
+      because a scan not saved yet and a saved passage keep their pictures in
+      different places: a parked scan has them in hand as object URLs
+      (`_sscanParked.pics[i].src`, with each line's `bars[]` giving the bar's
+      span across the picture), while a saved one has them in storage
+      (`p.orig`, gotcha 224, read through `_ccPfLine` and `_ccPfUrl`).
+    - **`_sscanParked` is named through `_ccPsScanNow()`**, never bare: the
+      scan lives in another block, and a bare mention throws wherever the two
+      are apart -- which is exactly what it did in six harnesses that slice
+      the editor. Gotcha 82's rule, met again.
+    - **A bar that covers most of the line is not marked.** A scan that found
+      few bar lines gives one bar nearly the whole width, and a mark across
+      96% of a picture says nothing; the strip then shows the line and says
+      "the line you are on". Every stored scan from before gotcha 240 is in
+      that state.
+    - Adding the function to a harness's slice list is not the same as
+      adding it to a `fnSrc(...)` call: a blind replace of `'_ccPsEditHtml'`
+      did both and broke four harnesses that read the source rather than run
+      it.
+    `tools/scan-edit-notes-harness.js` section 6 runs both ways of finding
+    the line, the mark, the wide-bar rule, the toggle and a part from no
+    songsheet, and pins where the strip goes into the editor; 9 of its checks
+    fail on the source before. 6 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
