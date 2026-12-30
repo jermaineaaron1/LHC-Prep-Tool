@@ -8899,6 +8899,27 @@ const CASES = [
     s => s.replace("        SBQ_SONGS._announceSongChange(id, clean.lyrics === undefined ? null : clean.lyrics, Object.keys(clean));", () => "        ;")],
   ["song-edit-guard-harness.js", "the hand-over is dropped when the library read fails",
     s => s.replace("      loadSongs().then(_hand, function(err) {", () => "      loadSongs().then(_hand); (function(err) {")],
+  // a song's history, so an edit can be put back (gotcha 238)
+  ["song-history-harness.js", "a history row keeps only the words, never the whole song",
+    s => s.replace("    if (hasRow) keep.row = snap;", () => "    ;")],
+  ["song-history-harness.js", "the same song is kept again and again, so history says nothing",
+    s => s.replace("            if (prev && SBQ_SONGS._verSame(prev, keep, hasRow)) return { kept: false, same: true };", () => "            ;")],
+  ["song-history-harness.js", "a keep that fails takes the save down with it",
+    s => s.replace("    }).catch(function(e) { return { kept: false, why: (e && e.message) || 'no answer' }; });", () => "    });")],
+  ["song-history-harness.js", "the form writes without keeping the song as it was",
+    s => s.replace("    return SBQ_SONGS.keepBefore(id).then(function(h) {\r\n      SBQ_SONGS._lastHistory = h;\r\n      return write();\r\n    }).then(function(r) {", () => "    return write().then(function(r) {")],
+  ["song-history-harness.js", "the words are written with nothing kept first",
+    s => s.replace("var first = (opts && opts.noHistory) ? Promise.resolve({ kept: false, skipped: true })\r\n                                         : SBQ_SONGS.keepBefore(id);", () => "var first = Promise.resolve({ kept: false, skipped: true });")],
+  ["song-history-harness.js", "the appearance is written on every save, so one that changed nothing keeps a row",
+    s => s.replace("      if (!lhcSongFieldSame('display_style', next, cur)) m.patch.display_style = next;", () => "      m.patch.display_style = next;")],
+  ["song-history-harness.js", "a restore puts back the words and key alone",
+    s => s.replace("      if (snap) m.cols = snap.cols;", () => "      ;")],
+  ["song-history-harness.js", "a restore writes every column, the id among them",
+    s => s.replace("        if (k === 'lyrics' || k === 'key' || m.cols[k] === undefined) return;", () => "        ;")],
+  ["song-history-harness.js", "the song on this device goes on showing what was restored away",
+    s => s.replace("      if (m.cols) _sbVerLibTake(lib, m.cols);", () => "      ;")],
+  ["song-history-harness.js", "history grows for ever",
+    s => s.replace("          if (!Array.isArray(all) || all.length <= SBQ_SONGS.SONG_HISTORY_KEEP) return;", () => "          return;")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

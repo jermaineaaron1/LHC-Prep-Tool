@@ -134,7 +134,8 @@ const mm = fn('sbVerMakeMain'), rm = fn('sbVerRestoreMain');
 check('Overwrite the Master Copy warns first, and a No writes nothing',
   /_sbVerMasterWarn\(\{ title: 'Overwrite the Master Copy\?'/.test(mm) && /\}\)\.then\(function\(ok\) \{\r?\n\s*if \(!ok\) return;/.test(mm) &&
   mm.indexOf('_sbVerMasterWarn(') < mm.indexOf('_sbVerReplaceMain('));
-check('...and so does putting an earlier master back', /_sbVerMasterWarn\(\{ title: 'Overwrite the Master Copy with “' \+ v\.name \+ '”\?'/.test(rm) &&
+// Since 2026-12-30 it names the song and says what goes back (gotcha 238).
+check('...and so does putting an earlier master back', /_sbVerMasterWarn\(\{ title: 'Put “' \+ title \+ '” back to “' \+ v\.name \+ '”\?'/.test(rm) &&
   /\}\)\.then\(function\(yes\) \{\r?\n\s*if \(!yes\) return false;/.test(rm) && rm.indexOf('_sbVerMasterWarn(') < rm.indexOf('_sbVerReplaceMain('));
 let asked = null, W = null;
 try {

@@ -57,7 +57,7 @@ The ones worth knowing; there are around 29 in all.
 | `song_voice_lines` | A choir arrangement's words. One row per part per passage. A LAYER over an ordinary song -- `songs.lyrics` is the song's own and is never generated from these |
 | `song_recordings` | Practice takes. `line_id` attaches one to a `song_voice_lines` row; `section` (added 2026-10-30, `migrations/2026-10-30_song_recordings_section.sql`) names the whole section a take is of; both null means a run-through of the whole song. The part or category is the slot in the file name (`melody__<ts>.wav`), not a column; an instrument is a slot too (`instrumental` is Instrument 1, then `instrument-2`...), and how many a song offers is `songs.display_style.recInstruments` (default 3, up to 30), each named in `display_style.recInstrumentNames` (by slot: Piano, Guitar...). Written by TWO recorders -- see gotcha 21. `order_id` is the service (or songbook) a take was made for, written by every recorder since 2026-11-08: plain text, NO foreign key, so deleting a service leaves its takes (gotcha 72). A take is shown only in that songbook, and a version used from another songbook copies its takes in as rows naming the SAME file, so a file is removed only when no row names it (gotcha 184) |
 | `song_marks` | Remarks DRAWN on a song in the reading view (added 2026-10-30, `migrations/2026-10-30_song_marks.sql`). One row per stroke, kept against an anchor -- a moment of the score or a line of the lyrics -- as fractions of that anchor's box. See gotcha 31. `version_id` (added by `migrations/2026-11-01_song_versions.sql`) says which version of the song a remark is on; null is Standard. `owner`, `owner_name`, `part`, `shared` (`migrations/2026-11-01_song_marks_layers.sql`) say whose it is and whether others see it; see gotcha 50 |
-| `song_versions` | Versions of a song: a name, a key (`transpose_steps`), the words exactly as the service that saved it had them (`lyrics`, `rich_lyrics`). A service's copy of a song names the one it sings in `order_items.customizations.versionId`. `made_from = 'library'` marks an EARLIER MAIN VERSION: the library song as it was before it was replaced, restorable. See gotcha 46 |
+| `song_versions` | Versions of a song: a name, a key (`transpose_steps`), the words exactly as the service that saved it had them (`lyrics`, `rich_lyrics`), and for a LIBRARY save the whole song as it was (`row`, added 2026-12-30, `migrations/2026-12-30_song_history.sql`; gotcha 238). A service's copy of a song names the one it sings in `order_items.customizations.versionId`. `made_from = 'library'` marks an EARLIER MAIN VERSION: the library song as it was before it was replaced, restorable. See gotcha 46 |
 | `liturgy_items`, `liturgy_folders`, `liturgy_occasion_data` | Liturgy library, its folders, per-occasion notes |
 | `liturgy_occ_folders` | The Liturgy Library's YEAR folders, per occasion (`occasion_id`, `name` -- "2026"); a library item names one in `occasionFolderId`. A save from the Liturgy page deletes only folders removed on that device. See gotcha 51 |
 | `projection_media`, `projection_settings` | Backgrounds and projection state |
@@ -14442,6 +14442,57 @@ the anon key -- verify as `postgres`, not as the app.
     devices, the library taking a change in, the lock and both warnings over a
     small DOM, and the hand-over run with the read failing; 66 of them fail on
     the source before), with 14 mutation cases.
+
+238. **A song's history: every library save keeps the song as it was, whole,
+    and it can be put back.** From the operator (2026-12-30), after gotcha
+    237 left Margaret's Auld Lang Syne unrecoverable: "yes add the song
+    history so edits can be restored".
+    - **The same table, the same rows.** `song_versions` already held a
+      song's earlier MAIN versions (`made_from = 'library'`, gotcha 46) with
+      its words and key, written only by the Songbook's Overwrite the Master
+      Copy. These are those rows, with the whole song in a new **`row`**
+      jsonb column -- `{ at, by, cols: { every FORM_COLUMN, display_style },
+      wasEdited }` -- so the title, themes, season, videos and documents come
+      back too. Every reader of the table is unaffected: a row with no `row`
+      is an earlier main version as before, and says so.
+      `migrations/2026-12-30_song_history.sql`. Until it is run the song as
+      it was is still kept, with its words and key alone (`_verRowCol`,
+      probed once).
+    - **`SBQ_SONGS.keepBefore(id)`** reads the stored song and inserts the
+      row. It **never fails a save**: a keep that cannot be written answers
+      `{ kept: false, why }` and the caller goes on, because a save refused
+      for want of a history entry helps nobody. The same song kept twice over
+      is not kept again (`_verSame`, over `lhcSongFieldSame`), and
+      `SONG_HISTORY_KEEP` (40) a song caps it, the oldest dropped -- by a
+      query that is AWAITED, since a Supabase query runs only when it is.
+    - **Hooked into every library save**: `updateForm` (the Edit Song form)
+      before it writes, and `updateLyrics` (so `updateLyricsChecked` and the
+      inline editor too). `opts.noHistory` is for a caller that keeps its
+      own, which `_sbVerReplaceMain` already does.
+    - **A save that changes nothing keeps nothing**, which needed a fix of
+      its own: `display_style` was written on EVERY form save, so a save that
+      changed not one field still stamped `last_edited`, told every other
+      device of a change there was none of, and would have kept a history row
+      of nothing. It is written only when it really moved.
+    - **The restore puts the whole song back.** `sbVerRestoreMain` reads the
+      row's snapshot into `m.cols`; `_sbVerReplaceMainNow` writes every
+      column it names (never the id, never a field the snapshot does not
+      hold), tells the other devices which moved, and `_sbVerLibTake` brings
+      this device's own copy in line so the list does not go on showing the
+      old title. "The song already has these words" became "the song is
+      already as it was then", asked of every field. The question says what
+      it would put back ("It puts back its title, themes and words"),
+      from `_sbVerChangedSince` (pure) and `_sbVerList`.
+    - **The History panel is the song's history now**, not a note saying
+      there is none: each row its date, who saved over it, and what a Restore
+      would put back; an entry the same as the song now cannot be restored
+      and says so; one from before the history was kept promises only its
+      words and key. Its closing line said "Field-by-field change history is
+      not recorded" -- it does not any more.
+    `tools/song-history-harness.js` checks it (47 checks: what a row holds,
+    when one is not worth keeping, a keep that fails, every save keeping
+    first, the cap, what changed since in words, the restore's write and the
+    panel; 40 fail on the source before), with 10 mutation cases.
 
 ## Quick Commands for Claude Code
 
