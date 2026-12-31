@@ -82,7 +82,10 @@ const PRUNED = fn('_prunedSlides');
 // The clash rule (gotcha 196). Optional, so the harness still runs on source from before.
 const CLASH = ['_CLASH_LOCAL', '_CLASH_STORED', '_CLASH_SETS', '_CLASH_MAPS', '_CLASH_TPL_TOLD'].map(prop)
   .concat(['_clashJ', '_clashKeep', '_lcsMap', '_merge3', '_merge3Text', '_mergeSlides', '_mergeVals', '_wordsMerge'].map(method)).filter(Boolean);
-const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(NEW.map(method).filter(Boolean)).concat(CLASH).join(',\n');
+// The prune's one question since gotcha 245: the kind rule plus the escape
+// from it. Optional, so the harness still runs on source from before.
+const PRUNE_ROW = ['_mayPruneRow'].map(method).filter(Boolean);
+const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(NEW.map(method).filter(Boolean)).concat(PRUNE_ROW).concat(CLASH).join(',\n');
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
