@@ -115,9 +115,15 @@ try {
 fixPresent('_mayClearKind is defined', mayClearKind);
 
 // Running the rule proves nothing if the prune stops asking it. This is the
-// one place in the file that decides whether a stored row lives.
-fixPresent('the prune asks _mayClearKind, not its own inline test',
-  /if \(!SBQ\._mayClearKind\(x\.item_type, _kindsInPayload, _mayClear, _clearAll\)\) \{/.test(src));
+// one place in the file that decides whether a stored row lives. Since
+// gotcha 245 the prune asks _mayPruneRow, which is the kind rule below plus
+// one escape from it -- a row the caller names as deliberately left out --
+// so what has to hold is that the prune asks THAT, and that THAT reaches
+// _mayClearKind. An inline test in either place is the regression.
+fixPresent('the prune asks _mayPruneRow, not its own inline test',
+  /if \(!SBQ\._mayPruneRow\(x\.id, x\.item_type, _kindsInPayload, _mayClear, _clearAll, _mayDrop\)\) \{/.test(src));
+fixPresent('...and _mayPruneRow still ends in the kind rule',
+  /_mayPruneRow: function[^]{0,300}?return SBQ\._mayClearKind\(itemType, kindsInPayload, mayClear, clearAll\);/.test(src));
 
 if (mayClearKind) {
   const SLIDES_ONLY = { slides: true };
