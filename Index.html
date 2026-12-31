@@ -9132,7 +9132,7 @@
               <!-- Background Library - SHOWN FIRST -->
               <div class="wo-bg-library">
                 <div class="wo-bg-library-header">
-                  <label class="wo-bg-label">Select Background — or drag any item onto a slide:</label>
+                  <label class="wo-bg-label">Select Background — or drag any item onto a slide · <strong>ALL</strong> for this subsection or section:</label>
                   <button class="wo-bg-upload-btn" onclick="document.getElementById('woBgFileInput').click()">
                     <i class="fa-solid fa-plus"></i> Upload New
                   </button>
@@ -42533,6 +42533,17 @@ var SBQ = {
     return !!(mayClear && mayClear[itemType]);
   },
 
+  // May this stored row be pruned at all? The kind rule above, and the one
+  // escape from it: a row the caller has READ and is deliberately leaving
+  // out, named by its id rather than by its kind (gotcha 245). A text part
+  // with no words is the only thing that names itself here -- it is drawn by
+  // nothing and collected by nothing, so its kind goes missing from every
+  // payload and the rule above would keep it for ever.
+  _mayPruneRow: function(id, itemType, kindsInPayload, mayClear, clearAll, mayDrop) {
+    if (mayDrop && mayDrop[id]) return true;
+    return SBQ._mayClearKind(itemType, kindsInPayload, mayClear, clearAll);
+  },
+
   _rowFingerprint: function(row) {
     var s = JSON.stringify([
       row.item_type || '', row.section_id || '',
@@ -43531,6 +43542,12 @@ var SBQ = {
             // override the check below -- otherwise an empty payload trips the guard
             // for every kind at once and a deliberate clear silently does nothing.
             var _clearAll = !!payload.allowEmptyItems;
+            // Rows the caller has read and is deliberately leaving out, named
+            // one by one. A part with no words is drawn by nothing and
+            // collected by nothing, so its whole kind goes missing from every
+            // payload and the guard above keeps it for ever (gotcha 245).
+            // This is narrower than a per-kind permission: it names the row.
+            var _mayDrop = payload.allowDropIds || {};
             var existsNow = {};
             (er.data || []).forEach(function(x) { existsNow[x.id] = true; });
 
@@ -43556,7 +43573,7 @@ var SBQ = {
             var _kindProtected = {};
             (er.data || []).forEach(function(x) {
               if (keep[x.id]) return;
-              if (!SBQ._mayClearKind(x.item_type, _kindsInPayload, _mayClear, _clearAll)) {
+              if (!SBQ._mayPruneRow(x.id, x.item_type, _kindsInPayload, _mayClear, _clearAll, _mayDrop)) {
                 _kindProtected[x.item_type] = (_kindProtected[x.item_type] || 0) + 1;
                 return;
               }
@@ -48430,7 +48447,11 @@ var WO = (function() {
 
             sortedItems.forEach(function(item) { _absorbOrderItem(item, completeOrder); });
 
-            completeOrder.allItems = result.items || [];
+            // The empty text parts left out, and named so the next save takes
+            // their rows out with them.
+            _woDropEmpty[result.order.id] = completeOrder._emptyParts || {};
+            delete completeOrder._emptyParts;
+            completeOrder.allItems = (result.items || []).filter(function(it) { return !_woEmptyPart(it); });
             console.log('*** PROCESSED: songs=' + completeOrder.songs.length +
               ', sections=' + Object.keys(completeOrder.serviceSectionItems || {}).length);
 
@@ -48573,6 +48594,10 @@ var WO = (function() {
       }
       completeOrder.serviceSectionItems[item.sectionId].push(liturgyEntry);
     } else if (item.itemType === 'content') {
+      if (_woEmptyPart(item)) {
+        (completeOrder._emptyParts || (completeOrder._emptyParts = {}))[item.id] = _orderSyncItemSig(item);
+        return;
+      }
       var contentEntry = {
         id: item.id,
         type: 'content',
@@ -49192,6 +49217,12 @@ var WO = (function() {
     edOnLock: function(p) { return _edOnLock(p); },
     edOnUnlock: function(p) { return _edOnUnlock(p); },
     edMarkParts: function() { return _lbdMarkParts(); },
+    dropAdded: function(a, l, d) { return _orderSyncDropAdded(a, l, d); },
+    dropIdsFor: function(set, items) { return _woDropIdsFor(set, items); },
+    emptyPart: function(it) { return _woEmptyPart(it); },
+    bgFromKey: function(k) { return _lcdBgFromKey(k); },
+    dropEmpty: function() { return _woDropEmpty; },
+    noteDropEmpty: function(id, it) { return _woNoteDropEmpty(id, it); },
     flashMs: function() { return ORDER_SYNC_FLASH_MS; }
   };
 
@@ -49376,6 +49407,22 @@ var WO = (function() {
     return true;
   }
 
+  // An empty text part this device left out on purpose is not another
+  // device's addition (gotcha 245): the row is still stored, and will be
+  // until the next save takes it out. It stops being left out the moment its
+  // stored row no longer matches what was dropped -- somebody has given it
+  // words, and that IS an addition, to be reported and kept, so the drop is
+  // forgotten here as well as unreported.
+  function _orderSyncDropAdded(added, live, drop) {
+    if (!drop) return added;
+    return (added || []).filter(function(k) {
+      if (drop[k] === undefined) return true;
+      if (live && live[k] && live[k].sig === drop[k]) return false;
+      delete drop[k];
+      return true;
+    });
+  }
+
   function _orderSyncNote(orderId, items, tpl) {
     if (!orderId || !items) return;
     _orderSyncSeen[orderId] = _orderSyncFingerprint(items);
@@ -49536,6 +49583,7 @@ var WO = (function() {
       var tplD = _orderSyncTplDiff(_orderSyncSeenTpl[oid], liveTpl);
 
       var added   = Object.keys(live).filter(function(k) { return !seen[k]; }).sort();
+      added = _orderSyncDropAdded(added, live, _woDropEmpty[oid]);
       var removed = Object.keys(seen).filter(function(k) { return !live[k]; }).sort();
       // Edited in place, and moved -- the two differences that used to go
       // unnoticed entirely because only the set of ids was compared.
@@ -50223,6 +50271,65 @@ var WO = (function() {
     if (itemType) _woUserClearedTypes[itemType] = true;
   }
 
+  // ── A TEXT PART WITH NO WORDS: THE ROW NOTHING CAN REACH ──────────────────
+  //
+  // Add Item > Text slide makes one; leave it empty and move away and the
+  // builder takes it out of the order in memory (_lbdDropEmptyText). What it
+  // cannot do is take out the stored row, and three rules together make that
+  // row permanent:
+  //   * the schedule's load skips a content item with no words, so it is
+  //     never drawn and the DOM collector never sees it;
+  //   * the serviceSectionItems collector skips it too, for the same reason;
+  //   * so no payload carries a content row, and the prune spares the WHOLE
+  //     kind rather than read "none of this kind at all" as a deletion
+  //     (gotcha 122) -- which is the right default and the wrong answer here.
+  //
+  // The row then sits in order_items for ever, and every poll reports it as
+  // an item another device has just added. Measured on the live 31 Dec 2026
+  // order: one such row, made at 04:37 UTC and never reachable again, and the
+  // operator met "Another device changed this order -- 1 item added" after
+  // every single action, with nobody else in the order. Each save re-recorded
+  // the baseline WITHOUT it, so the banner came back every time.
+  //
+  // A standalone songbook's song entries are ALSO item_type 'content' and
+  // also carry no words -- theirs live in content.sbLinks and the like. They
+  // are in no section and have no `text` key at all, which is what the two
+  // tests below are for: this must never answer true for one of those.
+  function _woEmptyPart(it) {
+    if (!it || it.itemType !== 'content' || !it.sectionId) return false;
+    var c = it.content;
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return false;
+    if (typeof c.text !== 'string' || c.text.trim()) return false;
+    if (Object.keys(c).length > 1) return false;          // only { text: '' }
+    return !(it.slides && it.slides.length);
+  }
+
+  // The empty text parts this device is deliberately leaving out of its
+  // saves, by order, each with the signature it had when that was decided.
+  // The save names them so the prune may take their rows out; the poll leaves
+  // them out of "another device added this". If a stored row stops matching
+  // its signature somebody has typed into it, and the drop is forgotten --
+  // it is an addition now, and is reported and kept as one.
+  var _woDropEmpty = {};
+
+  // Which of them this save may name: only ids the payload does not carry.
+  // An id that is back in the order is not being dropped, whatever this
+  // device decided when it loaded.
+  function _woDropIdsFor(set, items) {
+    var out = {};
+    if (!set) return out;
+    var have = {};
+    (items || []).forEach(function(it) { if (it && it.id) have[it.id] = true; });
+    Object.keys(set).forEach(function(id) { if (!have[id]) out[id] = true; });
+    return out;
+  }
+
+  function _woNoteDropEmpty(id, it) {
+    var oid = currentOrderData && currentOrderData.id;
+    if (!oid || !id) return;
+    (_woDropEmpty[oid] || (_woDropEmpty[oid] = {}))[id] = _orderSyncItemSig(it || {});
+  }
+
   // Songs the operator has taken out of a section, by order-entry id.
   //
   // Removing a song used not to stick. It left the screen and said so, and
@@ -50301,6 +50408,11 @@ var WO = (function() {
       // The same moment, from the same list: these are on screen now, so they
       // are the ones a later save may prune.
       SBQ._noteKnownItems(order.id, order.allItems.map(function(it) { return it.id; }));
+      // An empty text part left out of allItems is still a row this device
+      // read. Without this the prune's "never delete what this client never
+      // saw" rail spares it as another device's work, and the one row the
+      // save is there to remove survives.
+      SBQ._noteKnownItems(order.id, Object.keys(_woDropEmpty[order.id] || {}));
     } else if (order.id) {
       delete _orderSyncSeen[order.id];
       delete _orderSyncSeenTpl[order.id];
@@ -51054,6 +51166,7 @@ var WO = (function() {
          permission to empty anything. */
       delete payload.allowEmptyItems;
       delete payload.allowClearTypes;
+      delete payload.allowDropIds;
       SBQ.saveOrder(payload).then(function(r) {
         if (r && r.success) {
           localStorage.removeItem('lhc_pending_order_save');
@@ -51472,6 +51585,13 @@ var WO = (function() {
     // _woUserClearedTypes is set by the remove buttons themselves.
     var _allowClearTypes = {};
     Object.keys(_woUserClearedTypes).forEach(function(k) { _allowClearTypes[k] = true; });
+
+    // The empty text parts this device deliberately left out (gotcha 245).
+    // Named one by one rather than by kind: the statement is "I read this row
+    // and it holds nothing", not "every content row may go". Only ids the
+    // payload does not carry -- an id that is back in the order is not being
+    // dropped, whatever this device decided when it loaded.
+    var _allowDropIds = _woDropIdsFor(_woDropEmpty[currentOrderData && currentOrderData.id], items);
     // ────────────────────────────────────────────────────────────────────────
 
     if (!silent) {
@@ -51549,6 +51669,7 @@ var WO = (function() {
       // them on an empty payload (see the guard there).
       allowEmptyItems: _allowEmptyItems,
       allowClearTypes: _allowClearTypes,
+      allowDropIds: _allowDropIds,
       // Embed clearedSections, sectionLayout, and sectionBackgrounds inside template
       // so they survive Supabase round-trips without needing new DB columns.
       // sectionLayout captures every section's id/title/serviceSectionId so renames,
@@ -59846,9 +59967,27 @@ var WO = (function() {
 
     var defaultColors = _woDefaultBackgrounds();
 
+    // ALL belongs on every picture here too, not only on the Media Tray's
+    // uploads. This window IS the library past the tray's eleven tiles, and
+    // on a phone it is the only way in at all (the tray is not drawn below
+    // 1201px), so without it most of the backgrounds could be put on one
+    // slide and no more. Drawn only when there is a slide to scope from --
+    // _lcdScopeOf needs one, and a button that can only ever say "select a
+    // slide first" is not worth the room.
+    var _bgAllFor = (function() {
+      var box = selectedSlideBox || document.querySelector('#woWorshipOrder .wo-slide-box.selected');
+      var ok = false;
+      try { ok = !!_lcdScopeOf(box); } catch (e) { ok = false; }
+      return function(key) {
+        return ok ? ('<button class="wo-bg-all" onclick="event.stopPropagation(); WO.lcdApplyMediaScope(event, \'' +
+          escapeJsArg(key) + '\')" title="Use this background on this subsection or this whole section">ALL</button>') : '';
+      };
+    })();
+
     defaultColors.forEach(function(c) {
       html += '<div class="wo-bg-item wo-bg-color" draggable="true" data-bg="' + c.bg + '" data-drag-bg="' + escapeHtml(c.bg) + '" ondragstart="WO.onBgDragStart(event)" onclick="WO.selectBackground(\'' + c.bg + '\')">' +
         '<div class="wo-bg-thumb" style="background:' + c.color + '"></div>' +
+        _bgAllFor(c.bg) +
         '<span>' + c.name + '</span></div>';
     });
 
@@ -59858,7 +59997,8 @@ var WO = (function() {
         // Routed through lcdDeleteMedia so this button gets the same "used on N
         // slides across M orders" prompt as the Media Tray's x. It used to call
         // deleteBackground directly, with no confirmation at all.
-        '<button class="wo-bg-delete" onclick="event.stopPropagation(); WO.lcdDeleteMedia(event, \'' + bg.id + '\')"><i class="fa-solid fa-times"></i></button>';
+        '<button class="wo-bg-delete" onclick="event.stopPropagation(); WO.lcdDeleteMedia(event, \'' + bg.id + '\')"><i class="fa-solid fa-times"></i></button>' +
+        _bgAllFor(bg.type + ':' + bg.id);
 
       if (bg.type === 'image') {
         html += '<div class="wo-bg-thumb" style="background-image:url(' + bg.data + ')"></div>';
@@ -106473,6 +106613,9 @@ var WO = (function() {
     var it = _lbdItem(itemId);
     if (!it || it.itemType !== 'content' || String((it.content && it.content.text) || '').trim()) return;
     if (next && next.closest && next.closest('[data-item="' + _lbdCssId(itemId) + '"]')) return;
+    // Named, so the save takes the stored row out as well. Without this the
+    // tidy only ever emptied the screen and left the row behind for good.
+    _woNoteDropEmpty(itemId, it);
     _lbdChange(function() {
       currentOrderData.allItems = currentOrderData.allItems.filter(function(x) { return x && x.id !== itemId; });
     });
@@ -118172,6 +118315,8 @@ var WO = (function() {
             ' onclick="WO.selectBackground(\'' + esc + '\', true)"' +
             ' title="' + escapeHtml(c.name) + ' — click to apply to this slide">' +
             '<div class="lcd-media-thumb" style="background:' + c.color + '"></div>' +
+            '<button class="lcd-media-all" onclick="WO.lcdApplyMediaScope(event,\'' + esc + '\')"' +
+            ' title="Use this background on this subsection or this whole section">ALL</button>' +
             '<span class="lcd-media-cap">' + escapeHtml(c.name) + '</span></div>';
         }).join('');
       }
@@ -118357,6 +118502,23 @@ var WO = (function() {
     return n;
   }
 
+  // A background named either way: the Media Tray's bare media id, or the
+  // 'type:value' key the built-in colours and the Projection Backgrounds
+  // window apply with. ALL sat on the uploaded pictures alone because it
+  // only ever knew the first form, so the six colours -- and every tile in
+  // that window, which is the only way most of the library is reached --
+  // could be put on one slide and no more (gotcha 245).
+  function _lcdBgFromKey(key) {
+    if (!key) return null;
+    var k = String(key), i = k.indexOf(':');
+    if (i > 0) {
+      var type = k.slice(0, i), value = k.slice(i + 1);
+      return (type && value) ? { type: type, value: value } : null;
+    }
+    var m = (savedBackgrounds || []).find(function(b) { return b.id === k; });
+    return m ? { type: m.type, value: m.id } : null;
+  }
+
   // ALL on a media tile. It used to put the picture on every slide in the
   // service; asked for it, the operator said the choice should be the section
   // they are in or the subsection they are in, and never the whole order --
@@ -118364,9 +118526,9 @@ var WO = (function() {
   // Dragging a tile onto a section header still does a whole section, and the
   // None tile still clears the lot, which is the way back from the old
   // whole-service backgrounds.
-  function lcdApplyMediaScope(event, bgId) {
+  function lcdApplyMediaScope(event, bgKey) {
     if (event) event.stopPropagation();
-    var bg = (savedBackgrounds || []).find(function(b) { return b.id === bgId; });
+    var bg = _lcdBgFromKey(bgKey);
     if (!bg) return;
     var box = selectedSlideBox || document.querySelector('#woWorshipOrder .wo-slide-box.selected');
     var scope = _lcdScopeOf(box);
@@ -118442,7 +118604,7 @@ var WO = (function() {
     // which only writes the ones still in the section.
     if (typeof _lcdPushUndo === 'function') _lcdPushUndo();
     clearActiveVideo();
-    var norm = { type: held.bg.type, value: held.bg.id };
+    var norm = { type: held.bg.type, value: held.bg.value };
     var n = _setBgForBoxes(held.scope.sectionId, boxes, norm);
     if (!n) { showToast('Those slides are no longer in the section.', 'warning'); return; }
     updateSlideBgIndicators();
@@ -118454,6 +118616,10 @@ var WO = (function() {
     if (typeof _lcdRefreshEditorCanvas === 'function') _lcdRefreshEditorCanvas();
     if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
     if (typeof autoSaveOrder === 'function') autoSaveOrder();
+    // Applied from the Projection Backgrounds window, it closes: what it
+    // just changed is behind it.
+    var bgm = document.getElementById('woBgModal');
+    if (bgm && bgm.classList.contains('show')) closeBackgroundModal();
     showToast('Background applied to ' + n + ' slide' + (n === 1 ? '' : 's') + ' in ' + label, 'success');
   }
 
@@ -150939,6 +151105,14 @@ function filterLiturgyItems() {
   .wo-bg-item:hover .wo-bg-delete { opacity: 1; }
   .wo-bg-item .wo-bg-delete:hover { background: #dc2626; }
   .wo-bg-item.wo-bg-color .wo-bg-delete { display: none; }
+  .wo-bg-all {
+    position: absolute; top: 4px; left: 4px; z-index: 2; display: none;
+    height: 20px; padding: 0 7px; border: none; border-radius: 10px; cursor: pointer;
+    background: rgba(15,23,42,0.82); color: #fff;
+    font-family: 'Poppins', sans-serif; font-size: 0.55rem; font-weight: 700; letter-spacing: 0.06em;
+  }
+  .wo-bg-item:hover .wo-bg-all { display: inline-flex; align-items: center; }
+  .wo-bg-all:hover { background: #088d4f; }
   .wo-bg-modal-footer { display: flex; justify-content: flex-end; padding: 16px 24px; background: #f9fafb; border-top: 1px solid #e5e7eb; }
   .wo-bg-done-btn { padding: 10px 24px; border: none; background: linear-gradient(135deg, #088d4f, #08b464); color: white; border-radius: 8px; cursor: pointer; font-weight: 600; transition: all 0.2s; }
   .wo-bg-done-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(8, 141, 79, 0.4); }
@@ -153010,6 +153184,15 @@ function filterLiturgyItems() {
   }
   .lcd-media-item:hover .lcd-media-all { display: inline-flex; align-items: center; }
   .lcd-media-all:hover { background: var(--lcd-gold-600, #a97f2e); }
+  /* A touch screen never hovers, so on a tablet -- where the tray is drawn,
+     and where the Backgrounds window is reached from a phone -- ALL and the
+     x were simply not there (gotcha 28). */
+  @media (hover: none) {
+    .lcd-media-item .lcd-media-all { display: inline-flex; align-items: center; }
+    .lcd-media-item .lcd-media-del { display: inline-flex; }
+    .wo-bg-item .wo-bg-all { display: inline-flex; align-items: center; }
+    .wo-bg-item .wo-bg-delete { opacity: 1; }
+  }
 
   /* ---- L. Slide Editor and Program Output as a matched pair --------------- */
   /* Equal widths and equal FULL height. The old "editor 20px taller" pairing

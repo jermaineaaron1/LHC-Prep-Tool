@@ -14787,6 +14787,80 @@ the anon key -- verify as `postgres`, not as the app.
     `tools/songsheet-read-harness.js` sections 9 and 9b; 3 mutation cases in
     `tools/songsheet-read-mutations.js`.
 
+245. **ALL belongs on every background; and a text part with no words is a
+    row nothing can reach.** From the operator (2026-12-31), three screenshots
+    of the 31 Dec Watchnight order in LCD Projection: "The 'All' seems to only
+    apply to some of the pictures, I want all of it to have that function to
+    apply to the selection of slides", with "All ?" written beside a tile in
+    the Projection Backgrounds window; and "I keep having that banner and it
+    happens every time I do an action. Who else is editing the same order as
+    me?"
+    - **ALL knew a background by its media id alone**, so it sat on the
+      uploaded pictures in the Media Tray and nowhere else: not on the six
+      built-in colours, whose key is `solid:#000000` / `gradient:...`, and not
+      on one tile of the Projection Backgrounds window -- which is the library
+      past the tray's eleven, and on a phone the only way in at all, the tray
+      being `display: none` below 1201px. `_lcdBgFromKey` (pure) takes either
+      form, splitting at the FIRST colon (a value can carry its own -- a
+      `data:` URL, a `url()` in a gradient), and `lcdApplyMediaScope` is given
+      a key rather than an id; the scope writes `held.bg.value`, where a
+      colour has no `.id` to write. Every tile of both surfaces now carries
+      it (measured: 6 of 6 colours and 11 of 11 uploads in the tray, 58 of 58
+      in the window), the window's button only when there is a slide to scope
+      from (`_lcdScopeOf`), its key through `escapeJsArg`; applying closes the
+      window, since what it changed is behind it. **A touch screen never
+      hovers** (gotcha 28), so ALL and the × were simply absent on a tablet
+      and on the phone's only way in: one `@media (hover: none)` block shows
+      both on both surfaces. The two scopes are unchanged -- the subsection
+      and the section, never the whole order, which the operator chose in
+      gotcha 140.
+    - **The banner was nobody else.** `order_items` held one row the app can
+      no longer reach: a text part made at 04:37 UTC with `content {text: ""}`
+      and no slides. The schedule's load skips a content item with no words,
+      so it is never drawn and the DOM collector never sees it; the
+      `serviceSectionItems` collector skips it too; so no payload ever carries
+      a content row, and the prune spares the whole KIND rather than read
+      "none of this kind at all" as a deletion (gotcha 122) -- the right
+      default and the wrong answer here. Every save then re-recorded the sync
+      baseline WITHOUT it, and the next poll found it stored and called it an
+      item another device had just added. Every action, for ever. Reproduced
+      in the preview on the live order: forgetting the drop gives the
+      operator's banner word for word, "Another device changed this order — 1
+      item added", its signature naming that row.
+    - **`_woEmptyPart`** (pure) is what one is: `itemType` 'content', a
+      sectionId, a `content` object whose ONLY key is a blank `text`, no
+      slides. A standalone songbook's song entries are also `item_type`
+      'content' with no words -- theirs live in `content.sbLinks` and the like
+      -- and are in no section and have no `text` key at all, which is what
+      the section and the key tests are for: taking one of those for junk
+      would delete a songbook's songs.
+    - **Dropped at load, named at save.** `_absorbOrderItem` leaves one out
+      and remembers it with its signature in `_woDropEmpty[orderId]`;
+      `allItems` is the stored list without them; the ids are still noted as
+      KNOWN (`SBQ._noteKnownItems`), or the prune's "never delete what this
+      client never saw" rail spares them as another device's work and nothing
+      is removed. `_lbdDropEmptyText` -- the builder's own tidy, which has
+      always taken an abandoned empty text out of `allItems` and never out of
+      the database -- names its id too. `_woDropIdsFor` (pure) gives the save
+      only ids the payload does not carry, as `allowDropIds`, and
+      `SBQ._mayPruneRow` is the prune's one question: an id named there is
+      prunable even when its kind is missing, and nothing else changes --
+      another row of the same kind is still kept, and the `seen` rail still
+      runs after it. A crash-journal replay never inherits it (gotcha 95).
+      The deletion is caught by the 60-day safety net
+      (`order_items_removed`, gotcha 206), so it is in the change log's
+      Recently removed with Put back.
+    - **And the poll stops calling it an addition** (`_orderSyncDropAdded`,
+      pure): the row is stored until the next save takes it out, so it is
+      left out of `added` -- but only while its stored signature is still the
+      one that was dropped. Somebody typing into it on another device makes it
+      a real addition: the drop is forgotten, it is reported, and the save no
+      longer names it.
+    `tools/bg-all-and-empty-part-harness.js` checks it (77 checks: both pure
+    background helpers, `_woEmptyPart` over the real production row shapes
+    including a standalone songbook's, `_woDropIdsFor`, `_mayPruneRow` and
+    `_orderSyncDropAdded` all RUN), with 33 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash
