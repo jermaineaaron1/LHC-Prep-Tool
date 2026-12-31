@@ -123,10 +123,13 @@ function makeDb(order, items) {
 // Since gotcha 194 a read is noted apart from a copy taken. Optional, so the
 // harness still runs on source from before.
 const READ_METHODS = ['_setBase', '_noteRead', '_J', '_H', '_rowPaths', '_pathGet', '_pathSet', '_adoptRows', '_takePaths', '_agree'].map(method).filter(Boolean);
+// The prune's one question since gotcha 245: the kind rule plus the escape
+// from it. Optional, so the harness still runs on source from before.
+const PRUNE_ROW = ['_mayPruneRow'].map(method).filter(Boolean);
 // The clash rule (gotcha 196). Optional, so the harness still runs on source from before.
 const CLASH = ['_CLASH_LOCAL', '_CLASH_STORED', '_CLASH_SETS', '_CLASH_MAPS', '_CLASH_TPL_TOLD'].map(prop)
   .concat(['_clashJ', '_clashKeep', '_lcsMap', '_merge3', '_merge3Text', '_mergeSlides', '_mergeVals', '_wordsMerge'].map(method)).filter(Boolean);
-const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(READ_METHODS).concat(CLASH).join(',\n');
+const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(READ_METHODS).concat(PRUNE_ROW).concat(CLASH).join(',\n');
 function makeDevice(db) {
   const SBQ = new Function('db', 'window', 'console',
     (PRUNED || 'function _prunedSlides(s) { return s || []; }') + '\n' +

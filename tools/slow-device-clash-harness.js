@@ -86,7 +86,11 @@ if (missing.length) { console.log('FAIL  missing: ' + missing.join(', ')); proce
 const HAS_CLASH = CLASH_METHODS.every(m => method(m)) && CLASH_PROPS.every(p => prop(p));
 if (!HAS_CLASH && !EXPECT_BROKEN) { console.log('FAIL  the clash rule is not there: ' + CLASH_METHODS.concat(CLASH_PROPS).filter(n => !method(n) && !prop(n)).join(', ')); process.exit(1); }
 const PRUNED = fn('_prunedSlides');
+// The prune's one question since gotcha 245: the kind rule plus the escape
+// from it. Optional, so the harness still runs on source from before.
+const PRUNE_ROW = ['_mayPruneRow'].map(method).filter(Boolean);
 const SRC = PROPS.map(prop).concat(METHODS.map(method)).concat(READS.map(method).filter(Boolean))
+  .concat(PRUNE_ROW)
   .concat(CLASH_PROPS.map(prop).filter(Boolean)).concat(CLASH_METHODS.map(method).filter(Boolean)).join(',\n');
 
 const clone = x => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
