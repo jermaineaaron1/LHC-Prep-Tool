@@ -15019,6 +15019,58 @@ the anon key -- verify as `postgres`, not as the app.
     mutation cases; it runs the OLD filter over the same DOM too, so the
     numbers above are checked rather than remembered.
 
+249. **The lock UI must not rewrite the DOM when nothing has changed: the
+    rail's own observer is watching.** From the operator (2027-01-02), on the
+    31 Dec order: editing a slide's font "blinks violently and then reverts
+    back to the original font size", and adding a slide after a PowerPoint
+    made the "editing" badge "violently shake and I can't select on anything
+    else until the system reverts".
+    - **The loop**, measured in the browser before anything was changed:
+      `_lcdRenderCompactRail` calls `edRefreshLockUI`, which cleared every
+      marked element and re-applied the marks -- two real class changes on a
+      `.wo-slide-box` INSIDE `#woWorshipOrder`, which the rail's
+      MutationObserver watches for class changes. So the render scheduled
+      another render 120ms later, for as long as a lock was held:
+      **~5,000 rail mutations every 5 seconds**, about six renders a second,
+      126 rail rows and their badges rebuilt each time. The captured stack is
+      `_edMark -> _edApplyLockUI -> edRefreshLockUI -> _lcdRenderCompactRail`.
+      After the fix, 0 in the same state, with the badge still right.
+    - **The observer's exemption list had already been outgrown once.** It
+      names `#lcdCompactRail` and `#lcdScheduleHeader` -- "ignore our own
+      writes, else we loop forever" -- and the lock badges were added later
+      with nobody extending it. A list of exceptions has to be kept in step
+      with every writer for ever, so `_lcdRenderCompactRail` is now a wrapper
+      that calls `_lcdRailObserver.takeRecords()` in a `finally`: the render
+      is synchronous and the callback is a microtask, so everything it
+      discards is the render's own work. A caller's writes just before it go
+      too, which is right -- it called the render to take them in. Anything
+      new that writes inside the render is covered without being listed.
+    - **Being in `_edMarkedEls` does not mean a lock is still held.** Entries
+      leave that list only when something clears them, so a sweep that skips
+      "still in the list" clears nothing -- and a detached rail row keeps a
+      badge for ever, the exact invariant the old clear-everything protected.
+      `edRefreshLockUI` takes a round number (`_edMarkRound`) BEFORE
+      `_edApplyLockUI`, `_edMark` stamps `el._edRound` even on its early
+      return (a number, not DOM work, so the no-op stays free), and the sweep
+      clears anything the apply did not visit this round. The harness caught
+      this in the first version of the fix; the browser would not have.
+    - **Per-slide font sizes already work**, which is what the operator was
+      really asking: the Slide Editor writes an inline size into the slide's
+      own `richHtml`, and measured end to end it reaches the slide, the
+      Program preview and the stored order, and is still there seven seconds
+      later. The "reverts" was the loop.
+    - **Not reproduced: the Media Tray "blocked by the projection preview."**
+      Measured at several widths and heights, in both layouts, scrolled and
+      not: the projection never overlaps the tray -- every ancestor is in
+      normal flow and the tray has its own fixed header over its own
+      scroller. What IS true is gotcha 114's zero-sum band: at 2219x1189 the
+      tray's last 7px fall below the fold, and at the operator's window more
+      of it will. Ask before trading projection height for it; they chose
+      that balance themselves in #635.
+    `tools/lcd-edit-loop-harness.js` runs `_edMark` and `edRefreshLockUI`
+    over a stand-in DOM that counts every class write -- "does it write when
+    nothing changed" is the whole question -- with 8 mutation cases.
+
 ## Quick Commands for Claude Code
 
 ```bash

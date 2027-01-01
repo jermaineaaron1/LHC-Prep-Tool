@@ -305,7 +305,10 @@ check('...keeping its id and handler, so the Barrier dialog is reached exactly a
 // 4. All Slides on the headings
 // ---------------------------------------------------------------------------
 console.log('\nAll Slides, named from the heading it belongs to');
-const railSrc = fn('_lcdRenderCompactRail');
+// The rail's work lives in _lcdRenderCompactRailBody; the function that
+// every caller still names is a thin wrapper that discards the mutation
+// records its own render made (CLAUDE.md gotcha 249).
+const railSrc = fn('_lcdRenderCompactRailBody');
 check('every section heading carries one',
   /var addBtns = '<button class="lcd-rail-allslides" onclick="event\.stopPropagation\(\); WO\.lcdSectionAllSlides\(/.test(railSrc));
 check('...and so does every song\'s and liturgy item\'s heading',

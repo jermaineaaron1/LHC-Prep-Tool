@@ -89956,6 +89956,11 @@ var WO = (function() {
   var _edTimers      = null;
   var _edLastTick    = 0;      // when the lock timer last ran; a long gap is a sleep
   var _edMarkedEls   = [];   // the elements currently wearing a lock mark
+  // Which pass of edRefreshLockUI last looked at an element. Being IN
+  // _edMarkedEls does not mean a lock is still held -- entries leave that
+  // list only when something clears them -- so the sweep needs to know what
+  // _edApplyLockUI actually visited this time round (gotcha 249).
+  var _edMarkRound   = 0;
 
   // A held lock is refreshed every 2.5s and considered dead after 8s. That gap
   // is deliberate: a tab that is closed, crashed or backgrounded long enough
@@ -90244,6 +90249,10 @@ var WO = (function() {
   function _edMark(el, state, hostSel, text) {
     if (!el) return;
     state = state || '';
+    // Stamped even when nothing changes: "we looked at it and it is right" is
+    // what the sweep in edRefreshLockUI needs to know, and it is a number,
+    // not DOM work, so the early return below stays free.
+    el._edRound = _edMarkRound;
     if ((el._edState || '') === state) return;
     el._edState = state;
     el.classList.toggle('ed-locked', state === 'other');
@@ -90305,16 +90314,28 @@ var WO = (function() {
   // called without one they are still on screen, and dropping the reference
   // would leave a badge nothing could ever clear.
   function edRefreshLockUI() {
+    // Apply FIRST, then clear only what is no longer marked. It used to clear
+    // everything and re-apply, which wrote two real class changes on every
+    // marked slide box -- inside #woWorshipOrder, which the rail's own
+    // MutationObserver watches. So while anything was being edited the
+    // console span: render -> lock UI -> class change -> observer -> 120ms ->
+    // render, about six times a second, for as long as the lock was held.
+    // Measured on the 31 Dec order: ~1,000 rail mutations a second, the rail
+    // and its badges flickering and nothing else clickable. _edMark already
+    // returns early when an element's state has not changed, so applying
+    // first means an unchanged box is not touched at all (gotcha 249).
+    var round = ++_edMarkRound;
     var prev = _edMarkedEls.slice();
-    _edMarkedEls.length = 0;
-    prev.forEach(function(el) {
-      el._edState = '';
-      el.classList.remove('ed-locked');
-      el.classList.remove('ed-editing');
-      if (el._edBadge && el._edBadge.parentNode) el._edBadge.parentNode.removeChild(el._edBadge);
-      el._edBadge = null;
-    });
     _edApplyLockUI();
+    prev.forEach(function(el) {
+      // Visited this round, so _edMark has just put it right -- usually by
+      // deciding it was already right and doing nothing at all.
+      if (el._edRound === round) return;
+      // Never visited: an element _edApplyLockUI no longer walks, which after
+      // a re-render means a detached one. Clear it, or its badge outlives the
+      // lock with nothing left to take it off.
+      _edMark(el, '');
+    });
   }
 
   // Leaving the page at all gives everything back immediately, rather than
@@ -120707,6 +120728,24 @@ var WO = (function() {
   }
 
   function _lcdRenderCompactRail() {
+    try { _lcdRenderCompactRailBody(); }
+    finally {
+      // Throw away the mutation records this render made. The observer below
+      // kept a list of the two places the render was known to write --
+      // #lcdCompactRail and #lcdScheduleHeader -- and a third writer was
+      // added later (the edit-lock badges), which restarted the very loop
+      // that list exists to prevent. A list of exceptions has to be kept in
+      // step with every writer for ever; taking the records is the same rule
+      // stated once. takeRecords() empties the queue without calling the
+      // callback, and the render is synchronous while the callback is a
+      // microtask, so everything discarded here is our own work. A caller's
+      // own writes just before it are discarded too -- which is right: it
+      // called the render precisely to take them in.
+      try { if (_lcdRailObserver) _lcdRailObserver.takeRecords(); } catch (e) {}
+    }
+  }
+
+  function _lcdRenderCompactRailBody() {
     var root = document.getElementById('woWorshipOrder');
     if (!root) return;
     // Runs from every path that changes order content, which is what makes it

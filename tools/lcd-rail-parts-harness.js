@@ -168,7 +168,10 @@ check('the heading element is the one collectOrderItems already saves',
 // ---------------------------------------------------------------------------
 console.log('\nThe rail is chunked, not one flat list');
 
-const railSrc = fn('_lcdRenderCompactRail');
+// The rail's work lives in _lcdRenderCompactRailBody; the function that
+// every caller still names is a thin wrapper that discards the mutation
+// records its own render made (CLAUDE.md gotcha 249).
+const railSrc = fn('_lcdRenderCompactRailBody');
 check('a song gets a heading row of its own, then its parted rows',
   /_lcdBuildItemGroupRow\('song', groupTitle, _songBoxes\.length, songId, sectionId\)/.test(railSrc) &&
   /_lcdPartedRowsHtml\(sIdx, slideCounter, groupTitle, _songBoxes, 'fa-music'\)/.test(railSrc),
