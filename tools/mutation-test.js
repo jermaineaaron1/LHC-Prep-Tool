@@ -9155,6 +9155,22 @@ const CASES = [
     s => s.replace("  function _woComputeSlideLocalIndex(box) {\r\n    return box ? _lcdSlidePlace(box) : 0;\r\n  }", () => "  function _woComputeSlideLocalIndex(box) {\r\n    var sectionId = box.getAttribute('data-section');\r\n    var all = document.querySelectorAll('.wo-slide-box');\r\n    var idx = 0;\r\n    for (var i = 0; i < all.length; i++) {\r\n      if (all[i] === box) return idx;\r\n      if (all[i].getAttribute('data-section') === sectionId) idx++;\r\n    }\r\n    return idx;\r\n  }")],
   ["bg-repin-harness.js", "the projector reads a different number from the one written",
     s => s.replace("    currentLocalSlideIdx = _lcdSlidePlace(box);", () => "    currentLocalSlideIdx = allSlideBoxes.filter(function(b) { return b.getAttribute('data-section') === sectionId; }).indexOf(box);")],
+  ["lcd-edit-loop-harness.js", "the lock UI clears every mark and re-applies it, as it did",
+    s => s.replace("    var round = ++_edMarkRound;\r\n    var prev = _edMarkedEls.slice();\r\n    _edApplyLockUI();", () => "    var round = ++_edMarkRound;\r\n    var prev = _edMarkedEls.slice();\r\n    _edMarkedEls.length = 0;\r\n    prev.forEach(function(p) { p._edState = ''; p.classList.remove('ed-locked'); p.classList.remove('ed-editing'); });\r\n    _edApplyLockUI();")],
+  ["lcd-edit-loop-harness.js", "the sweep goes back to asking whether the element is in the list",
+    s => s.replace("      if (el._edRound === round) return;", () => "      if (_edMarkedEls.indexOf(el) !== -1) return;")],
+  ["lcd-edit-loop-harness.js", "_edMark stops stamping the round",
+    s => s.replace("    el._edRound = _edMarkRound;\r\n    if ((el._edState || '') === state) return;", () => "    if ((el._edState || '') === state) return;\r\n    el._edRound = _edMarkRound;")],
+  ["lcd-edit-loop-harness.js", "the round is taken after the apply, so nothing is ever stamped with it",
+    s => s.replace("    var round = ++_edMarkRound;\r\n    var prev = _edMarkedEls.slice();\r\n    _edApplyLockUI();\r\n    prev.forEach", () => "    var prev = _edMarkedEls.slice();\r\n    _edApplyLockUI();\r\n    var round = ++_edMarkRound;\r\n    prev.forEach")],
+  ["lcd-edit-loop-harness.js", "the sweep never clears anything, so a badge outlives its lock",
+    s => s.replace("      _edMark(el, '');\r\n    });", () => "      if (el) return;\r\n      _edMark(el, '');\r\n    });")],
+  ["lcd-edit-loop-harness.js", "the render stops throwing away its own mutation records",
+    s => s.replace("      try { if (_lcdRailObserver) _lcdRailObserver.takeRecords(); } catch (e) {}", () => "      try { if (false) _lcdRailObserver.takeRecords(); } catch (e) {}")],
+  ["lcd-edit-loop-harness.js", "...and does it only when the render ran to the end",
+    s => s.replace("    try { _lcdRenderCompactRailBody(); }\r\n    finally {", () => "    _lcdRenderCompactRailBody();\r\n    {")],
+  ["lcd-edit-loop-harness.js", "the wrapper never calls the body, so the rail stops being drawn",
+    s => s.replace("    try { _lcdRenderCompactRailBody(); }", () => "    try { if (false) _lcdRenderCompactRailBody(); }")],
 ];
 
 let caught = 0, missed = 0, stale = 0;
