@@ -430,6 +430,9 @@ if (tellSrc && noteSrc && longBoxSrc) {
     !t.hidden && /Too long/.test(t.html) && !/lcdSplitLongSlide/.test(t.html), t.html);
 }
 check('...and the split is exported', has(/\n    lcdSplitLongSlide: lcdSplitLongSlide,/));
+// A touch screen never hovers and a 22px pill is not a target (gotcha 28).
+check('...and on a phone it is big enough to press',
+  has(/@media \(pointer: coarse\) \{\r?\n    \.lcd-too-long__go \{ min-height: 34px;/));
 // The wall still shrinks rather than losing a line in front of the
 // congregation (gotcha 75) -- what changed is that it no longer does it in
 // silence.

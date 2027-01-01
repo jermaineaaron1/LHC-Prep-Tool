@@ -149918,6 +149918,10 @@ function filterLiturgyItems() {
     background: #b45309; border: 1px solid #d97706; color: #fff7e6; border-radius: 6px;
     padding: 3px 9px; font-size: 0.67rem; font-weight: 700; font-family: 'Poppins', sans-serif; }
   .lcd-too-long__go:hover { background: #d97706; }
+  /* A finger, measured at 375px: 69 x 22px is not a target (gotcha 28). */
+  @media (pointer: coarse) {
+    .lcd-too-long__go { min-height: 34px; padding: 4px 12px; }
+  }
   .lcd-mini-btn { background: var(--lcd-navy-700); border: 1px solid var(--lcd-navy-line); color: var(--lcd-ivory-200); border-radius: var(--lcd-radius-sm); min-width: var(--lcd-btn-h-icon); height: var(--lcd-btn-h-icon); padding: 0 10px; font-size: 0.72rem; font-weight: 600; cursor: pointer; font-family: 'Poppins', sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 5px; transition: border-color var(--lcd-motion-fast) ease; }
   .lcd-mini-btn:hover { border-color: var(--lcd-gold-500); }
   /* Black words, asked for on 2027-01-01. Pale green on navy could not
