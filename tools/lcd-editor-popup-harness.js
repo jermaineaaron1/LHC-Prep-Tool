@@ -73,76 +73,218 @@ if (splitSrc) {
   const FLOOR = SRC.match(/var LCD_TRAY_FLOOR = (\d+);/);
   const MINH = SRC.match(/var LCD_MIN_SCREEN_H = (\d+);/);
   const OUTMIN = SRC.match(/var LCD_OUTPUTS_MIN = (\d+);/);
-  check('the three figures are named constants, not numbers in the arithmetic',
-    !!(FLOOR && MINH && OUTMIN), [FLOOR, MINH, OUTMIN].join(' '));
+  const SLACK = SRC.match(/var LCD_ROW_SLACK = (\d+);/);
+  const SHARE = SRC.match(/var LCD_TRAY_SHARE = ([\d.]+);/);
+  check('every figure is a named constant, not a number in the arithmetic',
+    !!(FLOOR && MINH && OUTMIN && SLACK && SHARE),
+    [FLOOR, MINH, OUTMIN, SLACK, SHARE].map(m => m && m[1]).join(' '));
+
+  const floorN = FLOOR ? Number(FLOOR[1]) : 0;
+  const minhN = MINH ? Number(MINH[1]) : 0;
+  const outminN = OUTMIN ? Number(OUTMIN[1]) : 0;
+  const slackN = SLACK ? Number(SLACK[1]) : 0;
+  const shareN = SHARE ? Number(SHARE[1]) : 0;
 
   const split = new Function(
-    'var LCD_TRAY_FLOOR = ' + (FLOOR ? FLOOR[1] : 0) + ';' +
-    'var LCD_MIN_SCREEN_H = ' + (MINH ? MINH[1] : 0) + ';' +
-    'var LCD_OUTPUTS_MIN = ' + (OUTMIN ? OUTMIN[1] : 0) + ';' +
+    'var LCD_TRAY_FLOOR = ' + floorN + ';' +
+    'var LCD_MIN_SCREEN_H = ' + minhN + ';' +
+    'var LCD_OUTPUTS_MIN = ' + outminN + ';' +
+    'var LCD_ROW_SLACK = ' + slackN + ';' +
+    'var LCD_TRAY_SHARE = ' + shareN + ';' +
     splitSrc + '\nreturn _lcdBandSplit;')();
 
-  // The measured case this was built against: a 1536x695 window, the Song
-  // Library shut. 474px of band, the projection box spending 146px on its
-  // controls / label / nav / status, and a 16:9 screen that WANTS 426px
-  // because the column it now has to itself is 757px wide.
-  const tight = split(474, 237, 146, 426);
-  check('a 16:9 screen too tall for the band is capped, not allowed to push the tray off',
-    tight.capped === true && tight.screen === Number(MINH[1]), JSON.stringify(tight));
-  check('...and the tray still gets a band of its own',
-    tight.tray >= 145 && tight.tray <= Math.round(474 * 0.42), JSON.stringify(tight));
-  // The rule the 2026-11-22 round turned around: the tray is served FIRST.
-  // Reserving only its floor let the projection grow into the rest and put
-  // the tray 180px below the fold.
-  check('...which is reserved BEFORE the projection, not left over after it',
-    tight.tray === Math.min(237, Math.max(145, Math.round(474 * 0.42))) &&
-    tight.screen === Math.max(Number(MINH[1]), (474 - tight.tray) - 146),
-    JSON.stringify(tight));
-  check('...which is enough for its chrome AND a row of tiles (measured: 122px + 58px)',
-    tight.tray >= 180, 'tray=' + tight.tray);
-  check('...and the row is the box: its chrome plus the capped screen',
-    tight.rowH === 146 + Number(MINH[1]) + 10, JSON.stringify(tight));
-  // Where the band DOES stretch to both, they fit inside it -- which is what
-  // puts the tray and its first row of tiles above the fold.
-  const fits = split(820, 237, 146, 426);
-  check('on a band that can hold both, the row and the tray fit inside it',
-    fits.tray + fits.rowH <= 820 + 10, JSON.stringify(fits));
-  // Measured on a band big enough that LCD_MIN_SCREEN_H does not bind, so
-  // the arithmetic is visible: serving the tray first gives the projection
-  // the band LESS THE TRAY'S OWN SHARE (437 here), where serving it last
-  // gave it the band less the tray's FLOOR (529) and pushed the tray off.
-  const big = split(820, 237, 146, 900);
-  check('the projection gets the band less the tray\'s whole share, not less its floor',
-    big.capped === true && big.screen === (820 - big.tray) - 146,
-    JSON.stringify(big) + ' expected screen ' + ((820 - big.tray) - 146));
+  // THE GUARANTEE THIS FUNCTION EXISTS FOR (gotcha 250): the row and the tray
+  // together never ask for more of the band than there is. The tray's share is
+  // reserved first, so a row that outgrows its budget is spending the tray's
+  // pixels and pushing its tiles below the fold.
+  //
+  // It used to have no such check: the +10 of slack was added to the row AFTER
+  // its budget had been worked out, so every capped case overflowed by exactly
+  // 10, and a band too short for the projection's floor overflowed by far more.
+  let worst = null, worstCase = null;
+  for (let avail = floorN + outminN; avail <= 1200; avail += 7) {
+    for (const want of [40, 145, 208, 289, 294, 420, 2000]) {
+      for (const chrome of [-10, 0, 60, 119, 146, 147, 190]) {
+        for (const sh of [0, 130, 180, 287, 393, 397, 426, 900]) {
+          const r = split(avail, want, chrome, sh);
+          const over = r.rowH + r.tray - avail;
+          if (worst === null || over > worst) { worst = over; worstCase = [avail, want, chrome, sh, JSON.stringify(r)]; }
+        }
+      }
+    }
+  }
+  // The floors are the one thing it cannot make fit: a band under
+  // LCD_TRAY_FLOOR + LCD_OUTPUTS_MIN together cannot hold them, and there the
+  // total is exactly those floors and the console scrolls, as it always has.
+  // Both sweeps therefore start where the band can hold them.
+  check('the row and the tray never ask for more band than there is',
+    worst <= 0, 'worst overflow ' + worst + ' at ' + JSON.stringify(worstCase));
 
-  // A tall screen -- Full Screen, or any 1080p window. Nothing binds and the
-  // projection takes the whole column, which is where the freed width pays.
-  const roomy = split(820, 237, 146, 426);
-  check('on a tall screen the cap does not bind and the projection keeps its natural size',
-    roomy.capped === false && roomy.screen === 426, JSON.stringify(roomy));
+  // THE TWO CASES MEASURED IN THE BROWSER on the 31 Dec order, 1900px wide.
+  // A band of 815 holds both; a band of 495 cannot, and the projection gives.
+  const roomy = split(815, 294, 147, 397);
+  check('on a band that holds both, the tray gets every pixel its content asks for',
+    roomy.tray === 294, JSON.stringify(roomy));
+  check('...and the projection takes the rest of the band, to the pixel',
+    roomy.rowH + roomy.tray === 815, JSON.stringify(roomy));
+  check('...with its screen capped to what the row can actually show',
+    roomy.capped === true && roomy.screen === roomy.rowH - 147 - slackN, JSON.stringify(roomy));
 
-  // A screen SMALLER than the floor must not be inflated to it.
-  const small = split(820, 237, 146, 180);
-  check('a screen already smaller than the floor is left alone, never stretched up to it',
-    small.capped === false && small.screen === 180, JSON.stringify(small));
+  const cramped = split(495, 289, 147, 393);
+  check('on a band that cannot hold both, the tray is no worse off than it was (208)',
+    cramped.tray >= 208, JSON.stringify(cramped));
+  check('...the band is still spent exactly, not overrun',
+    cramped.rowH + cramped.tray === 495, JSON.stringify(cramped));
+  check('...and the projection is the one that gave',
+    cramped.screen <= minhN, 'screen=' + cramped.screen + ' floor=' + minhN);
 
-  // The floor under the projection holds even when the band cannot pay for it:
-  // past that point the console scrolls, which is what it did before anyway.
-  const cramped = split(300, 237, 146, 426);
-  check('the projection never falls below its floor, however short the band',
-    cramped.screen === Number(MINH[1]), JSON.stringify(cramped));
-
-  // A tray that wants little gets little -- the floor is a ceiling on the
-  // guarantee, not a minimum size forced on an empty tray.
+  // THE TRAY IS SERVED FIRST, and what it is served is what its CONTENT needs
+  // -- not a fixed fraction of the band. The ceiling was 0.42 of the band until
+  // 2027-01-01, measured when that was the tray's chrome plus one row of 16:9
+  // tiles; the shared folder outgrew it and the tiles were being cut off.
+  const served = split(900, 420, 147, 500);
+  check('the tray asks for its content height, not a fixed share of the band',
+    served.tray === 420, JSON.stringify(served));
+  // ...and never more than that, however much band there is.
+  const lots = split(1200, 208, 147, 500);
+  check('...and never more than its content, however much band there is',
+    lots.tray === 208, JSON.stringify(lots));
   const emptyTray = split(620, 40, 146, 426);
   const fullTray = split(620, 237, 146, 426);
   check('a nearly-empty tray is not padded out to the floor', emptyTray.tray === 40, JSON.stringify(emptyTray));
   check('...and the projection gets the room the tray did not want',
     emptyTray.screen > fullTray.screen, 'empty=' + emptyTray.screen + ' full=' + fullTray.screen);
+
+  // LCD_TRAY_SHARE is the guard against a shared folder grown huge: the tray
+  // may take most of the band, never all of it.
+  const huge = split(900, 5000, 147, 500);
+  check('a folder grown huge cannot swallow the whole band',
+    huge.tray <= Math.round(900 * shareN) && huge.rowH >= outminN, JSON.stringify(huge));
+
+  // The projection's floor is a PREFERENCE that binds wherever the band allows
+  // it, and yields only where honouring it would push the tray off.
+  let floorHeld = true, floorCase = null;
+  for (let avail = 300; avail <= 1200; avail += 11) {
+    const r = split(avail, 289, 147, 900);
+    const couldHoldBoth = avail - Math.max(outminN, 147 + minhN + slackN) >= floorN;
+    if (couldHoldBoth && r.screen < minhN) { floorHeld = false; floorCase = [avail, JSON.stringify(r)]; }
+  }
+  check('the projection keeps its floor wherever the band can pay for it',
+    floorHeld, JSON.stringify(floorCase));
+
+  // WHAT THE ROW DOES WITH ITS BUDGET. The final clamp absorbs any earlier
+  // mistake in choosing the screen, so this is the only thing that pins it:
+  // the row takes its WHOLE budget unless the screen is smaller than the room
+  // it has, in which case the row is content-sized and the rest of the band
+  // simply goes unused (the tray already had everything it asked for).
+  let budgetOk = true, budgetCase = null;
+  for (let avail = floorN + outminN; avail <= 1200; avail += 9) {
+    for (const chrome of [0, 60, 146, 190]) {
+      for (const sh of [0, 130, 180, 397, 900]) {
+        const r = split(avail, 289, chrome, sh);
+        const rowBudget = avail - r.tray;
+        const room = rowBudget - chrome - slackN;
+        const wantRow = (sh > 0 && sh < room)
+          ? Math.max(outminN, chrome + sh + slackN)
+          : Math.max(outminN, rowBudget);
+        const wantCapped = sh > 0 && sh > room;
+        if (r.rowH !== wantRow || r.capped !== wantCapped) {
+          budgetOk = false;
+          budgetCase = [avail, chrome, sh, JSON.stringify(r), 'wanted rowH ' + wantRow + ' capped ' + wantCapped];
+        }
+      }
+    }
+  }
+  check('the row takes its whole budget unless the screen is smaller than its room',
+    budgetOk, JSON.stringify(budgetCase));
+
+  // The tray's own floor holds wherever its content asks for that much.
+  let trayFloorOk = true, trayFloorCase = null;
+  for (let avail = floorN + outminN; avail <= 1200; avail += 11) {
+    for (const chrome of [0, 146, 190]) {
+      const r = split(avail, 289, chrome, 900);
+      if (r.tray < floorN) { trayFloorOk = false; trayFloorCase = [avail, chrome, JSON.stringify(r)]; }
+    }
+  }
+  check('the tray never falls below its own floor while its content wants that much',
+    trayFloorOk, JSON.stringify(trayFloorCase));
+
+  // LCD_TRAY_SHARE is pinned by VALUE, not read back from the source: a check
+  // that recomputes its bound from the constant agrees with any value at all,
+  // including 1, which lets a grown folder take the whole band (gotcha 124).
+  check('the tray may take most of the band but never all of it',
+    shareN > 0 && shareN <= 0.7, 'LCD_TRAY_SHARE=' + shareN);
+
+  // The clamp fires only on a band under the two floors -- the one case that
+  // cannot be made to fit -- so that is where its own arithmetic is checked.
+  for (const chrome of [146, 190, 260]) {
+    const squeezed = split(floorN + outminN - 40, 289, chrome, 900);
+    const budget = (floorN + outminN - 40) - squeezed.tray;
+    check('on a band under both floors the row is its budget or the floor, whichever is larger',
+      squeezed.rowH === Math.max(outminN, budget), JSON.stringify(squeezed) + ' budget ' + budget);
+    check('...and the screen it reports is the one that row can draw',
+      squeezed.screen === Math.max(1, squeezed.rowH - chrome - slackN), JSON.stringify(squeezed));
+  }
+
+  // A screen SMALLER than the room it has must not be inflated to fill it.
+  const small = split(820, 237, 146, 180);
+  check('a screen already smaller than its room is left alone, never stretched',
+    small.capped === false && small.screen === 180, JSON.stringify(small));
+
+  // The screen the caller pins the width from is the screen the row can draw:
+  // reporting one the row has no space for puts the picture outside its box,
+  // which is what #707 did by measuring the box from a hidden child.
+  let agrees = true, agreeCase = null;
+  for (let avail = floorN + outminN; avail <= 1100; avail += 13) {
+    for (const chrome of [0, 60, 146, 190]) {
+      const r = split(avail, 289, chrome, 900);
+      // screen is floored at 1: where the chrome alone fills the row's budget
+      // there is no room for a picture at all, and that last pixel is the floor
+      // rather than a disagreement. Real chrome is ~147 and never reaches this.
+      if (r.screen <= 1) continue;
+      if (r.rowH < chrome + r.screen + slackN) { agrees = false; agreeCase = [avail, chrome, JSON.stringify(r)]; }
+    }
+  }
+  check('the screen it reports always fits the row it reports',
+    agrees, JSON.stringify(agreeCase));
+
 } else {
   check('the band arithmetic is a pure function of its own (_lcdBandSplit)', false);
 }
+
+console.log('\nThe projection box is measured from its last DRAWN child');
+// #707 appended the "too long for the screen" note as the box's last child.
+// With `hidden` on it the element has no box at all, so its rect is a zero one
+// at the document's ORIGIN -- and `thatRect.bottom - box.top` then comes out
+// NEGATIVE. Measured on the 31 Dec order at 1900x720 that read natural -217
+// and boxChrome -610 against a true 119, and the band was split from those
+// figures: the screen was never capped, so the projection's own picture was
+// cut off inside its box (146px of it) and the tray lost its tiles.
+const walkSrc = (SRC.match(/var progLast = progBox[\s\S]{0,260}?\n        \}/) || [])[0];
+if (walkSrc) {
+  const walk = new Function('progBox',
+    walkSrc + '\nreturn progLast;');
+  const drawn = { className: 'lcd-program-status', getClientRects: () => [{}] };
+  const hidden = { className: 'lcd-too-long', getClientRects: () => [], previousElementSibling: drawn };
+  check('a hidden last child is stepped over, not measured from',
+    walk({ lastElementChild: hidden }) === drawn, 'picked ' + (walk({ lastElementChild: hidden }) || {}).className);
+  check('...and a drawn last child is used as it always was',
+    walk({ lastElementChild: drawn }) === drawn, 'picked ' + (walk({ lastElementChild: drawn }) || {}).className);
+  const allHidden = { className: 'a', getClientRects: () => [], previousElementSibling: null };
+  check('...and a box whose children are all hidden measures nothing at all',
+    walk({ lastElementChild: allHidden }) === null, String(walk({ lastElementChild: allHidden })));
+  check('a box with no children at all is handled',
+    walk({ lastElementChild: null }) === null, String(walk({ lastElementChild: null })));
+} else {
+  check('the walk back to the last drawn child is its own statement', false);
+}
+// ...and the measurement must READ that child, not lastElementChild again.
+check('the box height is measured from the drawn child, never lastElementChild',
+  /progLast\.getBoundingClientRect\(\)\.bottom/.test(SRC) &&
+  !/progBox\.lastElementChild\.getBoundingClientRect/.test(SRC),
+  'progLast used: ' + /progLast\.getBoundingClientRect\(\)\.bottom/.test(SRC));
+check('...and the note that caused it is still hidden with [hidden], not by height',
+  /\.lcd-too-long\[hidden\] \{ display: none; \}/.test(SRC));
 
 console.log('\nThe +5px the operator asked for is in every rule that caps the row');
 // Four rules decide how tall the Media Tray may be, and the SMALLEST wins.

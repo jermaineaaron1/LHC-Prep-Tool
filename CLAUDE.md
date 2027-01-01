@@ -15071,6 +15071,72 @@ the anon key -- verify as `postgres`, not as the app.
     over a stand-in DOM that counts every class write -- "does it write when
     nothing changed" is the whole question -- with 8 mutation cases.
 
+250. **A box is measured from its last DRAWN child, and the band it sits in
+    never hands out more than it has.** From the operator (2027-01-02): "the
+    media tray is a bit blocked by the projection preview". The projection and
+    the Media Tray share one vertical band and `_lcdBandSplit` divides it
+    (gotchas 105, 114). Two faults, the first of them a regression from #707
+    the day before.
+    - **#707 appended the "too long for the screen" note as the projection
+      box's LAST CHILD**, and it is hidden with `[hidden] { display: none }` on
+      almost every slide. `natural` -- the box's own height -- was measured as
+      `progBox.lastElementChild.getBoundingClientRect().bottom - progBox.top`,
+      and **an element with no box has a zero rect at the document's ORIGIN**,
+      so that subtraction came out NEGATIVE. Measured on the 31 Dec order at
+      1900x720: `natural` **-217** and `boxChrome` **-610** against a true 119,
+      and the whole band was divided from those figures. The visible effect is
+      not an overlap: `capped` came out false, so the screen was never pinned
+      and the box drew a 393px screen inside a 287px box -- **the projection's
+      own picture cut off by 146px** -- while the tray was left 81px short.
+      `progLast` walks back past any child with no `getClientRects().length`.
+      Anything appended to that box must either be always drawn or be stepped
+      over here.
+    - **The split never checked that what it handed out fitted.** The tray's
+      share was reserved first (gotcha 114) and the projection given the
+      remainder, but the `+10` of slack was then added to the row ON TOP of
+      that remainder, so every capped case overflowed the band by exactly 10,
+      and a band too short for the projection's floor overflowed by far more
+      (+124 at one measured size). `rowH` is now clamped to its budget and the
+      screen recomputed from the clamped row, so the reported screen is always
+      one the row can draw.
+    - **The tray's ceiling was 0.42 of the band, and the shared folder
+      outgrew it.** That fraction was measured when it was the tray's chrome
+      plus one row of 16:9 tiles; the folder now holds enough that the tray's
+      content wants more, and the ceiling was cutting the tiles off -- at
+      avail 495 it wanted 298 and was allowed 208. It asks for `trayWant`
+      directly now, which is that same thing whatever the folder holds, and
+      can never be more than it has to show. `LCD_TRAY_SHARE` (0.6) is the
+      guard against a folder grown huge; `rowMin` is the projection's floor.
+    - **`LCD_MIN_SCREEN_H` is 130** (300 until 2026-11-22, then 200). Asked
+      each time which should give on a band that cannot hold both, the
+      operator has chosen the projection ("just a bit shorter", then "cap the
+      projection a little shorter"). 130 rather than a rounder number because
+      it is the SMALLEST floor that leaves the tray no worse off than it was:
+      at avail 495 with chrome 147 and the tray wanting 289, a floor of 200
+      gives the tray 145, 150 gives 188, and 130 gives **208 -- exactly what
+      it had** -- with the projection's picture no longer cut. It binds only
+      on a cramped band: at avail 815 the tray gets every pixel it asks for
+      and the screen is 364 either way.
+    - **Measured end to end on the 31 Dec order**, 1900px wide: at 1040 tall
+      row 523 + tray 292 = 815, the band to the pixel, the projection's
+      content cut 0 (master 16) and the tray clipped 0, nothing to scroll; at
+      720 tall row 287 + tray 208 = 495, the tray's 208 unchanged from master
+      and its picture cut 0 against master's 146.
+    - **MEASURE THIS IN THE RIGHT UNITS.** `.wo-main-content` carries a CSS
+      `zoom` (0.746 at 1024px with the sidebar), so `getBoundingClientRect()`
+      is what is on screen while `offsetHeight` and the computed style are the
+      element's own pre-zoom px (gotcha 71) -- the arithmetic is all pre-zoom,
+      through `_own` / `_ownRect`. A first reading of "the tray is 7px below
+      the fold" was `innerHeight` against a post-zoom rect and meant nothing.
+      And **a hidden browser pane fires no ResizeObserver**, so the layout
+      pass does not re-run after a resize: RELOAD at each size, or the figures
+      are the previous size's.
+    `tools/lcd-editor-popup-harness.js` checks it (76 checks: the walk back to
+    the last drawn child run over a stubbed chain, and the band swept over
+    every combination of band, tray, chrome and screen for the total fitting,
+    the row's use of its budget, both floors and the screen agreeing with its
+    row), with 24 mutation cases; 9 of its checks fail against master.
+
 ## Quick Commands for Claude Code
 
 ```bash
