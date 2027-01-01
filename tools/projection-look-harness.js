@@ -74,8 +74,13 @@ const minSrc = SRC.match(/var LCD_PROG_MIN_PX = (\d+);/);
 check('_lcdProgramBase is in the source', !!baseSrc);
 check('_lcdProgramFitSize is in the source', !!fitSrc);
 check('there is a floor, so the words never vanish', !!minSrc);
+// ...and it has to be a SIZE, not merely a number the rest of this file
+// reads back. Every check below takes the floor from the source, so a
+// floor of 0 would make them all agree with each other and still let the
+// words shrink away to nothing.
 
 const MIN = minSrc ? Number(minSrc[1]) : 6;
+check('...and the floor is a size somebody could still read', MIN >= 4, MIN);
 // The projected size, its old value and the wall's own shrink step, read from
 // the page so the harness cannot drift from it.
 const num = n => Number((SRC.match(new RegExp('var ' + n + ' = ([0-9.]+);')) || [])[1]);
