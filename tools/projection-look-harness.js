@@ -74,12 +74,26 @@ const minSrc = SRC.match(/var LCD_PROG_MIN_PX = (\d+);/);
 check('_lcdProgramBase is in the source', !!baseSrc);
 check('_lcdProgramFitSize is in the source', !!fitSrc);
 check('there is a floor, so the words never vanish', !!minSrc);
+// ...and it has to be a SIZE, not merely a number the rest of this file
+// reads back. Every check below takes the floor from the source, so a
+// floor of 0 would make them all agree with each other and still let the
+// words shrink away to nothing.
 
 const MIN = minSrc ? Number(minSrc[1]) : 6;
+check('...and the floor is a size somebody could still read', MIN >= 4, MIN);
+// The projected size, its old value and the wall's own shrink step, read from
+// the page so the harness cannot drift from it.
+const num = n => Number((SRC.match(new RegExp('var ' + n + ' = ([0-9.]+);')) || [])[1]);
+const VW = num('LCD_PROJ_VW'), VW_WAS = num('LCD_PROJ_VW_WAS');
+const STEP = num('LCD_PROJ_STEP_VW'), MINVW = num('LCD_PROJ_MIN_VW');
+check('the projected size is one named constant', VW > 0, VW);
+check('...and what it used to be is named too, for the one-time move', VW_WAS > VW,
+  VW_WAS + ' -> ' + VW);
+check('the wall\'s shrink step and floor are named', STEP > 0 && MINVW > 0, STEP + ' / ' + MINVW);
 let programBase = null, programFit = null;
 if (baseSrc && fitSrc && minSrc) {
   const made = new Function(
-    'var LCD_PROG_MIN_PX = ' + MIN + ';' + baseSrc + fitSrc +
+    'var LCD_PROG_MIN_PX = ' + MIN + ';var LCD_PROJ_VW = ' + VW + ';' + baseSrc + fitSrc +
     'return { base: _lcdProgramBase, fit: _lcdProgramFitSize };')();
   programBase = made.base; programFit = made.fit;
 }
@@ -94,11 +108,11 @@ if (programBase) {
     programBase(206, 6.5));
   check('a bigger Text settings size gives bigger preview words',
     programBase(294, 9) > programBase(294, 6.5));
-  check('no size given falls back to the projector default', programBase(200) === programBase(200, 6.5));
+  check('no size given falls back to the projector default', programBase(200) === programBase(200, VW));
   // A percentage of nothing would be nothing; falling back to the projector's
   // own default is the one answer that still previews something.
   check('a nonsense percentage falls back rather than zeroing the words',
-    programBase(200, 0) === programBase(200, 6.5) && programBase(200, -3) === programBase(200, 6.5),
+    programBase(200, 0) === programBase(200, VW) && programBase(200, -3) === programBase(200, VW),
     programBase(200, 0));
   check('a box of nothing still gives the floor', programBase(0, 6.5) === MIN);
 }
@@ -111,11 +125,24 @@ if (programFit) {
     programFit(20, 100, linear(5)) <= 20 && linear(5)(programFit(20, 100, linear(5))) <= 100);
   check('...and not below the floor', programFit(20, 1, linear(50)) === MIN);
   check('an unmeasurable height leaves the size alone', programFit(20, 0, linear(50)) === 20);
-  // Multiplicative, so it converges from any starting size rather than
-  // crawling down in fixed steps: 0.92^40 is under a tenth.
   let calls = 0;
   programFit(400, 10, px => { calls++; return px * 50; });
-  check('it converges rather than stepping for ever', calls < 45, calls);
+  check('it converges rather than stepping for ever', calls < 85, calls);
+  // The wall steps by LCD_PROJ_STEP_VW and stops at LCD_PROJ_MIN_VW, so the
+  // preview does too -- in this box's pixels. A factor of its own landed a
+  // step away from the wall, and the preview is what the size is judged from.
+  const W = 1000, step = W * STEP / 100, floor = W * MINVW / 100;
+  const base = programBase(W, VW);
+  // 9 lines of 2.2x the size: fits only at or under 48px.
+  const nine = px => px * 2.2 * 9;
+  const got = programFit(base, 950, nine, step, floor);
+  const want = (function () { let f = base; while (nine(f) > 950 && f > floor) f = Math.max(floor, f - step); return f; })();
+  check('the preview shrinks by the wall\'s own step', got === want, got + ' / ' + want);
+  check('...and lands on a whole number of steps from the size set',
+    Math.abs((base - got) / step - Math.round((base - got) / step)) < 1e-9, (base - got) / step);
+  check('...and stops at the wall\'s floor, not its own',
+    programFit(base, 1, px => px * 9999, step, floor) === Math.max(MIN, floor),
+    programFit(base, 1, px => px * 9999, step, floor));
 }
 
 // ===========================================================================
@@ -194,27 +221,32 @@ function runFitText(opts) {
     }
   };
   const styles = new Map([[box, box.css]]); if (content) styles.set(content, content.css);
+  // _lcdTellTooLong is stubbed: its own element is not in this stand-in, so
+  // the real one returns at its first line. The note has its own checks.
   const out = new Function('document', 'getComputedStyle', 'textSettings',
-    'var LCD_PROG_MIN_PX = ' + MIN + ';' + (baseSrc || '') + (fitSrc || '') + roomSrc + fitTextSrc +
+    'var LCD_PROG_MIN_PX = ' + MIN + ';var LCD_PROJ_VW = ' + VW +
+    ';var LCD_PROJ_STEP_VW = ' + STEP + ';var LCD_PROJ_MIN_VW = ' + MINVW + ';' +
+    'function _lcdTellTooLong() {}' + (baseSrc || '') + (fitSrc || '') + roomSrc + fitTextSrc +
     '\nreturn _lcdFitProgramText();')(
       { getElementById: id => (id === 'lcdProgramOutput' ? (opts.noBox ? null : box) : null) },
       el => styles.get(el) || {},
-      opts.settings || { fontSize: 6.5 });
+      opts.settings || { fontSize: VW });
   return { out, log };
 }
 if (fitTextSrc && roomSrc && baseSrc && fitSrc) {
   let r = runFitText({ boxW: 354, boxH: 198, roomW: 318, roomH: 178, heightFor: px => px * 6 });
   check('a slide that fits keeps the box\'s own fraction',
-    Math.round(parseFloat(r.log.set[r.log.set.length - 1])) === 23, r.log.set.slice(-1));
+    Math.round(parseFloat(r.log.set[r.log.set.length - 1])) === Math.round(354 * VW / 100),
+    r.log.set.slice(-1));
   check('...written as the property', r.log.set.length > 0 && /px$/.test(r.log.set[0]));
   // THE WHOLE REASON the loop writes the property: the phone's rule carries
   // !important, and a plain inline font-size loses to it -- a loop that set
   // one would measure the same height at every size and run to the floor.
   check('...and never as an inline font-size', r.log.inline === 0, r.log.inline);
 
-  r = runFitText({ boxW: 354, boxH: 198, roomW: 318, roomH: 178, heightFor: px => px * 12 });
+  r = runFitText({ boxW: 354, boxH: 198, roomW: 318, roomH: 178, heightFor: px => px * 16 });
   const last = parseFloat(r.log.set[r.log.set.length - 1]);
-  check('a slide too tall is shrunk until it fits', last * 12 <= 178 && last > MIN, last);
+  check('a slide too tall is shrunk until it fits', last * 16 <= 178 && last > MIN, last);
   check('...by measuring at each size it tries', r.log.set.length > 2, r.log.set.length);
 
   r = runFitText({ boxW: 354, boxH: 198, roomW: 318, roomH: 178, noInner: true, heightFor: () => 0 });
@@ -236,6 +268,14 @@ if (fitTextSrc && roomSrc && baseSrc && fitSrc) {
   check('a phone gives smaller words than a desk', n(phone) < n(deskOpen));
   check('and in all three the slide fits',
     n(deskOpen) * 8 <= 178 && n(deskClosed) * 8 <= 206 && n(phone) * 8 <= 115);
+  // The same slide on every one of the three is the SAME fraction of the box
+  // once it fits, because the fit steps in the box's own vw. A slide that
+  // fits outright is the plain fraction.
+  const fits = x => parseFloat(x.log.set[x.log.set.length - 1]);
+  const a = runFitText({ boxW: 354, boxH: 198, roomW: 318, roomH: 178, heightFor: px => px * 4 });
+  const b = runFitText({ boxW: 708, boxH: 396, roomW: 636, roomH: 356, heightFor: px => px * 4 });
+  check('a box twice the size gives words twice the size', Math.abs(fits(b) - fits(a) * 2) < 0.01,
+    fits(a) + ' / ' + fits(b));
 }
 
 check('the fit runs when the box is last resized, after the tray has its share',
@@ -262,8 +302,14 @@ check('...and the two agree', !!shadowConst && !!shadowVar && shadowConst[1] ===
 // written for the projector is a smear at preview size.
 check('...and it is written in em, so it scales with the words',
   !!shadowVar && /em/.test(shadowVar[1]) && !/\dpx/.test(shadowVar[1]), shadowVar && shadowVar[1]);
-check('the projector stylesheet uses the constant, not a copy',
-  has(/\.projection-text \{[^']*text-shadow: ' \+ LCD_PROJ_SHADOW \+ ';/));
+check('the projector stylesheet uses the constants, not copies',
+  has(/\.projection-text \{ font-size: ' \+ LCD_PROJ_VW \+ 'vw;[^\r\n]*?text-shadow: ' \+ LCD_PROJ_SHADOW \+ ';/));
+// The projector cannot read a global of ours, so its fit loop is built from
+// the same two numbers rather than carrying its own copy of them.
+check('...and so does the projector\'s own fit loop',
+  has(/fs > ' \+ LCD_PROJ_MIN_VW \+ '\)/) &&
+  has(/fs - ' \+ LCD_PROJ_STEP_VW \+ '\)/) &&
+  has(/var fs = s\.fontSize \|\| ' \+ LCD_PROJ_VW \+ ';/));
 check('the preview wears it', has(/\.wo-preview-inner \{[^}]*text-shadow: var\(--lhc-proj-shadow\);/));
 check('the presenter overlay wears it', has(/\.wofs-inner \{[^}]*text-shadow: var\(--lhc-proj-shadow\);/));
 check('...and so does its container', has(/\.wo-fullscreen-content \{[^}]*text-shadow: var\(--lhc-proj-shadow\);/));
@@ -277,7 +323,8 @@ const upSrc = fn('_textLookUpgrade');
 check('_textLookUpgrade is in the source', !!upSrc);
 if (upSrc) {
   const LOOKV = Number((SRC.match(/var LOOK_V = (\d+);/) || [])[1]);
-  const up = new Function('var LOOK_V = ' + LOOKV + ';' + upSrc + 'return _textLookUpgrade;')();
+  const up = new Function('var LOOK_V = ' + LOOKV + ';var LCD_PROJ_VW = ' + VW +
+    ';var LCD_PROJ_VW_WAS = ' + VW_WAS + ';' + upSrc + 'return _textLookUpgrade;')();
   check('there is a look version', LOOKV >= 2, LOOKV);
   // A device that had ever pressed Apply carries the whole object, bold:false
   // and all -- the old default, saved by anyone who merely moved the size
@@ -285,6 +332,14 @@ if (upSrc) {
   // the dialog on the old look.
   check('settings saved before this are given the new look once',
     JSON.stringify(up({ fontSize: 8, bold: false })) === JSON.stringify({ bold: true, lookV: LOOKV }));
+  // ...and the SIZE moves only for a device still carrying exactly the old
+  // default. A size somebody chose for their own projector is not that.
+  check('a device still on the old default size is moved to the new one',
+    up({ fontSize: VW_WAS, bold: true }).fontSize === VW, JSON.stringify(up({ fontSize: VW_WAS })));
+  check('...and a size somebody chose is left alone',
+    up({ fontSize: 8 }).fontSize === undefined && up({ fontSize: 4 }).fontSize === undefined);
+  check('...and a device with no size stored is not given one',
+    up({ bold: false }).fontSize === undefined);
   check('...and only once: after the stamp the choice is theirs',
     up({ bold: false, lookV: LOOKV }) === null);
   check('a device with nothing stored is not upgraded, it just has the default',

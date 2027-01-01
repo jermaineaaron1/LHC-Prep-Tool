@@ -377,7 +377,7 @@ check('...so the slide break is gold on it, not green on white',
 check('...and its "New Slide" label is punched through the dark ground',
   has(/#woAllSlidesModal hr\.asl-slide-break::after \{[^]*?background: var\(--lcd-navy-950/));
 check('the window has a kicker, as the Slide Editor header has one',
-  has(/class="wo-asl-kicker"><i class="fa-solid fa-align-left"><\/i> All Slides/));
+  has(/class="wo-asl-kicker"><i class="fa-solid fa-pencil"><\/i> All Slides/));
 
 // One placement, not three: the trigger-anchored popup maths and the phone's
 // own full-screen branch both went, or they could disagree with each other.

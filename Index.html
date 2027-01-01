@@ -8426,7 +8426,7 @@
                          edit the whole section in the All Slides modal. Hidden
                          at every width where the editor panel exists. -->
                     <button class="lcd-mobile-allslides-btn" onclick="WO.lcdOpenSectionAllSlides()" title="Open the selected section's slides as editable text blocks">
-                      <i class="fa-solid fa-align-left"></i> All Slides &mdash; Edit Content
+                      <i class="fa-solid fa-pencil"></i> All Slides &mdash; Edit Content
                     </button>
                     <!-- Every state shown here is read from the real projection
                          window (see _lcdUpdateProjectorStatus): ON AIR means
@@ -8474,7 +8474,7 @@
                            projection where the operator is looking, and
                            "+ Add Slide" beside it is the same kind of
                            action. -->
-                      <button class="lcd-slide-nav-btn lcd-allslides-btn" id="lcdAllSlidesToolBtn" onclick="WO.lcdOpenSectionAllSlides()" title="Open every slide in this section as one editable text block"><i class="fa-solid fa-align-left"></i> All Slides</button>
+                      <button class="lcd-slide-nav-btn lcd-allslides-btn" id="lcdAllSlidesToolBtn" onclick="WO.lcdOpenSectionAllSlides()" title="Open every slide in this section as one editable text block"><i class="fa-solid fa-pencil"></i> All Slides</button>
                       <button class="lcd-slide-nav-btn wide" onclick="WO.lcdAddSlideAfterCurrent()" title="Add a slide to this song or liturgy item"><i class="fa-solid fa-plus"></i> Add Slide</button>
                       <!-- The Media Tray is the lower row, and that row is
                            display:none below 768px (gotcha 105), so on a phone
@@ -8490,6 +8490,10 @@
                       <button class="lcd-slide-nav-btn" id="lcdSlideBgBtn" onclick="WO.lcdSlideBackground()" title="Set the background of the slide you have chosen"><i class="fa-solid fa-image"></i> Background</button>
                     </div>
                     <div class="lcd-program-status" id="lcdProjectorStatus"><i class="fa-solid fa-display"></i> <span id="lcdProjectorStatusText">No projector window</span></div>
+                    <!-- Shown only for a slide that will not fit the screen at
+                         the set size (gotcha 246). Hidden it takes no height,
+                         which matters: this band is zero-sum (gotcha 105). -->
+                    <div class="lcd-too-long" id="lcdTooLong" hidden></div>
                   </div>
                 </div>
 
@@ -8592,7 +8596,7 @@
                     </div>
                     <div class="lcd-lyrics-actions">
                       <button class="lcd-mini-btn primary" onclick="WO.lcdPopApply()" title="Apply your changes to this slide and close the editor"><i class="fa-solid fa-check"></i> Apply</button>
-                      <button class="lcd-mini-btn" id="lcdAllSlidesBtn" onclick="WO.lcdOpenSectionAllSlides()" title="Open every slide in this section as one editable text block"><i class="fa-solid fa-align-left"></i> All Slides</button>
+                      <button class="lcd-mini-btn allslides" id="lcdAllSlidesBtn" onclick="WO.lcdOpenSectionAllSlides()" title="Open every slide in this section as one editable text block"><i class="fa-solid fa-pencil"></i> All Slides</button>
                       <button class="lcd-mini-btn danger" onclick="WO.lcdDeleteCurrentSlide()" title="Delete this slide"><i class="fa-solid fa-trash"></i> Delete</button>
                       <button class="lcd-mini-btn" id="lcdOpenInSongOrderBtn" style="display:none;" onclick="WO.lcdOpenInSongOrder()" title="Open this song in the Songbook"><i class="fa-solid fa-book-open"></i> Open in Songbook</button>
                       <button class="lcd-mini-btn lcd-pop-close" onclick="WO.lcdCloseEditorPop()" title="Close the Slide Editor (Esc)" aria-label="Close the Slide Editor"><i class="fa-solid fa-xmark"></i></button>
@@ -9197,8 +9201,8 @@
 
               <!-- Font Size -->
               <div class="wo-text-setting">
-                <label class="wo-text-label">Font Size: <span id="woFontSizeValue">6.5</span>vw</label>
-                <input type="range" id="woFontSize" min="2" max="10" step="0.5" value="6.5" onchange="WO.updateTextPreview()" oninput="WO.updateTextPreview()">
+                <label class="wo-text-label">Font Size: <span id="woFontSizeValue">5.3</span>vw</label>
+                <input type="range" id="woFontSize" min="2" max="10" step="0.1" value="5.3" onchange="WO.updateTextPreview()" oninput="WO.updateTextPreview()">
                 <div class="wo-text-range-labels">
                   <span>Small</span>
                   <span>Large</span>
@@ -10516,7 +10520,7 @@
   /* The preview is the projector's own markup, so it takes the projector's
      own rules: words wrap and are never shrunk to fit a line (gotcha 75). */
   .lyr-preview-screen { width: 100%; max-width: 100%; display: flex; align-items: center; justify-content: center; }
-  .lyr-preview-screen .wo-preview-inner { max-width: 100%; overflow-wrap: break-word; text-align: center; }
+  .lyr-preview-screen .wo-preview-inner { max-width: 100%; overflow-wrap: break-word; text-align: center; padding: 10px; }
   .lyrics-preview-panel {
     flex: 1;
     overflow: hidden;
@@ -49223,7 +49227,18 @@ var WO = (function() {
     bgFromKey: function(k) { return _lcdBgFromKey(k); },
     dropEmpty: function() { return _woDropEmpty; },
     noteDropEmpty: function(id, it) { return _woNoteDropEmpty(id, it); },
-    flashMs: function() { return ORDER_SYNC_FLASH_MS; }
+    flashMs: function() { return ORDER_SYNC_FLASH_MS; },
+    projVw: function() { return { vw: LCD_PROJ_VW, was: LCD_PROJ_VW_WAS, step: LCD_PROJ_STEP_VW, min: LCD_PROJ_MIN_VW }; },
+    lookUpgradeOf: function(x) { return _textLookUpgrade(x); },
+    splitPoint: function(l) { return _lcdSplitPoint(l); },
+    splitLineText: function(t) { return _lcdSplitLineText(t); },
+    tooLongNote: function(b, f) { return _lcdTooLongNote(b, f); },
+    alignOk: function(a) { return _lcdAlignOk(a); },
+    alignOfBox: function(b) { return _lcdAlignOfBox(b); },
+    alignWrite: function(b, a) { return _lcdAlignWrite(b, a); },
+    splitLongSlide: function() { return lcdSplitLongSlide(); },
+    slidePlace: function(b) { return _lcdSlidePlace(b); },
+    slideLocalIndex: function(b) { return _woComputeSlideLocalIndex(b); }
   };
 
   // -- The Liturgy Builder takes another device's change (gotcha 186) -------
@@ -52223,7 +52238,7 @@ var WO = (function() {
           var _bg = box.getAttribute('data-background') || '';
           if (_slideShowsNothing(_c, _h, _bg)) return;
           // Numbered from what is kept, so removing one leaves no gap.
-          slides.push({ index: slides.length, content: _c, header: _h, background: _bg });
+          slides.push({ index: slides.length, content: _c, header: _h, background: _bg, align: _lcdAlignOfBox(box) });
         });
 
         // Check if this song was already collected from songOrderSections
@@ -52298,7 +52313,8 @@ var WO = (function() {
             content: _lc,
             richHtml: litHasRich ? lineHtmls.join('<br>') : null,
             header: _lh,
-            background: _lbg
+            background: _lbg,
+            align: _lcdAlignOfBox(box)
           });
         });
 
@@ -52346,7 +52362,8 @@ var WO = (function() {
               index: slides.length,
               content: _sc,
               richHtml: scrHasRich ? scrHtmls.join('<br>') : null,
-              background: _sbg
+              background: _sbg,
+              align: _lcdAlignOfBox(box)
             });
           });
         }
@@ -53457,23 +53474,29 @@ var WO = (function() {
   var LCD_PROG_MIN_PX = 6;
   // Pure. The size the preview's words want, before any height fit.
   function _lcdProgramBase(availW, pct) {
-    var p = (typeof pct === 'number' && pct > 0) ? pct : 6.5;
+    var p = (typeof pct === 'number' && pct > 0) ? pct : LCD_PROJ_VW;
     return Math.max(LCD_PROG_MIN_PX, availW * p / 100);
   }
-  // Pure. `measure(px)` answers the words' height at that size. Multiplicative
-  // so it converges from any starting size: 0.92^40 is under a tenth.
-  function _lcdProgramFitSize(base, availH, measure) {
+  // Pure. `measure(px)` answers the words' height at that size. It steps by
+  // the WALL's own step and stops at the wall's own floor, both given in this
+  // box's pixels, so the size it settles on is the size the projector will
+  // settle on -- measured on the 31 Dec order, a factor of 0.92 landed a step
+  // below the wall (4.49vw against 4.70) and the preview is what anybody
+  // judges the size from. No step given: a twelfth, which still converges.
+  function _lcdProgramFitSize(base, availH, measure, step, floor) {
     var fs = base, guard = 0;
+    var st = (step > 0) ? step : Math.max(0.25, base / 12);
+    var fl = Math.max(LCD_PROG_MIN_PX, floor > 0 ? floor : 0);
     if (!(availH > 0)) return fs;
-    while (measure(fs) > availH && fs > LCD_PROG_MIN_PX && guard++ < 40) {
-      fs = Math.max(LCD_PROG_MIN_PX, fs * 0.92);
+    while (measure(fs) > availH && fs > fl && guard++ < 80) {
+      fs = Math.max(fl, fs - st);
     }
     return fs;
   }
   // TWO DIFFERENT BOXES, and getting them the wrong way round over-shrinks.
   //
   // `full` is the preview's whole width, which is what the PERCENTAGE is of:
-  // on the wall the size is 6.5vw of the window and the safe zone insets the
+  // on the wall the size is LCD_PROJ_VW of the window and the safe zone insets
   // words without changing their size, so the preview does the same.
   //
   // `h` is the room the words actually have, which is the safe zone's box --
@@ -53522,9 +53545,121 @@ var WO = (function() {
     var fs = _lcdProgramFitSize(base, room.h, function(px) {
       box.style.setProperty('--lcd-prog-fs', px + 'px');
       return inner.scrollHeight;
-    });
+    }, room.full * LCD_PROJ_STEP_VW / 100, room.full * LCD_PROJ_MIN_VW / 100);
     box.style.setProperty('--lcd-prog-fs', fs.toFixed(2) + 'px');
+    // The shrink is no longer silent (gotcha 246).
+    _lcdTellTooLong(base, fs, room.full);
     return fs;
+  }
+
+  // -- A slide with too many words (2027-01-01, gotcha 246) -----------------
+  // The wall has nothing to scroll and .projection-content is overflow:hidden,
+  // so a slide that will not fit must still be shrunk or its last lines are
+  // lost in front of the congregation (gotcha 75). What the operator asked
+  // for is that it stop happening SILENTLY: the console says which slide is
+  // too long and offers to break it in two, which is what they would rather
+  // do anyway. Shrinking stays as the net under that.
+
+  // (pure) Which line to break a slide at: the boundary nearest the middle,
+  // a blank line for nothing, the end of a sentence for little, and a line
+  // cut mid-thought for a lot. -1 when there is no boundary at all.
+  function _lcdSplitPoint(lines) {
+    var n = (lines || []).length;
+    if (n < 2) return -1;
+    var mid = n / 2, best = -1, bestCost = Infinity;
+    for (var i = 1; i < n; i++) {
+      var prev = String(lines[i - 1] == null ? '' : lines[i - 1]).replace(/<[^>]*>/g, '').trim();
+      var cost = Math.abs(i - mid) + (!prev ? 0 : (/[.!?:;]$/.test(prev) ? 0.6 : 2.2));
+      if (cost < bestCost) { bestCost = cost; best = i; }
+    }
+    return best;
+  }
+
+  // (pure) One long line in two, for a slide that has no line boundary to
+  // use: after the sentence end nearest the middle, else the nearest space.
+  // null when there is nowhere to cut.
+  function _lcdSplitLineText(text) {
+    var t = String(text == null ? '' : text);
+    if (t.trim().length < 4) return null;
+    var mid = t.length / 2, best = -1, bestCost = Infinity;
+    var re = /([.!?:;,])?\s+/g, m;
+    while ((m = re.exec(t))) {
+      var at = m.index + m[0].length;
+      if (at <= 0 || at >= t.length) continue;
+      var cost = Math.abs(at - mid) + (m[1] ? 0 : t.length * 0.12);
+      if (cost < bestCost) { bestCost = cost; best = at; }
+    }
+    if (best < 0) return null;
+    return [t.slice(0, best).replace(/\s+$/, ''), t.slice(best).replace(/^\s+/, '')];
+  }
+
+  // (pure) What the note says. `fs`/`base` in the same unit; null = nothing
+  // to say.
+  function _lcdTooLongNote(base, fs) {
+    if (!(base > 0) || !(fs > 0) || fs >= base * 0.995) return null;
+    return { pct: Math.round(fs / base * 100) };
+  }
+
+  function _lcdTellTooLong(base, fs, fullW) {
+    var el = document.getElementById('lcdTooLong');
+    if (!el) return;
+    var note = _lcdTooLongNote(base, fs);
+    if (!note) { el.hidden = true; el.innerHTML = ''; return; }
+    var box = _lcdLongBox();
+    el.hidden = false;
+    el.innerHTML =
+      '<i class="fa-solid fa-triangle-exclamation"></i>' +
+      '<span>Too long for the screen &mdash; shown at ' + note.pct + '% of the set size.</span>' +
+      (box ? '<button type="button" class="lcd-too-long__go" onclick="WO.lcdSplitLongSlide()">' +
+             '<i class="fa-solid fa-scissors"></i> Split it</button>' : '');
+  }
+
+  // The slide the note is about: the one the preview is drawn from.
+  function _lcdLongBox() {
+    var box = selectedSlideBox;
+    if (box && !box.isConnected) box = null;
+    if (!box) box = document.querySelector('#woWorshipOrder .wo-slide-box.selected');
+    return (box && !_isPptPageEl(box)) ? box : null;
+  }
+
+  // Break the chosen slide in two at its best point. The halves keep their
+  // formatting: the lines are moved as HTML, not as text.
+  function lcdSplitLongSlide() {
+    var box = _lcdLongBox();
+    if (!box) { showToast('Choose the slide first.', 'warning'); return; }
+    var content = box.querySelector('.wo-slide-content');
+    if (!content) { showToast('That slide cannot be split.', 'warning'); return; }
+    var lineEls = Array.from(content.querySelectorAll('.wo-slide-line'))
+      .filter(function(el) { return !el.classList.contains('wo-slide-empty-hint'); });
+    var htmls = lineEls.map(function(el) { return el.innerHTML; });
+    var at = _lcdSplitPoint(htmls);
+    var before, after;
+    if (at > 0) {
+      before = htmls.slice(0, at);
+      after = htmls.slice(at);
+    } else {
+      var one = _lcdSplitLineText(lineEls.length ? (lineEls[0].textContent || '') : '');
+      if (!one) { showToast('There is nowhere to break this slide. Put a line break in it first.', 'warning'); return; }
+      before = [escapeHtml(one[0])];
+      after = [escapeHtml(one[1])];
+    }
+    _lcdCancelAutoApply();
+    _lcdPushUndo();
+    var beforeHtml = before.join('<br>'), afterHtml = after.join('<br>');
+    var plain = function(h) { var t = document.createElement('div'); t.innerHTML = h.split(/<br\s*\/?>/gi).join('\n'); return t.textContent || ''; };
+    if (_lcdHasRichHtml(beforeHtml)) _lcdWriteSlideHtml(box, beforeHtml);
+    else _lcdWriteSlideText(box, plain(beforeHtml));
+    var newBox = _lcdAddSlideAfter(box, plain(afterHtml), _lcdHasRichHtml(afterHtml) ? afterHtml : null);
+    var songId = box.getAttribute('data-song-id') || '';
+    if (songId && typeof _lcdReorderSongSlides === 'function') {
+      _lcdReorderSongSlides(songId, box.getAttribute('data-section') || '');
+    }
+    if (typeof autoSaveOrder === 'function') autoSaveOrder();
+    _lcdRailHoldScroll();
+    if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
+    selectSlideBox(box);
+    if (newBox) _lcdFlashEl(newBox, 1800);
+    showToast('Split into two slides', 'success', { action: 'Undo', onAction: function() { _lcdUndo(); } });
   }
 
   function _lcdSizeWorkspaceColumns() {
@@ -55655,6 +55790,7 @@ var WO = (function() {
                   slideBox.setAttribute('data-background', slide.background);
                   updateSlideBgIndicators();
                 }
+                if (slide.align) slideBox.setAttribute('data-align', slide.align);
                 // The part heading. collectOrderItems saves it for a
                 // liturgy slide exactly as it does for a song, but
                 // addLiturgyToSection rebuilds the boxes from plain text and
@@ -55777,6 +55913,7 @@ var WO = (function() {
                 if (slide.background) {
                   scriptureSlides[idx].setAttribute('data-background', slide.background);
                 }
+                if (slide.align) scriptureSlides[idx].setAttribute('data-align', slide.align);
                 if (slide.richHtml) {
                   var _scrContentEl = scriptureSlides[idx].querySelector('.wo-slide-content');
                   if (_scrContentEl) {
@@ -60051,15 +60188,9 @@ var WO = (function() {
     e.dataTransfer.effectAllowed = 'copy';
   }
 
+  // The same number the rest of the background code uses (gotcha 248).
   function _woComputeSlideLocalIndex(box) {
-    var sectionId = box.getAttribute('data-section');
-    var all = document.querySelectorAll('.wo-slide-box');
-    var idx = 0;
-    for (var i = 0; i < all.length; i++) {
-      if (all[i] === box) return idx;
-      if (all[i].getAttribute('data-section') === sectionId) idx++;
-    }
-    return idx;
+    return box ? _lcdSlidePlace(box) : 0;
   }
 
   function _woSetupBgDropZone() {
@@ -60545,18 +60676,37 @@ var WO = (function() {
   // both.
   // The stroke that thickens the projected letters, as a literal for the
   // projector document, which cannot read window globals either.
+  // The projected size, as a number of vw, for the page AND for the
+  // projector document, which reads no global of ours. 5.3vw is about
+  // 102px on a 1080p projector.
+  //
+  // It was 6.5 until 2027-01-01. At 6.5 only 28 of the 117 slides with
+  // words in the 31 Dec service fitted the safe zone, so three in four
+  // were shrunk to fit -- each to its own size, which is why the wall
+  // changed size from slide to slide. 5.3 is the size the operator
+  // ticked, measured on true 1920x1080 geometry (gotcha 246).
+  var LCD_PROJ_VW = 5.3;
+  // How the wall shrinks a slide that does not fit, and how far it will
+  // go. The preview steps the same way, so the size it shows IS the size
+  // the wall will use -- it used to shrink by a factor and so disagreed
+  // with the wall by a step.
+  var LCD_PROJ_STEP_VW = 0.2;
+  var LCD_PROJ_MIN_VW = 1.2;
+  // What 6.5 was: a device still carrying exactly the old default takes
+  // the new one once (_textLookUpgrade); a size somebody chose is theirs.
+  var LCD_PROJ_VW_WAS = 6.5;
   var LCD_PROJ_STROKE = '0.018em';
   var LCD_PROJ_SHADOW = '0.05em 0.055em 0.09em rgba(0,0,0,0.98), 0 0 0.11em rgba(0,0,0,0.95), 0 0 0.26em rgba(0,0,0,0.75)';
   var TEXT_SETTINGS_KEY = 'lhc_projection_text_settings';
   var textSettings = {
     fontFamily: 'Georgia, serif',
-    // 6.5vw is 124.8px on a 1080p projector -- "125px", asked for on
-    // 2026-11-10 -- and still a fraction of the screen, so a bigger
-    // projector gives bigger letters rather than the same ones further off.
+    // Said in vw, so the letters scale with the screen: a bigger projector
+    // gives bigger letters rather than the same ones further off.
     // NOTE this is the default only: the dialog saves to localStorage per
     // device (TEXT_SETTINGS_KEY), so a machine that has already saved a size
-    // keeps it until the slider is moved or Reset is pressed.
-    fontSize: 6.5,
+    // keeps it until the slider is moved or Reset is pressed -- except the
+    // one device-wide move of _textLookUpgrade below.
+    fontSize: LCD_PROJ_VW,
     color: '#ffffff',
     // Bold since 2026-12-15, asked for with the shadow: thin white letters on
     // a photograph are the hardest thing a projector is asked to do. Text
@@ -60573,13 +60723,22 @@ var WO = (function() {
     // that the choice is theirs. See _textLookUpgrade.
     lookV: 0
   };
-  var LOOK_V = 2;
+  var LOOK_V = 3;
   // Pure. What a stored settings object becomes on the way in. Returns the
   // keys to change, or null when there is nothing to do.
+  //
+  // The SIZE moves only when the device is still carrying the old default
+  // exactly. Changing the default alone would leave the old size with
+  // precisely the people who have used this dialog -- anyone who once moved
+  // the slider carries the whole object -- which is the trap bold fell into
+  // (gotcha 190). A size somebody chose for their own projector is not the
+  // old default and is left alone.
   function _textLookUpgrade(stored) {
     if (!stored || typeof stored !== 'object') return null;
     if ((stored.lookV || 0) >= LOOK_V) return null;
-    return { bold: true, lookV: LOOK_V };
+    var up = { bold: true, lookV: LOOK_V };
+    if (Number(stored.fontSize) === LCD_PROJ_VW_WAS) up.fontSize = LCD_PROJ_VW;
+    return up;
   }
 
   function loadTextSettings() {
@@ -60719,7 +60878,7 @@ var WO = (function() {
   function resetTextSettings() {
     textSettings = {
       fontFamily: 'Georgia, serif',
-      fontSize: 6.5,
+      fontSize: LCD_PROJ_VW,
       color: '#ffffff',
       bold: true,
       italic: false,
@@ -62950,7 +63109,7 @@ var WO = (function() {
       // out 3374px wide in a 1728px safe zone, 823px of it clipped off the
       // left and the rest off the right -- the word simply gone from the wall.
       // The old shrink-to-fit hid this by making the whole slide smaller.
-      '.projection-text { font-size: 6.5vw; line-height: 1.6; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: ' + LCD_PROJ_SHADOW + '; paint-order: stroke fill; text-align: left; }' +
+      '.projection-text { font-size: ' + LCD_PROJ_VW + 'vw; line-height: 1.6; max-width: 100%; white-space: pre-wrap; overflow-wrap: break-word; text-shadow: ' + LCD_PROJ_SHADOW + '; paint-order: stroke fill; text-align: left; }' +
       // A presentation slide gets a layer of its OWN, outside
       // .projection-content and so outside the safe-zone barrier.
       //
@@ -63009,10 +63168,10 @@ var WO = (function() {
       '  var content = document.getElementById("projContent");' +
       '  var maxH = content ? content.offsetHeight - 4 : window.innerHeight - 80;' +
       '  var s = window._textSettings || {};' +
-      '  var fs = s.fontSize || 6.5;' +
+      '  var fs = s.fontSize || ' + LCD_PROJ_VW + ';' +
       '  textEl.style.fontSize = fs + "vw";' +
-      '  while (textEl.scrollHeight > maxH && fs > 1.2) {' +
-      '    fs = Math.max(1.2, +(fs - 0.2).toFixed(1));' +
+      '  while (textEl.scrollHeight > maxH && fs > ' + LCD_PROJ_MIN_VW + ') {' +
+      '    fs = Math.max(' + LCD_PROJ_MIN_VW + ', +(fs - ' + LCD_PROJ_STEP_VW + ').toFixed(2));' +
       '    textEl.style.fontSize = fs + "vw";' +
       '  }' +
       '}' +
@@ -63141,7 +63300,7 @@ var WO = (function() {
       '    _hideProjSlide();' +
       '    var s = window._textSettings || {};' +
       '    var style = "font-family:" + (s.fontFamily || "Georgia, serif") + ";";' +
-      '    style += "font-size:" + (s.fontSize || 6.5) + "vw;";' +
+      '    style += "font-size:" + (s.fontSize || ' + LCD_PROJ_VW + ') + "vw;";' +
       '    style += "color:" + (s.color || "#ffffff") + ";";' +
       '    style += "font-weight:" + (s.bold ? "bold" : "normal") + ";";' +
       '    style += "-webkit-text-stroke:" + (s.bold ? "' + LCD_PROJ_STROKE + ' currentColor" : "0") + ";";' +
@@ -63921,12 +64080,12 @@ var WO = (function() {
       navHtml =
         '<button class="wo-slide-hdr-nav" onclick="event.stopPropagation(); WO.navigateSectionSlide(\'' + eS + '\', -1)" title="Previous slide"><i class="fa-solid fa-chevron-up"></i></button>' +
         '<button class="wo-slide-hdr-nav" onclick="event.stopPropagation(); WO.navigateSectionSlide(\'' + eS + '\', 1)"  title="Next slide"><i class="fa-solid fa-chevron-down"></i></button>' +
-        '<button class="wo-slide-hdr-allslides" onclick="event.stopPropagation(); WO.openAllSlidesModal(\'song\', \'' + eG + '\', \'' + eS + '\', this)" title="All Slides"><i class="fa-solid fa-table-cells-large"></i></button>';
+        '<button class="wo-slide-hdr-allslides" onclick="event.stopPropagation(); WO.openAllSlidesModal(\'song\', \'' + eG + '\', \'' + eS + '\', this)" title="All Slides"><i class="fa-solid fa-pencil"></i></button>';
     } else if (type === 'liturgy' && groupId && sectionId) {
       navHtml =
         '<button class="wo-slide-hdr-nav" onclick="event.stopPropagation(); WO.navigateLiturgySlideInSection(\'' + eS + '\', \'' + eG + '\', -1)" title="Previous slide"><i class="fa-solid fa-chevron-up"></i></button>' +
         '<button class="wo-slide-hdr-nav" onclick="event.stopPropagation(); WO.navigateLiturgySlideInSection(\'' + eS + '\', \'' + eG + '\', 1)"  title="Next slide"><i class="fa-solid fa-chevron-down"></i></button>' +
-        '<button class="wo-slide-hdr-allslides" onclick="event.stopPropagation(); WO.openAllSlidesModal(\'liturgy\', \'' + eG + '\', \'' + eS + '\', this)" title="All Slides"><i class="fa-solid fa-table-cells-large"></i></button>';
+        '<button class="wo-slide-hdr-allslides" onclick="event.stopPropagation(); WO.openAllSlidesModal(\'liturgy\', \'' + eG + '\', \'' + eS + '\', this)" title="All Slides"><i class="fa-solid fa-pencil"></i></button>';
     }
 
     return '<div class="wo-slide-box-header' + headerCls + '">' +
@@ -64016,7 +64175,7 @@ var WO = (function() {
       '<div class="wo-liturgy-banner-actions">' +
       '<button class="wo-slide-nav-btn" onclick="event.stopPropagation(); WO.navigateLiturgySlideInSection(\'' + sectionId + '\', \'' + item.id + '\', -1)" title="Previous slide"><i class="fa-solid fa-chevron-up"></i></button>' +
       '<button class="wo-slide-nav-btn" onclick="event.stopPropagation(); WO.navigateLiturgySlideInSection(\'' + sectionId + '\', \'' + item.id + '\', 1)" title="Next slide"><i class="fa-solid fa-chevron-down"></i></button>' +
-      '<button class="wo-all-slides-btn liturgy" onclick="event.stopPropagation(); WO.openAllSlidesModal(\'liturgy\', \'' + item.id + '\', \'' + sectionId + '\', this)" title="View and edit all slides as text"><i class="fa-solid fa-align-left"></i> All Slides</button>' +
+      '<button class="wo-all-slides-btn liturgy" onclick="event.stopPropagation(); WO.openAllSlidesModal(\'liturgy\', \'' + item.id + '\', \'' + sectionId + '\', this)" title="View and edit all slides as text"><i class="fa-solid fa-pencil"></i> All Slides</button>' +
       '<button class="wo-liturgy-save-lib-btn" onclick="event.stopPropagation(); WO.saveLiturgyToLibrary(\'' + sectionId + '\', \'' + item.id + '\')" title="Save changes to Library"><i class="fa-solid fa-floppy-disk"></i></button>' +
       '<button class="wo-song-banner-remove" onclick="event.stopPropagation(); WO.removeLiturgyFromSection(this, \'' + sectionId + '\', \'' + item.id + '\')"><i class="fa-solid fa-times"></i></button>' +
       '</div>' +
@@ -92381,7 +92540,7 @@ var WO = (function() {
           '<button id="sbProjEditBtn" onclick="WO.sbProjToggleEdit()" title="Edit the words on this slide"><i class="fa-solid fa-pen"></i></button>' +
           '<button onclick="WO.sbProjBgMenu()" title="Background for this slide"><i class="fa-solid fa-image"></i></button>' +
           '<button id="sbProjHideBtn" onclick="WO.sbProjToggleHide()" title="Skip this slide"><i class="fa-solid fa-eye-slash"></i></button>' +
-          '<button onclick="WO.sbProjAllSlides()" title="All Slides - see and adjust the whole deck"><i class="fa-solid fa-table-cells"></i></button>' +
+          '<button onclick="WO.sbProjAllSlides()" title="All Slides - see and adjust the whole deck"><i class="fa-solid fa-pencil"></i></button>' +
           '<button onclick="WO.sbProjReset()" title="Undo adjustments on this slide"><i class="fa-solid fa-rotate-left"></i></button>' +
           '<span class="sb-proj-sep"></span>' +
           '<span class="sb-proj-source" id="sbProjSourceTag" onclick="WO.sbProjVersionMenu()" title="Which projection this is - click to save it as a version"></span>' +
@@ -100839,7 +100998,7 @@ var WO = (function() {
       '<div class="lbw-rgroup lbw-rgroup--end" role="group" aria-label="Panes">' +
         b('nav-toggle', 'fa-solid fa-list-ol', 'Outline', 'Show or hide the order outline', ' aria-pressed="false" aria-label="Order outline"') +
         b('lib-toggle', 'fa-solid fa-table-columns', 'Add to Order', 'Show or hide Add to Order, the library of things to add', ' aria-pressed="false" aria-label="Add to Order"') +
-        b('all-slides', 'fa-solid fa-align-left', 'All Slides', 'Every slide of the service as one text, to rewrite at once') +
+        b('all-slides', 'fa-solid fa-pencil', 'All Slides', 'Every slide of the service as one text, to rewrite at once') +
       '</div>' +
     '</div>';
   }
@@ -101706,7 +101865,7 @@ var WO = (function() {
     var dragA = slotLabel ? '' : ' data-drag="item"', grip = slotLabel ? '' : _lbdElGrip();
     var tools = '<span class="lbw-tools">' +
       (t === 'liturgy' || t === 'scripture' || t === 'content'
-        ? '<button type="button" class="lbw-tb" data-act="el-allslides" title="All Slides: this part\'s slides as one text" aria-label="All Slides for ' + _lbdEsc(it.title || kind) + '"><i class="fa-solid fa-align-left"></i></button>' : '') +
+        ? '<button type="button" class="lbw-tb" data-act="el-allslides" title="All Slides: this part\'s slides as one text" aria-label="All Slides for ' + _lbdEsc(it.title || kind) + '"><i class="fa-solid fa-pencil"></i></button>' : '') +
       '<button type="button" class="lbw-tb" data-act="el-menu" title="Options" aria-label="Options for ' +
       _lbdEsc(it.title || kind) + '"><i class="fa-solid fa-ellipsis"></i></button></span>';
     if (t === 'content') {
@@ -104958,7 +105117,7 @@ var WO = (function() {
       { label: 'Design: fonts, sizes, colours, borders', icon: 'fa-solid fa-wand-magic-sparkles', run: lbdDesign },
       { label: 'Add an element: text box, shape, arrow, picture', icon: 'fa-solid fa-shapes', run: function() { setTimeout(function() { _lbdElementsMenu(anchor); }, 0); } },
       { label: 'Where to start designing (the tip again)', icon: 'fa-solid fa-wand-magic-sparkles', run: function() { setTimeout(_lbdBookIntro, 120); } },
-      { label: 'All Slides: the whole liturgy as one text', icon: 'fa-solid fa-align-left', run: function() { lbdAllSlides(); } },
+      { label: 'All Slides: the whole liturgy as one text', icon: 'fa-solid fa-pencil', run: function() { lbdAllSlides(); } },
       '-',
       { label: 'Songbook (step 2)', icon: 'fa-solid fa-book-open', run: function() { openSongbook(); } },
       { label: 'LCD Projection (step 3)', icon: 'fa-solid fa-display', run: function() { selectOrder('service'); } }
@@ -106910,7 +107069,7 @@ var WO = (function() {
                    run: function() { if (_lbdOpen[key]) delete _lbdOpen[key]; else _lbdOpen[key] = true; lbdRender(); } });
     }
     if (words) items.push({ label: 'Add a slide', icon: 'fa-solid fa-plus', run: function() { lbdAddSlide(it.id); } });
-    if (words || it.itemType === 'content') items.push({ label: 'All Slides: edit as one text', icon: 'fa-solid fa-align-left', run: function() { lbdAllSlides(it.id); } });
+    if (words || it.itemType === 'content') items.push({ label: 'All Slides: edit as one text', icon: 'fa-solid fa-pencil', run: function() { lbdAllSlides(it.id); } });
     if (items.length) items.push('-');
     items.push(
       // Up or down past any part of the section, songs too (gotcha 154).
@@ -116367,7 +116526,7 @@ var WO = (function() {
       '<div class="wo-song-banner-actions">' +
       '<button class="wo-slide-nav-btn" onclick="event.stopPropagation(); WO.navigateSectionSlide(\'' + sectionId + '\', -1)" title="Previous slide"><i class="fa-solid fa-chevron-up"></i></button>' +
       '<button class="wo-slide-nav-btn" onclick="event.stopPropagation(); WO.navigateSectionSlide(\'' + sectionId + '\', 1)" title="Next slide"><i class="fa-solid fa-chevron-down"></i></button>' +
-      '<button class="wo-all-slides-btn" onclick="event.stopPropagation(); WO.openAllSlidesModal(\'song\', \'' + songSection.id + '\', \'' + sectionId + '\', this)" title="View and edit all slides as text"><i class="fa-solid fa-align-left"></i> All Slides</button>' +
+      '<button class="wo-all-slides-btn" onclick="event.stopPropagation(); WO.openAllSlidesModal(\'song\', \'' + songSection.id + '\', \'' + sectionId + '\', this)" title="View and edit all slides as text"><i class="fa-solid fa-pencil"></i> All Slides</button>' +
       '<button class="wo-restore-slides-btn" onclick="event.stopPropagation(); WO.restoreSongSlides(\'' + sectionId + '\', \'' + songSection.id + '\')" title="Restore slides to original lyrics from Song Order"><i class="fa-solid fa-rotate-left"></i> Restore</button>' +
       '<button class="wo-song-banner-remove" onclick="event.stopPropagation(); WO.removeSongFromSection(this, \'' + sectionId + '\', \'' + songSection.id + '\')"><i class="fa-solid fa-times"></i></button>' +
       '</div>' +
@@ -116425,6 +116584,10 @@ var WO = (function() {
     // Restore backgrounds from saved slides data
     if (songSection.savedSlides && songSection.savedSlides.length > 0) {
       songSection.savedSlides.forEach(function(savedSlide, idx) {
+        if (savedSlide.align) {
+          var _alBox = boxesContainer.querySelector('.wo-slide-box[data-song-id="' + songSection.id + '"][data-slide-idx="' + idx + '"]');
+          if (_alBox) _alBox.setAttribute('data-align', savedSlide.align);
+        }
         if (savedSlide.background) {
           var slideBox = boxesContainer.querySelector('.wo-slide-box[data-song-id="' + songSection.id + '"][data-slide-idx="' + idx + '"]');
           if (slideBox) {
@@ -117049,7 +117212,41 @@ var WO = (function() {
   // Align left button sitting unpressed. Projection-wide, never per slide,
   // and not persisted: whatever a service sets lasts until the page
   // reloads, and then it is this again.
+  // The alignment of the slide being shown. It is READ from that slide and
+  // WRITTEN to it: until 2027-01-01 it was one setting for the whole
+  // projection, held here and stored nowhere, so it died on every reload and
+  // never reached another device -- which is what "the alignment reverted
+  // back to original" was. Every consumer below still reads this one
+  // variable; what changed is where its value comes from and goes (gotcha
+  // 247).
   var _currentSlideAlign = 'left';
+  var _LCD_ALIGNS = { left: 1, center: 1, right: 1 };
+  // (pure) What a stored value means. Anything else is the default.
+  // 'left' is the default, so it is kept as nothing: one representation of
+  // one thing, or two devices' copies of the same slide compare unequal.
+  function _lcdAlignOk(a) {
+    var v = String(a == null ? '' : a);
+    return (_LCD_ALIGNS[v] && v !== 'left') ? v : '';
+  }
+  // A box's own alignment, '' when it has none (which is left).
+  function _lcdAlignOfBox(box) {
+    return box ? _lcdAlignOk(box.getAttribute('data-align')) : '';
+  }
+  // Put it on the box and into the model the save reads, so it survives a
+  // reload and travels to every other device with the slide.
+  function _lcdAlignWrite(box, a) {
+    if (!box) return;
+    var v = _lcdAlignOk(a);
+    if (v) box.setAttribute('data-align', v); else box.removeAttribute('data-align');
+    var idx = parseInt(box.getAttribute('data-slide-idx') || '0', 10) || 0;
+    var songId = box.getAttribute('data-song-id') || '';
+    if (songId && typeof songOrderSections !== 'undefined') {
+      var song = songOrderSections.find(function(x) { return x.id === songId; });
+      [song && song.slides, song && song.savedSlides].forEach(function(list) {
+        if (list && list[idx]) { if (v) list[idx].align = v; else delete list[idx].align; }
+      });
+    }
+  }
   // 4-sided safe-zone barrier config (% from each edge).  global is the default; sections/slides
   // can override per-scope.  _getActiveBarrier(box) resolves the correct level.
   // Load barrier config from localStorage (persists across page reloads)
@@ -118479,6 +118676,36 @@ var WO = (function() {
     };
   }
 
+  // -- A slide's place in its section (2027-01-02, gotcha 248) -------------
+  // sectionBackgrounds is keyed by this number and nothing else, so it has to
+  // be worked out ONE way. It was worked out two: _setBgForBoxes,
+  // _setBgAllSlidesInSection, updateSlideBgIndicators and
+  // _lcdCaptureSectionBgs count a box's position among the .wo-slide-box
+  // children of its section's own container, while selectSlideBox and
+  // _woComputeSlideLocalIndex filtered every .wo-slide-box in the DOCUMENT by
+  // its data-section attribute.
+  //
+  // A reading's slide boxes carry no data-section at all (gotcha 141), so for
+  // them that filter ran across section boundaries and the number climbed
+  // past the section's own length: on 2027-01-01 the 24 Dec order held 17
+  // background keys numbered up to 18 for a 10-slide section, and 31 Dec's
+  // doc1 held keys 9 to 18 for 16 slides. A background written at one number
+  // and read at another lands on the wrong slide or on none -- and the keys
+  // that run past the end are read by nothing, which leaves the slides at the
+  // END of a section black. That is the "applying a picture to the whole
+  // section leaves the last slide blank" report.
+  function _lcdSlidePlace(box) {
+    if (!box || !box.closest) return 0;
+    var container = box.closest('[id$="-boxes"]');
+    if (!container) {
+      var sid = box.getAttribute && box.getAttribute('data-section');
+      if (sid) container = document.getElementById(sid + '-boxes');
+    }
+    if (!container) return 0;
+    var i = Array.prototype.indexOf.call(container.querySelectorAll('.wo-slide-box'), box);
+    return i < 0 ? 0 : i;
+  }
+
   // Write one background onto a named set of this section's slides.
   // sectionBackgrounds is keyed by the slide's PLACE in its section, so the
   // boxes are turned into indexes against the section's live list -- the same
@@ -119864,7 +120091,7 @@ var WO = (function() {
     // is the only place that can name the second, and it says which item it
     // opens rather than "this section".
     var allBtn = (groupId && sectionId)
-      ? '<button class="lcd-rail-allslides" onclick="event.stopPropagation(); WO.lcdItemAllSlides(\'' + escapeJsArg(kind) + '\', \'' + escapeJsArg(groupId) + '\', \'' + escapeJsArg(sectionId) + '\')" title="Edit the slides of ' + escapeHtml(title).replace(/"/g, '&quot;') + ' as one text block"><i class="fa-solid fa-align-left"></i></button>'
+      ? '<button class="lcd-rail-allslides" onclick="event.stopPropagation(); WO.lcdItemAllSlides(\'' + escapeJsArg(kind) + '\', \'' + escapeJsArg(groupId) + '\', \'' + escapeJsArg(sectionId) + '\')" title="Edit the slides of ' + escapeHtml(title).replace(/"/g, '&quot;') + ' as one text block"><i class="fa-solid fa-pencil"></i></button>'
       : '';
     // Songs and liturgy are draggable; a reading is not. A reading's place in
     // its section is the template's reading slot (_lbdSecOrder orders
@@ -120647,7 +120874,7 @@ var WO = (function() {
         // from this section's "..." menu -- all three of which act on the
         // SELECTED slide's section, so editing a section meant selecting into
         // it first. Named here, the heading is the target.
-        var addBtns = '<button class="lcd-rail-allslides" onclick="event.stopPropagation(); WO.lcdSectionAllSlides(\'' + escapeJsArg(sectionId) + '\')" title="Edit every slide in this section as one text block"><i class="fa-solid fa-align-left"></i></button>' +
+        var addBtns = '<button class="lcd-rail-allslides" onclick="event.stopPropagation(); WO.lcdSectionAllSlides(\'' + escapeJsArg(sectionId) + '\')" title="Edit every slide in this section as one text block"><i class="fa-solid fa-pencil"></i></button>' +
           '<button class="lcd-rail-menu-btn" onclick="event.stopPropagation(); WO.lcdOpenSectionMenu(event, \'' + sectionId + '\', ' + (isScripture ? 'true' : 'false') + ')" title="Section actions"><i class="fa-solid fa-ellipsis"></i></button>';
         var _collapsed = !!_lcdCollapsedSections[sectionId];
         var _chev = '<button class="lcd-rail-collapse" onclick="event.stopPropagation(); WO.lcdToggleSectionCollapse(\'' + sectionId + '\')" title="Collapse / expand section"><i class="fa-solid fa-chevron-' + (_collapsed ? 'right' : 'down') + '"></i></button>';
@@ -121208,7 +121435,7 @@ var WO = (function() {
       { icon: 'fa-music',            label: 'Add song',          fn: 'openSongLibraryForSection' },
       { icon: 'fa-book-bible',       label: 'Add liturgy',       fn: 'openLiturgyLibraryForSection' },
       { icon: 'fa-file-powerpoint',  label: 'Add presentation',  fn: 'addPowerPointSlides' },
-      { icon: 'fa-align-left',       label: 'All Slides editor', fn: 'openSectionAllSlides' },
+      { icon: 'fa-pencil',           label: 'All Slides editor', fn: 'openSectionAllSlides' },
       { icon: 'fa-plus',             label: 'Add blank slide',   fn: 'addBlankSlideToSection' },
       { icon: 'fa-heading',          label: 'Add title slide',   fn: 'addTitleSlideToSection' },
       { icon: 'fa-pen',              label: 'Rename section',    fn: 'lcdRenameSection' },
@@ -123657,6 +123884,10 @@ var WO = (function() {
     _selectedPptContainer = null;
     box.classList.add('selected');
     selectedSlideBox = box;
+    // This slide's own alignment, before anything is drawn or projected from
+    // it (gotcha 247). Buttons only -- _lcdAlignApply would send to the wall.
+    _currentSlideAlign = _lcdAlignOfBox(box) || 'left';
+    _lcdAlignMarkButtons(_currentSlideAlign);
     // An in-system slide CAN be edited, so the editor comes back.
     if (typeof _lcdSetEditorVisible === 'function') _lcdSetEditorVisible(true);
 
@@ -123695,9 +123926,9 @@ var WO = (function() {
     var activeBadge = document.getElementById(parentSectionId + '-badge');
     if (activeBadge) activeBadge.classList.add('projecting');
 
-    // Compute local index: count slide boxes with same data-section before this one
-    var sectionSlides = allSlideBoxes.filter(function(b) { return b.getAttribute('data-section') === sectionId; });
-    currentLocalSlideIdx = sectionSlides.indexOf(box);
+    // The slide's place in its own section -- the one number every writer and
+    // reader of sectionBackgrounds uses (gotcha 248).
+    currentLocalSlideIdx = _lcdSlidePlace(box);
 
     // Set navigation mode to regular slides
     setNavigationMode('slides');
@@ -124631,13 +124862,23 @@ var WO = (function() {
     }
   }
 
-  // Set projection text alignment (left / center / right)
-  function setSlideAlign(align) {
-    _currentSlideAlign = align;
+  function _lcdAlignMarkButtons(align) {
     ['left','center','right'].forEach(function(a) {
       var btn = $('woAlign' + a.charAt(0).toUpperCase() + a.slice(1));
       if (btn) btn.classList.toggle('active', a === align);
     });
+  }
+
+  // Set this SLIDE's text alignment (left / center / right). It is the
+  // slide's own and is saved with it (gotcha 247).
+  function setSlideAlign(align) {
+    _currentSlideAlign = align;
+    _lcdAlignMarkButtons(align);
+    var _alBox = selectedSlideBox && selectedSlideBox.isConnected ? selectedSlideBox : null;
+    if (_alBox) {
+      _lcdAlignWrite(_alBox, align);
+      if (typeof autoSaveOrder === 'function') autoSaveOrder();
+    }
     var previewContent = document.querySelector('#woPreviewScreen .wo-preview-content');
     if (previewContent) { previewContent.style.textAlign = align; _applyBarrierToEl(previewContent, _barrierConfig.global); }
     var fsOvl = $('woFullscreenOverlay');
@@ -124857,7 +125098,7 @@ var WO = (function() {
 
   // Helper: "All Slides" button HTML for custom content boxes
   function _mkCASBtn() {
-    return '<button class="wo-content-allslides-btn" onclick="event.stopPropagation();WO.openContentAllSlides(this)" title="All Slides — paste a chunk of text and split into slides"><i class="fa-solid fa-align-left"></i> All Slides</button>';
+    return '<button class="wo-content-allslides-btn" onclick="event.stopPropagation();WO.openContentAllSlides(this)" title="All Slides — paste a chunk of text and split into slides"><i class="fa-solid fa-pencil"></i> All Slides</button>';
   }
 
   // Open All Slides modal for a custom content box section
@@ -125036,7 +125277,7 @@ var WO = (function() {
         '<div class="wo-all-slides-modal">' +
           '<div class="wo-all-slides-header">' +
             '<div class="wo-asl-head-main">' +
-              '<div class="wo-asl-kicker"><i class="fa-solid fa-align-left"></i> All Slides</div>' +
+              '<div class="wo-asl-kicker"><i class="fa-solid fa-pencil"></i> All Slides</div>' +
               '<div class="wo-all-slides-title" id="woAllSlidesTitle"></div>' +
               '<div class="wo-all-slides-subtitle" id="woAllSlidesSubtitle"></div>' +
             '</div>' +
@@ -125428,29 +125669,49 @@ var WO = (function() {
       container.insertAdjacentHTML('beforeend', addSlideBtnHtml);
     }
 
+    // What this editor just wrote, as a slide list the rest of the app can
+    // use. It used to be built from the PLAIN TEXT alone -- no formatting, no
+    // background -- and handed to both the song model and
+    // currentOrderData.allItems. A save made while the schedule is not on
+    // screen collects from those rather than from the DOM (gotcha 35), so the
+    // operator's own All Slides work came back as plain words on its own
+    // device: "the alignment and adjustments reverted back to original"
+    // (gotcha 247). The boxes were rebuilt with the formatting; these carry
+    // it too, and the backgrounds recorded before the rebuild.
+    var _aslSlideData = slideLineArrays.map(function(lines, idx) {
+      var _h = lines.join('<br>');
+      return {
+        index: idx,
+        content: slideTexts[idx] || '',
+        richHtml: _lcdHasRichHtml(_h) ? _h : null,
+        background: (_groupPins && _groupPins[idx]) || ''
+      };
+    });
+
     if (!isLiturgy) {
       var song = songOrderSections.find(function(s) { return s.id === groupId; });
       if (song) {
-        var newSlideData = slideTexts.map(function(text, idx) {
-          return { index: idx, content: text, background: '' };
-        });
         // Keep both in sync — collectOrderItems falls back to song.slides first,
         // so if only savedSlides is updated the stale song.slides wins when the
         // service-order DOM is gone (e.g. after switching to Song Order tab).
-        song.savedSlides = newSlideData;
-        song.slides = newSlideData;
+        song.savedSlides = _aslSlideData;
+        song.slides = _aslSlideData;
       }
     }
 
     // Also sync currentOrderData.allItems so the snapshot taken on the next tab-switch
     // carries the new content instead of whatever was last saved to Supabase.
+    // A LITURGY is known by two ids and these are not the same one: the DOM
+    // and this editor use the source id, while the stored row is
+    // `<order>__liturgy_<source>_<section>` (gotcha 170). Matching on the id
+    // alone found nothing for every liturgy item, so their slides were never
+    // brought forward at all.
     if (currentOrderData && currentOrderData.allItems) {
-      var aiItem = currentOrderData.allItems.find(function(i) { return i.id === groupId; });
-      if (aiItem) {
-        aiItem.slides = slideTexts.map(function(text, idx) {
-          return { index: idx, content: text, background: '' };
-        });
-      }
+      var aiItem = currentOrderData.allItems.find(function(i) { return i.id === groupId; }) ||
+        (isLiturgy ? currentOrderData.allItems.find(function(i) {
+          return i.itemType === 'liturgy' && i.sourceId === groupId && i.sectionId === sectionId;
+        }) : null);
+      if (aiItem) aiItem.slides = _aslSlideData;
     }
 
     renumberSlideBoxes(sectionId, groupId, isLiturgy ? 'liturgy' : 'song');
@@ -129225,6 +129486,7 @@ var WO = (function() {
     lcdAutoSplitLyrics: lcdAutoSplitLyrics,
     lcdApplyLyricsToSlides: lcdApplyLyricsToSlides,
     lcdApplySlideEdit: _lcdApplySlideEdit,
+    lcdSplitLongSlide: lcdSplitLongSlide,
     lcdDeleteCurrentSlide: _lcdDeleteCurrentSlide,
     _lcdDeleteRailRow: _lcdDeleteRailRow,
     lcdFlushAutoApply: _lcdFlushAutoApply,
@@ -132136,7 +132398,7 @@ var LiturgyModule = (function() {
     el.style.fontStyle = t.italic ? 'italic' : 'normal';
     var w = scr.clientWidth || 0;
     if (!w) return;
-    var px = Math.max(8, w * (parseFloat(t.fontSize) || 6.5) / 100), min = px * 0.3;
+    var px = Math.max(8, w * (parseFloat(t.fontSize) || 5.3) / 100), min = px * 0.3;
     el.style.fontSize = px + 'px';
     var guard = 0;
     while (el.scrollHeight > box.clientHeight + 1 && px > min && guard++ < 40) {
@@ -149473,8 +149735,8 @@ function filterLiturgyItems() {
   .wo-preview-title { color: white; font-size: 1rem; font-weight: 600; }
   .wo-preview-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   /* All Slides button on banners */
-  .wo-all-slides-btn { background: rgba(255,255,255,0.12); color: white; border: 1px solid rgba(255,255,255,0.25); padding: 3px 9px; border-radius: 5px; font-size: 0.68rem; cursor: pointer; font-weight: 600; font-family: 'Poppins', sans-serif; transition: background 0.2s; white-space: nowrap; }
-  .wo-all-slides-btn:hover { background: rgba(255,255,255,0.28); }
+  .wo-all-slides-btn { background: #7c3aed; color: white; border: 1px solid #8b5cf6; padding: 3px 9px; border-radius: 5px; font-size: 0.68rem; cursor: pointer; font-weight: 600; font-family: 'Poppins', sans-serif; transition: background 0.2s; white-space: nowrap; }
+  .wo-all-slides-btn:hover { background: #6d28d9; border-color: #a78bfa; }
   .wo-all-slides-btn i { margin-right: 3px; }
 
   /* All Slides modal — floating popup, sized via JS */
@@ -149549,7 +149811,7 @@ function filterLiturgyItems() {
   .wo-preview-content { color: white; }
   /* --lcd-prog-fs is written by _lcdFitProgramText; 1.3rem is what it was
      before there was a fit, and is what a browser that never runs it gets. */
-  .wo-preview-inner { display: block; white-space: pre-wrap; text-align: inherit; font-size: var(--lcd-prog-fs, 1.3rem); line-height: 1.7; color: white; padding: 10px; text-shadow: var(--lhc-proj-shadow); paint-order: stroke fill; }
+  .wo-preview-inner { display: block; white-space: pre-wrap; overflow-wrap: break-word; text-align: inherit; max-width: 100%; font-size: var(--lcd-prog-fs, 1.3rem); line-height: 1.6; color: white; padding: 0; text-shadow: var(--lhc-proj-shadow); paint-order: stroke fill; }
   .wo-preview-slide-img { max-width: 100%; max-height: 100%; object-fit: contain; }
   .wo-preview-hint { color: #6b7280; font-size: 0.7rem; text-align: center; margin-top: 10px; padding: 8px; background: rgba(255,255,255,0.05); border-radius: 6px; }
   /* ===== LCD Projection design tokens (Chunk 9 -- redesign) =====
@@ -149644,11 +149906,11 @@ function filterLiturgyItems() {
      Slightly tighter than its neighbours so the row still holds four
      controls at the operator's 1158px, where this column is 355px. */
   .lcd-slide-nav-btn.lcd-allslides-btn {
-    background: #1d4ed8; border-color: #1d4ed8; color: #fff;
+    background: #7c3aed; border-color: #7c3aed; color: #fff;
     padding: 0 11px; font-size: 0.74rem; min-width: 0;
   }
-  .lcd-slide-nav-btn.lcd-allslides-btn:hover { background: #1e3a8a; border-color: #1e3a8a; }
-  .lcd-slide-nav-btn.lcd-allslides-btn:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+  .lcd-slide-nav-btn.lcd-allslides-btn:hover { background: #6d28d9; border-color: #6d28d9; }
+  .lcd-slide-nav-btn.lcd-allslides-btn:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 2px; }
   .lcd-controls-row .wo-barrier-btn { padding: 0 var(--lcd-space-4); height: var(--lcd-btn-h-secondary); border-radius: var(--lcd-radius-md); font-size: 0.78rem; }
   .lcd-controls-row .wo-blank-btn { padding: 0 var(--lcd-space-4); height: var(--lcd-btn-h-secondary); border-radius: var(--lcd-radius-md); font-size: 0.78rem; }
   .lcd-controls-row .wo-live-present-btn { padding: 0 var(--lcd-space-5); height: var(--lcd-btn-h-primary); border-radius: var(--lcd-radius-md); font-weight: 700; font-size: 0.85rem; box-shadow: var(--lcd-shadow-gold-glow); }
@@ -149672,12 +149934,31 @@ function filterLiturgyItems() {
   .lcd-lyrics-panel .lcd-panel-header { flex-wrap: wrap; gap: 8px 10px; }
   .lcd-lyrics-song-title { color: var(--lcd-gold-400); font-weight: 700; margin-left: 2px; }
   .lcd-lyrics-actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  .lcd-too-long { display: flex; align-items: center; gap: 7px; margin-top: 5px; padding: 5px 9px;
+    background: rgba(191,138,24,0.16); border: 1px solid rgba(191,138,24,0.45); border-radius: 7px;
+    color: #f6d58a; font-size: 0.68rem; font-family: 'Poppins', sans-serif; font-weight: 600; line-height: 1.3; }
+  .lcd-too-long[hidden] { display: none; }
+  .lcd-too-long > i { color: #e8b34a; flex-shrink: 0; }
+  .lcd-too-long > span { flex: 1; min-width: 0; }
+  .lcd-too-long__go { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+    background: #b45309; border: 1px solid #d97706; color: #fff7e6; border-radius: 6px;
+    padding: 3px 9px; font-size: 0.67rem; font-weight: 700; font-family: 'Poppins', sans-serif; }
+  .lcd-too-long__go:hover { background: #d97706; }
+  /* A finger, measured at 375px: 69 x 22px is not a target (gotcha 28). */
+  @media (pointer: coarse) {
+    .lcd-too-long__go { min-height: 34px; padding: 4px 12px; }
+  }
   .lcd-mini-btn { background: var(--lcd-navy-700); border: 1px solid var(--lcd-navy-line); color: var(--lcd-ivory-200); border-radius: var(--lcd-radius-sm); min-width: var(--lcd-btn-h-icon); height: var(--lcd-btn-h-icon); padding: 0 10px; font-size: 0.72rem; font-weight: 600; cursor: pointer; font-family: 'Poppins', sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 5px; transition: border-color var(--lcd-motion-fast) ease; }
   .lcd-mini-btn:hover { border-color: var(--lcd-gold-500); }
-  .lcd-mini-btn.primary { background: rgba(47,174,98,0.22); border-color: rgba(47,174,98,0.5); color: #bbf7d0; }
-  .lcd-mini-btn.primary:hover { background: rgba(47,174,98,0.36); }
-  .lcd-mini-btn.danger { background: rgba(198,90,78,0.2); border-color: rgba(198,90,78,0.5); color: #fecaca; }
-  .lcd-mini-btn.danger:hover { background: rgba(198,90,78,0.36); }
+  /* Black words, asked for on 2027-01-01. Pale green on navy could not
+     carry them, so the two grounds are solid and light instead. */
+  .lcd-mini-btn.primary { background: #a9e9c2; border-color: #74d29d; color: #07240f; }
+  .lcd-mini-btn.primary:hover { background: #c0f2d3; border-color: #4cc583; }
+  .lcd-mini-btn.danger { background: #f4b8b1; border-color: #e08b80; color: #2b0a06; }
+  .lcd-mini-btn.danger:hover { background: #fbcfc9; border-color: #d3675a; }
+  /* Every All Slides control is purple and wears a pencil (2027-01-01). */
+  .lcd-mini-btn.allslides { background: #7c3aed; border-color: #8b5cf6; color: #fff; }
+  .lcd-mini-btn.allslides:hover { background: #6d28d9; border-color: #a78bfa; }
   .lcd-lyrics-body { display: flex; flex-direction: column; gap: 6px; padding: var(--lcd-space-3); }
   .lcd-lyrics-textarea { flex: 1; min-height: 110px; resize: none; background: var(--lcd-navy-950); border: 1px solid var(--lcd-navy-line); border-radius: var(--lcd-radius-sm); color: var(--lcd-ivory-100); font-family: "Courier New", Courier, monospace; font-size: 0.85rem; line-height: 1.6; padding: 10px; }
   .lcd-lyrics-textarea:focus { outline: none; border-color: var(--lcd-gold-500); }
@@ -150624,18 +150905,18 @@ function filterLiturgyItems() {
   .lcd-rail-allslides {
     flex: 0 0 auto; width: 26px; height: 26px; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(124, 58, 237, 0.30);
+    border: 1px solid rgba(167, 139, 250, 0.55);
     border-radius: 7px; cursor: pointer;
-    color: var(--lcd-ivory-200, #e6ddc9); font-size: 0.68rem;
+    color: #ddd0fb; font-size: 0.68rem;
     transition: background var(--lcd-motion-fast) ease, border-color var(--lcd-motion-fast) ease;
   }
   .lcd-rail-allslides:hover {
-    background: var(--lcd-gold-wash, rgba(193, 153, 63, .22));
-    border-color: var(--lcd-gold-500, #c1993f);
-    color: var(--lcd-ivory-100, #f8f4ea);
+    background: #7c3aed;
+    border-color: #a78bfa;
+    color: #fff;
   }
-  .lcd-rail-allslides:focus-visible { outline: 2px solid var(--lcd-gold-500, #c1993f); outline-offset: 1px; }
+  .lcd-rail-allslides:focus-visible { outline: 2px solid #a78bfa; outline-offset: 1px; }
   /* On an item's heading it is smaller and quieter: the section's is the one
      an operator reaches for, and the row it sits on is a label, not a bar. */
   .lcd-rail-item-group .lcd-rail-allslides { width: 22px; height: 22px; font-size: 0.62rem; margin-left: 2px; }
@@ -151216,7 +151497,7 @@ function filterLiturgyItems() {
   .wo-local-slides .wo-slides-header { background: linear-gradient(135deg, #0b7644, #088d4f); }
   .wo-delete-btn { background: #dc3545; color: white; border: none; border-radius: 4px; width: 22px; height: 22px; font-size: 0.7rem; cursor: pointer; position: absolute; top: 5px; right: 5px; opacity: 0; transition: opacity 0.2s; }
   .wo-content-box:hover .wo-delete-btn { opacity: 1; }
-  .wo-content-allslides-btn {
+  .wo-content-allslides-btn { color: #7c3aed;
     display: inline-flex; align-items: center; gap: 4px;
     padding: 2px 9px; background: rgba(18,101,62,0.07);
     border: 1px solid rgba(18,101,62,0.22); border-radius: 12px;
@@ -154359,7 +154640,8 @@ function filterLiturgyItems() {
   }
   .wo-slide-hdr-nav:hover { background: #e2e8f0; color: #475569; }
   .wo-slide-hdr-allslides { font-size: 0.6rem; }
-  .wo-slide-hdr-allslides:hover { background: #bbfadc; color: #0b7644; }
+  .wo-slide-hdr-allslides { color: #7c3aed; }
+  .wo-slide-hdr-allslides:hover { background: #ede9fe; color: #5b21b6; }
   .wo-slide-box-remove:hover { background: #fee2e2; color: #ef4444; }
   /* Legacy: keep remove visible on hover for backwards compat */
   .wo-slide-box-remove { opacity: 1; }

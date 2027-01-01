@@ -365,6 +365,120 @@ console.log('\nThe indicator reads a slide\'s own place, not the n-th button');
     strayBtn.classList.contains('has-bg'), false);
 }
 
+// ---------------------------------------------------------------------------
+// ONE way to number a slide in its section (2027-01-02, gotcha 248)
+// ---------------------------------------------------------------------------
+// sectionBackgrounds is keyed by a slide's place in its section, and that
+// number was worked out two ways. _setBgForBoxes, _setBgAllSlidesInSection,
+// updateSlideBgIndicators and _lcdCaptureSectionBgs count a box's position
+// among the .wo-slide-box children of its own section's container;
+// selectSlideBox and _woComputeSlideLocalIndex filtered every .wo-slide-box
+// in the DOCUMENT by its data-section attribute.
+//
+// A reading's slide boxes carry no data-section (gotcha 141), so that filter
+// ran across section boundaries and the number climbed past the section's own
+// length. Measured on production, 2027-01-01: the 24 Dec order held 17
+// background keys numbered up to 18 for a 10-slide section, and 31 Dec's doc1
+// held keys 9 to 18 for 16 slides -- numbers the section-wide path cannot
+// produce. A key past the end is read by nothing, so the slides at the END of
+// a section stay black, which is what "applying a picture to the whole
+// section leaves the last slide blank" was.
+console.log('\nOne way to number a slide in its section');
+{
+  // Absent before the fix, so the slicer must not be allowed to throw.
+  const tryFn = n => { try { return (extractFn(n) || {}).text || ''; } catch (e) { return ''; } };
+  const placeSrc = tryFn('_lcdSlidePlace');
+  check('_lcdSlidePlace is in the source', !!placeSrc, true);
+  const localSrc = tryFn('_woComputeSlideLocalIndex');
+  check('_woComputeSlideLocalIndex is in the source', !!localSrc, true);
+  if (placeSrc && localSrc) {
+    const doc = makeDocument();
+    // Two sections, each holding a reading's slides -- the shape
+    // _woReadingSecs makes, a section per reading (gotcha 104). None of these
+    // boxes carries data-section.
+    const mk = (id, n) => {
+      const c = new El('div', null, { id: id + '-boxes' });
+      const boxes = [];
+      for (let i = 0; i < n; i++) {
+        const b = new El('div', 'wo-slide-box', { 'data-source': 'scripture' });
+        c.appendChild(b); boxes.push(b);
+      }
+      doc.root.appendChild(c);
+      return boxes;
+    };
+    const A = mk('secA', 3), B = mk('secB', 2);
+    const env = new Function('document', placeSrc + localSrc +
+      'return { place: _lcdSlidePlace, local: _woComputeSlideLocalIndex };')(doc);
+
+    // What the OLD filter did on this very DOM, run here so the number in
+    // the note above is checked rather than remembered: with no
+    // data-section to tell them apart, the second section's boxes carried
+    // on counting from the first's.
+    const allBoxes = doc.root.querySelectorAll('.wo-slide-box');
+    const oldWay = b => allBoxes.filter(x =>
+      x.getAttribute('data-section') === b.getAttribute('data-section')).indexOf(b);
+    check('the old document-wide filter ran past the first section',
+      B.map(oldWay).join(','), '3,4');
+    check('the first section numbers its own slides from 0',
+      A.map(env.place).join(','), '0,1,2');
+    // THE BUG: the old filter carried on counting from the first section.
+    check('...and so does the second, rather than carrying on from the first',
+      B.map(env.place).join(','), '0,1');
+    check('a number never runs past its own section\'s length',
+      A.concat(B).every(b => env.place(b) < (b.parentNode.children.length)), true);
+    check('the per-slide drop uses the same number as the section-wide write',
+      A.concat(B).map(env.local).join(','), A.concat(B).map(env.place).join(','));
+
+    // A box that carries data-section is unchanged: its place is still its
+    // position in its own container.
+    const c3 = new El('div', null, { id: 'secC-boxes' });
+    const withAttr = [];
+    for (let i = 0; i < 4; i++) {
+      const b = new El('div', 'wo-slide-box', { 'data-section': 'secC', 'data-song-id': 'song1' });
+      c3.appendChild(b); withAttr.push(b);
+    }
+    doc.root.appendChild(c3);
+    check('an ordinary slide is numbered as it always was',
+      withAttr.map(env.place).join(','), '0,1,2,3');
+
+    // A section that mixes a reading with a song -- a Gospel Acclamation in
+    // the Scripture Readings section -- numbers straight through.
+    const c4 = new El('div', null, { id: 'secD-boxes' });
+    const mixed = [];
+    [['scripture', null], ['scripture', null], ['song', 'secD'], ['song', 'secD']].forEach(p => {
+      const at = p[1] ? { 'data-section': p[1], 'data-song-id': 's' } : { 'data-source': 'scripture' };
+      const b = new El('div', 'wo-slide-box', at);
+      c4.appendChild(b); mixed.push(b);
+    });
+    doc.root.appendChild(c4);
+    check('a reading and a song in one section are numbered straight through',
+      mixed.map(env.place).join(','), '0,1,2,3');
+
+    // A box nothing owns cannot be numbered, and must not guess.
+    const orphan = new El('div', 'wo-slide-box', {});
+    check('a box in no section container answers 0 rather than throwing',
+      env.place(orphan), 0);
+    check('...and so does nothing at all', env.place(null), 0);
+    // A wrapper that sits in a section but is not a slide of it --
+    // selectSlideBox is handed those (a scripture banner passes its own
+    // next sibling). It must answer 0, not the -1 indexOf gives.
+    const notASlide = new El('div', 'wo-content-box', {});
+    c3.appendChild(notASlide);
+    check('a box in a section that is not one of its slides answers 0',
+      env.place(notASlide), 0);
+  }
+}
+
+// The read the projector uses has to be that same number, or a background is
+// written at one key and looked up at another.
+{
+  const src = fs.readFileSync(INDEX, 'utf8');
+  check('selectSlideBox asks for the slide\'s place',
+    /currentLocalSlideIdx = _lcdSlidePlace\(box\);/.test(src), true);
+  check('...and no longer filters the whole document by data-section',
+    /allSlideBoxes\.filter\(function \(?b\)? \{ return b\.getAttribute\('data-section'\) === sectionId; \}\)/.test(src), false);
+}
+
 console.log('\n================================');
 const passed = results.filter(Boolean).length;
 console.log(passed + '/' + results.length + ' checks passed');

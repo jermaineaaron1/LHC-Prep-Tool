@@ -330,9 +330,11 @@ check('the button exists and uses the handler the other two doors use',
 check('...and it is NOT in the controls row, which has no width to give',
   !has(/lcd-controls-row[^]{0,2000}id="lcdAllSlidesToolBtn"/) &&
   has(/<div class="lcd-slide-nav">[^]*?id="lcdAllSlidesToolBtn"/));
-check('it is blue, as asked',
-  has(/\.lcd-slide-nav-btn\.lcd-allslides-btn \{[^}]*background: #1d4ed8/));
-check('...a different blue from Project, which is the one button that goes live',
+// Purple since 2027-01-01, on every All Slides door at once, so none of them
+// is the odd one out and none of them reads as Project.
+check('it is purple, as asked',
+  has(/\.lcd-slide-nav-btn\.lcd-allslides-btn \{[^}]*background: #7c3aed/));
+check('...nothing like Project, which is the one button that goes live',
   has(/\.wo-live-present-btn \{ background: linear-gradient\(135deg, #0066ff/) &&
   !has(/\.lcd-allslides-btn \{[^}]*#0066ff/));
 check('Add Slide still holds the right-hand end of that row',
