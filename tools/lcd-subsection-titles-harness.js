@@ -482,7 +482,10 @@ async function runRemoval(answer, aimAt) {
   const sweep = fn('_lcdMarkTitleLines');
   fixPresent('_lcdMarkTitleLines is in the source', sweep);
   check('it is run after the rail is drawn, which follows every rebuild',
-    /_lcdMarkTitleLines\(\);\s*\}/.test(fn('_lcdRenderCompactRail')));
+    // The rail's work is in _lcdRenderCompactRailBody now; the name every
+    // caller uses is a wrapper that discards its own mutation records
+    // (CLAUDE.md gotcha 249).
+    /_lcdMarkTitleLines\(\);\s*\}/.test(fn('_lcdRenderCompactRailBody')));
 
   if (sweep && titleRe && titleSlices.every(Boolean)) {
     const content = new El('div', 'wo-slide-content', {});
