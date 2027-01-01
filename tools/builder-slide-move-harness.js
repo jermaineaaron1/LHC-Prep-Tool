@@ -69,8 +69,16 @@ console.log('\n1. A size the app could not have written is left out');
   if (K && D) {
     check('whole px and pt are kept: what the LCD (6-200px) and the Builder (12-60pt) write',
       K('24px') && K(' 18pt ') && K('6px') && K('200px') && K('60pt'));
-    check('the editor\'s own sizes are not: 0.95rem, 15.2px, 1em, 90%, medium, calc(...)',
-      !K('0.95rem') && !K('15.2px') && !K('1em') && !K('90%') && !K('medium') && !K('calc(1em + 2px)') && !K(''));
+    // A SHARE joined them on 2027-01-01: the slide editors write em now,
+    // because their pixels meant the opposite thing on the wall (gotcha
+    // 251). None of the strays this rule exists to catch is an em -- the
+    // browser copies the editor's own size in as rem, px or a keyword.
+    check('a share is kept too: what both slide editors write',
+      K('1em') && K('1.25em') && K('0.75em') && K('2em'));
+    check('the editor\'s own sizes are not: 0.95rem, 15.2px, 90%, medium, calc(...)',
+      !K('0.95rem') && !K('15.2px') && !K('90%') && !K('medium') && !K('calc(1em + 2px)') && !K(''));
+    check('...nor a share with more decimals than either editor writes',
+      !K('1.2345em') && !K('1.5rem'));
     check('25 Dec\'s slide 4: its 0.95rem goes, its words stay',
       D('<span style="font-size: 0.95rem;">L: To us a child is born, to us a son is given.</span><br>C: Alleluia') ===
         '<span style="">L: To us a child is born, to us a son is given.</span><br>C: Alleluia');

@@ -331,26 +331,37 @@ check('the rewritten nodes are re-selected, so the next press lands somewhere',
 console.log('\n3. Both editors offer a custom size and a way back');
 
 const sizeFn = fn('lcdFmtSize');
+// The menu became shares of the slide's own size on 2027-01-01, in two
+// groups -- the selected words and the whole slide -- because its pixels
+// could only ever shrink the words on the wall (gotcha 251).
 check('the Slide Editor size dropdown offers a custom size',
-  has(/<option value="__custom">Custom size/));
-check('...and a way back to the default', has(/<option value="__default">Default size<\/option>/));
-check('lcdFmtSize routes the custom pick to the question', /if \(size === '__custom'\) \{ _lcdAskSize\(\); return; \}/.test(sizeFn));
-check('...and the default pick to an empty size', /_lcdSetSize\(size === '__default' \? '' : size\)/.test(sizeFn));
+  has(/<option value="__custom">Custom/));
+check('...and a way back to the default', has(/<option value="__default">Default<\/option>/));
+check('...and the same two for the whole slide, which needs no selection',
+  has(/<option value="all:__custom">Custom/) && has(/<option value="all:__default">Default<\/option>/));
+check('lcdFmtSize routes the custom pick to the question',
+  /if \(size === '__custom'\) \{ _lcdAskSize\(all\); return; \}/.test(sizeFn));
+check('...telling it which of the two halves asked',
+  /var all = size\.indexOf\('all:'\) === 0;/.test(sizeFn));
+check('...and the default pick to an empty size',
+  /var em = size === '__default' \? '' : size;/.test(sizeFn));
 check('both go through the shared helper, not a second copy of the rewrite',
-  /window\.lhcFontSizeCmd\(_lcdEditorEl\(\), px\)/.test(fn('_lcdSetSize')));
+  /window\.lhcFontSizeCmd\(ed, em\)/.test(fn('_lcdSetSize')));
 check('the Slide Editor no longer carries its own sentinel rewrite',
   !/font\[size="7"\]/.test(sizeFn) && !/font\[size="7"\]/.test(fn('_lcdSetSize')));
 const askSrc = fn('_lcdAskSize');
-check('the question holds a sane size', /px < 6 \|\| px > 200/.test(askSrc));
+check('the question holds a sane size', /pct < 50 \|\| pct > 400/.test(askSrc));
+check('...and asks for a share, not pixels, so it means one thing on the wall',
+  /percentage of this slide/.test(askSrc) && /\+ 'em'/.test(askSrc));
 check('...and cancelling it changes nothing', /if \(v === null \|\| v === undefined \|\| v === ''\) return;/.test(askSrc));
 
 check('the All Slides editor has a Default button', has(/id="woAslSizeDefault"/));
 check('...which clears rather than writing another size',
   has(/woAslSizeDefault'\)\.addEventListener\('mousedown', function\(e\) \{[^]*?lhcFontSizeCmd\(aslEditor, ''\);/));
-check('...and its px box goes through the shared helper too',
-  has(/woAslFontSize'\)\.addEventListener\('change', function\(\) \{[^]*?lhcFontSizeCmd\(aslEditor, px \+ 'px'\);/));
-check('...with the same 6-200 bounds as the Slide Editor',
-  has(/if \(!px \|\| px < 6 \|\| px > 200\) return;/));
+check('...and its size box goes through the shared helper too',
+  has(/woAslFontSize'\)\.addEventListener\('change', function\(\) \{[^]*?lhcFontSizeCmd\(aslEditor, String\(Math\.round\(pct\) \/ 100\) \+ 'em'\);/));
+check('...with the same 50-400 bounds as the Slide Editor',
+  has(/if \(!pct \|\| pct < 50 \|\| pct > 400\) return;/));
 check('the px box no longer reads "px px"', !has(/id="woAslFontSize"[^>]*placeholder="px"/));
 
 // ===========================================================================
