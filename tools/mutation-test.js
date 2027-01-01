@@ -9147,6 +9147,14 @@ const CASES = [
     s => s.replace("  .lcd-mini-btn.primary { background: #a9e9c2; border-color: #74d29d; color: #07240f; }", () => "  .lcd-mini-btn.primary { background: #a9e9c2; border-color: #74d29d; color: #bbf7d0; }")],
   ["projection-size-split-harness.js", "Delete's words are not black",
     s => s.replace("  .lcd-mini-btn.danger { background: #f4b8b1; border-color: #e08b80; color: #2b0a06; }", () => "  .lcd-mini-btn.danger { background: #f4b8b1; border-color: #e08b80; color: #fecaca; }")],
+  ["bg-repin-harness.js", "a slide's place is counted across the whole document again",
+    s => s.replace("    var container = box.closest('[id$=\"-boxes\"]');", () => "    var container = document.getElementById('woWorshipOrder');")],
+  ["bg-repin-harness.js", "...and a box in no container guesses a number instead of 0",
+    s => s.replace("    if (!container) return 0;\r\n    var i = Array.prototype.indexOf.call(container.querySelectorAll('.wo-slide-box'), box);\r\n    return i < 0 ? 0 : i;", () => "    if (!container) return 0;\r\n    var i = Array.prototype.indexOf.call(container.querySelectorAll('.wo-slide-box'), box);\r\n    return i;")],
+  ["bg-repin-harness.js", "the per-slide drop goes back to its own numbering",
+    s => s.replace("  function _woComputeSlideLocalIndex(box) {\r\n    return box ? _lcdSlidePlace(box) : 0;\r\n  }", () => "  function _woComputeSlideLocalIndex(box) {\r\n    var sectionId = box.getAttribute('data-section');\r\n    var all = document.querySelectorAll('.wo-slide-box');\r\n    var idx = 0;\r\n    for (var i = 0; i < all.length; i++) {\r\n      if (all[i] === box) return idx;\r\n      if (all[i].getAttribute('data-section') === sectionId) idx++;\r\n    }\r\n    return idx;\r\n  }")],
+  ["bg-repin-harness.js", "the projector reads a different number from the one written",
+    s => s.replace("    currentLocalSlideIdx = _lcdSlidePlace(box);", () => "    currentLocalSlideIdx = allSlideBoxes.filter(function(b) { return b.getAttribute('data-section') === sectionId; }).indexOf(box);")],
 ];
 
 let caught = 0, missed = 0, stale = 0;

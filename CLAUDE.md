@@ -14975,6 +14975,50 @@ the anon key -- verify as `postgres`, not as the app.
       light enough to carry them -- pale green on navy could not.
     `tools/projection-size-split-harness.js` sections 7 to 10.
 
+248. **A slide's place in its section is worked out ONE way, or a background
+    is written at one number and read at another.** From the operator
+    (2027-01-02): "when applying a picture the whole section, it leaves the
+    last slide of that section blank" -- the words there, the picture missing.
+    - `sectionBackgrounds` is keyed by a slide's place in its section and by
+      nothing else (gotchas 94, 141), and that number was worked out TWO ways.
+      `_setBgForBoxes`, `_setBgAllSlidesInSection`, `updateSlideBgIndicators`
+      and `_lcdCaptureSectionBgs` count a box's position among the
+      `.wo-slide-box` children of its own section's container.
+      `selectSlideBox` -- the read the projector uses -- and
+      `_woComputeSlideLocalIndex` -- the per-slide drop's write -- filtered
+      every `.wo-slide-box` in the DOCUMENT by its `data-section` attribute.
+    - **A reading's slide boxes carry no `data-section`** (gotcha 141:
+      `_woScriptureGroupHtml(plan, title, '')`), so for them that filter ran
+      ACROSS SECTIONS and the number climbed past the section's own length.
+      It bites whenever an order has readings in more than one section --
+      which is what `_woReadingSecs` makes, a section per reading (gotcha
+      104), and five of the church's last twelve orders have it.
+    - **Measured on production, 2027-01-01**: the 24 Dec order held 17
+      background keys numbered up to 18 for a 10-slide section, and 31 Dec's
+      `doc1` keys 9 to 18 for 16 slides. The section-wide path cannot produce
+      a key past the count, so those came from the other one. A key past the
+      end is read by nothing, which leaves the slides at the END of a section
+      black -- and a background written by the section-wide path at a number
+      the reader does not use is never seen at all.
+    - `_lcdSlidePlace(box)` is now the one answer: its position among the
+      `.wo-slide-box` children of the `[id$="-boxes"]` container it is in.
+      A box with no such container, or one that is not a slide of it, is 0
+      rather than the -1 `indexOf` gives. `_woComputeSlideLocalIndex`
+      delegates to it and `selectSlideBox` calls it. `allSlideBoxes` is still
+      the whole document, but only for `currentSlideIndex`, which IS a
+      document-wide number.
+    - **Stale keys from before are not repaired**: a section whose map was
+      written the old way keeps its numbers until a background is applied to
+      it again, which rewrites the lot.
+    - `tools/minidom.js` learnt `[attr$="value"]` and a bare attribute
+      selector for this -- the app finds a section's boxes by
+      `[id$="-boxes"]`. Both are additive: an attribute selector standing
+      alone used to throw, and no selector used `$=`, so nothing that passed
+      before can match differently now.
+    `tools/bg-repin-harness.js` (the last 13 of its 41 checks), with 4
+    mutation cases; it runs the OLD filter over the same DOM too, so the
+    numbers above are checked rather than remembered.
+
 ## Quick Commands for Claude Code
 
 ```bash

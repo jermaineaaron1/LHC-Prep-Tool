@@ -49236,7 +49236,9 @@ var WO = (function() {
     alignOk: function(a) { return _lcdAlignOk(a); },
     alignOfBox: function(b) { return _lcdAlignOfBox(b); },
     alignWrite: function(b, a) { return _lcdAlignWrite(b, a); },
-    splitLongSlide: function() { return lcdSplitLongSlide(); }
+    splitLongSlide: function() { return lcdSplitLongSlide(); },
+    slidePlace: function(b) { return _lcdSlidePlace(b); },
+    slideLocalIndex: function(b) { return _woComputeSlideLocalIndex(b); }
   };
 
   // -- The Liturgy Builder takes another device's change (gotcha 186) -------
@@ -60186,15 +60188,9 @@ var WO = (function() {
     e.dataTransfer.effectAllowed = 'copy';
   }
 
+  // The same number the rest of the background code uses (gotcha 248).
   function _woComputeSlideLocalIndex(box) {
-    var sectionId = box.getAttribute('data-section');
-    var all = document.querySelectorAll('.wo-slide-box');
-    var idx = 0;
-    for (var i = 0; i < all.length; i++) {
-      if (all[i] === box) return idx;
-      if (all[i].getAttribute('data-section') === sectionId) idx++;
-    }
-    return idx;
+    return box ? _lcdSlidePlace(box) : 0;
   }
 
   function _woSetupBgDropZone() {
@@ -118680,6 +118676,36 @@ var WO = (function() {
     };
   }
 
+  // -- A slide's place in its section (2027-01-02, gotcha 248) -------------
+  // sectionBackgrounds is keyed by this number and nothing else, so it has to
+  // be worked out ONE way. It was worked out two: _setBgForBoxes,
+  // _setBgAllSlidesInSection, updateSlideBgIndicators and
+  // _lcdCaptureSectionBgs count a box's position among the .wo-slide-box
+  // children of its section's own container, while selectSlideBox and
+  // _woComputeSlideLocalIndex filtered every .wo-slide-box in the DOCUMENT by
+  // its data-section attribute.
+  //
+  // A reading's slide boxes carry no data-section at all (gotcha 141), so for
+  // them that filter ran across section boundaries and the number climbed
+  // past the section's own length: on 2027-01-01 the 24 Dec order held 17
+  // background keys numbered up to 18 for a 10-slide section, and 31 Dec's
+  // doc1 held keys 9 to 18 for 16 slides. A background written at one number
+  // and read at another lands on the wrong slide or on none -- and the keys
+  // that run past the end are read by nothing, which leaves the slides at the
+  // END of a section black. That is the "applying a picture to the whole
+  // section leaves the last slide blank" report.
+  function _lcdSlidePlace(box) {
+    if (!box || !box.closest) return 0;
+    var container = box.closest('[id$="-boxes"]');
+    if (!container) {
+      var sid = box.getAttribute && box.getAttribute('data-section');
+      if (sid) container = document.getElementById(sid + '-boxes');
+    }
+    if (!container) return 0;
+    var i = Array.prototype.indexOf.call(container.querySelectorAll('.wo-slide-box'), box);
+    return i < 0 ? 0 : i;
+  }
+
   // Write one background onto a named set of this section's slides.
   // sectionBackgrounds is keyed by the slide's PLACE in its section, so the
   // boxes are turned into indexes against the section's live list -- the same
@@ -123900,9 +123926,9 @@ var WO = (function() {
     var activeBadge = document.getElementById(parentSectionId + '-badge');
     if (activeBadge) activeBadge.classList.add('projecting');
 
-    // Compute local index: count slide boxes with same data-section before this one
-    var sectionSlides = allSlideBoxes.filter(function(b) { return b.getAttribute('data-section') === sectionId; });
-    currentLocalSlideIdx = sectionSlides.indexOf(box);
+    // The slide's place in its own section -- the one number every writer and
+    // reader of sectionBackgrounds uses (gotcha 248).
+    currentLocalSlideIdx = _lcdSlidePlace(box);
 
     // Set navigation mode to regular slides
     setNavigationMode('slides');
