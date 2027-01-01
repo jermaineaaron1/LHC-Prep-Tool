@@ -410,13 +410,23 @@ const tellSrc = fn('_lcdTellTooLong');
 check('_lcdTellTooLong is in the source', !!tellSrc);
 if (tellSrc && noteSrc && longBoxSrc) {
   const el = { hidden: false, innerHTML: '' };
-  const runTell = (base, fs, box) => {
-    el.hidden = false; el.innerHTML = '';
+  // `sizing` stands for _lcdSizing: 0 is "outside a sizing pass", where the
+  // note must ask for one itself, and 1 is "inside one", where the pass will
+  // take the second look on its own.
+  const runTell = (base, fs, box, o) => {
+    o = o || {};
+    el.hidden = o.wasHidden === undefined ? false : o.wasHidden;
+    el.innerHTML = '';
+    let sized = 0, flagged = false;
     new Function('document', 'selectedSlideBox', '_isPptPageEl',
-      noteSrc + longBoxSrc + tellSrc + '\n_lcdTellTooLong(' + base + ', ' + fs + ');')(
+      '_lcdSizing', '_lcdTooLongFlipped', '_lcdSizeWorkspaceColumns', '_spy',
+      noteSrc + longBoxSrc + tellSrc +
+      '\n_lcdTellTooLong(' + base + ', ' + fs + ');' +
+      '\n_spy(_lcdTooLongFlipped);')(
       { getElementById: id => (id === 'lcdTooLong' ? el : null), querySelector: () => null },
-      box || null, () => false);
-    return { hidden: el.hidden, html: el.innerHTML };
+      box || null, () => false,
+      o.sizing || 0, false, () => { sized++; }, f => { flagged = f; });
+    return { hidden: el.hidden, html: el.innerHTML, sized, flagged };
   };
   const box = { isConnected: true, getAttribute: () => null };
   let t = runTell(20, 20, box);
@@ -428,7 +438,34 @@ if (tellSrc && noteSrc && longBoxSrc) {
   t = runTell(20, 16, null);
   check('with no slide to act on it says so without offering one',
     !t.hidden && /Too long/.test(t.html) && !/lcdSplitLongSlide/.test(t.html), t.html);
+
+  // The note lives INSIDE the box the sizing pass measures, and the fit that
+  // raises it runs last in that pass -- so it was being added to a box whose
+  // height had already been settled and hung out of the bottom over the Media
+  // Tray. Measured on the 31 Dec order: the note at y525-550, its box ending
+  // at 528, the tray at 533, the box's content 30px taller than the box.
+  t = runTell(20, 16, box, { wasHidden: true, sizing: 0 });
+  check('a note that appears asks for the pass that makes room for it',
+    t.sized === 1, 'sized ' + t.sized);
+  t = runTell(20, 20, box, { wasHidden: false, sizing: 0 });
+  check('...and so does one that goes away, which frees the room again',
+    t.sized === 1, 'sized ' + t.sized);
+  t = runTell(20, 16, box, { wasHidden: false, sizing: 0 });
+  check('a note that was already up asks for nothing',
+    t.sized === 0 && !t.flagged, 'sized ' + t.sized);
+  t = runTell(20, 16, box, { wasHidden: true, sizing: 1 });
+  check('inside a pass it flags instead of calling, so it cannot re-enter',
+    t.sized === 0 && t.flagged === true, 'sized ' + t.sized + ' flagged ' + t.flagged);
 }
+// One extra pass and no more: a slide that wanted the note at one of the two
+// heights and not at the other would otherwise flip between them for ever.
+check('the sizing pass takes the second look itself, once',
+  has(/if \(_lcdSizing >= 2\) return;/) &&
+  has(/if \(_lcdTooLongFlipped\) \{ _lcdTooLongFlipped = false; _lcdSizeWorkspaceColumns\(\); \}/));
+check('...and gives the depth back however it leaves',
+  has(/\} finally \{ _lcdSizing--; \}/));
+check('...around the real work, which is still one function',
+  has(/function _lcdSizeColumnsOnce\(\) \{/));
 check('...and the split is exported', has(/\n    lcdSplitLongSlide: lcdSplitLongSlide,/));
 // A touch screen never hovers and a 22px pill is not a target (gotcha 28).
 check('...and on a phone it is big enough to press',
@@ -599,6 +636,104 @@ const light = c => {
 // ===========================================================================
 console.log('\n' + '='.repeat(68));
 console.log('  ' + passed + ' passed, ' + failed + ' failed');
+// ===========================================================================
+// 9. A size on a slide is a SHARE of the slide, not a pixel count (run)
+// ===========================================================================
+// Measured on the 31 Dec order: the Slide Editor's pad renders at 16.8px and
+// the wall at 101.8px (5.3vw of 1920). So the old menu -- 14 to 60px -- could
+// only ever make the words SMALLER on the wall while making them bigger in
+// the pad, which is what the operator saw as "I increased the font and it is
+// still small". A share means the same thing in both, and unlike a pixel
+// count it still shrinks with the fit (gotcha 251).
+console.log('\n9. A slide size is a share of the slide (run)');
+
+const keptSrc = (SRC.match(/window\.lhcSizeKept = function[\s\S]*?\};/) || [])[0];
+check('lhcSizeKept is in the source', !!keptSrc);
+if (keptSrc) {
+  const lhcSizeKept = new Function('window', keptSrc + '\nreturn window.lhcSizeKept;')({});
+  check('a share is a size the app writes',
+    lhcSizeKept('1.25em') && lhcSizeKept('0.75em') && lhcSizeKept('2em'));
+  check('...and so are the sizes it already wrote', lhcSizeKept('14pt') && lhcSizeKept('30px'));
+  check('a rem is still a stray', !lhcSizeKept('0.95rem') && !lhcSizeKept('1.02rem'));
+  check('...and so are a fractional px and a keyword',
+    !lhcSizeKept('15.2px') && !lhcSizeKept('xxx-large'));
+  check('...and so is a share with more decimals than the app writes',
+    !lhcSizeKept('1.2345em'));
+}
+check('the menu offers shares, not pixels',
+  has(/<option value="1\.25em">125%<\/option>/) && !has(/<option value="30px">30<\/option>/));
+check('...for the selected words and for the whole slide',
+  has(/<optgroup label="Selected words">/) && has(/<optgroup label="Whole slide">/) &&
+  has(/<option value="all:1\.5em">150%<\/option>/));
+// Each range is pinned by the line it is ON, or the other editor's copy of
+// the same numbers answers for it and a mutation to one goes unseen.
+check('...and the custom one asks for a percentage, not pixels',
+  has(/percentage of this slide/) && has(/pct < 50 \|\| pct > 400\) \{ showToast/));
+check('the All Slides editor asks for a percentage too',
+  has(/pct < 50 \|\| pct > 400\) return;/) && has(/wo-asl-size-label">%</));
+check('...and writes a share, as the Slide Editor does',
+  has(/lhcFontSizeCmd\(aslEditor, String\(Math\.round\(pct\) \/ 100\) \+ 'em'\)/));
+check('...after clearing what was there, so shares do not compound',
+  has(/lhcFontSizeCmd\(aslEditor, ''\);\r?\n        window\.lhcFontSizeCmd\(aslEditor, String/));
+
+const fmtSrc = fn('lcdFmtSize'), setSrc = fn('_lcdSetSize'), allSrc = fn('_lcdSetSlideSize');
+check('lcdFmtSize is in the source', !!fmtSrc);
+check('_lcdSetSize is in the source', !!setSrc);
+check('_lcdSetSlideSize is in the source', !!allSrc);
+if (fmtSrc && setSrc && allSrc) {
+  const make = () => {
+    const made = [], asked = [];
+    let selectedAll = false;
+    const win = {
+      lhcFontSizeCmd: (ed, v) => { made.push(v); return true; },
+      getSelection: () => ({ removeAllRanges() {}, addRange() { selectedAll = true; } })
+    };
+    const doc = { createRange: () => ({ selectNodeContents() {} }) };
+    const fmt = new Function('window', 'document', 'asked',
+      'var _lcdRestoreSel = function() { return true; };' +
+      'var _lcdSaveSel = function() {};' +
+      'var _lcdEditorEl = function() { return { focus: function() {} }; };' +
+      'var _lcdAskSize = function(all) { asked.push(!!all); };' +
+      fmtSrc + '\n' + setSrc + '\n' + allSrc +
+      '\nreturn lcdFmtSize;')(win, doc, asked);
+    return { fmt, made, asked, all: () => selectedAll };
+  };
+  let m = make();
+  m.fmt({ value: '1.25em', selectedIndex: 1 });
+  // Cleared first: a share landing on a share is 1.25em inside 1.25em, which
+  // is 1.5625em and nobody asked for it.
+  check('a size on the selection clears what was there first',
+    m.made.join('|') === '|1.25em', m.made.join('|'));
+  check('...and does not reach for the whole slide', m.all() === false);
+
+  m = make();
+  m.fmt({ value: 'all:1.5em', selectedIndex: 1 });
+  check('the whole slide selects everything and then sets the share',
+    m.all() === true && m.made.join('|') === '|1.5em', m.made.join('|'));
+
+  m = make();
+  m.fmt({ value: '__default', selectedIndex: 1 });
+  check('Default strips the override and writes nothing over it',
+    m.made.join('|') === '', m.made.join('|'));
+
+  m = make();
+  m.fmt({ value: 'all:__default', selectedIndex: 1 });
+  check('...for the whole slide too', m.all() === true && m.made.join('|') === '');
+
+  m = make();
+  m.fmt({ value: '__custom', selectedIndex: 1 });
+  check('Custom asks, for the selection', m.asked.join() === 'false', m.asked.join());
+  m = make();
+  m.fmt({ value: 'all:__custom', selectedIndex: 1 });
+  check('...and knows when it was asked for the whole slide',
+    m.asked.join() === 'true', m.asked.join());
+
+  m = make();
+  m.fmt({ value: '', selectedIndex: 0 });
+  check('the menu label itself does nothing',
+    m.made.length === 0 && m.asked.length === 0 && m.all() === false);
+}
+
 console.log('='.repeat(68));
 if (EXPECT_BROKEN) {
   if (failed > 0) { console.log('\n(--expect-broken: the failures above are the point.)'); process.exit(0); }

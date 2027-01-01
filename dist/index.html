@@ -8627,20 +8627,33 @@
                           <option value="'Lato', sans-serif">Lato</option>
                           <option value="'Cinzel', serif">Cinzel</option>
                         </select>
-                        <select class="lcd-fmt-select" title="Size of selected text" onmousedown="WO._lcdSaveSel()" onchange="WO.lcdFmtSize(this)">
+                        <!-- Shares of the slide's own size, never pixels: this
+                             pad is about 17px and the wall about 102px, so a
+                             pixel count meant "bigger" here and "a third of
+                             normal" there (gotcha 251). The whole-slide half
+                             needs no selection, which is the half that cannot
+                             be got half right. "Default" strips the override so
+                             the words follow the slide again. -->
+                        <select class="lcd-fmt-select" title="Size of the words, as a share of this slide's own size" onmousedown="WO._lcdSaveSel()" onchange="WO.lcdFmtSize(this)">
                           <option value="">Size</option>
-                          <option value="14px">14</option>
-                          <option value="18px">18</option>
-                          <option value="24px">24</option>
-                          <option value="30px">30</option>
-                          <option value="36px">36</option>
-                          <option value="48px">48</option>
-                          <option value="60px">60</option>
-                          <!-- Any size, and the way back: "restore to default"
-                               strips the override rather than writing another px,
-                               so the words follow the pad own size again. -->
-                          <option value="__custom">Custom size…</option>
-                          <option value="__default">Default size</option>
+                          <optgroup label="Selected words">
+                            <option value="0.75em">75%</option>
+                            <option value="1em">100%</option>
+                            <option value="1.25em">125%</option>
+                            <option value="1.5em">150%</option>
+                            <option value="2em">200%</option>
+                            <option value="__custom">Custom…</option>
+                            <option value="__default">Default</option>
+                          </optgroup>
+                          <optgroup label="Whole slide">
+                            <option value="all:0.75em">75%</option>
+                            <option value="all:1em">100%</option>
+                            <option value="all:1.25em">125%</option>
+                            <option value="all:1.5em">150%</option>
+                            <option value="all:2em">200%</option>
+                            <option value="all:__custom">Custom…</option>
+                            <option value="all:__default">Default</option>
+                          </optgroup>
                         </select>
                         <input type="color" class="lcd-fmt-color" title="Colour of selected text" value="#ffffff" onmousedown="WO._lcdSaveSel()" onchange="WO.lcdFmtColor(this)">
                         <button class="wo-text-btn" onclick="WO.openTextSettingsModal()" title="Text settings"><i class="fa-solid fa-font mr-1"></i> Text</button>
@@ -13621,7 +13634,11 @@ window.lhcLoadLib = function(urls, ready, wait) {
 // lines came out small in the Builder and TINY on the wall (the operator,
 // 2026-12-22, 25 Dec's "The Opening"). Such a size is left out wherever a
 // slide is drawn, and never stored again (gotcha 203).
-window.lhcSizeKept = function(v) { return /^\s*\d{1,3}(px|pt)\s*$/i.test(String(v == null ? '' : v)); };
+// A SHARE (em) is what a slide's own editors write: see _lcdSetSize. pt is
+// the printed liturgy's, px is what those editors wrote before 2027-01-01 and
+// is still honoured so nobody's stored slide empties itself. "0.95rem" and
+// "15.2px" -- the strays this exists to catch -- match none of the three.
+window.lhcSizeKept = function(v) { return /^\s*(\d{1,3}(px|pt)|\d{1,3}(\.\d{1,2})?em)\s*$/i.test(String(v == null ? '' : v)); };
 // The same HTML with every font-size the app could not have written taken out
 // of its style attributes; nothing else in it is touched (a part may open a
 // tag it does not close, so it is never parsed and written again).
@@ -53655,18 +53672,40 @@ var WO = (function() {
     return { pct: Math.round(fs / base * 100) };
   }
 
+  // Making room for the note (2027-01-01). The fit runs LAST in the sizing
+  // pass, because it needs the box's final height -- and the fit is what
+  // decides to show this note. So the note was being added to a box whose
+  // height had already been settled, and it hung out of the bottom of it,
+  // over the Media Tray. Measured on the 31 Dec order: the note at y525-550,
+  // its box ending at 528, the tray starting at 533, the box's content 30px
+  // taller than the box. An orange strip behind the tray was all the
+  // operator ever saw of a warning that had fired perfectly well -- and what
+  // they reported as the tray being blocked by the projection preview.
+  var _lcdSizing = 0, _lcdTooLongFlipped = false;
+
   function _lcdTellTooLong(base, fs, fullW) {
     var el = document.getElementById('lcdTooLong');
     if (!el) return;
+    var was = el.hidden;
     var note = _lcdTooLongNote(base, fs);
-    if (!note) { el.hidden = true; el.innerHTML = ''; return; }
-    var box = _lcdLongBox();
-    el.hidden = false;
-    el.innerHTML =
-      '<i class="fa-solid fa-triangle-exclamation"></i>' +
-      '<span>Too long for the screen &mdash; shown at ' + note.pct + '% of the set size.</span>' +
-      (box ? '<button type="button" class="lcd-too-long__go" onclick="WO.lcdSplitLongSlide()">' +
-             '<i class="fa-solid fa-scissors"></i> Split it</button>' : '');
+    if (!note) {
+      el.hidden = true;
+      el.innerHTML = '';
+    } else {
+      var box = _lcdLongBox();
+      el.hidden = false;
+      el.innerHTML =
+        '<i class="fa-solid fa-triangle-exclamation"></i>' +
+        '<span>Too long for the screen &mdash; shown at ' + note.pct + '% of the set size.</span>' +
+        (box ? '<button type="button" class="lcd-too-long__go" onclick="WO.lcdSplitLongSlide()">' +
+               '<i class="fa-solid fa-scissors"></i> Split it</button>' : '');
+    }
+    if (el.hidden === was) return;
+    // Inside a sizing pass the pass itself takes the second look; outside one
+    // -- every slide change goes through the fit without resizing the band --
+    // the note has just changed the box's height and nothing else would.
+    _lcdTooLongFlipped = true;
+    if (!_lcdSizing) { _lcdTooLongFlipped = false; _lcdSizeWorkspaceColumns(); }
   }
 
   // The slide the note is about: the one the preview is drawn from.
@@ -53717,7 +53756,7 @@ var WO = (function() {
     showToast('Split into two slides', 'success', { action: 'Undo', onAction: function() { _lcdUndo(); } });
   }
 
-  function _lcdSizeWorkspaceColumns() {
+  function _lcdSizeColumnsOnce() {
     var mc = document.querySelector('.wo-main-content');
     if (!mc) return;
     // Set the mode and the scale first: everything measured below is
@@ -53878,6 +53917,19 @@ var WO = (function() {
     }
     // The box has its final size only now, so the words are fitted last.
     _lcdFitProgramText();
+  }
+
+  // One pass, and one more when that pass made the "too long" note appear or
+  // go: the note is inside the very box the pass measures. Never a third --
+  // a slide that wants the note at one of the two heights and not at the
+  // other would flip between them for ever.
+  function _lcdSizeWorkspaceColumns() {
+    if (_lcdSizing >= 2) return;
+    _lcdSizing++;
+    try {
+      _lcdSizeColumnsOnce();
+      if (_lcdTooLongFlipped) { _lcdTooLongFlipped = false; _lcdSizeWorkspaceColumns(); }
+    } finally { _lcdSizing--; }
   }
 
   function _exitServiceOrderLayout() {
@@ -118297,23 +118349,59 @@ var WO = (function() {
   function lcdFmtSize(select) {
     var size = select.value; select.selectedIndex = 0;
     if (!size) return;
-    if (size === '__custom') { _lcdAskSize(); return; }
-    _lcdSetSize(size === '__default' ? '' : size);
+    var all = size.indexOf('all:') === 0;
+    if (all) size = size.slice(4);
+    if (size === '__custom') { _lcdAskSize(all); return; }
+    var em = size === '__default' ? '' : size;
+    if (all) _lcdSetSlideSize(em); else _lcdSetSize(em);
   }
-  function _lcdSetSize(px) {
+
+  // A size on a slide is a SHARE of that slide's own size (em), never a pixel
+  // count. This pad is about 17px and the wall about 102px at the default
+  // 5.3vw, so "30px" read as half again as big here and as a third of normal
+  // there -- which is what the operator saw as "I increased the font and it is
+  // still small" (gotcha 251). A share means one thing in the pad, the Program
+  // preview, the presenter overlay and the projector alike, and unlike a pixel
+  // count it still shrinks with the fit when a slide will not fit the screen.
+  function _lcdSetSize(em) {
     if (!_lcdRestoreSel()) return;
-    if (window.lhcFontSizeCmd(_lcdEditorEl(), px)) _lcdSaveSel();
+    var ed = _lcdEditorEl();
+    // Whatever size these words already carry goes first, or a share lands on
+    // a share: 1.25em inside 1.25em is 1.5625em, which nobody asked for.
+    if (em) window.lhcFontSizeCmd(ed, '');
+    if (window.lhcFontSizeCmd(ed, em)) _lcdSaveSel();
+  }
+
+  // The whole slide, with no selection to get half right. The operator set a
+  // size meaning the whole slide and got one line of it, because the drag had
+  // missed a character at one end: their stored span covered the first line
+  // less its first letter.
+  function _lcdSetSlideSize(em) {
+    var ed = _lcdEditorEl();
+    if (!ed) return;
+    ed.focus();
+    try {
+      var r = document.createRange();
+      r.selectNodeContents(ed);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+    } catch (e) { return; }
+    _lcdSaveSel();
+    _lcdSetSize(em);
   }
   // The question is a dialog, so it blurs the pad -- but _lcdSavedRange was
   // taken on the dropdown own mousedown (onmousedown="WO._lcdSaveSel()") and
   // its nodes are still in the document, so the restore after it lands on the
   // same words.
-  function _lcdAskSize() {
-    window.customPrompt('Font size', 'Size in pixels for the selected text (6-200):', '24').then(function(v) {
+  function _lcdAskSize(all) {
+    window.customPrompt('Font size',
+      'Size as a percentage of this slide\'s own size (50-400):', '125').then(function(v) {
       if (v === null || v === undefined || v === '') return;
-      var px = parseInt(String(v).replace(/[^0-9]/g, ''), 10);
-      if (!px || px < 6 || px > 200) { showToast('Give a size between 6 and 200', 'error'); return; }
-      _lcdSetSize(px + 'px');
+      var pct = parseInt(String(v).replace(/[^0-9]/g, ''), 10);
+      if (!pct || pct < 50 || pct > 400) { showToast('Give a percentage between 50 and 400', 'error'); return; }
+      var em = String(Math.round(pct) / 100) + 'em';
+      if (all) _lcdSetSlideSize(em); else _lcdSetSize(em);
     });
   }
 
@@ -123905,6 +123993,46 @@ var WO = (function() {
     return text;
   }
 
+  // (pure) Does a line carry formatting? The collector's own test, so what
+  // goes to the wall and what is saved agree about the same slide.
+  function _lcdSlideHasRich(html) {
+    return /<[bBiIuU]\b|<span[^>]*style|<font/i.test(html || '');
+  }
+
+  // What the wall is sent: the slide's lines as HTML when any of them carries
+  // formatting, and otherwise its plain text, exactly as before.
+  //
+  // _lcdSlideText reads textContent, which throws every tag away -- so
+  // selecting a slide projected it with its bold, italic, colour, font and
+  // size stripped. Apply showed the formatting once (it sends the pad's own
+  // richHtml through _updateProjectionFromEditor) and the next selection,
+  // re-render or reload dropped it, which is what reads as "it reverted back
+  // to the original". Measured on the 31 Dec order: the stored slide carried
+  // a font-size span and the Program preview's own HTML had no span at all.
+  // Six slides in the live data use bold and were losing it the same way.
+  //
+  // It is a SECOND function rather than a change to _lcdSlideText, because
+  // that one has two readers that want words and not markup: the
+  // scripture-kind test and the liturgy library's slide list.
+  function _lcdSlideSend(content) {
+    if (!content) return '';
+    // Being typed on here: the pad is the truth and it is plain.
+    if (content.querySelector('textarea')) return _lcdSlideText(content);
+    var htmls = Array.prototype.slice.call(content.querySelectorAll('.wo-slide-line'))
+      .filter(_lcdIsSlideLine)
+      .map(function(line) { return line.innerHTML; });
+    if (!htmls.some(_lcdSlideHasRich)) return _lcdSlideText(content);
+    var html = htmls.join('<br>');
+    // The two markers _projectionHtmlRich reads back. Escaped, because it
+    // parses each line as HTML before it looks for them, so a reference with
+    // an & in it would arrive mangled otherwise.
+    var title = content.querySelector('.wo-slide-scripture-title');
+    var foot  = content.querySelector('.wo-slide-scripture-footnote');
+    if (title) html = '\u2261 ' + escapeHtml(title.textContent) + ' \u2261<br>' + html;
+    else if (foot) html = html + '<br>\u2014 ' + escapeHtml(foot.textContent);
+    return html;
+  }
+
   // What the wall is showing, so an unchanged slide is not re-sent.
   var _lcdProjected = null;
 
@@ -123948,7 +124076,7 @@ var WO = (function() {
     // Being typed on THIS device: the operator's own half-written line
     // must not go up, and they are about to save it themselves anyway.
     if (content.querySelector('textarea')) return false;
-    var text = _lcdSlideText(content);
+    var text = _lcdSlideSend(content);
     if (text === _lcdProjected) return false;
     _lcdProjected = text;
     updateProjectionPreview(text, true);
@@ -124129,7 +124257,7 @@ var WO = (function() {
     // Pass true to skip background update since we already set it above
     var content = box.querySelector('.wo-slide-content');
     if (content) {
-      var text = _lcdSlideText(content);
+      var text = _lcdSlideSend(content);
 
       updateProjectionPreview(text, true); // Skip background update - already handled
       _lcdProjected = text;
@@ -125408,9 +125536,12 @@ var WO = (function() {
               '<option value="Arial, sans-serif">Arial</option>' +
               '<option value="monospace">Mono</option>' +
             '</select>' +
-            '<div class="wo-asl-size-wrap" title="Font Size (px)">' +
-              '<input type="number" id="woAslFontSize" class="wo-asl-size-input" min="6" max="200" step="1" title="Size in pixels for the selected text">' +
-              '<span class="wo-asl-size-label">px</span>' +
+            // A share of the slide's own size, not a pixel count, for the
+            // reason on _lcdSetSize: this editor is about 15px and the wall
+            // about 102px, so its pixels meant the opposite thing there.
+            '<div class="wo-asl-size-wrap" title="Size as a % of the slide\'s own size">' +
+              '<input type="number" id="woAslFontSize" class="wo-asl-size-input" min="50" max="400" step="5" title="Size of the selected words, as a percentage of the slide\'s own size">' +
+              '<span class="wo-asl-size-label">%</span>' +
             '</div>' +
             '<button id="woAslSizeDefault" class="wo-asl-size-reset" title="Put the selected text back to the editor own size">Default</button>' +
             '<div class="wo-asl-divider"></div>' +
@@ -125461,10 +125592,12 @@ var WO = (function() {
       // Font size, and the way back to the editor own size: both go through
       // the shared window.lhcFontSizeCmd (see the comment on it).
       document.getElementById('woAslFontSize').addEventListener('change', function() {
-        var px = parseInt(this.value, 10);
-        if (!px || px < 6 || px > 200) return;
+        var pct = parseInt(this.value, 10);
+        if (!pct || pct < 50 || pct > 400) return;
         _aslRestoreSel();
-        window.lhcFontSizeCmd(aslEditor, px + 'px');
+        // Cleared first, so a share is of the slide and not of another share.
+        window.lhcFontSizeCmd(aslEditor, '');
+        window.lhcFontSizeCmd(aslEditor, String(Math.round(pct) / 100) + 'em');
         aslEditor.focus();
       });
       document.getElementById('woAslSizeDefault').addEventListener('mousedown', function(e) {

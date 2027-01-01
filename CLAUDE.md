@@ -15137,6 +15137,86 @@ the anon key -- verify as `postgres`, not as the app.
     the row's use of its budget, both floors and the screen agreeing with its
     row), with 24 mutation cases; 9 of its checks fail against master.
 
+251. **A slide's formatting reaches the wall; the "too long" note has room for
+    itself; and a size on a slide is a SHARE of that slide, not a pixel
+    count.** From the operator (2027-01-01), on four screenshots of the 31 Dec
+    order: the size they set was "still small" and "the system accepted the
+    users input and didn't even warn or advise the user to transfer it to the
+    next slide"; "What is that editing badge for?"; and "why does it only
+    change stay changed in the text box editor and also even that it only
+    changes half, I actually increased the font for the entire slide". Every
+    finding below was measured on that live order, and only one of them is
+    what it looks like.
+    - **The warning had fired, and was drawn on top of the Media Tray.**
+      `_lcdTellTooLong` correctly raised "Too long for the screen -- shown at
+      51% of the set size · Split it". Measured: the note at y525-550, the box
+      it sits in ending at y528, the tray starting at 533, the box's content
+      30px taller than the box -- so the note hung out of the bottom and over
+      the tray, where an orange strip behind the tray was the whole of what
+      anybody saw of it. **The fit runs LAST in the sizing pass because it
+      needs the box's final height, and the fit is what shows the note**, so
+      the note was being added to a box whose height had already been settled
+      and nothing re-measured. `_lcdSizeWorkspaceColumns` is now a wrapper
+      round `_lcdSizeColumnsOnce`: a change in whether the note is shown
+      (`_lcdTooLongFlipped`) asks for one more pass, which measures the box
+      with the note in place, and `_lcdSizing >= 2` allows exactly one -- a
+      slide that wanted the note at one of the two heights and not at the
+      other would otherwise flip between them for ever. A flip OUTSIDE a pass
+      (every slide change reaches the fit without resizing the band) calls
+      the sizer itself. This is also, word for word, the earlier "the media
+      tray is a bit blocked by the projection preview": gotcha 250 fixed how
+      the box is measured, not this.
+    - **Selecting a slide projected it with its formatting stripped off.**
+      `_lcdSlideText` reads `line.textContent`, which throws every tag away,
+      and `selectSlideBox` and `_lcdReproject` both sent that;
+      `updateProjectionPreview` sniffs its argument for tags to choose
+      between `_projectionHtmlRich` and `_projectionHtml`, found none, and
+      drew the plain one. Measured: the stored slide carried a
+      `font-size` span and the Program preview's own HTML had **no span at
+      all**. Apply showed the formatting once (it sends the pad's `richHtml`
+      through `_updateProjectionFromEditor`), and the next selection, redraw
+      or reload dropped it -- which reads exactly as "it reverted back to the
+      original". **Not only size: bold, italic, colour and font went the same
+      way**, and six stored slides already use bold. `_lcdSlideSend` is a
+      SECOND function, not a change to `_lcdSlideText`, because two readers
+      want words and not markup (the scripture-kind test and the liturgy
+      library's slide list); its "has formatting" test is the collector's own
+      `hasRich`, so what is projected and what is saved agree, and it escapes
+      the `≡` title and `—` footnote markers because `_projectionHtmlRich`
+      parses each line as HTML before it looks for them.
+    - **The size menu was in the pad's pixels while the wall is in the wall's.**
+      It offered 14/18/24/30/36/48/60px. Measured: the pad renders at 16.8px
+      and the wall at 101.8px (5.3vw of 1920), so **every option in it made
+      the words smaller on the wall while making them bigger in the pad** --
+      and an absolute px run cannot shrink with the fit either, so it fights
+      the shrink-to-fit on the very slides most likely to carry one. Both
+      slide editors now write a SHARE (`em`): the Slide Editor's menu is
+      percentages in two groups, **Selected words** and **Whole slide** (which
+      needs no selection, so it cannot be got half right), and the All Slides
+      editor's box is a percentage too. `lhcSizeKept` accepts `em` beside
+      `px` and `pt` -- `0.95rem`, `15.2px` and `xxx-large`, the strays gotcha
+      203 exists to catch, still match none of the three. Every set clears
+      the selection's existing size first, or a share lands on a share and
+      1.25em inside 1.25em is 1.5625em. `px` is still honoured so no stored
+      slide empties itself; of the 10 sizes in the live data 8 are strays
+      already stripped and the other two are this operator's own test.
+    - **"Only half" was a partial selection, not a bug.** Driven with the
+      whole slide selected, the dropdown wrapped all 784 characters. Their
+      stored span covered the first line less its first letter. The
+      whole-slide half of the menu is the answer to it.
+    - **The Editing badge is the device's own lock** (gotchas 58, 193): green
+      pencil "Editing" is this device holding the slide, red padlock "Locked"
+      is another device. On one device it says what its operator already
+      knows, which is what prompted the question.
+    `tools/live-projection-harness.js` runs `_lcdSlideSend` over slides with
+    and without formatting (115 checks; 5 fail against master) and
+    `tools/projection-size-split-harness.js` runs the note's flip, the sizing
+    depth, `lhcSizeKept` and the whole size menu through `lcdFmtSize` against
+    stand-ins (157 checks; 12 fail against master), with 21 mutation cases.
+    **A check appended after a harness's summary block never runs**: this
+    change's first draft put seven of them after `process.exit`, where they
+    passed against master and against everything else.
+
 ## Quick Commands for Claude Code
 
 ```bash

@@ -115,13 +115,24 @@ check('a slide being edited here reads from the editor',
   _lcdSlideText(slide([line('stale'), ta])), 'half a line');
 
 console.log('\nand selectSlideBox uses it rather than its own copy');
-check('selectSlideBox asks for the text', /var text = _lcdSlideText\(content\);/.test(SRC), true);
+// _lcdSlideSend, not _lcdSlideText: the plain one throws every tag away, so
+// selecting a slide projected it with its bold, colour and size stripped off
+// (gotcha 251). Both projection paths ask for the one that keeps them.
+check('selectSlideBox asks for the slide as it is drawn',
+  /var text = _lcdSlideSend\(content\);/.test(SRC), true);
+check('  and so does the re-send after a redraw',
+  (SRC.match(/var text = _lcdSlideSend\(content\);/g) || []).length, 2);
+// The two readers that want words and not markup keep the plain one.
+check('  the scripture-kind test still reads words',
+  /_woScriptureSlideKind\(_lcdSlideText\(c\)\)/.test(SRC), true);
+check('  and so does the library slide list',
+  /content: _lcdSlideText\(b\.querySelector/.test(SRC), true);
 // The projector and the rail's preview are different readers; what
 // they must never disagree about is which lines count.
 check('  the test for what counts is written once',
   (SRC.match(/Double-click to add content'/g) || []).length, 1);
-check('  and both readers call it',
-  (SRC.match(/\.filter\(_lcdIsSlideLine\)/g) || []).length, 2);
+check('  and every reader calls it',
+  (SRC.match(/\.filter\(_lcdIsSlideLine\)/g) || []).length, 3);
 check('  it also records what went up',
   /updateProjectionPreview\(text, true\);[^\n]*\r?\n\s*_lcdProjected = text;/.test(SRC), true);
 
@@ -504,6 +515,72 @@ check('  nor an empty string', _sbProjectionWords(''), '');
 // a projection with no words is worse than one with a chord line.
 check('with no detector it keeps every line',
   /typeof isChordLineGlobal !== 'function'/.test(extractFn('_sbProjectionWords')), true);
+
+// ---------------------------------------------------------------------------
+// A slide's formatting reaches the wall (gotcha 251)
+// ---------------------------------------------------------------------------
+// _lcdSlideText reads textContent. Measured on the live 31 Dec order: the
+// stored slide carried a font-size span and the Program preview's own HTML
+// had no span in it at all -- Apply showed the formatting once and the next
+// selection dropped it, which the operator read as "it reverted back to the
+// original". Six stored slides use bold and were losing it the same way.
+console.log('\na slide is sent as it is drawn');
+// extractFn throws on a name that is not there, and a crash is a worse
+// report than a failure: a missing function should say so by name.
+const tryFn = n => { try { return extractFn(n); } catch (e) { return ''; } };
+const sendSrc = tryFn('_lcdSlideSend'), hasRichSrc = tryFn('_lcdSlideHasRich');
+check('_lcdSlideSend is in the source', !!sendSrc, true);
+check('_lcdSlideHasRich is in the source', !!hasRichSrc, true);
+if (sendSrc && hasRichSrc) {
+  const _lcdSlideSend = new Function('escapeHtml',
+    extractFn('_lcdIsSlideLine') + '\n' + slideTextSrc + '\n' + hasRichSrc + '\n' + sendSrc +
+    '\nreturn _lcdSlideSend;')(t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+
+  // minidom keeps innerHTML and textContent apart: a node given one has the
+  // other empty. A real slide line has both, and the two readers want
+  // different ones of them, so the stand-in sets both.
+  const both = (html, text, cls) => {
+    const el = new El('div', cls || 'wo-slide-line');
+    el.textContent = text;
+    el._html = html;
+    return el;
+  };
+
+  check('plain words go as plain words, exactly as before',
+    _lcdSlideSend(slide([both('L: Let us pray', 'L: Let us pray'),
+                         both('C: Amen.', 'C: Amen.')])),
+    'L: Let us pray\nC: Amen.');
+  check('a sized run goes as markup, with the lines joined for the rich reader',
+    _lcdSlideSend(slide([both('<span style="font-size: 1.5em;">Big</span>', 'Big'),
+                         both('small', 'small')])),
+    '<span style="font-size: 1.5em;">Big</span><br>small');
+  check('bold goes too -- it was being lost the same way',
+    _lcdSlideSend(slide([both('<b>Amen.</b>', 'Amen.')])), '<b>Amen.</b>');
+  check('a span with no style is not formatting, so the words go plain',
+    _lcdSlideSend(slide([both('<span>Amen.</span>', 'Amen.')])), 'Amen.');
+  check('a placeholder line is left out of the markup too',
+    _lcdSlideSend(slide([both('<b>Real</b>', 'Real'),
+                         both('Double-click to add content', 'Double-click to add content')])),
+    '<b>Real</b>');
+  check('the pad being typed in still wins over what is drawn',
+    (() => { const ta = new El('textarea'); ta.value = 'half a line';
+             return _lcdSlideSend(slide([both('<b>stale</b>', 'stale'), ta])); })(),
+    'half a line');
+  check('nothing at all does not throw', _lcdSlideSend(null), '');
+  // The marker _projectionHtmlRich reads back, escaped: it parses each line
+  // as HTML before it looks for them, so a reference with an & in it would
+  // arrive mangled otherwise.
+  const withTitle = (t, kids) => {
+    const c = slide(kids);
+    const el = new El('div', 'wo-slide-scripture-title');
+    el.textContent = t;
+    c.appendChild(el);
+    return c;
+  };
+  check('a reading keeps its title marker, escaped',
+    _lcdSlideSend(withTitle('John 1 & 2', [both('<b>Word</b>', 'Word')])),
+    '\u2261 John 1 &amp; 2 \u2261<br><b>Word</b>');
+}
 
 const passed = results.filter(Boolean).length;
 console.log('\n' + '='.repeat(58));
