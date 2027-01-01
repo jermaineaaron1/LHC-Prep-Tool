@@ -53400,15 +53400,33 @@ var WO = (function() {
   // min-height rules. Whichever is smaller wins, so they move together -- the
   // +5px asked for on 2026-11-15 is in all four or it is in none.
   var LCD_TRAY_FLOOR = 145;
-  // The floor under the projection preview. 200, down from 300 on
-  // 2026-11-22: on a short screen the band cannot hold a big projection AND
-  // a tray showing its tiles, and asked which should give, the operator chose
-  // the projection ("just a bit shorter"). It is a confidence check -- the
-  // words are in the rail beside it and on the wall itself -- so it is the
-  // one that can afford to.
-  var LCD_MIN_SCREEN_H = 200;
+  // The floor under the projection preview: 300 until 2026-11-22, then 200,
+  // and 150 since 2027-01-01. Asked each time which should give on a band
+  // that cannot hold a big projection AND a tray showing its tiles, the
+  // operator has chosen the projection every time ("just a bit shorter",
+  // then "cap the projection a little shorter"). It is a confidence check --
+  // the words are in the rail beside it and on the wall itself -- so it is
+  // the one that can afford to. 130 is 231x130 at 16:9, still readable.
+  //
+  // 130 rather than a rounder number because it is the SMALLEST floor that
+  // leaves the tray no worse off than it was: measured on the 31 Dec order
+  // at 1900x720 (band 495, chrome 147, the tray wanting 289), a floor of 200
+  // gives the tray 145, 150 gives it 188, and 130 gives it 208 -- which is
+  // exactly what it had before, with the projection's own picture no longer
+  // cut off. It binds only on a cramped band: at 1900x1040 (band 815) the
+  // tray gets every pixel it asks for and the screen is 364 either way.
+  var LCD_MIN_SCREEN_H = 130;
   // Neither the row nor the tray may be squeezed out by the other.
   var LCD_OUTPUTS_MIN = 200;
+  // The slack below the projection box, which the row has always carried.
+  // It comes OUT of the row's budget, never on top of it: added afterwards
+  // it was spent out of the tray's reserved share, and the whole band is
+  // already spoken for, so the tray lost exactly these pixels (gotcha 250).
+  var LCD_ROW_SLACK = 10;
+  // The most of the band the tray may take. It is a ceiling against a
+  // shared folder that has grown large -- the tray asks for what its
+  // content needs and no more -- so the projection always keeps the rest.
+  var LCD_TRAY_SHARE = 0.6;
 
   // Pure. avail: the band both share. trayWant: the tray's own content
   // height. boxChrome: what the projection box spends on controls, label,
@@ -53432,21 +53450,58 @@ var WO = (function() {
     // bottom edge 180px below the fold. The tray's real need is reserved up
     // front now, and the projection has the remainder.
     //
-    // 0.42 of the band is the ceiling this has always used, and measured it
-    // is almost exactly the tray's own chrome plus one whole row of 16:9
-    // tiles. Half the band showed a second row starting and cost another
-    // 38px of scroll.
-    var tray = Math.min(trayWant, Math.max(LCD_TRAY_FLOOR, Math.round(avail * 0.42)));
+    // The ceiling was 0.42 of the band until 2027-01-01, measured when that
+    // was almost exactly the tray's chrome plus one whole row of 16:9 tiles.
+    // It is trayWant now, which is that same thing whatever the folder holds.
+    // The smallest row worth drawing: the box's own chrome, the floor under
+    // the screen, and the slack below it. boxChrome is measured off a box
+    // the last pass may still have constrained, so it can read low or even
+    // negative -- LCD_OUTPUTS_MIN is what keeps this honest either way.
+    var rowMin = Math.max(LCD_OUTPUTS_MIN,
+      Math.round(boxChrome + LCD_MIN_SCREEN_H + LCD_ROW_SLACK));
+    // WHAT THE TRAY MAY HAVE IS WHAT ITS CONTENT NEEDS (the operator,
+    // 2027-01-01: "the media tray is a bit blocked by the projection
+    // preview" -> "cap the projection a little shorter").
+    //
+    // It used to be capped at 0.42 of the band, which was measured when the
+    // tray held its chrome plus ONE row of 16:9 tiles. The shared folder has
+    // grown since, so the tray's content is taller than that and the ceiling
+    // was cutting it off: measured on the 31 Dec order at 1900x720, avail 495,
+    // the tray wanted 298 and the ceiling allowed 208 -- 90px of tiles hidden
+    // inside its own scroller while the projection kept 287. trayWant is the
+    // content's real height, so asking for it directly can never take more
+    // than the tray has to show; LCD_TRAY_SHARE is the guard against a folder
+    // grown huge, and rowMin is the projection's floor.
+    var trayRoom = Math.max(LCD_TRAY_FLOOR,
+      Math.min(Math.round(avail * LCD_TRAY_SHARE), Math.round(avail - rowMin)));
+    var tray = Math.min(trayWant, trayRoom);
     var rowBudget = Math.round(avail - tray);
-    var screen = Math.max(LCD_MIN_SCREEN_H, rowBudget - boxChrome);
-    var capped = screenH > 0 && screenH > screen;
-    if (!capped) screen = screenH;
-    var natural = Math.round(boxChrome + screen);
+    // What the row may spend on the 16:9 screen once its chrome and the slack
+    // under it are paid for -- the slack OUT of the budget, not on top.
+    var room = rowBudget - boxChrome - LCD_ROW_SLACK;
+    var capped = screenH > 0 && screenH > room;
+    var screen = capped || !(screenH > 0) ? room : screenH;
+    if (screen < 1) screen = 1;
+    var rowH = Math.max(LCD_OUTPUTS_MIN,
+      Math.round(boxChrome + screen + LCD_ROW_SLACK));
+    // NEVER PAST THE BAND. The tray's share is reserved, so a row that
+    // outgrew its budget is taking the tray's pixels and pushing its tiles
+    // below the fold. The screen follows the row it is drawn in, or the
+    // caller pins a width the box has no height for and the picture is cut
+    // off inside it -- which is what #707 did (gotcha 250).
+    //
+    // A band under the two floors together cannot hold them, and then the
+    // total is exactly those floors and the console scrolls, as it always
+    // has. That is the one case this cannot make fit.
+    if (rowH > rowBudget) {
+      rowH = Math.max(LCD_OUTPUTS_MIN, rowBudget);
+      screen = Math.max(1, rowH - boxChrome - LCD_ROW_SLACK);
+      capped = screenH > 0 && screenH > screen;
+    }
     return {
       screen: screen,
       capped: capped,
-      // +10 of slack below the box, as the row has always carried.
-      rowH: Math.max(LCD_OUTPUTS_MIN, natural > LCD_OUTPUTS_MIN ? natural + 10 : rowBudget),
+      rowH: rowH,
       tray: tray
     };
   }
@@ -53760,13 +53815,25 @@ var WO = (function() {
         var progBox = outputs.querySelector('.lcd-program-box');
         var progScreen = document.getElementById('lcdProgramOutput');
         var split = null;
-        if (progBox && progBox.lastElementChild) {
+        // The box's height is measured from its last DRAWN child, never from
+        // lastElementChild: an element with `hidden` on it has no box at all,
+        // so its rect is a zero one at the document's origin and the
+        // subtraction below comes out NEGATIVE. #707 appended the "too long
+        // for the screen" note as the last child, which is hidden on almost
+        // every slide -- measured on the 31 Dec order at 1900x720 that read
+        // natural -217 and boxChrome -610 against a true 119, and the band
+        // was split from those figures (gotcha 250).
+        var progLast = progBox ? progBox.lastElementChild : null;
+        while (progLast && !progLast.getClientRects().length) {
+          progLast = progLast.previousElementSibling;
+        }
+        if (progBox && progLast) {
           // Measured without last pass's cap, or the reading is of the
           // constrained box -- the same trap the tray's own measurement has.
           if (progScreen) progScreen.style.maxWidth = '';
           var pcs = getComputedStyle(progBox);
           var natural = Math.round(_own(
-            progBox.lastElementChild.getBoundingClientRect().bottom
+            progLast.getBoundingClientRect().bottom
             - progBox.getBoundingClientRect().top)
             + (parseFloat(pcs.paddingBottom) || 0));
           var screenH = progScreen ? _ownRect(progScreen.getBoundingClientRect().height) : 0;
@@ -53777,7 +53844,11 @@ var WO = (function() {
         }
         var rowH = split ? split.rowH : Math.round(avail - Math.min(trayWant, LCD_TRAY_FLOOR));
         rowH = Math.max(LCD_OUTPUTS_MIN, rowH);
-        var trayShare = split ? split.tray : Math.min(trayWant, Math.max(LCD_TRAY_FLOOR, Math.round(avail * 0.42)));
+        // The same ceiling as _lcdBandSplit's, or the two disagree on a
+        // console whose projection box has not been drawn yet.
+        var trayShare = split ? split.tray : Math.min(trayWant,
+          Math.max(LCD_TRAY_FLOOR, Math.min(Math.round(avail * LCD_TRAY_SHARE),
+            Math.round(avail - LCD_OUTPUTS_MIN))));
         if (lower) lower.style.maxHeight = trayShare ? trayShare + 'px' : '';
         // A definite height, not just a cap: percentages inside the row cannot
         // resolve against a max-height alone.
