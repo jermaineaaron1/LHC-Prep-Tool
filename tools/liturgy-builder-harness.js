@@ -668,9 +668,9 @@ console.log('\n[service liturgies]');
     has(/if \(e\.key === 'Enter' && f === 'content-text' && \(e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey\)\) \{/) && has(/function _lbdBreakText\(el\) \{/));
   // All Slides: the whole liturgy, or one part, as one text.
   check('All Slides is in the ribbon, a phone\'s More, each part\'s own button and its options',
-    has(/b\('all-slides', 'fa-solid fa-align-left', 'All Slides', /) && has(/case 'all-slides': lbdAllSlides\(\); break;/) &&
+    has(/b\('all-slides', 'fa-solid fa-pencil', 'All Slides', /) && has(/case 'all-slides': lbdAllSlides\(\); break;/) &&
     has(/case 'el-allslides': lbdAllSlides\(c\.item\); break;/) && has(/data-act="el-allslides"/) &&
-    has(/\{ label: 'All Slides: the whole liturgy as one text', icon: 'fa-solid fa-align-left', run: function\(\) \{ lbdAllSlides\(\); \} \}/) &&
+    has(/\{ label: 'All Slides: the whole liturgy as one text', icon: 'fa-solid fa-pencil', run: function\(\) \{ lbdAllSlides\(\); \} \}/) &&
     has(/run: function\(\) \{ lbdAllSlides\(it\.id\); \} \}\);/));
   const asNames = ['_lbdAsNorm', '_lbdAsSlides', '_lbdAsText', '_lbdAsParse'];
   const asSrc = asNames.map(n => extractFn(n, true));

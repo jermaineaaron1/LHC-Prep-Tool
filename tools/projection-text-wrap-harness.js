@@ -88,16 +88,26 @@ function liftProjFn(name) {
   for (const raw of lines) {
     const t = raw.trim();
     if (!t.startsWith("'")) break;
-    const body = t.replace(/^'/, '').replace(/' \+$/, '').replace(/'$/, '');
+    let body = t.replace(/^'/, '').replace(/' \+$/, '').replace(/'$/, '');
+    // The projector document cannot read a global of ours, so the size and
+    // the shrink are spliced into the string it is built from. Put the real
+    // numbers back, or what is lifted is not JavaScript at all.
+    body = body.replace(/' \+ ([A-Z_][A-Z0-9_]*) \+ '/g, (m, n) => {
+      const v = (SRC.match(new RegExp('var ' + n + ' = ([0-9.]+);')) || [])[1];
+      return v === undefined ? m : v;
+    });
     out.push(body);
     if (body === '}') break;
   }
   return out.join('\n');
 }
 
-// The projected base size, in vw. 6.5vw = 124.8px at 1920 -- the "125px"
-// asked for on 2026-11-10. Declared once so the checks cannot drift from it.
-const VW = 6.5;
+// The projected base size and the wall's shrink, read from the page itself
+// so these checks cannot drift from it. It was 6.5 until 2027-01-01, when
+// only 28 of 117 slides in a real service fitted at it (gotcha 246).
+const numOf = n => Number((SRC.match(new RegExp('var ' + n + ' = ([0-9.]+);')) || [])[1]);
+const VW = numOf('LCD_PROJ_VW');
+const VW_STEP = numOf('LCD_PROJ_STEP_VW'), VW_MIN = numOf('LCD_PROJ_MIN_VW');
 
 console.log('The projected words wrap; they do not shrink to fit a line');
 
@@ -140,7 +150,7 @@ if (projFitSrc) {
 
   // The floor holds even when nothing will ever fit.
   const huge = runFit({ zoneH: 100, zoneW: 1728, width: 100, heightAt: () => 99999 });
-  check('...down to the 1.2vw floor and no further', huge.px === 1.2, JSON.stringify(huge));
+  check('...down to the floor and no further', huge.px === VW_MIN, JSON.stringify(huge));
 
   check('the width is not read at all any more',
     !/scrollWidth/.test(projFitSrc) && !/maxW/.test(projFitSrc), projFitSrc);
@@ -162,8 +172,8 @@ check('...wraps at spaces, and breaks a word that has none',
 check('...and reads at the presenter view\'s line spacing',
   /line-height: 1\.6/.test(projCss), projCss);
 check('the base size still scales with the projector, and is still the operator\'s to set',
-  new RegExp('font-size: ' + VW + 'vw').test(projCss) &&
-  new RegExp('s\\.fontSize \\|\\| ' + VW + '\\) \\+ "vw;"').test(SRC), projCss);
+  /font-size: ' \+ LCD_PROJ_VW \+ 'vw/.test(projCss) &&
+  /s\.fontSize \|\| ' \+ LCD_PROJ_VW \+ '\) \+ "vw;"/.test(SRC), projCss);
 
 // ---------------------------------------------------------------------------
 // The presenter overlay, under the same rule
@@ -186,21 +196,32 @@ check('the overlay keeps its 2·8rem base and Georgia, which the projection is m
 // ---------------------------------------------------------------------------
 console.log('\nThe projected words are 125px on a 1080p projector');
 
-// Said in vw rather than px, because the operator chose the day before to keep
-// the projected size scaling with the screen. 6.5vw is both answers at once.
-check('6.5vw is 125px at 1920 wide, within half a pixel',
-  Math.abs(VW * 1920 / 100 - 125) <= 0.5, (VW * 1920 / 100) + 'px');
-check('...and lands exactly on a stop of the existing 2-10vw slider',
-  has(/id="woFontSize" min="2" max="10" step="0\.5" value="6\.5"/) &&
-  (VW * 10) % 5 === 0);
-check('the projection stylesheet starts there',
-  has(/'\.projection-text \{ font-size: 6\.5vw;/));
-check('...and so do both fallbacks inside the projection window',
-  has(/'  var fs = s\.fontSize \|\| 6\.5;' \+/) &&
-  has(/\(s\.fontSize \|\| 6\.5\) \+ "vw;"/));
-check('...and the setting the dialog starts from, and resets to',
-  (SRC.match(/fontSize: 6\.5,/g) || []).length === 2 &&
-  has(/<span id="woFontSizeValue">6\.5<\/span>vw/));
+// Said in vw rather than px, because the operator chose to keep the projected
+// size scaling with the screen: a bigger projector gives bigger letters rather
+// than the same ones further off.
+check('the projected size is about 102px at 1920 wide',
+  Math.abs(VW * 1920 / 100 - 102) <= 1, (VW * 1920 / 100) + 'px');
+check('...and the slider can land on it exactly',
+  (() => {
+    const m = SRC.match(/id="woFontSize" min="([0-9.]+)" max="([0-9.]+)" step="([0-9.]+)" value="([0-9.]+)"/);
+    if (!m) return false;
+    const min = Number(m[1]), step = Number(m[3]), val = Number(m[4]);
+    return val === VW && Math.abs((VW - min) / step - Math.round((VW - min) / step)) < 1e-9;
+  })());
+// The projector is a document of its own and reads no global of ours, so its
+// stylesheet and both fallbacks are BUILT from the constant rather than
+// carrying their own copies of the number.
+check('the projection stylesheet is built from the constant',
+  has(/'\.projection-text \{ font-size: ' \+ LCD_PROJ_VW \+ 'vw;/));
+check('...and so are both fallbacks inside the projection window',
+  has(/'  var fs = s\.fontSize \|\| ' \+ LCD_PROJ_VW \+ ';' \+/) &&
+  has(/\(s\.fontSize \|\| ' \+ LCD_PROJ_VW \+ '\) \+ "vw;"/));
+check('...and so are the setting the dialog starts from and resets to',
+  (SRC.match(/fontSize: LCD_PROJ_VW,/g) || []).length === 2 &&
+  has(new RegExp('<span id="woFontSizeValue">' + VW + '</span>vw')));
+check('the shrink step and floor are named too, not written twice',
+  has(/fs - ' \+ LCD_PROJ_STEP_VW \+ '\)/) && has(/fs > ' \+ LCD_PROJ_MIN_VW \+ '\)/) &&
+  VW_STEP > 0 && VW_MIN > 0);
 check('no 5vw default is left behind anywhere',
   !has(/font-size: 5vw/) && !has(/fontSize \|\| 5\b/) && !has(/fontSize: 5,/));
 

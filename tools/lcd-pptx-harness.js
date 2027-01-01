@@ -792,12 +792,18 @@ check('the menu says which engine a live deck will use',
   // of building it here rather than matching its source.
   const shadowM = SRC.match(/var LCD_PROJ_SHADOW = '([^']+)';/);
   const strokeM = SRC.match(/var LCD_PROJ_STROKE = '([^']+)';/);
+  const numC = n => Number((SRC.match(new RegExp('var ' + n + ' = ([0-9.]+);')) || [])[1]);
   const scope = {
     left: 0, top: 0, width: 1920, height: 1080,
     _barrierConfig: { global: { top: 5, right: 5, bottom: 5, left: 5 } },
     targetScreen: null,
     LCD_PROJ_SHADOW: shadowM ? shadowM[1] : '',
-    LCD_PROJ_STROKE: strokeM ? strokeM[1] : ''
+    LCD_PROJ_STROKE: strokeM ? strokeM[1] : '',
+    // The projected size and its shrink are spliced in the same way (gotcha
+    // 246): the wall reads no global of ours.
+    LCD_PROJ_VW: numC('LCD_PROJ_VW'),
+    LCD_PROJ_STEP_VW: numC('LCD_PROJ_STEP_VW'),
+    LCD_PROJ_MIN_VW: numC('LCD_PROJ_MIN_VW')
   };
   let html = null, buildErr = '';
   try {

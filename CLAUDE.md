@@ -14861,6 +14861,120 @@ the anon key -- verify as `postgres`, not as the app.
     including a standalone songbook's, `_woDropIdsFor`, `_mayPruneRow` and
     `_orderSyncDropAdded` all RUN), with 33 mutation cases.
 
+246. **The projected size is 5.3vw, and a slide that will not fit says so
+    rather than shrinking in silence.** From the operator (2027-01-01), a red
+    tick beside one slide of the 31 Dec order's Program/Live preview and
+    "Needs revision" beside a longer one: "I want the slides font to by
+    default be this size", and "guide users to make another spacing if the
+    words accumulate too much, instead of just shrinking the font size. It's
+    best that it goes to another slide."
+    - **Measured first, on true 1920x1080 geometry** (5% barrier, bold
+      Georgia, the projector's own rules): the slide they ticked fits at
+      **5.3vw** (about 102px) and the one they marked at 4.7vw. Of the 117
+      slides with words in that service only **28 fitted the 6.5vw default**
+      -- three in four were being shrunk, each to its own size, which is what
+      "the wall changes size between slides" is.
+    - **One constant, `LCD_PROJ_VW` (5.3)**, with `LCD_PROJ_VW_WAS` (6.5),
+      `LCD_PROJ_STEP_VW` (0.2) and `LCD_PROJ_MIN_VW` (1.2) beside it. The
+      projector document reads no global of ours, so its stylesheet and its
+      fit loop are BUILT from them (`'... font-size: ' + LCD_PROJ_VW +
+      'vw;'`), as `LCD_PROJ_SHADOW` already was.
+      `tools/projection-text-wrap-harness.js` lifts that loop back out of the
+      string and now resolves `' + NAME + '` to the real number first, or
+      what it lifts is not JavaScript at all.
+    - **The dialog's slider went from step 0.5 to 0.1**: 5.3 is not a
+      multiple of 0.5 from 2, so it would have been a default nobody could
+      return to.
+    - **A device still carrying exactly the old default takes the new one
+      once** (`_textLookUpgrade`, `LOOK_V` 3). Changing the default alone
+      leaves the old size with precisely the people who have used this dialog
+      -- anyone who once moved the slider carries the whole object, gotcha
+      190's trap -- while a size somebody chose for their own projector is
+      not the old default and is left alone.
+    - **The preview IS the wall at a smaller size, and was not.**
+      `.wo-preview-inner` was laid out at line-height 1.7 against the
+      projector's 1.6, with 10px of padding of its own INSIDE the safe-zone
+      box the fit measures (20px of 178). Measured: it fitted the ticked
+      slide at 5.06vw where the wall fits it at 5.30. It now carries the
+      wall's line height, no padding of its own, and the same `overflow-wrap`
+      and `max-width`; the song form's own preview keeps its room by its own
+      rule.
+    - **...and shrinks the way the wall shrinks**: `_lcdProgramFitSize(base,
+      availH, measure, step, floor)` steps by the wall's `LCD_PROJ_STEP_VW`
+      in this box's pixels and stops at `LCD_PROJ_MIN_VW`, where a factor of
+      its own landed it a step away (4.49vw against the wall's 4.70).
+    - **The shrink stays, and is no longer silent** -- the operator chose
+      that over clipping. `.projection-content` is `overflow: hidden` and a
+      wall has nothing to scroll, so a slide that will not fit must still be
+      shrunk or its last lines are lost in front of the congregation (gotcha
+      75). `_lcdTellTooLong`, called by the fit every time it runs, raises a
+      row under the projection -- "Too long for the screen -- shown at 89% of
+      the set size" -- with **Split it**. Hidden it takes no height, which
+      matters: that band is zero-sum (gotcha 105).
+    - **Split it** (`lcdSplitLongSlide`) breaks the chosen slide at
+      `_lcdSplitPoint` (pure): the line boundary nearest the middle, a blank
+      line costing nothing, a sentence end little and a line cut mid-thought
+      a lot; never 0 and never the end, which would leave a slide with
+      nothing on it -- not even when the last line is the cheapest place to
+      break. A slide of ONE line goes through `_lcdSplitLineText` (pure):
+      after the mark nearest the middle, else the nearest space, never past
+      its own last word. The halves keep their formatting (the lines move as
+      HTML, not as text), it is one undo step with an Undo on its toast, it
+      holds the rail's scroll before redrawing it (gotcha 73), and a song's
+      model is put back in order. Nowhere to break: said, and nothing
+      changed, with no undo step left behind.
+    `tools/projection-size-split-harness.js` checks it (147 checks: the
+    constant, the one-time move, the preview's layout and its step, where a
+    slide is broken, when the note is due, and the split itself over a
+    stand-in DOM that records what it was handed), with 54 mutation cases.
+
+247. **A slide carries its own alignment, and the All Slides editor keeps
+    what it wrote.** From the operator (2027-01-01): a user made changes in
+    the All Slides editor, saved, and "after a while, the alignment and
+    adjustments reverted back to original ... I hope it's not a saving or
+    auto saving issue like the past. As there we're multiple users using the
+    app at the same time but none used the LCD specifically except for him."
+    - **Two devices were both in LCD Projection on that order all
+      afternoon**, saving alternately: `order_logs` for 31 Dec shows
+      `dev_idw7soqkmxgbw0lz` (named) and `dev_bjekcxdemxn8r9ek` (unnamed)
+      20-40 seconds apart for hours. One song went 4 slides -> 8 (split in
+      All Slides) -> back to 4, twice over, and a final save at 18:32 put six
+      items back at once; `richHtml` demonstrably left and returned with
+      them. **The merge rules themselves are sound**: run against the real
+      base, `_rowMerge` / `_mergeVals` / `_mergeSlides` keep the other
+      device's version, and `_noteRead` / `_agree` do not move the base on a
+      poll -- all of that checked by running them, not by reading them. What
+      was wrong is the two below.
+    - **Alignment was stored nowhere.** `_currentSlideAlign` was ONE setting
+      for the whole projection, held in page memory, so it died on every
+      reload and never reached another device. It is the slide's now:
+      `slides[].align`, `data-align` on the box, and `_lcdAlignOk` (pure)
+      reading a stored value -- where **'left' is the default and is kept as
+      NOTHING**, one representation of one thing, or two devices' copies of a
+      slide compare unequal over a difference nobody can see; anything the
+      page does not know is the default, since this value goes into a style
+      attribute and localStorage is anybody's to write. `setSlideAlign`
+      writes the slide and saves; `selectSlideBox` reads it back into
+      `_currentSlideAlign`, so all ten existing consumers are unchanged.
+      Saved by the three slide collectors, restored beside `data-background`
+      in the three loaders.
+    - **The All Slides editor threw its own work away in memory.** It handed
+      `song.savedSlides`, `song.slides` and `currentOrderData.allItems[]
+      .slides` a PLAIN-TEXT list -- no `richHtml`, no background -- and a
+      save made while the schedule is not on screen collects from those
+      rather than from the DOM (gotcha 35). It now builds one list from the
+      lines it has just written, carrying the formatting and the backgrounds
+      recorded before the rebuild.
+    - **...and it never found a liturgy item at all.** `allItems` is keyed
+      `<order>__liturgy_<source>_<section>` while the editor uses the source
+      id (gotcha 170), so `find(i => i.id === groupId)` matched nothing for
+      every liturgy item in every order, and their slides were never brought
+      forward. It falls back to the source id and section.
+    - **Every All Slides door is purple and wears a pencil** (the same day),
+      and the Slide Editor's Apply and Delete are black words on a ground
+      light enough to carry them -- pale green on navy could not.
+    `tools/projection-size-split-harness.js` sections 7 to 10.
+
 ## Quick Commands for Claude Code
 
 ```bash
