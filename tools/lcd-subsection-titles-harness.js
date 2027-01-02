@@ -464,8 +464,10 @@ async function runRemoval(answer, aimAt) {
     /ed\.innerHTML = parts\.join\('<br>'\)/.test(titleBtn) && !/selectSlideBox/.test(titleBtn));
   check('...and marks it held exactly as typing does',
     /lcdOnLyricsTextareaInput\(\)/.test(titleBtn));
-  check('the editor toolbar has the button',
-    has(/WO\.lcdSlideTitle\(\)"><i class="fa-solid fa-heading"><\/i><\/button>/));
+  // It says what it is now: the operator had not found it as a bare H
+  // (gotcha 252).
+  check('the editor toolbar has the button, and it is labelled',
+    has(/WO\.lcdSlideTitle\(\)"><i class="fa-solid fa-heading"><\/i> Title<\/button>/));
 
   const addTitle = fn('addTitleSlideToSection');
   fixPresent('addTitleSlideToSection is in the source', addTitle);
