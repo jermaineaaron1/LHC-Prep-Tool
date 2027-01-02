@@ -797,8 +797,8 @@ console.log('\n[service liturgies]');
   // together are a line each, a medley one line.
   check('...its parts in the page\'s order: each run of songs (a medley as one, in the key sung) where it stands among the rest',
     has(/_woUnits\(_woRunWithMedleys\(run, md\), md\)\.forEach\(function\(u\) \{\r?\n\s*var bits = u\.items\.map\(function\(s\) \{ var k = _sbSungKey\(s\);/) &&
-    has(/\(so\.seq \|\| \[\]\)\.forEach\(function\(o\) \{\r?\n\s*if \(o\.song\) \{ run\.push\(o\.song\); return; \}/) &&
-    has(/items\.forEach\(function\(it\) \{ if \(!used\[it\.id\]\) ordered\.push\(\{ it: it, label: '' \}\); \}\);/));
+    has(/_lbdFirstRunOnly\(so\.seq\)\.forEach\(function\(o\) \{\r?\n\s*if \(o\.song\) \{ run\.push\(o\.song\); return; \}/) &&
+    has(/items\.forEach\(function\(it\) \{\r?\n\s*if \(used\[it\.id\]\) return;/));
   check('...every word ending with a link to its Liturgy Book, the order of service a link to the builder, and the deep links open them',
     has(/return base \+ '\?order=' \+ encodeURIComponent\(currentOrderData\.id\) \+ '&view=' \+ \(view \|\| 'liturgy'\);/) &&
     has(/sections: words \? _lbdShareSections\(\) : \[\], link: _lbdShareUrl\(words \? 'liturgy' : 'builder'\) \}\);/) &&

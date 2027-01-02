@@ -52495,6 +52495,9 @@ var WO = (function() {
               liveUrl: _pd.liveUrl || '',
               sourceUrl: _pd.sourceUrl || '',
               sourcePath: _pd.sourcePath || '',
+              // The parts the deck is cut into, so a slide placed between two
+              // of them is still between them on the next open.
+              cuts: _pptCutsOf(_pd),
               localSlides: _pd.slides.map(function(s) {
                 // storagePath travels with the page so the uploaded copy can be
                 // cleaned up later, and so a reload does not mistake a restored
@@ -56037,7 +56040,10 @@ var WO = (function() {
                 playMode: item.content.playMode || '',
                 liveUrl: item.content.liveUrl || '',
                 sourceUrl: item.content.sourceUrl || '',
-                sourcePath: item.content.sourcePath || ''
+                sourcePath: item.content.sourcePath || '',
+                // Where the deck is cut into parts (gotcha 253). An order saved
+                // before cuts existed has none and draws as one run.
+                cuts: Array.isArray(item.content.cuts) ? item.content.cuts : []
               };
               renderLocalSlides(item.sectionId);
             }
@@ -56608,6 +56614,10 @@ var WO = (function() {
     if (r.song) return 's:' + (r.song.id || '');
     var it = r.it || {};
     if (it.itemType === 'liturgy' && it.sourceId) return 'l:' + it.sourceId;
+    // A deck is named by its section and its run (gotcha 253): the collector
+    // builds its id from its own sortOrder, so the id moves when the deck
+    // does and is no use as a token.
+    if (it.itemType === 'slides') return _pptRunTok(it.sectionId, r.run || 0);
     return 'i:' + (it.id || '');
   }
   // The parts in one order (pure). sRefs: the section's songs ({ song }) in
@@ -56644,9 +56654,18 @@ var WO = (function() {
       });
     });
     slots = slots.filter(function(sl) { return !!sl.r; });
+    // A DECK is left where the tokens put it. This last pass exists so that a
+    // list put in another order by something that knows nothing of `parts` is
+    // followed -- but a deck has no place in its list to follow: the collector
+    // numbers it after every other part of its section whatever the schedule
+    // shows (gotcha 253), so its list order always disagrees with any `parts`
+    // that does not put it last, and the list would always win. Its place is
+    // `parts` or nothing. Every other part of the kind still follows the list.
+    var _deckRef = function(r) { return !!(r && !r.song && r.it && r.it.itemType === 'slides'); };
     [['s', sRefs], ['i', iRefs]].forEach(function(p) {
-      var mine = slots.filter(function(sl) { return sl.c === p[0]; });
-      if (mine.some(function(sl, j) { return sl.r !== p[1][j]; })) mine.forEach(function(sl, j) { sl.r = p[1][j]; });
+      var mine = slots.filter(function(sl) { return sl.c === p[0] && !_deckRef(sl.r); });
+      var list = p[1].filter(function(r) { return !_deckRef(r); });
+      if (mine.some(function(sl, j) { return sl.r !== list[j]; })) mine.forEach(function(sl, j) { sl.r = list[j]; });
     });
     return slots.map(function(sl) { return sl.r; });
   }
@@ -56668,11 +56687,26 @@ var WO = (function() {
   }
   // Every song before every other part: the order a section takes with no
   // `parts` kept (pure).
+  //
+  // A DECK is the exception, and it is why a section of liturgy alone can
+  // need `parts` at all. Every other part carries its own place: a song in
+  // songOrderSections, a liturgy and a text in allItems, which the collector
+  // numbers and the next load reads back. A deck carries none -- the
+  // collector emits it from currentSermonSlides after every other loop of its
+  // section, so it is always numbered last and always drawn last (gotcha
+  // 253). Its place, and a cut into several runs, can be kept in `parts` or
+  // nowhere. So a section whose deck is anything but a single run at the very
+  // end is never plain.
   function _woMixPlain(seq) {
-    var item = false;
+    var item = false, decks = 0, deckAt = -1;
     for (var k = 0; k < (seq || []).length; k++) {
-      if (seq[k].song) { if (item) return false; } else item = true;
+      var r = seq[k] || {};
+      if (r.song) { if (item) return false; continue; }
+      item = true;
+      if (r.it && r.it.itemType === 'slides') { decks++; if (deckAt < 0) deckAt = k; }
     }
+    if (decks > 1) return false;
+    if (decks === 1 && deckAt !== seq.length - 1) return false;
     return true;
   }
   function _woSecMix(secId) {
@@ -61873,54 +61907,80 @@ var WO = (function() {
     var count = slidesData.slides.length;
     var displayName = slidesData.fileName || 'Slides';
     var esc = escapeHtml;
+    // One banner and one run of pages PER RUN (gotcha 253), so a slide of the
+    // app's own can stand between two of the deck's pages. An uncut deck is
+    // one run and draws exactly as it always did.
+    var runs = _pptRuns(slidesData);
+    var many = runs.length > 1;
+    var html = '';
 
-    var html =
+    runs.forEach(function(run) {
+      var nIn = run.to - run.from;
       // Deliberately NOT .wo-song-banner: collectOrderItems() iterates that
       // class and reads data-song-id off it, so borrowing it for styling would
       // have fed the song collector a banner with no song.
-      '<div class="wo-ppt-banner-bar" data-ppt-section="' + esc(sectionId) + '">' +
-        '<i class="fa-solid fa-file-powerpoint"></i>' +
-        '<span class="wo-ppt-banner-title">' + esc(displayName) + '</span>' +
-        '<span class="wo-ppt-banner-count">' + count + ' slide' + (count === 1 ? '' : 's') + '</span>' +
-        _pptPlayChip(sectionId, slidesData) +
-        '<button class="wo-ppt-banner-btn" onclick="event.stopPropagation();WO.openSermonRemote(\'' + esc(sectionId) + '\')" title="Remote"><i class="fa-solid fa-mobile-screen-button"></i></button>' +
-        '<button class="wo-ppt-banner-btn wo-ppt-banner-remove" onclick="event.stopPropagation();WO.removePptFile(\'' + esc(sectionId) + '\')" title="Remove the whole presentation"><i class="fa-solid fa-trash"></i></button>' +
-      '</div>';
-
-    slidesData.slides.forEach(function(slide, i) {
-      var url = _pptSlideEmbedUrl(slidesData, slide);
-      var inner;
-      if (slide && slide.data && !String(slide.data).startsWith('data:embed')) {
-        inner = '<img class="wo-ppt-page-img" src="' + esc(slide.data) + '" alt="Slide ' + (i + 1) + '" loading="' + (i < 4 ? 'eager' : 'lazy') + '">';
-      } else if (url) {
-        inner = '<iframe class="wo-ppt-page-frame" src="' + esc(url) + '" scrolling="no" frameborder="0"></iframe>';
-      } else {
-        inner = '<div class="wo-ppt-page-placeholder"><i class="fa-solid fa-file-powerpoint"></i><span>' + (i + 1) + '</span></div>';
-      }
-      // data-ppt-idx is what marks this as a presentation page: the collector
-      // uses it to know a deck is present, and selection uses it to know which
-      // page to project. No data-song-id / data-liturgy-id, so none of the
-      // text-slide collector loops pick these up.
       html +=
-        '<div class="wo-content-box wo-slide-box wo-ppt-page" data-section="' + esc(sectionId) + '"' +
-             ' data-ppt-section="' + esc(sectionId) + '" data-ppt-idx="' + i + '"' +
-             ' onclick="WO.projectPptPage(\'' + esc(sectionId) + '\',' + i + ',this)">' +
-          '<div class="wo-slide-box-header">' +
-            '<span class="wo-slide-box-number">Slide ' + (i + 1) + ' / ' + count + '</span>' +
-            '<div class="wo-slide-hdr-actions">' +
-              '<button class="wo-slide-box-del" title="Remove this slide" onclick="event.stopPropagation();WO.removePptPage(\'' + esc(sectionId) + '\',' + i + ')"><i class="fa-solid fa-trash"></i></button>' +
-            '</div>' +
-          '</div>' +
-          '<div class="wo-slide-content wo-ppt-page-content">' + inner + '</div>' +
+        '<div class="wo-ppt-banner-bar" data-ppt-section="' + esc(sectionId) + '" data-ppt-run="' + run.k + '">' +
+          '<i class="fa-solid fa-file-powerpoint"></i>' +
+          '<span class="wo-ppt-banner-title">' + esc(displayName) +
+            (many ? ' \u2014 part ' + (run.k + 1) + ' of ' + runs.length : '') + '</span>' +
+          '<span class="wo-ppt-banner-count">' + nIn + ' slide' + (nIn === 1 ? '' : 's') + '</span>' +
+          // The whole deck's own controls sit on its FIRST part alone: Remove
+          // takes the whole presentation, which read as "remove part 2" when
+          // it stood on part 2's banner.
+          (run.k ? '' : _pptPlayChip(sectionId, slidesData)) +
+          (run.k
+            ? '<button class="wo-ppt-banner-btn wo-ppt-banner-join" onclick="event.stopPropagation();WO.pptJoinRun(\'' + escapeJsArg(sectionId) + '\',' + run.k + ')" title="Join this part back onto the one before it"><i class="fa-solid fa-link"></i></button>'
+            : '<button class="wo-ppt-banner-btn" onclick="event.stopPropagation();WO.openSermonRemote(\'' + escapeJsArg(sectionId) + '\')" title="Remote"><i class="fa-solid fa-mobile-screen-button"></i></button>' +
+              '<button class="wo-ppt-banner-btn wo-ppt-banner-remove" onclick="event.stopPropagation();WO.removePptFile(\'' + escapeJsArg(sectionId) + '\')" title="Remove the whole presentation"><i class="fa-solid fa-trash"></i></button>') +
         '</div>';
+
+      for (var i = run.from; i < run.to; i++) {
+        var slide = slidesData.slides[i];
+        var url = _pptSlideEmbedUrl(slidesData, slide);
+        var inner;
+        if (slide && slide.data && !String(slide.data).startsWith('data:embed')) {
+          inner = '<img class="wo-ppt-page-img" src="' + esc(slide.data) + '" alt="Slide ' + (i + 1) + '" loading="' + (i < 4 ? 'eager' : 'lazy') + '">';
+        } else if (url) {
+          inner = '<iframe class="wo-ppt-page-frame" src="' + esc(url) + '" scrolling="no" frameborder="0"></iframe>';
+        } else {
+          inner = '<div class="wo-ppt-page-placeholder"><i class="fa-solid fa-file-powerpoint"></i><span>' + (i + 1) + '</span></div>';
+        }
+        // Split here starts a new part AT this page, so anything the app adds
+        // can be dropped in front of it. Never on a page that already starts
+        // a part -- there is nothing to cut there.
+        var splitBtn = (i > run.from)
+          ? '<button class="wo-slide-box-split" title="Start a new part of the presentation here, so a slide can go before this page" onclick="event.stopPropagation();WO.pptSplitHere(\'' + escapeJsArg(sectionId) + '\',' + i + ')"><i class="fa-solid fa-scissors"></i></button>'
+          : '';
+        // data-ppt-idx is what marks this as a presentation page: the collector
+        // uses it to know a deck is present, and selection uses it to know which
+        // page to project. No data-song-id / data-liturgy-id, so none of the
+        // text-slide collector loops pick these up.
+        html +=
+          '<div class="wo-content-box wo-slide-box wo-ppt-page" data-section="' + esc(sectionId) + '"' +
+               ' data-ppt-section="' + esc(sectionId) + '" data-ppt-idx="' + i + '" data-ppt-run="' + run.k + '"' +
+               ' onclick="WO.projectPptPage(\'' + esc(sectionId) + '\',' + i + ',this)">' +
+            '<div class="wo-slide-box-header">' +
+              '<span class="wo-slide-box-number">Slide ' + (i + 1) + ' / ' + count + '</span>' +
+              '<div class="wo-slide-hdr-actions">' +
+                splitBtn +
+                '<button class="wo-slide-box-del" title="Remove this slide" onclick="event.stopPropagation();WO.removePptPage(\'' + esc(sectionId) + '\',' + i + ')"><i class="fa-solid fa-trash"></i></button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="wo-slide-content wo-ppt-page-content">' + inner + '</div>' +
+          '</div>';
+      }
     });
 
-    html +=
-      '<div class="wo-add-slide-row wo-ppt-add-row">' +
-        '<button class="wo-add-slide-btn" onclick="event.stopPropagation();WO.openSlidesModalTab(\'' + esc(sectionId) + '\',\'url\')">' +
-          '<i class="fa-solid fa-plus"></i> Add another presentation' +
-        '</button>' +
-      '</div>';
+    // One Add row for the deck, after its last part.
+    if (runs.length) {
+      html +=
+        '<div class="wo-add-slide-row wo-ppt-add-row">' +
+          '<button class="wo-add-slide-btn" onclick="event.stopPropagation();WO.openSlidesModalTab(\'' + esc(sectionId) + '\',\'url\')">' +
+            '<i class="fa-solid fa-plus"></i> Add another presentation' +
+          '</button>' +
+        '</div>';
+    }
 
     container.insertAdjacentHTML('beforeend', html);
 
@@ -61928,18 +61988,82 @@ var WO = (function() {
     // between two items, or at the very top or bottom of the section. The whole
     // run (banner + pages + add row) moves together, so the group is not split.
     if (_lcdPptDrop && _lcdPptDrop.sectionId === sectionId) {
-      var run = Array.prototype.filter.call(container.children, function(c) {
+      var dropRun = Array.prototype.filter.call(container.children, function(c) {
         return c.classList.contains('wo-ppt-banner-bar') || c.classList.contains('wo-ppt-page') || c.classList.contains('wo-ppt-add-row');
       });
-      var others = Array.prototype.filter.call(container.children, function(c) { return run.indexOf(c) < 0; });
+      var others = Array.prototype.filter.call(container.children, function(c) { return dropRun.indexOf(c) < 0; });
       var ref = others[_lcdPptDrop.index];
-      if (ref) run.forEach(function(el) { container.insertBefore(el, ref); });
+      if (ref) dropRun.forEach(function(el) { container.insertBefore(el, ref); });
       _lcdPptDrop = null;
     }
 
-    // Select the first page immediately, as the widget did.
-    var first = container.querySelector('.wo-ppt-page[data-ppt-idx="0"][data-ppt-section="' + sectionId + '"]');
-    if (first) projectPptPage(sectionId, 0, first);
+    // Select the first page, as the widget did -- but only when no page of
+    // this deck is already chosen. A redraw happens on every reorder, and
+    // projecting page 1 from one would take the wall off whatever the
+    // operator had put there (gotcha 93).
+    if (!container.querySelector('.wo-ppt-page.selected[data-ppt-section="' + sectionId + '"]')) {
+      var first = container.querySelector('.wo-ppt-page[data-ppt-idx="0"][data-ppt-section="' + sectionId + '"]');
+      if (first) projectPptPage(sectionId, 0, first);
+    }
+  }
+
+  // ── Cutting a deck into parts, and joining them again ──────────────
+  // A cut is a page index where a new part starts. Nothing is copied and no
+  // page moves: the deck keeps its one store entry and its one saved row
+  // (gotcha 253), so joining the parts again restores exactly what there was.
+  function _pptSetCuts(sectionId, cuts, word) {
+    var deck = _pptDeckOf(sectionId);
+    var container = document.getElementById(sectionId + '-boxes');
+    if (!deck || !container) return false;
+    var was = _pptCutsOf(deck);
+    deck.cuts = cuts;
+    var now = _pptCutsOf(deck);
+    if (was.join(',') === now.join(',')) { deck.cuts = was; return false; }
+    deck.cuts = was;
+    if (typeof _lcdPushUndo === 'function') _lcdPushUndo();
+    deck.cuts = now;
+    var bgs = _lcdCaptureSectionBgs(sectionId);
+    _renderPptFilmstrip(sectionId, container, deck);
+    _lcdRestoreSectionBgs(sectionId, bgs);
+    // The draw appends the deck at the end of its section, so the section's
+    // own order is applied again before it is recorded -- without this, a
+    // deck standing second in its section went to the bottom on every cut
+    // and every join, and the recording below made that the new truth.
+    if (typeof _lcdApplyMixDom === 'function') _lcdApplyMixDom(sectionId);
+    // The parts the section now has, so the cut outlives a reload and a part
+    // dropped between them has somewhere to be recorded.
+    if (typeof _lcdKeepMixFromDom === 'function') _lcdKeepMixFromDom(sectionId);
+    if (typeof autoSaveOrder === 'function') autoSaveOrder();
+    _lcdRailHoldScroll();
+    if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
+    if (word) showToast(word, 'success', { action: 'Undo', onAction: function() { _lcdUndo(); } });
+    return true;
+  }
+  function pptSplitHere(sectionId, idx) {
+    var deck = _pptDeckOf(sectionId);
+    if (!deck) return;
+    idx = parseInt(idx, 10);
+    if (isNaN(idx) || idx < 1 || idx > deck.slides.length - 1) {
+      showToast('A part cannot start there.', 'warning');
+      return;
+    }
+    var had = _pptCutsOf(deck);
+    if (had.indexOf(idx) !== -1) {
+      showToast('A part already starts at that slide.', 'info');
+      return;
+    }
+    _pptSetCuts(sectionId, had.concat([idx]),
+      'The presentation is in ' + (had.length + 2) + ' parts. Drag a part of the service between them on the rail.');
+  }
+  function pptJoinRun(sectionId, run) {
+    var deck = _pptDeckOf(sectionId);
+    if (!deck) return;
+    run = parseInt(run, 10);
+    var runs = _pptRuns(deck);
+    if (isNaN(run) || run < 1 || run >= runs.length) return;
+    var at = runs[run].from;
+    _pptSetCuts(sectionId, _pptCutsOf(deck).filter(function(c) { return c !== at; }),
+      runs.length > 2 ? 'The two parts are one again.' : 'The presentation is one part again.');
   }
 
   // ── Removing presentation slides ────────────────────────────────────────
@@ -62130,6 +62254,81 @@ var WO = (function() {
   // church wi-fi with a dead uplink.
   function _pptLiveOk() {
     try { return !(window.LHC_Net && window.LHC_Net.offline()); } catch (e) { return true; }
+  }
+
+  // ── A deck in RUNS, so a slide of the app's own can sit inside it ──
+  // From the operator (2027-01-02): "Added slides can't go below (after) the
+  // powerpoint slides ... And also allow a custom slide (blank, scripture
+  // reading, liturgy, songs, etc.) added in the app to go in between the
+  // powerpoint slides?" A deck was the one part of a section that could not
+  // be moved: it is appended at the end of its section on every draw, its
+  // rail row carried no drag handle, and nothing of it reached the section's
+  // `parts` order (gotcha 154).
+  //
+  // What is NOT changed, deliberately: currentSermonSlides stays one entry
+  // per section, keyed by section id in all 80 of its uses, and the saved
+  // shape stays a single itemType:'slides' item. A split is a CUT LIST over
+  // the one page array -- content.cuts, a page index where a new run starts
+  // -- so a deck cut in two is still one deck with one store entry and one
+  // row, and a copy of the app from before this draws it as one run and
+  // loses nothing.
+  //
+  // The deck's item id is no use as its token: the collector builds it from
+  // the deck's own sortOrder ('slides_<section>_<n>'), so it changes the
+  // moment the deck moves. A run is named by its section and its number
+  // instead, which nothing about the order can move.
+  var _PPT_RUN_PFX = 'ppt:';
+  function _pptCutsOf(deck) {
+    var n = (deck && Array.isArray(deck.slides)) ? deck.slides.length : 0;
+    // A cut outside 1..n-1 is dropped below, so a deck too short to cut
+    // needs no test of its own.
+    var raw = (deck && Array.isArray(deck.cuts)) ? deck.cuts : [];
+    var out = [];
+    raw.forEach(function(c) {
+      c = parseInt(c, 10);
+      if (isNaN(c) || c < 1 || c > n - 1 || out.indexOf(c) !== -1) return;
+      out.push(c);
+    });
+    return out.sort(function(a, b) { return a - b; });
+  }
+  // The runs a deck draws as, in order: { k, from, to } with `to` exclusive.
+  // A deck with no pages has no runs, so nothing downstream has to test for
+  // an empty one.
+  function _pptRuns(deck) {
+    var n = (deck && Array.isArray(deck.slides)) ? deck.slides.length : 0;
+    if (!n) return [];
+    var cuts = _pptCutsOf(deck), out = [], at = 0;
+    // The cuts are sorted and unique and lie in 1..n-1, so every stop is
+    // past the one before it and no run can be empty.
+    cuts.concat([n]).forEach(function(stop) {
+      out.push({ k: out.length, from: at, to: stop });
+      at = stop;
+    });
+    return out;
+  }
+  // Which run a page index falls in, and the run's own index.
+  function _pptRunOfPage(deck, idx) {
+    var runs = _pptRuns(deck);
+    for (var i = 0; i < runs.length; i++) { if (idx >= runs[i].from && idx < runs[i].to) return i; }
+    return 0;
+  }
+  // A run's token in the section's `parts` order, and the id its rail row and
+  // its banner carry. Run 0 keeps the bare form, so a deck that was never
+  // split reads and writes exactly as one part.
+  function _pptRunTok(sectionId, run) {
+    run = parseInt(run, 10) || 0;
+    return 'p:' + (sectionId || '') + (run ? '#' + run : '');
+  }
+  function _pptRunItemId(run) { return _PPT_RUN_PFX + (parseInt(run, 10) || 0); }
+  function _pptRunOfItemId(id) {
+    id = String(id == null ? '' : id);
+    if (id.indexOf(_PPT_RUN_PFX) !== 0) return -1;
+    var k = parseInt(id.slice(_PPT_RUN_PFX.length), 10);
+    return isNaN(k) || k < 0 ? -1 : k;
+  }
+  function _pptDeckOf(sectionId) {
+    var d = sectionId ? currentSermonSlides[sectionId] : null;
+    return (d && Array.isArray(d.slides) && d.slides.length) ? d : null;
   }
 
   // A presentation page drawn as an ordinary slide box. The layout in use
@@ -102018,7 +102217,7 @@ var WO = (function() {
       // In the section's one order (gotcha 154). The reading slots still
       // empty share a line, after the readings that fill slots -- else where
       // the parts that are not songs begin.
-      var so = _lbdSecOrder(sec, list), seq = so.seq, filled = {}, at = -1;
+      var so = _lbdSecOrder(sec, list), seq = _lbdFirstRunOnly(so.seq), filled = {}, at = -1;
       seq.forEach(function(r, k) { if (r.it && r.label) { filled[r.label] = true; at = k + 1; } });
       if (at < 0) { at = seq.length; seq.forEach(function(r, k) { if (r.it && at === seq.length) at = k; }); }
       var openRow = _lbdSlotsRowHtml(slots.filter(function(l) { return !filled[l]; }));
@@ -105439,7 +105638,20 @@ var WO = (function() {
       });
       if (hit) { used[hit.id] = true; ordered.push({ it: hit, label: label }); }
     });
-    items.forEach(function(it) { if (!used[it.id]) ordered.push({ it: it, label: '' }); });
+    items.forEach(function(it) {
+      if (used[it.id]) return;
+      // A deck cut in two is two parts of the section, so a slide of the
+      // app's own can stand between its pages (gotcha 253). One run is one
+      // ref with no `run`, which tokens as the bare 'p:<section>'.
+      if (it.itemType === 'slides') {
+        var runs = _pptRuns(_pptDeckOf(it.sectionId));
+        if (runs.length > 1) {
+          runs.forEach(function(rn) { ordered.push({ it: it, label: '', run: rn.k }); });
+          return;
+        }
+      }
+      ordered.push({ it: it, label: '' });
+    });
     md = md || _woMedleys();
     var sRefs = _woRunWithMedleys(songs, md).map(function(s) { return { song: s }; });
     return { songs: songs, ordered: ordered, seq: _woMixRuns(_woMixOrder(sRefs, ordered, _woSecMix(sec.id)), md) };
@@ -105451,7 +105663,25 @@ var WO = (function() {
     return [];
   }
   // A part as the page and the cursor name it: 'song:<id>' / 'item:<id>'.
-  function _lbdRefKey(r) { return r ? (r.song ? 'song:' + r.song.id : 'item:' + ((r.it && r.it.id) || '')) : ''; }
+  function _lbdRefKey(r) {
+    if (!r) return '';
+    if (r.song) return 'song:' + r.song.id;
+    return 'item:' + ((r.it && r.it.id) || '') + (r.run ? '#' + r.run : '');
+  }
+  // The page, the export and the share draw a deck ONCE however many runs it
+  // is cut into: those views carry one row per item, keyed by its id, and a
+  // second row of the same id would break the cursor and the drag. The runs
+  // stay in `seq` so the section's tokens still round-trip; LCD Projection,
+  // where a deck is worked on, lays out every run. Pure.
+  function _lbdFirstRunOnly(seq) {
+    var had = {};
+    return (seq || []).filter(function(r) {
+      if (!r || r.song || !r.it || r.it.itemType !== 'slides') return true;
+      if (had[r.it.id]) return false;
+      had[r.it.id] = true;
+      return true;
+    });
+  }
   function _lbdShareSections() {
     var list = _woSectionList(), md = _woMedleys();
     return list.map(function(sec, i) {
@@ -105468,7 +105698,7 @@ var WO = (function() {
         run = [];
       };
       // In the section's one order (gotcha 154).
-      (so.seq || []).forEach(function(o) {
+      _lbdFirstRunOnly(so.seq).forEach(function(o) {
         if (o.song) { run.push(o.song); return; }
         flush();
         var it = o.it, t = it.itemType, title = String(it.title || '').trim();
@@ -105656,7 +105886,7 @@ var WO = (function() {
           u.items.forEach(function(s, j) { if (u.md) mdAt[s.id] = 'Medley, ' + (j + 1) + ' of ' + u.items.length; });
         });
         // In the section's one order (gotcha 154).
-        (so.seq || []).forEach(function(x) {
+        _lbdFirstRunOnly(so.seq).forEach(function(x) {
           if (x.song) {
             var s = x.song, lib = _lbdLibSong(s.songId), k = _sbSungKey(s);
             var words = (s.hasCustomLyrics && s.customLyrics) ? s.customLyrics : (s.lyrics || s.masterLyrics || (lib && lib.lyrics) || '');
@@ -120620,14 +120850,30 @@ var WO = (function() {
   // removePptFile() already confirms, names the file and its page count, and
   // clears currentSermonSlides as well as the markup, so this is an access
   // point rather than a second delete path.
-  function _lcdBuildPptGroupRow(sectionId, name, count) {
-    return '<div class="lcd-rail-ppt-group" title="' + escapeHtml(name) + '">' +
+  // A deck is an ordinary movable part of its section (gotcha 253): its row
+  // carries the same data-item-kind / -id / -sec the pointer drag reads off a
+  // song's or a liturgy's row. The id names the RUN, because one deck may be
+  // cut into several and each is a part of its own.
+  function _lcdBuildPptGroupRow(sectionId, name, count, run, runs) {
+    run = parseInt(run, 10) || 0;
+    runs = parseInt(runs, 10) || 1;
+    var many = runs > 1;
+    var shown = name + (many ? ' \u2014 part ' + (run + 1) + ' of ' + runs : '');
+    var q = function(v) { return escapeHtml(v).replace(/"/g, '&quot;'); };
+    var tail = (many && run)
+      ? '<button class="lcd-rail-ppt-group-del lcd-rail-ppt-group-join" title="Join this part back onto the one before it" ' +
+          'onclick="event.stopPropagation();WO.pptJoinRun(\'' + escapeJsArg(sectionId) + '\',' + run + ')">' +
+          '<i class="fa-solid fa-link"></i></button>'
+      : '<button class="lcd-rail-ppt-group-del" title="Remove this presentation and all its slides" ' +
+          'onclick="event.stopPropagation();WO.removePptFile(\'' + escapeJsArg(sectionId) + '\')">' +
+          '<i class="fa-solid fa-trash"></i></button>';
+    return '<div class="lcd-rail-ppt-group" data-item-kind="ppt" data-item-id="' + q(_pptRunItemId(run)) +
+        '" data-item-sec="' + q(sectionId) + '" data-drag-name="' + q(shown) +
+        '" title="' + q(shown) + '">' +
       '<i class="fa-solid fa-file-powerpoint"></i>' +
-      '<span class="lcd-rail-ppt-group-name">' + escapeHtml(name) + '</span>' +
+      '<span class="lcd-rail-ppt-group-name">' + escapeHtml(shown) + '</span>' +
       '<span class="lcd-rail-ppt-group-count">' + count + '</span>' +
-      '<button class="lcd-rail-ppt-group-del" title="Remove this presentation and all ' + count + ' of its slides" ' +
-        'onclick="event.stopPropagation();WO.removePptFile(\'' + escapeJsArg(sectionId) + '\')">' +
-        '<i class="fa-solid fa-trash"></i></button>' +
+      tail +
     '</div>';
   }
 
@@ -121174,9 +121420,15 @@ var WO = (function() {
         // clearing a 32-page sermon deck meant 32 clicks.
         if (el.classList.contains('wo-ppt-banner-bar')) {
           var _pSec = el.getAttribute('data-ppt-section') || sectionId;
-          var _pName = (el.querySelector('.wo-ppt-banner-title') || {}).textContent || 'Presentation';
-          var _pCount = root.querySelectorAll('.wo-ppt-page[data-ppt-section="' + _pSec + '"]').length;
-          rowsHtml += _lcdBuildPptGroupRow(_pSec, _pName, _pCount);
+          var _pRun = parseInt(el.getAttribute('data-ppt-run'), 10) || 0;
+          var _pDeck = currentSermonSlides[_pSec];
+          // The deck's own name: the banner's title carries the 'part n of m'
+          // tail, which would then be written into the row's name twice.
+          var _pName = (_pDeck && _pDeck.fileName) || 'Presentation';
+          var _pRuns = root.querySelectorAll('.wo-ppt-banner-bar[data-ppt-section="' + _pSec + '"]').length || 1;
+          var _pCount = root.querySelectorAll('.wo-ppt-page[data-ppt-section="' + _pSec +
+            '"][data-ppt-run="' + _pRun + '"]').length;
+          rowsHtml += _lcdBuildPptGroupRow(_pSec, _pName, _pCount, _pRun, _pRuns);
           i++;
           continue;
         }
@@ -123160,15 +123412,14 @@ var WO = (function() {
   // pointer. Delegated, because a slide row and a part badge already carry
   // their own drag handlers and those bail while an item is the thing moving.
   function _lcdWireItemDrag(rail) {
-    Array.from(rail.querySelectorAll('.lcd-rail-item-group[data-item-id]')).forEach(function(row) {
-      row.classList.add('lcd-rail-movable');
-    });
+    Array.from(rail.querySelectorAll('.lcd-rail-item-group[data-item-id], .lcd-rail-ppt-group[data-item-id]'))
+      .forEach(function(row) { row.classList.add('lcd-rail-movable'); });
   }
   // Which subsection a point in the rail belongs to: its heading, one of its
   // part badges, or any of its slide rows.
   function _lcdItemAtEl(el) {
     if (!el || !el.closest) return null;
-    var head = el.closest('.lcd-rail-item-group[data-item-id]');
+    var head = el.closest('.lcd-rail-item-group[data-item-id], .lcd-rail-ppt-group[data-item-id]');
     if (head) return _lcdItemOf(head);
     var part = el.closest('.lcd-rail-part[data-run-item]');
     if (part) return _lcdItemForBox(_lcdRailRowMap[part.id]);
@@ -123177,7 +123428,18 @@ var WO = (function() {
     return null;
   }
   function _lcdItemForBox(box) {
-    if (!box || !box.getAttribute) return null;
+    if (!box) return null;
+    // A presentation page's rail row holds { ppt, sectionId, idx } rather
+    // than a node, so it is answered before anything asks for an attribute.
+    if (box.ppt && box.sectionId) {
+      return { kind: 'ppt', sec: box.sectionId,
+               id: _pptRunItemId(_pptRunOfPage(_pptDeckOf(box.sectionId), parseInt(box.idx, 10) || 0)) };
+    }
+    if (!box.getAttribute) return null;
+    if (box.classList && box.classList.contains('wo-ppt-page')) {
+      return { kind: 'ppt', id: _pptRunItemId(box.getAttribute('data-ppt-run') || 0),
+               sec: box.getAttribute('data-ppt-section') || box.getAttribute('data-section') || '' };
+    }
     var songId = box.getAttribute('data-song-id') || '';
     var litId = box.getAttribute('data-liturgy-id') || '';
     if (!songId && !litId) return null;
@@ -123204,9 +123466,9 @@ var WO = (function() {
   // to the next heading. Used to decide which side of it a drop lands on, so
   // the answer is the same wherever inside it the pointer is.
   function _lcdItemBlockRows(it) {
-    var head = document.querySelector('.lcd-rail-item-group[data-item-id="' +
-      (window.CSS && CSS.escape ? CSS.escape(it.id) : it.id) + '"][data-item-sec="' +
-      (window.CSS && CSS.escape ? CSS.escape(it.sec) : it.sec) + '"]');
+    var _e = function(v) { return (window.CSS && CSS.escape) ? CSS.escape(v) : v; };
+    var _sel = '[data-item-id="' + _e(it.id) + '"][data-item-sec="' + _e(it.sec) + '"]';
+    var head = document.querySelector('.lcd-rail-item-group' + _sel + ', .lcd-rail-ppt-group' + _sel);
     if (!head) return [];
     var out = [head], el = head.nextElementSibling;
     while (el && !el.classList.contains('lcd-rail-item-group') &&
@@ -123385,6 +123647,11 @@ var WO = (function() {
     var el = g.el;
     if (g.c === 's') return 's:' + (el.getAttribute('data-song-id') || '');
     if (el.classList.contains('wo-liturgy-banner-bar')) return 'l:' + (el.getAttribute('data-liturgy-id') || '');
+    // A deck's part is named by its section and its run, never by the
+    // item's id, which the collector rebuilds from its sortOrder.
+    if (el.classList.contains('wo-ppt-banner-bar')) {
+      return _pptRunTok(el.getAttribute('data-ppt-section') || '', el.getAttribute('data-ppt-run') || 0);
+    }
     var hit = null;
     if (el.classList.contains('scripture-banner')) {
       var t = String(el.getAttribute('data-scripture-title') || '').trim().toLowerCase();
@@ -123464,6 +123731,23 @@ var WO = (function() {
   // under it, and the "Add Slide" row that trails them.
   function _lcdItemNodes(container, kind, id) {
     if (!container) return [];
+    if (kind === 'ppt') {
+      // An id that is not a run gives -1, which matches no banner's run.
+      var run = _pptRunOfItemId(id);
+      var pk = Array.prototype.slice.call(container.children), pout = [], pon = false;
+      for (var pi = 0; pi < pk.length; pi++) {
+        var pel = pk[pi], prun = parseInt(pel.getAttribute('data-ppt-run'), 10) || 0;
+        if (!pon) {
+          if (pel.classList.contains('wo-ppt-banner-bar') && prun === run) { pon = true; pout.push(pel); }
+          continue;
+        }
+        if (pel.classList.contains('wo-ppt-page') && prun === run) { pout.push(pel); continue; }
+        // Only the last run has the Add row trailing it.
+        if (pel.classList.contains('wo-ppt-add-row')) pout.push(pel);
+        break;
+      }
+      return pout;
+    }
     var attr = (kind === 'song') ? 'data-song-id' : 'data-liturgy-id';
     var kids = Array.prototype.slice.call(container.children), out = [], started = false;
     for (var i = 0; i < kids.length; i++) {
@@ -123485,6 +123769,11 @@ var WO = (function() {
   // schedule. Pure over the container, so the harness can run it.
   function _lcdSectionItemIds(container, kind) {
     if (!container) return [];
+    if (kind === 'ppt') {
+      return Array.prototype.slice.call(container.children)
+        .filter(function(el) { return el.classList.contains('wo-ppt-banner-bar'); })
+        .map(function(el) { return _pptRunItemId(el.getAttribute('data-ppt-run') || 0); });
+    }
     var attr = (kind === 'song') ? 'data-song-id' : 'data-liturgy-id';
     var out = [];
     Array.prototype.slice.call(container.children).forEach(function(el) {
@@ -123530,7 +123819,7 @@ var WO = (function() {
     // half of a cross-section drop -- which has pushed the undo step and said
     // its own word. Saying "Liturgy moved" after "Liturgy moved to Confession"
     // is one action reported twice.
-    if (!quiet) showToast(from.kind === 'song' ? 'Song moved' : 'Liturgy moved', 'success');
+    if (!quiet) showToast(from.kind === 'song' ? 'Song moved' : from.kind === 'ppt' ? 'Presentation moved' : 'Liturgy moved', 'success');
     _lcdApplyMixDom(from.sec);
   }
   // songOrderSections put in the schedule's order for this section, with a
@@ -123581,6 +123870,14 @@ var WO = (function() {
   function _lcdItemToSection(from, toSec, before) {
     if (!from || !toSec || from.sec === toSec) return;
     if (!document.getElementById(toSec + '-boxes')) return;
+    // currentSermonSlides holds ONE deck per section, keyed by the section
+    // id in all of its uses, so a deck cannot be carried into another
+    // section without merging two of them (gotcha 253). It is moved within
+    // its own section; to put it elsewhere, add it to that section.
+    if (from.kind === 'ppt') {
+      showToast('A presentation stays in its own section. Add it to the other section instead.', 'info');
+      return false;
+    }
     var moved = (from.kind === 'song') ? _lcdSongToSection(from, toSec) : _lcdLiturgyToSection(from, toSec);
     if (moved === false || !before || !before.id || before.id === from.id) return moved;
     // It is in the target section now, so it is reordered there as any
@@ -123738,7 +124035,7 @@ var WO = (function() {
     if (el) { var ent = _lcdRailRowMap[el.id]; return (ent && ent.nodeType) ? { kind: 'slide', el: el } : null; }
     el = t.closest('#lcdCompactRail .lcd-rail-part[data-run-item]');
     if (el) return { kind: 'part', el: el };
-    el = t.closest('#lcdCompactRail .lcd-rail-item-group[data-item-id]');
+    el = t.closest('#lcdCompactRail .lcd-rail-item-group[data-item-id], #lcdCompactRail .lcd-rail-ppt-group[data-item-id]');
     if (el) return { kind: 'item', el: el };
     el = t.closest('#lcdCompactRail .lcd-rail-section-header[data-section-id]');
     if (el) return { kind: 'section', el: el };
@@ -126821,8 +127118,9 @@ var WO = (function() {
   function _lcdFindItemRow(kind, id, sec) {
     return function() {
       var esc = function(v) { return (window.CSS && CSS.escape) ? CSS.escape(v) : v; };
-      return document.querySelector('#lcdCompactRail .lcd-rail-item-group[data-item-id="' +
-        esc(id) + '"][data-item-sec="' + esc(sec) + '"]');
+      var sel = '[data-item-id="' + esc(id) + '"][data-item-sec="' + esc(sec) + '"]';
+      return document.querySelector('#lcdCompactRail .lcd-rail-item-group' + sel +
+        ', #lcdCompactRail .lcd-rail-ppt-group' + sel);
     };
   }
   function _lcdFindRunRow(itemId, at) {
@@ -129992,6 +130290,8 @@ var WO = (function() {
     goToLocalSlide: goToLocalSlide,
     removePptSlideBox: removePptSlideBox,
     removePptPage: removePptPage,
+    pptSplitHere: pptSplitHere,
+    pptJoinRun: pptJoinRun,
     removePptFile: removePptFile,
     projectPptPage: projectPptPage,
     pptPlayMenu: pptPlayMenu,
@@ -151390,6 +151690,8 @@ function filterLiturgyItems() {
   .lcd-rail-ins-line::after { right: -3px; }
   .lcd-rail-item-group.lcd-rail-movable { cursor: grab; }
   .lcd-rail-item-group.lcd-rail-movable:active { cursor: grabbing; }
+  .lcd-rail-ppt-group.lcd-rail-movable { cursor: grab; }
+  .lcd-rail-ppt-group.lcd-rail-movable:active { cursor: grabbing; }
   .lcd-rail-part.lcd-rail-movable { cursor: grab; }
   .lcd-rail-part.lcd-rail-movable:active { cursor: grabbing; }
   .lcd-rail-ppt-row { align-items: center; }
@@ -155054,6 +155356,26 @@ function filterLiturgyItems() {
   .wo-slide-hdr-allslides { color: #7c3aed; }
   .wo-slide-hdr-allslides:hover { background: #ede9fe; color: #5b21b6; }
   .wo-slide-box-remove:hover { background: #fee2e2; color: #ef4444; }
+  /* Start a new part of the presentation at this page (gotcha 253), so a
+     slide of the app's own can be dropped in front of it. */
+  .wo-slide-box-split {
+    width: 20px;
+    height: 20px;
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+    font-size: 0.65rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    transition: all 0.15s;
+    padding: 0;
+  }
+  .wo-slide-box-split:hover { background: #ede9fe; color: #5b21b6; }
+  .wo-ppt-banner-join:hover { background: #ede9fe; color: #5b21b6; }
+  .lcd-rail-ppt-group-join:hover { background: #ede9fe; color: #5b21b6; }
   /* Legacy: keep remove visible on hover for backwards compat */
   .wo-slide-box-remove { opacity: 1; }
 

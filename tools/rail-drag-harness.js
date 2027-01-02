@@ -294,7 +294,7 @@ check('...and still pushes one when it is the whole move', /if \(!quiet\) _lcdPu
 // Measured in the browser: a cross-section drop said "Liturgy moved to
 // Confession" and then "Liturgy moved" -- one action reported twice.
 check('...and the placing half does not say its own word either',
-  /if \(!quiet\) showToast\(from\.kind === 'song' \? 'Song moved' : 'Liturgy moved', 'success'\);/.test(fn('_lcdItemReorder')));
+  /if \(!quiet\) showToast\(from\.kind === 'song' \? 'Song moved' : from\.kind === 'ppt' \? 'Presentation moved' : 'Liturgy moved', 'success'\);/.test(fn('_lcdItemReorder')));
 check('a move refused for a duplicate song says so, so nothing is reordered after it',
   /showToast\('That section already sings[^]*?\n        return false;/.test(SRC));
 

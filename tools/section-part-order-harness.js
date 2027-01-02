@@ -336,9 +336,9 @@ check('...into another section, where it was let go there', /_lbdSecApplyRefs\(t
 check('Move up / Move down pass any part of the section', /run: function\(\) \{ lbdStepPart\(c\.sec, sk, -1\); \}/.test(SRC) && /run: function\(\) \{ lbdStepPart\(it\.sectionId, ik, 1\); \}/.test(SRC));
 check('Move to section puts a part last there', /_lbdSecApplyRefs\(toSec, null, 'song:' \+ s\.id\);/.test(fn('lbdMoveSongToSection')) &&
   /_lbdSecApplyRefs\(toSec, null, 'item:' \+ it\.id\);/.test(fn('lbdMoveItemToSection')));
-check('the export (the Liturgy Book, its PDF and Word) walks the order', /\(so\.seq \|\| \[\]\)\.forEach\(function\(x\) \{/.test(fn('_lbdExportModel')) &&
+check('the export (the Liturgy Book, its PDF and Word) walks the order', /_lbdFirstRunOnly\(so\.seq\)\.forEach\(function\(x\) \{/.test(fn('_lbdExportModel')) &&
   /slot: !!x\.label/.test(fn('_lbdExportModel')));
-check('the WhatsApp liturgy walks it, songs that stand together on one line each', /\(so\.seq \|\| \[\]\)\.forEach\(function\(o\) \{\s*if \(o\.song\) \{ run\.push\(o\.song\); return; \}\s*flush\(\);/.test(fn('_lbdShareSections')));
+check('the WhatsApp liturgy walks it, songs that stand together on one line each', /_lbdFirstRunOnly\(so\.seq\)\.forEach\(function\(o\) \{\s*if \(o\.song\) \{ run\.push\(o\.song\); return; \}\s*flush\(\);/.test(fn('_lbdShareSections')));
 check('the Library\'s PDF from the stored rows follows the stored order', /parts = _woMixOrder\(sP, iP, sec\.parts\)\.map\(function\(r\) \{ return r\.p; \}\);/.test(fn('_woLibExportModel')) &&
   /parts: Array\.isArray\(sec\.parts\) && sec\.parts\.length \? sec\.parts\.slice\(\) : null/.test(fn('_woSectionsOf')));
 check('...and so does its outline', /x\.parts = mixOrder\(sP, iP, mixOf\[x\.id\]\)\.map/.test(fn('_spOutline')) && /\n    mixOrder: _woMixOrder,\r?\n/.test(SRC) &&

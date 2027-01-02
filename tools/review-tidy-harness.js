@@ -51,6 +51,7 @@ if (EXPECT_BROKEN) { console.log('\nBUT --expect-broken was given and the tidy-u
     ${fn('_woRunWithMedleys')}
     ${fn('_woMixRuns')}
     ${fn('_woUnits')}
+    ${fn('_lbdFirstRunOnly')}
     ${fn('_lbdShareSections')}
     return _lbdShareSections;`);
   const A = { id: 'a', title: 'Amazing Grace' }, X = { id: 'x', title: 'Here I Am' }, B = { id: 'b', title: 'My Chains Are Gone' };
