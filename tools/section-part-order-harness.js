@@ -326,8 +326,12 @@ check('every Insert places what it added', /placed = existing;\s*_lbdMixAdd\(sec
   /placed = entry;\s*_lbdMixAdd\(secId, \{ song: entry \}\);/.test(fn('_lbdAddSong')) &&
   /_lbdMixAdd\(secId, \{ it: item \}\);/.test(fn('_lbdAddLiturgy')) && /_lbdMixAdd\(secId, \{ it: item \}\);/.test(fn('lbdNewLiturgy')) &&
   /_lbdMixAdd\(secId, \{ it: item \}\);/.test(fn('_lbdAddReading')) && /_lbdMixAdd\(secId, \{ it: item \}\);/.test(fn('lbdAddText')));
+// The LCD's half is recorded whatever order the section was in: guarded by
+// _woSecMix it was recorded only for a section that already had one, so a
+// song added from LCD Projection sat last on the schedule and FIRST in the
+// Builder and the Songbook, which draw songs first by default (gotcha 255).
 check('a song added from the Songbook goes last', /_lbdMixEnd = true;\s*try \{ return _lbdAddSong\(secId, libSong, null\) \|\| null; \} finally \{ _lbdMixEnd = false; \}/.test(fn('_woAddSongToSection')) &&
-  /if \(_woSecMix\(secId\)\) _woSecPut\(secId, _lbdSeqOf\(secId\)\.filter/.test(fn('_woAddSongToSection')));
+  /\n    _woSecPut\(secId, _lbdSeqOf\(secId\)\.filter/.test(fn('_woAddSongToSection')));
 check('a part is dragged among every part of its section', /querySelectorAll\('\.lbw-el\[data-drag\]'\)/.test(fn('_lbdElGroup')) &&
   /moved = _lbdElMoveMixed\(d\.sec, d\.refs0, order, d\.key\);/.test(fn('_lbdElEnd')) &&
   /var res = d\.kind === 'song' \? _lbdElSongAcross\(d\.id, d\.sec, toSec, there\) : _lbdElItemAcross\(d\.id, toSec, there\);/.test(fn('_lbdElEnd')));

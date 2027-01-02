@@ -21819,6 +21819,18 @@ function _asmGuideMark(text) {
     li.classList.toggle('is-on', have ? n === 4 : n === 3);
   });
 }
+// The box commits on a 250ms debounce and on blur. Typing -- or a paste
+// that arrives as `input`, which is what a phone keyboard gives -- and then
+// pressing Save inside that window saved the words as they were BEFORE
+// (the operator, 2027-01-02: "when copying and pasting in the preview
+// window, it doesn't save well"). So anything that READS the words flushes
+// the box first, rather than trusting the order of blur and click.
+var _asmPasteTimer = null;
+function _asmPasteFlush() {
+  if (_asmPasteTimer) { clearTimeout(_asmPasteTimer); _asmPasteTimer = null; }
+  _asmPasteCommit();
+}
+window._asmPasteFlush = _asmPasteFlush;
 function _asmPasteCommit() {
   var box = _asmPasteEl('newSongPasteBox');
   if (!box) return;
@@ -21848,6 +21860,8 @@ function _asmPastePreview() {
 window.asmPastePane = function(which) {
   var pv = _asmPasteEl('newSongPastePreview'), box = _asmPasteEl('newSongPasteBox');
   if (!pv || !box) return;
+  // Showing the preview is reading the words, so they are committed first.
+  if (typeof _asmPasteFlush === 'function') _asmPasteFlush();
   var prev = which === 'preview';
   pv.hidden = !prev;
   box.hidden = prev;
@@ -22014,13 +22028,30 @@ function _asmPasteInit() {
       var _h = (cd.getData && lhcChartFromHtml(cd.getData('text/html'))) || null;
       _asmPasteHandle(_h || raw);
     });
-    var t = null;
     box.addEventListener('input', function() {
-      clearTimeout(t);
-      t = setTimeout(_asmPasteCommit, 250);
+      clearTimeout(_asmPasteTimer);
+      _asmPasteTimer = setTimeout(_asmPasteFlush, 250);
     });
-    box.addEventListener('blur', function() { clearTimeout(t); _asmPasteCommit(); });
+    box.addEventListener('blur', function() { _asmPasteFlush(); });
   }
+  // The Preview pane hides the box, so a paste while it is showing landed
+  // nowhere at all -- which is what "pasting in the preview window doesn't
+  // save" was. The two are one editor: a paste anywhere in the form that is
+  // not in a field of its own goes into the box, and the pane switches back
+  // to Edit so the words can be seen.
+  modal.addEventListener('paste', function(e) {
+    var t = e.target;
+    if (t && t.closest && t.closest('input, textarea, [contenteditable="true"]')) return;
+    var pv = _asmPasteEl('newSongPastePreview');
+    if (!pv || pv.hidden) return;
+    var cd = e.clipboardData || window.clipboardData;
+    var raw = cd && cd.getData ? (cd.getData('text/plain') || cd.getData('text') || '') : '';
+    if (!raw) return;
+    e.preventDefault();
+    asmPastePane('edit');
+    var _h = (cd.getData && lhcChartFromHtml(cd.getData('text/html'))) || null;
+    _asmPasteHandle(_h || raw);
+  });
   var link = _asmPasteEl('newSongLinkInput');
   if (link) {
     link.addEventListener('paste', function() { setTimeout(function() { _asmLinkTake(link.value); }, 0); });
@@ -25206,6 +25237,9 @@ function previewAttachment(url) {
 
 // ============ Lyrics Editor ============
 function openLyricsEditor(mode) {
+  // The full editor opens on the words the form holds, so the box goes in
+  // first: the two are one editor (gotcha 255).
+  if (mode === 'new' && typeof _asmPasteFlush === 'function') _asmPasteFlush();
   currentLyricsMode = mode;
   var modal = document.getElementById('lyricsEditorModal');
   var textarea = document.getElementById('lyricsEditorTextarea');
@@ -39100,6 +39134,10 @@ window.ALTAR_SWATCHES = Object.keys(window.LITURGICAL_COLOURS).reduce(function (
   // 15) ADD NEW SONG
   // ============================================================
   function saveNewSong() {
+    // What is in the paste box goes in before the hidden field is read:
+    // its own commit is on a 250ms debounce, so a song typed or pasted and
+    // saved at once was saved as it was before (gotcha 255).
+    if (typeof window._asmPasteFlush === 'function') window._asmPasteFlush();
     var title = ($('newSongTitle').value || '').trim();
     if (!title) {
       showToast('Song title is required', 'error');
@@ -57472,9 +57510,15 @@ var WO = (function() {
       songOrderSections.push(entry);
     }
     _lbdSortSongsByService();
-    // Last in a section kept in an order of its own, where the schedule
-    // draws it (gotcha 154).
-    if (_woSecMix(secId)) _woSecPut(secId, _lbdSeqOf(secId).filter(function(r) { return r.song !== entry; }).concat([{ song: entry }]));
+    // Last in the section, which is where the schedule draws it (gotcha 154).
+    // Recorded whatever order the section was in: guarded by _woSecMix it was
+    // recorded only for a section that already had one, so a song added from
+    // LCD Projection sat last on the schedule and FIRST in the Builder and the
+    // Songbook, which draw songs first by default (the operator, 2027-01-02:
+    // "at the correct position in the liturgy"). _woSecKeep drops the order
+    // again when it is the songs-first one, so a section that needs none
+    // still keeps none.
+    _woSecPut(secId, _lbdSeqOf(secId).filter(function(r) { return r.song !== entry; }).concat([{ song: entry }]));
     if ($(secId + '-boxes')) addSongToServiceSection(secId, entry, true, true);
     currentOrderData.songs = songOrderSections.slice();
     autoSaveOrder();
@@ -116925,6 +116969,25 @@ var WO = (function() {
 
     // If coming from service order section, add to that section AND to songOrderSections
     if (targetSectionId) {
+      // ONE path for adding a song to a section (the operator, 2027-01-02:
+      // "make sure it also adds to the liturgy builder and songbook at the
+      // correct position in the liturgy"). _woAddSongToSection is the path the
+      // Songbook and the Builder use: it places a song waiting in no section,
+      // makes a COPY for a song already sung elsewhere rather than moving it
+      // (gotcha 55), keeps a medley together, sorts the songs into service
+      // order, records the section's own order so the Builder and the Songbook
+      // draw it where the schedule does (gotcha 154), and saves.
+      //
+      // What this replaces did none of that. Worst of it: for a song already
+      // in the order it wrote existingInOrder.sectionId = targetSectionId,
+      // which MOVES the song out of the section it was already sung in.
+      if (typeof _woAddSongToSection === 'function') {
+        var placed = _woAddSongToSection(targetSectionId, song);
+        closeSongPopup();
+        // A section that already sings it says so itself and adds nothing.
+        if (placed) showToast(song.title + ' added to section!', 'success');
+        return;
+      }
       // Check if already in songOrderSections
       var existingInOrder = songOrderSections.find(function(s) { return s.songId === song.id || s.title === song.title; });
 
