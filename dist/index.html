@@ -8617,7 +8617,7 @@
                         <!-- The slide's own title line: set, changed or taken
                              off here, written into the pad so it is applied
                              like any other edit. -->
-                        <button class="lcd-fmt-btn" title="Give this slide a projected title" onmousedown="event.preventDefault();WO.lcdSlideTitle()"><i class="fa-solid fa-heading"></i></button>
+                        <button class="lcd-fmt-btn" title="Give this slide a projected title, or change the one it has" onmousedown="event.preventDefault();WO.lcdSlideTitle()"><i class="fa-solid fa-heading"></i> Title</button>
                         <select class="lcd-fmt-select" title="Font of selected text" onmousedown="WO._lcdSaveSel()" onchange="WO.lcdFmtFont(this)">
                           <option value="">Font</option>
                           <option value="Georgia, serif">Georgia</option>
@@ -53716,6 +53716,72 @@ var WO = (function() {
     return (box && !_isPptPageEl(box)) ? box : null;
   }
 
+  // Add or take away a song's title slide, for a song already in a service.
+  // The operator chose that saved services are not given one silently (it
+  // would shift every later slide's place, and a background is keyed by
+  // that), so this is the way to ask for one.
+  function songTitleSlide(sectionId, songId) {
+    var container = document.getElementById(sectionId + '-boxes');
+    if (!container) return;
+    var boxes = Array.prototype.slice.call(
+      container.querySelectorAll('.wo-slide-box[data-song-id="' + songId + '"]'));
+    if (!boxes.length) { showToast('That song has no slides yet.', 'warning'); return; }
+    var song = songOrderSections.find(function(x) { return x && x.id === songId; });
+    var title = (song && song.title) || '';
+    if (!title) { showToast('That song has no title to show.', 'warning'); return; }
+    var firstText = (boxes[0].querySelector('.wo-slide-line') || {}).textContent || '';
+    var kind = _woTitleSlideKind(firstText, title);
+    _lcdCancelAutoApply();
+    _lcdPushUndo();
+    var bgs = _lcdCaptureSectionBgs(sectionId);
+    if (kind === 'line') {
+      // Taking it off: the slide is nothing but the title, so it goes whole.
+      if (boxes.length < 2) { showToast('A song cannot be left with no slides.', 'warning'); return; }
+      if (boxes[0].parentNode) boxes[0].parentNode.removeChild(boxes[0]);
+    } else if (kind === 'bare') {
+      _lcdWriteSlideText(boxes[0], _slideTitleLine(title));
+    } else {
+      var nb = _lcdAddSlideAfter(boxes[0], _slideTitleLine(title), null);
+      if (nb && nb.parentNode) nb.parentNode.insertBefore(nb, boxes[0]);
+    }
+    if (typeof renumberSlideBoxes === 'function') renumberSlideBoxes(sectionId, songId, 'song');
+    _lcdRestoreSectionBgs(sectionId, bgs);
+    if (typeof autoSaveOrder === 'function') autoSaveOrder();
+    _lcdRailHoldScroll();
+    if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
+    showToast(kind === 'line' ? 'Title slide removed' : 'Title slide added', 'success',
+      { action: 'Undo', onAction: function() { _lcdUndo(); } });
+  }
+
+  // A reading's reference is NOT part of its words: it is an element of its
+  // own inside .wo-slide-content -- the title on the first passage slide, a
+  // footnote on every slide after it. So anything that rewrites that content
+  // from the text lines destroys it, which is what Split it did: measured on
+  // the 31 Dec order, "Isaiah 30:8-17" was on the slide before and on neither
+  // half after, with no way to get it back (gotcha 252).
+  function _lcdScrMarkOf(box) {
+    var content = box && box.querySelector && box.querySelector('.wo-slide-content');
+    if (!content) return null;
+    var t = content.querySelector('.wo-slide-scripture-title');
+    if (t) return { kind: 'title', text: t.textContent || '' };
+    var f = content.querySelector('.wo-slide-scripture-footnote');
+    if (f) return { kind: 'footnote', text: f.textContent || '' };
+    return null;
+  }
+  // Title first, footnote last -- where _woScriptureGroupHtml puts each.
+  function _lcdScrMarkPut(box, mark) {
+    var content = box && box.querySelector && box.querySelector('.wo-slide-content');
+    if (!content) return;
+    var old = content.querySelector('.wo-slide-scripture-title, .wo-slide-scripture-footnote');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (!mark || !mark.text) return;
+    var el = document.createElement('div');
+    el.className = mark.kind === 'title' ? 'wo-slide-scripture-title' : 'wo-slide-scripture-footnote';
+    el.textContent = mark.text;
+    if (mark.kind === 'title') content.insertBefore(el, content.firstChild);
+    else content.appendChild(el);
+  }
+
   // Break the chosen slide in two at its best point. The halves keep their
   // formatting: the lines are moved as HTML, not as text.
   function lcdSplitLongSlide() {
@@ -53739,11 +53805,19 @@ var WO = (function() {
     }
     _lcdCancelAutoApply();
     _lcdPushUndo();
+    // Read before the rewrite: _lcdWriteSlideHtml replaces the whole of
+    // .wo-slide-content, the reference element included.
+    var scrMark = _lcdScrMarkOf(box);
     var beforeHtml = before.join('<br>'), afterHtml = after.join('<br>');
     var plain = function(h) { var t = document.createElement('div'); t.innerHTML = h.split(/<br\s*\/?>/gi).join('\n'); return t.textContent || ''; };
     if (_lcdHasRichHtml(beforeHtml)) _lcdWriteSlideHtml(box, beforeHtml);
     else _lcdWriteSlideText(box, plain(beforeHtml));
+    if (scrMark) _lcdScrMarkPut(box, scrMark);
     var newBox = _lcdAddSlideAfter(box, plain(afterHtml), _lcdHasRichHtml(afterHtml) ? afterHtml : null);
+    // The new half is no longer the reading's first slide, so it carries the
+    // reference as a footnote -- what the renderer gives every slide after
+    // the first, and what it will draw there itself on the next reload.
+    if (scrMark && newBox) _lcdScrMarkPut(newBox, { kind: 'footnote', text: scrMark.text });
     var songId = box.getAttribute('data-song-id') || '';
     if (songId && typeof _lcdReorderSongSlides === 'function') {
       _lcdReorderSongSlides(songId, box.getAttribute('data-section') || '');
@@ -57027,6 +57101,62 @@ var WO = (function() {
 
   // ── Adding a song from outside the builder ─────────────────────────────
   // An order's entry for a library song, as the builder makes one.
+  // --- A song's own title slide (2027-01-02, gotcha 252) -------------------
+  // Songs were inconsistent by accident: one whose stored lyrics happen to
+  // begin with its title showed a title first, and one whose did not opened
+  // on its first line. Measured on the 31 Dec order, three of six had one and
+  // "Be Thou My Vision" and "There's a Song in the Air" did not -- and none
+  // of the three was a real title slide, only an ordinary one-line slide, so
+  // none of them got the large title styling.
+  //
+  // It is a REAL slide, not a flag read at draw time: slides are read back
+  // from the DOM on every save, so anything generated at draw would be saved
+  // and then generated again on top of itself. Given once to a song that has
+  // no saved slides -- which is a song being added, and never one already in
+  // a service -- it is ordinary slide data from then on.
+
+  // (pure) What a slide's first line is to this song: its title written as a
+  // projected title, the bare title as an ordinary line, or neither.
+  function _woTitleSlideKind(content, title) {
+    var first = String(content == null ? '' : content).split('\n')[0].trim();
+    var t = String(title == null ? '' : title).trim();
+    if (!first || !t) return '';
+    if (_slideTitleOf(first)) return 'line';
+    return first.toLowerCase() === t.toLowerCase() ? 'bare' : '';
+  }
+
+  // (pure) The slides a song shows, in the draw shape { header, lines }, with
+  // its title in front: a bare title line is PROMOTED rather than doubled.
+  function _woWithTitleSlide(slides, title) {
+    var list = Array.isArray(slides) ? slides.slice() : [];
+    var t = String(title == null ? '' : title).trim();
+    if (!t) return list;
+    var kind = list.length ? _woTitleSlideKind((list[0].lines || []).join('\n'), t) : '';
+    if (kind === 'line') return list;
+    // Promote a bare title ONLY where the slide is that title and nothing
+    // else: a song whose first sung line happens to be its own title ("Abide
+    // with me", "Be Thou my vision") would otherwise have that line eaten,
+    // and a [Verse 1] marker on it says plainly that it is a verse.
+    if (kind === 'bare' && !(list[0].header || '').trim() &&
+        (list[0].lines || []).length === 1) {
+      list[0] = { header: '', lines: [_slideTitleLine(t)] };
+      return list;
+    }
+    list.unshift({ header: '', lines: [_slideTitleLine(t)] });
+    return list;
+  }
+
+  // A medley reads straight through, so its songs get no title slides
+  // between them (the operator's own exception).
+  function _woInMedley(entryId) {
+    if (!entryId) return false;
+    var meds = [];
+    try { meds = _woMedleys() || []; } catch (e) { return false; }
+    return meds.some(function(m) {
+      return m && Array.isArray(m.songs) && m.songs.indexOf(entryId) >= 0;
+    });
+  }
+
   function _woNewSongEntry(libSong, secId) {
     var entry = _woBuildSongSectionEntry(libSong, secId);
     if (!Array.isArray(libSong.youtube) && typeof libSong.youtube === 'string' && libSong.youtube.trim()) {
@@ -91209,8 +91339,15 @@ var WO = (function() {
     // ALWAYS update in-memory data first — this ensures initializeServiceOrder()
     // uses the new lyrics even when the service section DOM isn't currently rendered
     // (e.g. when the Songbook is opened from the Song Order tab).
+    // The title slide is not in the words, so a re-split from them would
+    // drop it. Keep it where it was, and read each slide's old header and
+    // background from the slide it really was (one along).
+    var _old = song.savedSlides || [];
+    var _keepTitle = _woTitleSlideKind((_old[0] || {}).content, song.title) === 'line'
+      && _woTitleSlideKind((newSlides[0] ? (newSlides[0].lines || []).join('\n') : ''), song.title) !== 'line';
+    var _off = _keepTitle ? 1 : 0;
     var newSavedSlides = newSlides.map(function(slide, idx) {
-      var was = (song.savedSlides || [])[idx] || {};
+      var was = _old[idx + _off] || {};
       // The song's own [Verse 1] marker wins. Where the parse gives a slide no
       // header, the one that was there is kept -- the operator may have typed
       // it themselves (gotcha 73), and a re-split used to throw it away. Same
@@ -91218,6 +91355,11 @@ var WO = (function() {
       return { index: idx, content: slide.lines.join('\n'),
                header: slide.header || was.header || '', background: was.background || '' };
     });
+    if (_keepTitle) {
+      newSavedSlides.unshift({ index: 0, content: _old[0].content,
+                               header: _old[0].header || '', background: _old[0].background || '' });
+      newSavedSlides.forEach(function(sl, i) { sl.index = i; });
+    }
     song.savedSlides = newSavedSlides;
     song.slides = newSavedSlides;
     if (!(opts && opts.keepLyrics)) song.lyrics = newLyrics;
@@ -116657,7 +116799,13 @@ var WO = (function() {
         };
       });
     } else {
+      // No saved slides means a song being ADDED, never one already in a
+      // service: those are read back from the order's stored rows. So this
+      // gives the title slide to new songs only, which is what the operator
+      // asked for -- inserting one into a saved service would shift every
+      // later slide's place, and a slide's background is keyed by its place.
       slides = parseLyricsIntoSlides(songSection.lyrics);
+      if (!_woInMedley(songSection.id)) slides = _woWithTitleSlide(slides, songSection.title);
     }
 
     // Clear placeholders only
@@ -116671,6 +116819,7 @@ var WO = (function() {
       '<button class="wo-slide-nav-btn" onclick="event.stopPropagation(); WO.navigateSectionSlide(\'' + sectionId + '\', -1)" title="Previous slide"><i class="fa-solid fa-chevron-up"></i></button>' +
       '<button class="wo-slide-nav-btn" onclick="event.stopPropagation(); WO.navigateSectionSlide(\'' + sectionId + '\', 1)" title="Next slide"><i class="fa-solid fa-chevron-down"></i></button>' +
       '<button class="wo-all-slides-btn" onclick="event.stopPropagation(); WO.openAllSlidesModal(\'song\', \'' + songSection.id + '\', \'' + sectionId + '\', this)" title="View and edit all slides as text"><i class="fa-solid fa-pencil"></i> All Slides</button>' +
+      '<button class="wo-song-title-btn" onclick="event.stopPropagation(); WO.songTitleSlide(\'' + sectionId + '\', \'' + songSection.id + '\')" title="A slide with the song\'s name, before its words"><i class="fa-solid fa-heading"></i> Title</button>' +
       '<button class="wo-restore-slides-btn" onclick="event.stopPropagation(); WO.restoreSongSlides(\'' + sectionId + '\', \'' + songSection.id + '\')" title="Restore slides to original lyrics from Song Order"><i class="fa-solid fa-rotate-left"></i> Restore</button>' +
       '<button class="wo-song-banner-remove" onclick="event.stopPropagation(); WO.removeSongFromSection(this, \'' + sectionId + '\', \'' + songSection.id + '\')"><i class="fa-solid fa-times"></i></button>' +
       '</div>' +
@@ -121670,9 +121819,19 @@ var WO = (function() {
     var probe = document.createElement('div');
     probe.innerHTML = parts.length ? parts[0] : '';
     var had = _slideTitleOf(probe.textContent);
+    // A reading already shows its reference as a mark of its own. Offer that
+    // as what is being edited -- the renderer drops the mark for any slide
+    // carrying its own title -- so this reads as changing the header rather
+    // than adding a second one. `had` stays the ::: line, since that is what
+    // gets shifted off below.
+    var prefill = had;
+    if (!prefill && _lcdActiveSlide && _lcdActiveSlide.box) {
+      var _m = _lcdScrMarkOf(_lcdActiveSlide.box);
+      if (_m) prefill = _m.text;
+    }
     window.customPrompt('Slide title',
       'Shown large at the top of this slide, with a rule under it. Leave it empty to take the title off.',
-      had).then(function(v) {
+      prefill).then(function(v) {
       var t = (v == null ? '' : String(v)).trim();
       if (!t && !had) return;
       if (had) parts.shift();
@@ -129247,6 +129406,12 @@ var WO = (function() {
         return open + '<div class="wo-slide-content"><div class="wo-slide-scripture-title">' + escapeHtml(sl.heading) + '</div>' + linesHtml + '</div></div>';
       }
       if (sl.kind === 'pre') return open + '<div class="wo-slide-content">' + linesHtml + '</div></div>';
+      // A slide given its own projected title (the H button) shows that in
+      // place of the reading's reference, so setting one reads as editing the
+      // header rather than adding a second one under it.
+      if (_slideTitleOf(String(sl.text || '').split('\n')[0])) {
+        return open + '<div class="wo-slide-content">' + linesHtml + '</div></div>';
+      }
       var refHtml = idx === firstPassage
         ? '<div class="wo-slide-scripture-title">' + escapeHtml(title) + '</div>'
         : '<div class="wo-slide-scripture-footnote">' + escapeHtml(title) + '</div>';
@@ -129800,6 +129965,9 @@ var WO = (function() {
     addPowerPointSlides: addPowerPointSlides,
     lcdRemoveItemGroup: lcdRemoveItemGroup,
     lcdSlideTitle: lcdSlideTitle,
+    songTitleSlide: songTitleSlide,
+    woWithTitleSlide: function(a, t) { return _woWithTitleSlide(a, t); },
+    woTitleSlideKind: function(c, t) { return _woTitleSlideKind(c, t); },
     addTitleSlideToSection: addTitleSlideToSection,
     addBlankSlideToSection: addBlankSlideToSection,
     addScriptureReadingsTemplate: addScriptureReadingsTemplate,

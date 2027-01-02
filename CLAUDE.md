@@ -6891,6 +6891,17 @@ the anon key -- verify as `postgres`, not as the app.
       fault. `tools/` has no helper for this on purpose: a probe that
       counts a candidate anchor's occurrences before the case is written
       takes one line of Python.
+    - **And it bites from the other direction: a change to the SOURCE can
+      make an existing case ambiguous or stale.** Adding `songTitleSlide`
+      beside `lcdSplitLongSlide` (gotcha 252) gave the file a second copy
+      of `autoSaveOrder(); / _lcdRailHoldScroll(); /
+      _lcdRenderCompactRail();`, and because the new function comes FIRST
+      two of the split's cases began landing in it -- caught by nothing,
+      reported as MISSED. Grepping the lines the change ADDS does not find
+      this; what does is sweeping every existing `.replace(` literal
+      against the new source and against the base, and looking at what
+      turned stale or stopped being unique. Cheap, and the only reliable
+      order: count the occurrences AFTER the source edit, not before.
     - The other half of the same trap: a case that cannot be caught
       because the behaviour it describes does not exist. One normalised a
       chord row that had no indentation to lose, and another took a
@@ -15216,6 +15227,71 @@ the anon key -- verify as `postgres`, not as the app.
     **A check appended after a harness's summary block never runs**: this
     change's first draft put seven of them after `process.exit`, where they
     passed against master and against everything else.
+
+252. **A reading's reference is an ELEMENT, not words, so the split destroyed
+    it; and a song's title slide was an accident of its lyrics.** From the
+    operator (2027-01-02), on three screenshots of the 31 Dec order:
+    "Provide a way to add/edit header in slide ... I notice when I hit the
+    'split it' button, the title disappeared and can't be retrieved"; "For all
+    songs added (except if it's a medley as set in the songbook), add a
+    separate slide just before the first lyric slide to show the name of the
+    song"; and a third about the PowerPoint, which is its own change.
+    - **Split it threw the reference away.** A reading's reference lives in
+      `.wo-slide-scripture-title` (the first passage slide) and
+      `.wo-slide-scripture-footnote` (every slide after it) -- elements inside
+      `.wo-slide-content`, never part of the slide's words (gotcha 140 says
+      so and this is what it costs). `lcdSplitLongSlide` reads the
+      `.wo-slide-line` elements and `_lcdWriteSlideHtml` sets
+      `content.innerHTML`, which destroys them. Measured on the live order:
+      "Isaiah 30:8-17" on the slide before, and on NEITHER half after.
+      `_lcdScrMarkOf` reads it before the rewrite and `_lcdScrMarkPut` puts it
+      back -- the title on the half that keeps it, and the **footnote** on the
+      new half, which is what the renderer gives every slide after the first,
+      so the DOM and the next reload agree.
+    - **A slide's own title replaces the reference.** The H button
+      (`lcdSlideTitle`, gotcha 140) has always set a projected `= Title =`
+      line on any slide; the operator had not found it, because it was an
+      unlabelled icon inside the Slide Editor and, on a reading, it would have
+      added a SECOND header under the reference. It now offers the reference
+      as what is being edited, `_woScriptureGroupHtml` draws no reference for
+      a slide whose first line is a title marker, and the button says "Title".
+      `prefill` is separate from `had` on purpose: `had` is what
+      `parts.shift()` takes off, and taking the reference for a marker line
+      would throw the reading's first verse away instead.
+    - **Songs were inconsistent by accident.** Of the six songs in that order,
+      three opened on their title -- only because their stored lyrics begin
+      with the title line -- and "Be Thou My Vision" and "There's a Song in
+      the Air" opened on their first sung line; none of the three was a real
+      title slide, so none got the title styling. `_woWithTitleSlide` gives
+      one to a song drawn with **no saved slides**, which is a song being
+      ADDED and never one already in a service: the operator chose that, since
+      inserting a slide shifts every later slide's place and a background is
+      keyed by that place (gotcha 141). It is a REAL slide from then on, not a
+      flag read at draw time -- slides are read back from the DOM on every
+      save, so anything generated at draw would be saved and then generated
+      on top of itself. A medley reads straight through, so its songs get none
+      (`_woInMedley`).
+    - **A bare title line is PROMOTED, never doubled -- but only when the
+      slide is that title and nothing else.** The first draft promoted any
+      first slide whose opening line matched the song's name, which EATS a
+      real lyric: "Abide with me" and "Be Thou my vision" are both the first
+      sung line and the title. A `[Verse 1]` marker on the slide, or any
+      second line on it, says plainly that it is a verse.
+    - **A re-split would drop it**, since the title is not in the words:
+      `refreshSongSlidesInOrder` keeps a leading title slide and reads each
+      slide's old header and background one along (`_off`).
+    - **Songs already in a service get one on request**, from the **Title**
+      button on the song's banner (`songTitleSlide`): one undo step, the
+      section's backgrounds re-pinned around the insert, and pressing it again
+      takes the slide off -- never leaving a song with no slides at all.
+    `tools/slide-header-and-title-harness.js` runs the reference helpers and
+    `lcdSlideTitle` over a stub DOM and `_woWithTitleSlide` over its cases
+    (51 checks; 22 fail against master), with 16 mutation cases. **minidom has
+    no text nodes**, so a probe built with `createElement` and filled through
+    `innerHTML` reads back empty -- `lcdSlideTitle` probes a line exactly that
+    way, so the harness gives it an element that strips tags instead; and
+    `firstChild`, `lastChild` and `removeChild` were added to minidom for the
+    same run.
 
 ## Quick Commands for Claude Code
 

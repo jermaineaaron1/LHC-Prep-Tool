@@ -101,6 +101,23 @@ El.prototype.insertBefore = function (node, ref) {
   return node;
 };
 
+// Standard DOM, and what code that puts a node in front of another uses:
+// insertBefore(el, content.firstChild) appends when the box is empty, which
+// is what a real one does too.
+El.prototype.removeChild = function (node) {
+  var i = this.children.indexOf(node);
+  if (i >= 0) { this.children.splice(i, 1); node.parentNode = null; }
+  return node;
+};
+
+Object.defineProperty(El.prototype, 'firstChild', {
+  get: function () { return this.children.length ? this.children[0] : null; }
+});
+
+Object.defineProperty(El.prototype, 'lastChild', {
+  get: function () { return this.children.length ? this.children[this.children.length - 1] : null; }
+});
+
 Object.defineProperty(El.prototype, 'parentElement', {
   get: function () { return this.parentNode; }
 });

@@ -326,8 +326,14 @@ function runSplit(box, opts) {
   };
   const names = Object.keys(env);
   // The real decision functions, not stubs: where it breaks is the point.
+  // A reading's reference is kept across the split by _lcdScrMarkOf /
+  // _lcdScrMarkPut (gotcha 252). This harness is about WHERE the split
+  // falls, so they are stubbed here; that they keep the reference is run in
+  // tools/slide-header-and-title-harness.js.
+  const scrStubs = 'function _lcdScrMarkOf() { return null; }' +
+                   'function _lcdScrMarkPut() {}';
   new Function(...names,
-    splitPointSrc + splitLineSrc + longBoxSrc + splitSrc + '\nlcdSplitLongSlide();')
+    scrStubs + splitPointSrc + splitLineSrc + longBoxSrc + splitSrc + '\nlcdSplitLongSlide();')
     (...names.map(n => env[n]));
   return log;
 }
