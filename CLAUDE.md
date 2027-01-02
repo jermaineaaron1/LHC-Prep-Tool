@@ -6891,6 +6891,17 @@ the anon key -- verify as `postgres`, not as the app.
       fault. `tools/` has no helper for this on purpose: a probe that
       counts a candidate anchor's occurrences before the case is written
       takes one line of Python.
+    - **And it bites from the other direction: a change to the SOURCE can
+      make an existing case ambiguous or stale.** Adding `songTitleSlide`
+      beside `lcdSplitLongSlide` (gotcha 252) gave the file a second copy
+      of `autoSaveOrder(); / _lcdRailHoldScroll(); /
+      _lcdRenderCompactRail();`, and because the new function comes FIRST
+      two of the split's cases began landing in it -- caught by nothing,
+      reported as MISSED. Grepping the lines the change ADDS does not find
+      this; what does is sweeping every existing `.replace(` literal
+      against the new source and against the base, and looking at what
+      turned stale or stopped being unique. Cheap, and the only reliable
+      order: count the occurrences AFTER the source edit, not before.
     - The other half of the same trap: a case that cannot be caught
       because the behaviour it describes does not exist. One normalised a
       chord row that had no indentation to lose, and another took a
