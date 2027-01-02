@@ -49660,7 +49660,16 @@ var WO = (function() {
       // re-pins each slide's background by its place (gotcha 94), so taking
       // them afterwards would put the old ones back. Only the live slide's
       // own section goes on by itself; the rest wait with everything else.
-      var wantBg = liveSec ? tplD.bgs.filter(function(x) { return x === liveSec; }) : [];
+      // EVERY section's background goes on by itself, not only the live
+      // slide's (the operator, 2027-01-02: "if another user makes those
+      // changes, it will instantly change the background without
+      // reloading"). It is the one exception to "the banner for everything
+      // else" (gotcha 193), and it is safe where words are not: a
+      // background cannot destroy a line somebody is typing, and
+      // _orderSyncAdoptBgs leaves alone any section changed here and not
+      // yet saved. The busy guard stays -- it is about not reloading the
+      // pad under held words, which the re-select at the end would do.
+      var wantBg = tplD.bgs.slice();
       var tookBg = [];
       if (wantBg.length && !_orderSyncScreenBusy()) {
         try { tookBg = _orderSyncAdoptBgs(oid, tpl, wantBg); }
@@ -62574,6 +62583,12 @@ var WO = (function() {
     slidesData.currentIndex = idx;
     slidesData.pptIframeSlide = idx;
     _pptActiveSection = sectionId;
+    // A deck's page is a selection too, so the rail opens its section and
+    // folds the rest (gotcha 254). projectPptPage does not go through
+    // selectSlideBox, so it asks for itself.
+    if (typeof _lcdFocusSection === 'function') {
+      try { _lcdFocusSection(sectionId); } catch (e) {}
+    }
     // A presentation page is not editable -- put the Slide Editor away.
     if (typeof _lcdSetEditorVisible === 'function') _lcdSetEditorVisible(false);
 
@@ -118343,7 +118358,45 @@ var WO = (function() {
   // Core delete for a specific slide box (shared by the editor's Delete button
   // and the per-row trash button on the rail). A DIFFERENT slide-in-edit is
   // preserved (flushed, then kept selected); only its index is re-synced.
+  // The operator, 2027-01-02: "if a user clicks on any of them, it will
+  // first prompt the user where to delete it or not instead of just
+  // removing it straight away. But when another user is editing the same
+  // slide, then deleting and repositioning will be locked." Both ways in --
+  // the rail's trash and the Slide Editor's Delete -- are a person's click,
+  // so the question lives here rather than in each of them.
   function _lcdDeleteSlideBox(box) {
+    if (!box || !box.isConnected) { showToast('That slide is no longer available.', 'warning'); return; }
+    if (_lcdSlideHeldElsewhere(box, 'Delete')) return;
+    var words = _lcdSlideSay(box);
+    if (typeof window.lhcAskDelete !== 'function') { _lcdDeleteSlideNow(box); return; }
+    window.lhcAskDelete({
+      title: 'Delete this slide?',
+      detail: words || 'This slide has no words on it.',
+      detailIcon: 'fa-quote-left',
+      message: 'Undo puts it back.',
+      icon: 'fa-trash', okLabel: 'Delete slide', cancelLabel: 'Keep it'
+    }).then(function(ok) {
+      if (!ok) return;
+      if (!box.isConnected) { showToast('That slide is no longer available.', 'warning'); return; }
+      if (_lcdSlideHeldElsewhere(box, 'Delete')) return;
+      _lcdDeleteSlideNow(box);
+    });
+  }
+  // The first words of a slide, so the question names what is going.
+  function _lcdSlideSay(box) {
+    var t = '';
+    try { t = String(_lcdSlideText(box) || '').replace(/\s+/g, ' ').trim(); } catch (e) { t = ''; }
+    return t.length > 90 ? t.slice(0, 88) + '\u2026' : t;
+  }
+  // Another device holding this slide's edit claim (gotchas 58, 193).
+  function _lcdSlideHeldElsewhere(box, what) {
+    if (typeof edIsLockedByOther !== 'function' || typeof _edSlideKey !== 'function') return false;
+    var key = _edSlideKey(box);
+    if (!key || !edIsLockedByOther(key)) return false;
+    showToast((what || 'That') + ' is locked: someone else is editing this slide.', 'warning');
+    return true;
+  }
+  function _lcdDeleteSlideNow(box) {
     if (!box || !box.isConnected) { showToast('That slide is no longer available.', 'warning'); return; }
     var activeBox = _lcdRelocateActiveSlideBox();
     var deletingActive = (activeBox === box);
@@ -121308,6 +121361,14 @@ var WO = (function() {
     _lcdSyncMobileEditBtn();
     _lcdWatchSelectedRow();
     var sections = Array.from(root.querySelectorAll('.wo-worship-section'));
+    // The first open of an order folds everything but its first section.
+    // Before the rows are built: they read _lcdCollapsedSections.
+    var _foldOid = (root.getAttribute && root.getAttribute('data-order-id')) || '';
+    if (_foldOid && _lcdFoldFor !== _foldOid && sections.length) {
+      _lcdFoldFor = _foldOid;
+      _lcdFocusSec = sections[0].id;
+      _lcdFoldOnly(sections[0].id, sections.map(function(el) { return el.id; }));
+    }
     if (!sections.length) return;
 
     _lcdRailRowMap = {};
@@ -124069,6 +124130,12 @@ var WO = (function() {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     var lv = _lcdPtrLevel(e.target);
     if (!lv) return;
+    // A slide another device is editing is not moved either: its words are
+    // about to change under whoever has it (the operator, 2027-01-02).
+    if (lv.kind === 'slide') {
+      var _lb = _lcdRailRowMap[lv.el.id];
+      if (_lb && _lb.nodeType === 1 && _lcdSlideHeldElsewhere(_lb, 'Moving this slide')) return;
+    }
     _lcdPtr = { kind: lv.kind, el: lv.el, pid: e.pointerId, touch: e.pointerType !== 'mouse',
                 x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false };
     // A finger HOLDS first: one that moves before then is scrolling the rail
@@ -124345,6 +124412,47 @@ var WO = (function() {
     });
   }
 
+  // ── One section open at a time, and it is the one you are in ─────
+  // The operator, 2027-01-02: "when the user first opens the order, the
+  // first section will expand while all others collapse. When the user
+  // navigates by pressing the down and up button, which ever slides is
+  // selected, that section will open and the other sections will
+  // automatically be closed so that the user will know where they are
+  // currently."
+  var _lcdFoldFor = '';   // the order this device has already folded for
+  var _lcdFocusSec = '';  // the section the rail is open on
+  function _lcdSectionIds() {
+    return Array.prototype.slice.call(
+      document.querySelectorAll('#woWorshipOrder .wo-worship-section'))
+      .map(function(el) { return el.id; }).filter(Boolean);
+  }
+  // Every section but one folded. Answers whether anything moved, so a
+  // selection inside the open section costs no render.
+  function _lcdFoldOnly(sectionId, ids) {
+    var changed = false;
+    (ids || []).forEach(function(id) {
+      var want = id !== sectionId;
+      if (!!_lcdCollapsedSections[id] === want) return;
+      if (want) _lcdCollapsedSections[id] = true; else delete _lcdCollapsedSections[id];
+      changed = true;
+    });
+    return changed;
+  }
+  // Only when the selection moves to ANOTHER section, so a section the
+  // operator opened by hand stays open while they are working in it. The
+  // scroll is NOT held here: _lcdWatchSelectedRow reveals the selected row
+  // after the render, which is the whole point -- they should be taken to
+  // where they now are.
+  function _lcdFocusSection(sectionId, force) {
+    if (!sectionId) return false;
+    if (!force && sectionId === _lcdFocusSec) return false;
+    var ids = _lcdSectionIds();
+    if (ids.indexOf(sectionId) < 0) return false;
+    _lcdFocusSec = sectionId;
+    if (!_lcdFoldOnly(sectionId, ids)) return false;
+    if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
+    return true;
+  }
   function lcdToggleSectionCollapse(sectionId) {
     // Hold the scroll first, per gotcha 73: rewriting the rail clamps its
     // scroller to the top and the watcher then reveals the SELECTED row, so
@@ -124352,8 +124460,8 @@ var WO = (function() {
     // whatever is live -- a presentation page most visibly, since a deck is
     // the longest thing in the rail to fold.
     if (typeof _lcdRailHoldScroll === 'function') _lcdRailHoldScroll();
-    if (_lcdCollapsedSections[sectionId]) delete _lcdCollapsedSections[sectionId];
-    else _lcdCollapsedSections[sectionId] = true;
+    if (_lcdCollapsedSections[sectionId]) { delete _lcdCollapsedSections[sectionId]; _lcdFocusSec = sectionId; }
+    else { _lcdCollapsedSections[sectionId] = true; if (_lcdFocusSec === sectionId) _lcdFocusSec = ''; }
     if (typeof _lcdRenderCompactRail === 'function') _lcdRenderCompactRail();
   }
 
@@ -124578,6 +124686,12 @@ var WO = (function() {
     _selectedPptContainer = null;
     box.classList.add('selected');
     selectedSlideBox = box;
+    // The rail opens the section this slide is in and folds the rest, so
+    // the operator can see where they are (gotcha 254). It costs nothing
+    // while the selection stays inside the open section.
+    if (typeof _lcdFocusSection === 'function') {
+      try { _lcdFocusSection(box.getAttribute('data-section') || ''); } catch (e) {}
+    }
     // This slide's own alignment, before anything is drawn or projected from
     // it (gotcha 247). Buttons only -- _lcdAlignApply would send to the wall.
     _currentSlideAlign = _lcdAlignOfBox(box) || 'left';

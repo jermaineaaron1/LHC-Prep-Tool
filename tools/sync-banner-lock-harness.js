@@ -110,8 +110,14 @@ check('the tick works out the live slide before anything else',
 check('only the live slide\'s edits are applied, and nothing else',
   /_orderSyncApplyDelta\(res\.items, \[\], \[\], eSplit\.live, \[\]\)/.test(tick));
 check('...and only when there are any', /if \(eSplit\.live\.length\) \{/.test(tick));
-check('a background is taken only for the live slide\'s own section',
-  /var wantBg = liveSec \? tplD\.bgs\.filter\(/.test(tick) &&
+// A BACKGROUND is the one thing that no longer waits behind the banner.
+// The operator asked for it on 2027-01-02 -- "it will instantly change the
+// background without reloading" -- and it is safe where words are not: it
+// cannot destroy a line somebody is typing, and _orderSyncAdoptBgs leaves
+// alone any section changed here and not yet saved. Everything else still
+// keeps the rule this harness was written for.
+check('every changed section\'s background is taken, not just the live one',
+  /var wantBg = tplD\.bgs\.slice\(\);/.test(tick) &&
   /_orderSyncAdoptBgs\(oid, tpl, wantBg\)/.test(tick));
 // The applied branch used to return. It must not: what it could not take
 // still has to be announced, in the same pass.
