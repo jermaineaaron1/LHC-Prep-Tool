@@ -15379,6 +15379,59 @@ the anon key -- verify as `postgres`, not as the app.
     rules, `_woMixPlain` and the cut and join end to end, all RUN), with 44
     mutation cases.
 
+254. **The rail opens the section you are in; a slide is not deleted or moved
+    without a word; and a background arrives without a refresh.** Three of
+    the operator's asks of 2027-01-02.
+    - **One section open at a time** (`_lcdFoldOnly`, `_lcdFocusSection`):
+      "when the user first opens the order, the first section will expand
+      while all others collapse ... which ever slides is selected, that
+      section will open and the other sections will automatically be closed
+      so that the user will know where they are currently." The first open of
+      an order folds everything but its first section, once per order
+      (`_lcdFoldFor`), inside `_lcdRenderCompactRail` BEFORE the rows are
+      built -- they read `_lcdCollapsedSections`. After that the selection
+      carries it: `selectSlideBox` and `projectPptPage` (which does not go
+      through it) each ask. It acts only when the selection moves to ANOTHER
+      section (`_lcdFocusSec`), so a section opened by hand survives while
+      the operator works in it, and a selection inside the open section costs
+      no render -- `_lcdFoldOnly` answers whether anything moved. The scroll
+      is NOT held here, unlike every other rail rewrite (gotcha 73): the
+      point is to be taken to where you now are, and `_lcdWatchSelectedRow`
+      reveals the selected row after the render. `lcdToggleSectionCollapse`
+      keeps `_lcdFocusSec` in step both ways, or a section folded by hand
+      could never be reopened by selecting a slide in it.
+    - **A slide asks before it goes** (`_lcdDeleteSlideBox` -> `lhcAskDelete`
+      -> `_lcdDeleteSlideNow`). Both ways in -- the rail's trash and the
+      Slide Editor's Delete -- are a person's click, so the question lives in
+      the one function rather than in each of them. It names the slide's
+      first words (`_lcdSlideSay`) and says Undo puts it back, and after the
+      answer it asks AGAIN whether the slide is still there and still free:
+      both can change while a question is up. `lhcAskDelete` takes `detail`,
+      `detailIcon`, `message`, `icon`, `okLabel`, `cancelLabel` -- and no
+      `note`, which is silently dropped.
+    - **...and is neither deleted nor moved while another device holds it**
+      (`_lcdSlideHeldElsewhere` over `edIsLockedByOther(_edSlideKey(box))`,
+      gotchas 58 and 193). The drag refuses in `_lcdPtrDown`, before it arms.
+    - **Every changed section's background goes on by itself**, not only the
+      section holding the slide on the wall: "it will instantly change the
+      background without reloading". This is the ONE exception to gotcha
+      193's "the banner for everything else", and it is safe where words are
+      not -- a background cannot destroy a line somebody is typing, and
+      `_orderSyncAdoptBgs` already leaves alone any section changed here and
+      not yet saved. The `_orderSyncScreenBusy` guard STAYS: it is about not
+      reloading the pad under held words, which the re-select at the end of
+      the adopt would do. Measured in the preview with a doctored read: the
+      toast says "Updated from another device \u2014 a background" and no banner
+      appears.
+    - Going to the change on a Reload, flashing it for three seconds, is
+      gotcha 200 and already there (`ORDER_SYNC_FLASH_MS`).
+    `tools/lcd-focus-and-guard-harness.js` checks it (50 checks: the folding,
+    the focus rule, the hand fold, the question and both answers, the lock
+    and the background rule, all RUN), with 19 mutation cases. Its summary is
+    in a `finish()` called outside the async block: inside it, a source that
+    lacks the new functions printed no summary and exited 0 -- a false green
+    against the very source it exists to fail on.
+
 ## Quick Commands for Claude Code
 
 ```bash
