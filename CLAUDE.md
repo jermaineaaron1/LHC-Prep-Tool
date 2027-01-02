@@ -6902,6 +6902,15 @@ the anon key -- verify as `postgres`, not as the app.
       against the new source and against the base, and looking at what
       turned stale or stopped being unique. Cheap, and the only reliable
       order: count the occurrences AFTER the source edit, not before.
+      **The two sweeps ask different questions and you need both.** An
+      EXISTING case is judged against the base: only what the change made
+      worse is yours. A NEW case must be unique OUTRIGHT -- judged against
+      the base it looks innocent when it walks into an anchor that was
+      already ambiguous, which is how gotcha 253's save case and its sort
+      case both landed in `songTitleSlide` and `_sfThemeCut` instead, on
+      the very day the reverse trap was written up. Three literals are now
+      in the file three times over (`autoSaveOrder(); / _lcdRailHoldScroll();`,
+      `return out.sort(function(a, b) { return a - b; });`): assume nothing.
     - The other half of the same trap: a case that cannot be caught
       because the behaviour it describes does not exist. One normalised a
       chord row that had no indentation to lose, and another took a
@@ -15292,6 +15301,83 @@ the anon key -- verify as `postgres`, not as the app.
     way, so the harness gives it an element that strips tags instead; and
     `firstChild`, `lastChild` and `removeChild` were added to minidom for the
     same run.
+
+253. **A presentation is an ordinary part of its section, and can be cut into
+    parts so a slide of the app's own stands between its pages.** From the
+    operator (2027-01-02): "Added slides can't go below (after) the powerpoint
+    slides. Can you help to enable moving latching a slide after the
+    powerpoint? And also allow a custom slide (blank, scripture reading,
+    liturgy, songs, etc.) added in the app to go in between the powerpoint
+    slides?" Measured on the 31 Dec order first: in its Sermon section the
+    rail showed two liturgy rows, both movable, and the deck's row
+    (`.lcd-rail-ppt-group`) with no `data-item-id` and no handle -- the ONE
+    part of a section that could not be moved.
+    - **A deck's item id is no use as its token**: the collector builds it
+      from the deck's own sortOrder (`slides_<section>_<n>`), so it changes
+      the moment the deck moves. A RUN is named by its section and its
+      number instead -- `p:<section>`, `p:<section>#<k>` (`_pptRunTok`) --
+      which nothing about the order can move. Run 0 keeps the bare form, so
+      a deck that was never cut reads and writes exactly as one part.
+    - **A cut is a page index, not a second deck.** `currentSermonSlides`
+      stays ONE entry per section, keyed by the section id in all 80 of its
+      uses, and the saved shape stays a single `itemType: 'slides'` item:
+      `content.cuts` is where a new part starts (`_pptCutsOf`, `_pptRuns`,
+      pure). So a deck cut in two is still one deck with one row, joining is
+      the exact way back, and a copy of the app from before this draws it as
+      one run and loses nothing. Every stored cut is read checked -- the
+      column is jsonb, which anyone with the page's key can write.
+    - **`_lbdSecOrder` gives one ref per run**, so a run is a part of the
+      section's order. The page, the WhatsApp share and the export each draw
+      one row per ITEM, keyed by its id, so a second row of one id would
+      break the cursor and the drag: they go through `_lbdFirstRunOnly`,
+      which keeps the first run and drops the rest wherever they stand. LCD
+      Projection, where a deck is worked on, lays out every run.
+    - **A section holding a deck is never "plain"** (`_woMixPlain`). Every
+      other part carries its own place -- a song in `songOrderSections`, a
+      liturgy and a text in `allItems`, which the collector numbers and the
+      next load reads back. A deck carries none: the collector emits it from
+      `currentSermonSlides` after every other loop of its section, so it is
+      always numbered last and always drawn last. Its place, and a cut, live
+      in `parts` or nowhere. Before this, a section of liturgy alone was
+      always plain (no songs, so the song rule never fires), `parts` was
+      never recorded, and a deck moved on the rail went back to the end on
+      the next draw.
+    - **...and `_woMixOrder` leaves a deck where its token puts it.** Its
+      last pass lets each kind's own list override the tokens, so that a list
+      put in another order by something that knows nothing of `parts` is
+      followed -- but a deck has no place in that list to follow, so the list
+      ALWAYS disagreed with a `parts` that did not put the deck last, and the
+      list always won. `_deckRef` takes deck refs out of that comparison;
+      every other part of the kind still follows its list.
+    - **A cut or a join draws the deck at the end of its section**, so
+      `_pptSetCuts` applies the section's own order again (`_lcdApplyMixDom`)
+      BEFORE recording it (`_lcdKeepMixFromDom`) -- without that a deck
+      standing second went to the bottom on every cut, and the recording made
+      that the new truth.
+    - **A redraw does not steal the wall**: the draw selected page 1 every
+      time, and a redraw happens on every reorder (gotcha 93). It now selects
+      only when no page of that deck is already chosen.
+    - **A deck stays in its own section.** The store is one deck per section,
+      so carrying one into another section would mean merging two;
+      `_lcdItemToSection` refuses with a word, before either mover, or the
+      store entry would be left behind while its nodes went.
+    - **Split here** is on every page but the one that starts a part;
+      **Join** is on every part but the first, which keeps the whole deck's
+      own Remove (on part 2 it read as "remove part 2").
+    - The rail, the drag and the drop learnt a third kind, `'ppt'`, whose id
+      is its run (`ppt:<k>`): `_lcdBuildPptGroupRow`, `_lcdPtrLevel`,
+      `_lcdItemBlockRows`, `_lcdItemAtEl`, `_lcdItemForBox` (a deck page's
+      rail row is `{ ppt, sectionId, idx }`, a plain object with no
+      `getAttribute`, so it is answered first), `_lcdItemNodes`,
+      `_lcdSectionItemIds`, `_lcdWireItemDrag` and `_lcdFindItemRow`.
+    - Known limit, stated rather than discovered: a per-slide BACKGROUND does
+      not travel with a moved deck, for gotcha 164's reason --
+      `sectionBackgrounds` is keyed by a slide's place in its section.
+    `tools/deck-ordering-harness.js` checks it (170 checks: the run model,
+    the token, the draw-once rule, the drawn part's token, a run's nodes, a
+    page as a drop target, the rail row, the refusal, both `_woMixOrder`
+    rules, `_woMixPlain` and the cut and join end to end, all RUN), with 44
+    mutation cases.
 
 ## Quick Commands for Claude Code
 

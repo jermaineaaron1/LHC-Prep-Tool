@@ -484,7 +484,7 @@ check('...and the pointer layer is bound once, since the rail outlives a render'
   /if \(rail\.__lcdPtrBound\) return;/.test(fn('_lcdWirePointerDrag')));
 const atEl = fn('_lcdItemAtEl');
 check('a heading, a part badge or ANY slide row resolves to its subsection',
-  /closest\('\.lcd-rail-item-group\[data-item-id\]'\)/.test(atEl) &&
+  /closest\('\.lcd-rail-item-group\[data-item-id\], \.lcd-rail-ppt-group\[data-item-id\]'\)/.test(atEl) &&
   /closest\('\.lcd-rail-part\[data-run-item\]'\)/.test(atEl) &&
   /closest\('\.lcd-rail-slide-row'\)/.test(atEl), atEl);
 const forBox = fn('_lcdItemForBox');
